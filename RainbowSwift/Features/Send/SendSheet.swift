@@ -28,6 +28,10 @@ struct SendSheet: View {
   @State private var explanation: ExplainType?
   @State private var sending = false
   @State private var error: String?
+  @State private var contacts = ContactsStore()
+  @State private var editingContact: Contact?
+  @State private var showingContactProfile = false
+  @State private var removingContact: Contact?
   @State private var watching = false
   private enum AmountField: Hashable { case token, usd }
   @FocusState private var focusedField: AmountField?
@@ -42,6 +46,17 @@ struct SendSheet: View {
           .font(.custom(RainbowWeight.semibold.rawValue, size: 17))
           .textInputAutocapitalization(.never).autocorrectionDisabled()
           .accessibilityLabel("Recipient address or ENS name")
+        if let address = resolved {
+          Button {
+            editingContact = contacts.contact(for: address)
+            showingContactProfile = true
+          } label: {
+            Image(systemName: contacts.contact(for: address) == nil ? "person.badge.plus" : "person.crop.circle")
+              .foregroundStyle(RColor.secondary60)
+          }
+          .accessibilityLabel(contacts.contact(for: address) == nil ? "Add Contact" : "Edit Contact")
+          .buttonStyle(.pressAnimation())
+        }
         if resolved == nil {
           Button("Paste") { recipient = UIPasteboard.general.string ?? "" }
             .buttonStyle(.pressAnimation(scaleTo: 0.86))
@@ -71,6 +86,48 @@ struct SendSheet: View {
               .buttonStyle(.pressAnimation(scaleTo: 0.96))
               .disabled(TransferNetwork.broadcasting(chainId: asset.chainId) == nil)
           }.padding(.horizontal, 19).padding(.top, 10)
+        }
+      } else if resolved == nil {
+        ScrollView {
+          LazyVStack(alignment: .leading, spacing: 0) {
+            let matchingContacts = contacts.contacts
+              .filter { recipient.isEmpty || $0.nickname.localizedCaseInsensitiveContains(recipient) }
+              .sorted { $0.nickname.localizedCaseInsensitiveCompare($1.nickname) == .orderedAscending }
+            if !matchingContacts.isEmpty {
+              RText("Contacts", .deprecated14, weight: .bold, color: RColor.secondary60)
+                .frame(height: 40, alignment: .bottom).padding(.bottom, 7)
+              ForEach(matchingContacts) { contact in
+                Button {
+                  recipient = contact.address
+                } label: {
+                  contactRow(name: contact.nickname, address: contact.address, colorIndex: contact.colorIndex)
+                }
+                .buttonStyle(.pressAnimation(scaleTo: 0.98))
+                .contextMenu {
+                  Button("Edit Contact") { editingContact = contact; showingContactProfile = true }
+                  Button("Delete Contact", role: .destructive) { removingContact = contact }
+                }
+              }
+            }
+            let wallets = app.wallets.filter {
+              $0.id != app.account?.id &&
+              (recipient.isEmpty || $0.displayName.localizedCaseInsensitiveContains(recipient))
+            }
+            ForEach([false, true], id: \.self) { watching in
+              let group = wallets.filter { $0.isReadOnly == watching && contacts.contact(for: $0.address) == nil }
+              if !group.isEmpty {
+                RText(watching ? "Watching" : "My wallets", .deprecated14, weight: .bold, color: RColor.secondary60)
+                  .frame(height: 40, alignment: .bottom).padding(.bottom, 7)
+                ForEach(group) { wallet in
+                  Button {
+                    recipient = wallet.address
+                  } label: {
+                    contactRow(name: wallet.displayName, address: wallet.address, colorIndex: wallet.colorIndex)
+                  }.buttonStyle(.pressAnimation(scaleTo: 0.98))
+                }
+              }
+            }
+          }.padding(.horizontal, 19)
         }
       } else {
         ScrollView {
@@ -127,6 +184,22 @@ struct SendSheet: View {
     .alert("Unable to send", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
       Button("OK", role: .cancel) { error = nil }
     } message: { Text(error ?? "") }
+    .confirmationDialog("Delete Contact", isPresented: Binding(get: { removingContact != nil }, set: { if !$0 { removingContact = nil } }), titleVisibility: .visible) {
+      Button("Delete Contact", role: .destructive) {
+        if let contact = removingContact { contacts.remove(address: contact.address) }
+        removingContact = nil
+      }
+      Button("Cancel", role: .cancel) { removingContact = nil }
+    } message: {
+      if let contact = removingContact { Text("Are you sure you want to delete \"\(contact.nickname)\" from your contacts?") }
+    }
+    .sheet(isPresented: $showingContactProfile) {
+      if let address = editingContact?.address ?? resolved {
+        ContactProfileSheet(address: address, ens: editingContact?.ens ?? (AddressValidation.getNameService(recipient) == .ens ? recipient : nil),
+                            existing: editingContact, store: contacts)
+          .presentationDetents([.medium, .large])
+      }
+    }
     .explainSheet(item: $explanation)
     .sheet(isPresented: $editingGas) {
       if let suggestions = gasSuggestions {
@@ -138,13 +211,28 @@ struct SendSheet: View {
     }
     .sheet(isPresented: $confirmation) {
       if let asset = selected, let gasPrice, let gasLimit, let l1Fee {
-        SendConfirmation(asset: asset, amount: amount, recipient: recipient, recipientAddress: resolved ?? recipient,
-                         from: app.account?.displayName ?? "", fee: AmountFormatting.plainString((gasPrice * Decimal(gasLimit) + l1Fee) / pow(10, 18)), sending: sending, networkName: asset.chainName ?? "Ethereum") {
+        SendConfirmation(asset: asset, amount: amount, recipient: contacts.contact(for: resolved ?? "")?.nickname ?? app.wallets.first(where: { $0.address.caseInsensitiveCompare(resolved ?? "") == .orderedSame })?.displayName ?? recipient, recipientAddress: resolved ?? recipient,
+                         from: app.account?.displayName ?? "", fromAddress: app.account?.address ?? "", isOwnWallet: app.wallets.contains { $0.address.caseInsensitiveCompare(resolved ?? "") == .orderedSame && !$0.isReadOnly },
+                         fee: AmountFormatting.plainString((gasPrice * Decimal(gasLimit) + l1Fee) / pow(10, 18)), sending: sending, networkName: asset.chainName ?? "Ethereum") {
           Task { await broadcast() }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(asset.chainId == 8453 ? [.large] : [.medium, .large])
       }
     }
+  }
+
+  private func contactRow(name: String, address: String, colorIndex: Int) -> some View {
+    HStack(spacing: 10) {
+      Text(AccountProfile.addressHashedEmoji(address))
+        .frame(width: 40, height: 40)
+        .background(RColor.avatarPalette[colorIndex % RColor.avatarPalette.count], in: Circle())
+      VStack(alignment: .leading, spacing: 0) {
+        Text(name).font(.custom(RainbowWeight.medium.rawValue, size: 17)).foregroundStyle(RColor.label).lineLimit(1)
+        Text(AccountProfile.abbreviateAddress(address, truncationLength: 4, firstSectionLength: 4))
+          .font(.custom(RainbowWeight.medium.rawValue, size: 14)).foregroundStyle(RColor.secondary60)
+      }
+      Spacer()
+    }.frame(height: 59).contentShape(Rectangle())
   }
 
   private func amountField(title: String, value: Binding<String>, changed: @escaping (String) -> Void) -> some View {

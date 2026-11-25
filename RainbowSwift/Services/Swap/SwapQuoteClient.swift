@@ -65,17 +65,25 @@ struct SwapQuote: Decodable {
   let sellAmount: String
   let buyAmount: String
   let buyAmountDisplayMinimum: String?
+  let sellAmountDisplay: String?
+  let sellAmountMinusFees: String?
   let buyAmountMinusFees: String?
   let sellTokenAddress: String
   let buyTokenAddress: String
   let fee: String?
   let feePercentageBasisPoints: String?
+  let feeTokenAsset: FeeTokenAsset?
   let chainId: Int
   let allowanceTarget: String?
   let allowanceNeeded: Bool?
   let fallback: Bool?
   let swapType: String?
   let defaultGasLimit: String?
+
+  struct FeeTokenAsset: Decodable {
+    let decimals: Int?
+    let symbol: String?
+  }
 }
 
 struct SwapQuoteClient {
@@ -92,7 +100,15 @@ struct SwapQuoteClient {
 
   private struct QuoteFailure: Decodable, LocalizedError {
     let error: Bool
-    let message: String
-    var errorDescription: String? { message }
+    let message: String?
+    let error_code: Int?
+    var errorDescription: String? {
+      switch error_code ?? 501 {
+      case 502: return "Insufficient liquidity"
+      case 503: return "Fee on Transfer Token"
+      case 504: return "No route found"
+      default: return "No quote available"
+      }
+    }
   }
 }

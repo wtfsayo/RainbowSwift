@@ -26,6 +26,7 @@ private struct PlatformTransactionDetailsSheet: View {
   @Environment(AppModel.self) private var app
   @Environment(\.openURL) private var openURL
   @State private var toast: String?
+  @State private var toastTask: Task<Void, Never>?
   @State private var replacement: ReplacementKind?
 
   @State private var contentHeight: CGFloat = 0
@@ -90,6 +91,7 @@ private struct PlatformTransactionDetailsSheet: View {
     .presentationDragIndicator(.visible)
     .onPreferenceChange(TransactionDetailsHeightKey.self) { contentHeight = $0 }
     .presentationDetents([.height(min(max(contentHeight, 400), UIScreen.main.bounds.height - 80))])
+    .onDisappear { toastTask?.cancel() }
     .overlay { Toast(text: toast ?? "", isVisible: toast != nil) }
     .sheet(item: $replacement) { kind in
       if let pending = PendingSendStore.find(hash: transaction.hash, chainID: transaction.chainId.value) {
@@ -142,25 +144,24 @@ private struct PlatformTransactionDetailsSheet: View {
 
   private func tile(address: String?, change: PlatformTransaction.Change?, approval: Bool = false) -> some View {
     let asset = approval ? row.asset : change?.asset
-    let isYou = address?.lowercased() == app.account?.address.lowercased()
-    let color = address.map { RColor.avatarPalette[AccountProfile.addressHashedColorIndex($0)] } ?? RColor.labelTertiary
-    let short = address.map { AccountProfile.abbreviateAddress($0, truncationLength: 6, firstSectionLength: 4) } ?? ""
-    let amount = change.flatMap { change -> String? in
+    let amount = change.flatMap { change -> Decimal? in
       guard let asset = change.asset, let raw = change.value ?? change.quantity else { return nil }
-      return AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: raw, decimals: asset.decimals ?? 18), decimals: asset.decimals ?? 18, symbol: asset.symbol ?? "")
+      return AmountFormatting.decimalAmount(raw: raw, decimals: asset.decimals ?? 18)
     }
-    return VStack(spacing: 10) {
-      if let asset { coin(asset, size: 40) }
-      else if let address {
-        Text(AccountProfile.addressHashedEmoji(address)).font(.system(size: 22)).frame(width: 40, height: 40).background(color, in: Circle())
-      } else { Circle().fill(RColor.fill).frame(width: 40, height: 40) }
-      VStack(spacing: 10) {
-        RText(approval ? (asset?.name ?? "") : (amount ?? (isYou ? "You" : short)), .deprecated16, weight: .semibold, color: RColor.label, numberOfLines: 1, align: .center)
-        if isYou || approval { RText(short, .deprecated14, weight: .semibold, color: RColor.labelSecondary, numberOfLines: 1, align: .center) }
-      }
+    let title = approval ? asset?.name : amount.flatMap { value in
+      asset.map { AmountFormatting.balanceDisplay(value, decimals: $0.decimals ?? 18, symbol: $0.symbol ?? "") }
     }
-    .frame(maxWidth: .infinity).frame(height: 135)
-    .background(color.opacity(0.08), in: RoundedRectangle(cornerRadius: 30))
+    let subtitle = amount.flatMap { value in
+      asset?.price?.value.flatMap { $0.value > 0 ? AmountFormatting.nativeDisplay(value * Decimal($0.value)) : nil }
+    }
+    return TransactionIdentityTile(
+      address: address,
+      asset: asset,
+      title: row.type == "contract_interaction" && address == transaction.addressTo ? transaction.meta?.contractName : title,
+      subtitle: approval ? address.map { AccountProfile.abbreviateAddress($0, truncationLength: 6, firstSectionLength: 4) } : subtitle,
+      imageURL: row.type == "contract_interaction" && address == transaction.addressTo ? transaction.meta?.contractIconUrl.flatMap(URL.init(string:)) : nil,
+      chainBadge: transaction.chainId.value == 1 ? nil : row.network?.icons?.badgeURL.flatMap(URL.init(string:))
+    )
   }
 
   private func coin(_ asset: PlatformTransaction.ChangeAsset, size: CGFloat) -> some View {
@@ -211,7 +212,88 @@ private struct PlatformTransactionDetailsSheet: View {
     UIPasteboard.general.string = value
     UINotificationFeedbackGenerator().notificationOccurred(.success)
     toast = message
-    Task { try? await Task.sleep(for: .seconds(2)); if toast == message { toast = nil } }
+    toastTask?.cancel()
+    toastTask = Task {
+      do { try await Task.sleep(for: .seconds(2)) } catch { return }
+      toast = nil
+    }
+  }
+}
+
+private struct TransactionIdentityTile: View {
+  let address: String?
+  let asset: PlatformTransaction.ChangeAsset?
+  let title: String?
+  let subtitle: String?
+  let imageURL: URL?
+  let chainBadge: URL?
+  @Environment(AppModel.self) private var app
+  @State private var ensName: String?
+  @State private var ensImage: URL?
+  @State private var dominantColor: Color?
+
+  private var account: Account? {
+    guard let address else { return nil }
+    return app.wallets.first { $0.address.caseInsensitiveCompare(address) == .orderedSame }
+  }
+
+  private var avatarColor: Color {
+    if let account { return account.accentColor }
+    return address.map { RColor.avatarPalette[AccountProfile.addressHashedColorIndex($0)] } ?? RColor.labelTertiary
+  }
+
+  var body: some View {
+    let short = address.map { AccountProfile.abbreviateAddress($0, truncationLength: 6, firstSectionLength: 4) } ?? ""
+    let isYou = address?.caseInsensitiveCompare(app.account?.address ?? "") == .orderedSame
+    let name = isYou ? "You" : (account?.label ?? account?.ens ?? ensName ?? short)
+    VStack(spacing: 10) {
+      if let asset {
+        RainbowCoinIcon(icon: asset.iconUrl.flatMap(URL.init(string:)), symbol: asset.symbol ?? "", color: assetColor, size: 40, chainBadge: chainBadge)
+      } else if let url = imageURL ?? ensImage {
+        AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { avatar }
+          .frame(width: 40, height: 40).clipShape(Circle())
+      } else {
+        avatar
+      }
+      VStack(spacing: 10) {
+        RText(title ?? name, .deprecated16, weight: .semibold, color: RColor.label, numberOfLines: 1, align: .center)
+        RText(title == nil && name != short ? short : (subtitle ?? ""), .deprecated14, weight: .semibold, color: RColor.labelSecondary, numberOfLines: 1, align: .center)
+      }
+    }
+    .frame(maxWidth: .infinity).frame(height: 135)
+    .background((dominantColor ?? avatarColor).opacity(0.08), in: RoundedRectangle(cornerRadius: 30))
+    .task(id: address) {
+      ensName = nil
+      ensImage = nil
+      if let _ = asset { return }
+      guard imageURL == nil, let address else { return }
+      let resolver = EnsResolver()
+      var name = account?.ens
+      if name == nil { name = try? await resolver.name(forAddress: address) }
+      guard !Task.isCancelled, let name else { return }
+      ensName = name
+      if let record = try? await resolver.text(forName: name, key: "avatar"),
+         let url = try? await resolver.imageURL(record: record), !Task.isCancelled {
+        ensImage = url
+      }
+    }
+    .task(id: asset?.iconUrl ?? imageURL?.absoluteString ?? ensImage?.absoluteString) {
+      dominantColor = nil
+      guard let url = asset?.iconUrl.flatMap(URL.init(string:)) ?? imageURL ?? ensImage else { return }
+      let color = await AssetColor.dominantColor(imageURL: url)
+      if !Task.isCancelled { dominantColor = color }
+    }
+  }
+
+  private var avatar: some View {
+    Text(account?.emoji ?? address.map(AccountProfile.addressHashedEmoji) ?? "")
+      .font(.system(size: 22)).frame(width: 40, height: 40).background(avatarColor, in: Circle())
+  }
+
+  private var assetColor: Color? {
+    guard let hex = asset?.colors?.primary ?? asset?.colors?.fallback,
+          let value = UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) else { return nil }
+    return Color(hex: value)
   }
 }
 
@@ -240,6 +322,8 @@ struct PendingSend: Codable, Identifiable {
   let action: String
   var maxFee: String
   var priorityFee: String
+  var resolution: String? = nil
+  var resolvedAt: Date? = nil
 }
 
 enum PendingSendStore {
@@ -385,41 +469,64 @@ private struct PendingTransactionDetailsSheet: View {
   let pending: PendingSend
   @Environment(AppModel.self) private var app
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.openURL) private var openURL
+  @State private var network: BackendNetwork?
   @State private var replacement: ReplacementKind?
-  @State private var copied = false
 
   var body: some View {
     ScrollView {
       VStack(spacing: 0) {
         Color.clear.frame(height: 40)
-        Image(systemName: "clock")
-          .font(.system(size: 30, weight: .heavy)).foregroundStyle(RColor.labelSecondary)
-          .frame(width: 60, height: 60).background(RColor.fill, in: Circle())
-        RText(pending.action == "cancel" ? "Cancelling" : pending.action == "speed_up" ? "Speeding Up" : "Sending", .heading22, weight: .heavy, color: RColor.labelSecondary)
+        Image(systemName: pending.resolution == nil ? "clock" : pending.resolution == "failed" ? "xmark" : "checkmark")
+          .font(.system(size: 30, weight: .heavy)).foregroundStyle(statusColor)
+          .frame(width: 60, height: 60)
+          .background(RadialGradient(colors: [statusColor.opacity(0.18), statusColor.opacity(0.02)], center: .center, startRadius: 0, endRadius: 30), in: Circle())
+        RText(pending.resolution == "failed" ? "Failed" : pending.resolution == "confirmed" ? (pending.action == "cancel" ? "Cancelled" : pending.action == "speed_up" ? "Sped Up" : "Sent") : (pending.action == "cancel" ? "Cancelling" : pending.action == "speed_up" ? "Speeding Up" : "Sending"), .heading22, weight: .heavy, color: statusColor)
           .padding(.top, 16).padding(.bottom, 24)
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
         HStack(spacing: 9) {
-          addressTile("From", address: pending.from)
-          Image(systemName: "chevron.right").foregroundStyle(RColor.labelTertiary)
-          addressTile("To", address: pending.to)
-        }.padding(.vertical, 10)
+          TransactionIdentityTile(address: pending.from, asset: nil, title: nil, subtitle: nil, imageURL: nil, chainBadge: nil)
+          TransactionIdentityTile(address: pending.to, asset: nil, title: nil, subtitle: nil, imageURL: nil, chainBadge: nil)
+        }
+        .overlay {
+          Image(systemName: "chevron.right.2").font(.system(size: 14, weight: .semibold)).foregroundStyle(RColor.secondary60)
+            .frame(width: 32, height: 32).background(RColor.surfacePrimary, in: Circle())
+        }
+        .padding(.vertical, 10)
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
-        HStack(spacing: 10) {
-          RainbowCoinIcon(icon: pending.iconURL, symbol: pending.symbol, size: 40)
-          RText("Value", .body17, weight: .semibold, color: RColor.label)
-          Spacer()
-          RText(AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: pending.amountUnits, decimals: pending.decimals), decimals: pending.decimals, symbol: pending.symbol), .body17, weight: .bold, color: RColor.label)
-        }.padding(.vertical, 20)
-        Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
+        if pending.action != "cancel" && pending.action != "speed_up" {
+          HStack(spacing: 10) {
+            RainbowCoinIcon(icon: pending.iconURL, symbol: pending.symbol, size: 40)
+            VStack(alignment: .leading, spacing: 10) {
+              RText("Value", .caption13, weight: .semibold, color: RColor.labelTertiary)
+              RText(AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: pending.amountUnits, decimals: pending.decimals), decimals: pending.decimals, symbol: pending.symbol), .body17, weight: .semibold, color: RColor.label)
+            }
+            Spacer()
+          }.padding(.vertical, 20)
+          Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
+        }
         HStack {
           RText("Tx Hash", .body17, weight: .semibold, color: RColor.label)
           Spacer()
           Button(AccountProfile.abbreviateAddress(pending.hash, truncationLength: 6, firstSectionLength: 6)) {
-            UIPasteboard.general.string = pending.hash
-            copied = true
+            copy(pending.hash, message: "Transaction hash copied")
           }
         }.padding(.vertical, 20)
-        if app.account?.address.lowercased() == pending.from.lowercased() && pending.chainID == TransferNetwork.active.chainID {
+        if let url = explorerURL {
+          HStack(spacing: 8) {
+            Button {
+              copy(url.absoluteString, message: "Link copied")
+            } label: {
+              RText("􀐅 Copy Link", .body17, weight: .heavy, color: RColor.Legacy.appleBlue).frame(maxWidth: .infinity).frame(height: 52)
+                .background(RColor.Legacy.appleBlue.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
+            }
+            Button { openURL(url) } label: {
+              RText("View Details", .body17, weight: .heavy, color: .white).frame(maxWidth: .infinity).frame(height: 52)
+                .background(RColor.Legacy.appleBlue, in: RoundedRectangle(cornerRadius: 16))
+            }
+          }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+        }
+        if pending.resolution == nil && app.account?.address.lowercased() == pending.from.lowercased() && pending.chainID == TransferNetwork.active.chainID {
           HStack(spacing: 8) {
             Button("Cancel Transaction") { replacement = .cancel }
               .frame(maxWidth: .infinity).frame(height: 52)
@@ -437,19 +544,33 @@ private struct PendingTransactionDetailsSheet: View {
     .sheet(item: $replacement, onDismiss: {
       if PendingSendStore.find(hash: pending.hash, chainID: pending.chainID) == nil { dismiss() }
     }) { ReplacementSheet(pending: pending, kind: $0) }
-    .overlay { Toast(text: "Transaction hash copied", isVisible: copied) }
-    .onChange(of: copied) { _, visible in
-      if visible { Task { try? await Task.sleep(for: .seconds(2)); copied = false } }
+    .overlay { Toast(text: toast ?? "", isVisible: toast != nil) }
+    .task {
+      network = try? await BackendNetworksClient().fetchNetworks().first { $0.id == pending.chainID }
+    }
+    .onDisappear { toastTask?.cancel() }
+  }
+
+  @State private var toast: String?
+  @State private var toastTask: Task<Void, Never>?
+
+  private func copy(_ value: String, message: String) {
+    UIPasteboard.general.string = value
+    UINotificationFeedbackGenerator().notificationOccurred(.success)
+    toast = message
+    toastTask?.cancel()
+    toastTask = Task {
+      do { try await Task.sleep(for: .seconds(2)) } catch { return }
+      toast = nil
     }
   }
 
-  private func addressTile(_ label: String, address: String) -> some View {
-    VStack(spacing: 10) {
-      Text(AccountProfile.addressHashedEmoji(address)).font(.system(size: 28))
-      RText(label, .caption13, weight: .bold, color: RColor.labelTertiary)
-      RText(AccountProfile.abbreviateAddress(address, truncationLength: 4, firstSectionLength: 4), .deprecated14, weight: .bold, color: RColor.label)
-    }
-    .frame(maxWidth: .infinity).frame(height: 135)
-    .background(RColor.fill, in: RoundedRectangle(cornerRadius: 30))
+  private var statusColor: Color {
+    pending.resolution == nil ? RColor.labelSecondary : pending.resolution == "failed" ? RColor.negative : RColor.Legacy.appleBlue
+  }
+
+  private var explorerURL: URL? {
+    guard let base = network?.defaultExplorer?.url, let url = URL(string: base), url.scheme == "https" else { return nil }
+    return url.appendingPathComponent("tx").appendingPathComponent(pending.hash)
   }
 }

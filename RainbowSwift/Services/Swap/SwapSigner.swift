@@ -68,7 +68,7 @@ enum SwapSigner {
       if unsignedLess(current, needed) {
         let approve = EthereumAbiFunction(name: "approve")
         _ = approve.addParamAddress(val: try address(spender), isOutput: false)
-        _ = approve.addParamUInt256(val: needed, isOutput: false)
+        _ = approve.addParamUInt256(val: Data(repeating: 0xff, count: 32), isOutput: false)
         let approval = Call(to: quote.sellTokenAddress, value: "0", data: EthereumAbi.encode(fn: approve))
         let hash = try await send(approval, owner: owner, network: network, fee: fee)
         try await waitForReceipt(hash, rpc: network.rpc)

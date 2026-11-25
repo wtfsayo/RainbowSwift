@@ -242,6 +242,7 @@ struct SwapHoldButton: View {
   var disabled = false
   var color: Color
   var textColor: Color
+  var onPressingChanged: (Bool) -> Void = { _ in }
   let action: () -> Void
   @State private var pressing = false
   @State private var progress: CGFloat = 0
@@ -267,6 +268,7 @@ struct SwapHoldButton: View {
       .onLongPressGesture(minimumDuration: 0.4, maximumDistance: 30, pressing: { down in
         guard !disabled else { return }
         pressing = down
+        onPressingChanged(down)
         if down {
           withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.4)) { progress = 1 }
         } else {

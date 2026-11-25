@@ -4,6 +4,7 @@ import SwiftUI
 struct RainbowSwiftApp: App {
   @State private var app: AppModel
   @State private var router = AppRouter()
+  @State private var activity = ActivityStore()
   @AppStorage("theme") private var theme = "system"
 
   init() {
@@ -23,6 +24,7 @@ struct RainbowSwiftApp: App {
       RootView()
         .environment(app)
         .environment(router)
+        .environment(activity)
         .preferredColorScheme(theme == "dark" ? .dark : theme == "light" ? .light : nil)
         .tint(Color.blue50)
     }
@@ -30,6 +32,7 @@ struct RainbowSwiftApp: App {
 }
 
 struct RootView: View {
+  @Environment(ActivityStore.self) private var activity
   @Environment(AppModel.self) private var app
 
   var body: some View {
@@ -41,6 +44,21 @@ struct RootView: View {
       }
     }
     .animation(.easeInOut(duration: 0.3), value: app.onboardingComplete)
+    .task(id: app.account?.address) {
+      guard let address = app.account?.address else { return }
+      await activity.refresh(address: address)
+    }
+    .task(id: app.account?.address) {
+      guard let address = app.account?.address else { return }
+      while !Task.isCancelled {
+        if await activity.pollPending(address: address) {
+          await app.refreshUserAssets()
+          guard !Task.isCancelled else { return }
+          await activity.refresh(address: address)
+        }
+        do { try await Task.sleep(for: .seconds(1)) } catch { return }
+      }
+    }
   }
 }
 

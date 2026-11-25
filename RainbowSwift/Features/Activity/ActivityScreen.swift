@@ -12,7 +12,7 @@ struct ActivityScreen: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
   @Environment(\.dismiss) private var dismiss
-  @State private var store = ActivityStore()
+  @Environment(ActivityStore.self) private var store
   @AppStorage("nativeCurrency") private var currencyCode = NativeCurrency.usd.code
   @State private var selectedTransaction: ActivityRowModel?
 
@@ -67,7 +67,7 @@ struct ActivityScreen: View {
     .sheet(item: $selectedTransaction, onDismiss: {
       if let address = app.account?.address { Task { await store.refresh(address: address) } }
     }) { row in
-      TransactionDetailsSheet(row: row)
+      TransactionDetailsSheet(row: store.rows.first(where: { $0.id == row.id }) ?? row)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("transaction-details-sheet")
     }
@@ -77,13 +77,6 @@ struct ActivityScreen: View {
       while !Task.isCancelled {
         do { try await Task.sleep(for: .seconds(30)) } catch { break }
         await store.refresh(address: address)
-      }
-    }
-    .task(id: app.account?.address) {
-      guard let address = app.account?.address else { return }
-      while !Task.isCancelled {
-        await store.pollPending(address: address)
-        do { try await Task.sleep(for: .seconds(1)) } catch { break }
       }
     }
   }

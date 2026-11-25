@@ -33,17 +33,8 @@ final class ENSRegistrationTests: XCTestCase {
     } catch let error as URLError {
       throw XCTSkip("anvil fork unavailable: \(error.localizedDescription)")
     }
-    let snapshot = try await rpc("evm_snapshot", []) as? String
-    let snapshotID = try XCTUnwrap(snapshot)
-    do {
-      try await runRegistration()
-    } catch {
-      _ = try? await rpc("evm_revert", [snapshotID])
-      WalletService.shared.clear()
-      throw error
-    }
-    _ = try await rpc("evm_revert", [snapshotID])
-    WalletService.shared.clear()
+    defer { WalletService.shared.clear() }
+    try await withForkSnapshot(network) { try await runRegistration() }
   }
 
   private func runRegistration() async throws {
@@ -108,14 +99,6 @@ final class ENSRegistrationTests: XCTestCase {
   }
 
   private func rpc(_ method: String, _ params: [Any]) async throws -> Any {
-    var request = URLRequest(url: network.rpc.endpoint)
-    request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "method": method, "params": params])
-    let (data, _) = try await URLSession.shared.data(for: request)
-    guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw ENSRegistrationError.invalidResponse }
-    if let error = object["error"] as? [String: Any] { throw RPCError.node(error["message"] as? String ?? "JSON-RPC error") }
-    guard let result = object["result"] else { throw ENSRegistrationError.invalidResponse }
-    return result
+    try await forkRPC(network, method, params)
   }
 }

@@ -61,34 +61,34 @@ struct SettingsSheet: View {
           menu
         }
       }
-        .navigationTitle(backupGroupID == nil ? "Settings" : (backupAccount?.displayName ?? "Wallet"))
+        .navigationTitle(backupGroupID == nil ? L.t("settings.label") : (backupAccount?.displayName ?? L.t("wallet.wallet_title")))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .topBarTrailing) {
-            Button("Done") { dismiss() }.fontWeight(.semibold)
+            Button(L.t("settings.done")) { dismiss() }.fontWeight(.semibold)
           }
         }
         .navigationDestination(for: Page.self) { page in
           switch page {
-          case .backup: backup.navigationTitle("Wallets & Backup")
-          case .walletBackup: walletBackup.navigationTitle(backupAccount?.displayName ?? "Wallet")
+          case .backup: backup.navigationTitle(L.t("settings.backup"))
+          case .walletBackup: walletBackup.navigationTitle(backupAccount?.displayName ?? L.t("wallet.wallet_title"))
           case .manualBackup:
             ManualBackupPrompt(onBackup: {
               secretKind = .phrase
               isBackingUp = true
               path.append(.warning)
             }, onAlreadyBackedUp: { path.removeLast() })
-              .navigationTitle(backupAccount?.displayName ?? "Wallet")
-          case .currency: currency.navigationTitle("Currency")
-          case .language: language.navigationTitle("Language")
-          case .warning: warning.navigationTitle(backupAccount?.displayName ?? "Wallet")
-          case .secret: secretView.navigationTitle(backupAccount?.displayName ?? "Wallet")
-          case .privacy: privacy.navigationTitle("Privacy")
-          case .appIcon: appIcons.navigationTitle("App Icon")
-          case .developer: developer.navigationTitle("Developer Settings")
-          case .network: network.navigationTitle("Network")
-          case .support: support.navigationTitle("Support and Feedback")
-          case .supportCategories: supportCategories.navigationTitle("Contact Support")
+              .navigationTitle(backupAccount?.displayName ?? L.t("wallet.wallet_title"))
+          case .currency: currency.navigationTitle(L.t("settings.currency.title"))
+          case .language: language.navigationTitle(L.t("settings.language"))
+          case .warning: warning.navigationTitle(backupAccount?.displayName ?? L.t("wallet.wallet_title"))
+          case .secret: secretView.navigationTitle(backupAccount?.displayName ?? L.t("wallet.wallet_title"))
+          case .privacy: privacy.navigationTitle(L.t("settings.privacy"))
+          case .appIcon: appIcons.navigationTitle(L.t("settings.app_icon"))
+          case .developer: developer.navigationTitle(L.t("settings.developer"))
+          case .network: network.navigationTitle(L.t("settings.network"))
+          case .support: support.navigationTitle(L.t("settings.support.title"))
+          case .supportCategories: supportCategories.navigationTitle(L.t("settings.support.entry.contact_support"))
           }
         }
     }
@@ -102,13 +102,13 @@ struct SettingsSheet: View {
     .onChange(of: scenePhase) { _, phase in
       if phase != .active { secret = nil; if path.last == .secret { path.removeLast() } }
     }
-    .alert("Unable to change app icon", isPresented: $iconError) { Button("OK", role: .cancel) {} }
-    .alert("Restart Rainbow", isPresented: $restartNotice) {
-      Button("OK", role: .cancel) {}
+    .alert("Unable to change app icon", isPresented: $iconError) { Button(L.t("button.ok"), role: .cancel) {} }
+    .alert(L.t("error_boundary.restart_rainbow"), isPresented: $restartNotice) {
+      Button(L.t("button.ok"), role: .cancel) {}
     } message: { Text("Close and reopen Rainbow for this change to take effect.") }
-    .alert("Error launching email client", isPresented: $mailError) {
-      Button("Copy email address") { UIPasteboard.general.string = "support@rainbow.me" }
-      Button("Cancel", role: .cancel) {}
+    .alert(L.t("send_feedback.email_error.title"), isPresented: $mailError) {
+      Button(L.t("send_feedback.copy_email")) { UIPasteboard.general.string = "support@rainbow.me" }
+      Button(L.t("button.cancel"), role: .cancel) {}
     }
   }
 
@@ -116,44 +116,44 @@ struct SettingsSheet: View {
     ScrollView {
       VStack(spacing: 36) {
         group {
-          row("Wallets & Backup", image: "WalletsAndBackup", warning: hasUnbackedWallets, arrow: true, height: 60) { path.append(.backup) }
+          row(L.t("settings.backup"), image: "WalletsAndBackup", warning: hasUnbackedWallets, arrow: true, height: 60) { path.append(.backup) }
           separator
-          row("Currency", image: "settingsCurrencyDark", selection: currencyCode, arrow: true, height: 60) { path.append(.currency) }
+          row(L.t("settings.currency.title"), image: "settingsCurrencyDark", selection: currencyCode, arrow: true, height: 60) { path.append(.currency) }
           separator
           Menu {
-            Picker("Theme", selection: $theme) {
-              Label("System", systemImage: "gear").tag("system")
-              Label("Light", systemImage: "sun.max").tag("light")
-              Label("Dark", systemImage: "moon").tag("dark")
+            Picker(L.t("settings.theme"), selection: $theme) {
+              Label(L.t("settings.theme_section.system"), systemImage: "gear").tag("system")
+              Label(L.t("settings.theme_section.light"), systemImage: "sun.max").tag("light")
+              Label(L.t("settings.theme_section.dark"), systemImage: "moon").tag("dark")
             }
           } label: {
-            rowContents("Theme", image: "settingsDarkModeDark", selection: theme.capitalized, chevron: true, height: 60)
+            rowContents(L.t("settings.theme"), image: "settingsDarkModeDark", selection: L.t("settings.theme_section.\(theme)"), chevron: true, height: 60)
           }
           if app.account?.isReadOnly == false {
             separator
-            row("Privacy", image: "settingsPrivacyDark", arrow: true, height: 60) { path.append(.privacy) }
+            row(L.t("settings.privacy"), image: "settingsPrivacyDark", arrow: true, height: 60) { path.append(.privacy) }
           }
           if languageSettings {
             separator
-            row("Language", emoji: "🌐", selection: "English", arrow: true, height: 60) { path.append(.language) }
+            row(L.t("settings.language"), emoji: "🌐", selection: L.languages.first(where: { $0.code == L.shared.language })?.label ?? "", arrow: true, height: 60) { path.append(.language) }
           }
           separator
-          row("App Icon", image: "settingsAppIconDark", arrow: true, height: 60) { path.append(.appIcon) }
+          row(L.t("settings.app_icon"), image: "settingsAppIconDark", arrow: true, height: 60) { path.append(.appIcon) }
           separator
-          row("Developer Settings", emoji: "🛠️", arrow: true, height: 60) { path.append(.developer) }
+          row(L.t("settings.developer"), emoji: "🛠️", arrow: true, height: 60) { path.append(.developer) }
         }
         group {
-          row("Support and Feedback", emoji: "💬", arrow: true, height: 52) { path.append(.support) }
+          row(L.t("settings.support.title"), emoji: "💬", arrow: true, height: 52) { path.append(.support) }
           separator
-          ShareLink(item: "👋️ Hey friend! You should download Rainbow, it's my favorite Ethereum wallet 🌈️🌈️🌈️🌈️🌈️🌈️🌈️🌈️🌈️🌈️ https://rainbow.me") {
-            rowContents("Share Rainbow", emoji: "🌈", height: 52)
+          ShareLink(item: "\(L.t("settings.hey_friend_message")) https://rainbow.me") {
+            rowContents(L.t("settings.share_rainbow"), emoji: "🌈", height: 52)
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))
           separator
-          row("Learn about Ethereum", emoji: "🧠", height: 52) { open("https://learn.rainbow.me?utm_medium=referral&utm_source=rainbow-app&campaign=settings") }
+          row(L.t("settings.learn"), emoji: "🧠", height: 52) { open("https://learn.rainbow.me?utm_medium=referral&utm_source=rainbow-app&campaign=settings") }
           separator
-          row("Follow us on X", emoji: "𝕏", height: 52) { open("https://x.com/rainbowdotme") }
+          row(L.t("settings.follow_us_on_twitter"), emoji: "𝕏", height: 52) { open("https://x.com/rainbowdotme") }
           separator
-          row("Review Rainbow", emoji: "❤️", height: 52) { open("itms-apps://itunes.apple.com/us/app/appName/id1457119021?mt=8&action=write-review") }
+          row(L.t("settings.review"), emoji: "❤️", height: 52) { open("itms-apps://itunes.apple.com/us/app/appName/id1457119021?mt=8&action=write-review") }
         }
       }
       .padding(.horizontal, 19)
@@ -184,7 +184,7 @@ struct SettingsSheet: View {
       group {
         ForEach(Array(app.wallets.enumerated()), id: \.element.id) { index, account in
           if index > 0 { separator }
-          row(account.displayName, emoji: account.emoji, selection: !account.isReadOnly && !isBackedUp(account) ? "Not backed up" : nil, arrow: true, height: 60) {
+          row(account.displayName, emoji: account.emoji, selection: !account.isReadOnly && !isBackedUp(account) ? L.t("wallet.back_ups.not_backed_up") : nil, arrow: true, height: 60) {
             backupAccount = account
             hasPhrase = account.groupID != nil
             path.append(.walletBackup)
@@ -199,7 +199,7 @@ struct SettingsSheet: View {
       if let account = backupAccount {
         if !account.isReadOnly {
           let backedUp = isBackedUp(account)
-          let kind = hasPhrase ? "secret phrase" : "private key"
+          let kind = L.t(hasPhrase ? "back_up.secret.secret_phrase_title" : "back_up.secret.private_key_title").lowercased()
           group {
             VStack(spacing: 16) {
               if backedUp {
@@ -208,10 +208,8 @@ struct SettingsSheet: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                   .font(.system(size: 40)).foregroundStyle(Color.red50).frame(width: 72, height: 72)
               }
-              RText(backedUp ? "Backed up manually" : "Not backed up", itemType, weight: .heavy, align: .center)
-              RText(backedUp
-                    ? "You opted to save this \(kind) yourself. Make sure you have it stored in a secure location."
-                    : "This \(kind) isn't backed up. Back up now so you can restore it if you lose your device or get a new one.",
+              RText(L.t(backedUp ? "wallet.back_ups.backed_up_manually" : "wallet.back_ups.not_backed_up"), itemType, weight: .heavy, align: .center)
+              RText(L.t(backedUp ? "wallet.back_ups.backed_up_message" : "wallet.back_ups.not_backed_up_message", ["backupType": kind]),
                     .caption14, color: RColor.secondary60, align: .center)
             }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 24)
           }.padding(.horizontal, 19).padding(.top, 12)
@@ -220,7 +218,7 @@ struct SettingsSheet: View {
           row(account.displayName, emoji: account.emoji, height: 60, action: nil)
           if !account.isReadOnly {
             separator
-            row("Back Up Manually", arrow: true, height: 52) {
+            row(L.t("back_up.manual.backup_manually"), arrow: true, height: 52) {
               if hasPhrase {
                 path.append(.manualBackup)
               } else {
@@ -231,10 +229,10 @@ struct SettingsSheet: View {
             }
             if hasPhrase {
               separator
-              row("View Secret Phrase", arrow: true, height: 52) { isBackingUp = false; secretKind = .phrase; path.append(.warning) }
+              row(L.t("wallet.back_ups.view_secret_phrase"), arrow: true, height: 52) { isBackingUp = false; secretKind = .phrase; path.append(.warning) }
             }
             separator
-            row("View Private Key", arrow: true, height: 52) { isBackingUp = false; secretKind = .key; path.append(.warning) }
+            row(L.t("wallet.back_ups.view_private_key"), arrow: true, height: 52) { isBackingUp = false; secretKind = .key; path.append(.warning) }
           }
         }.padding(.horizontal, 19).padding(.top, 12)
       }
@@ -263,20 +261,23 @@ struct SettingsSheet: View {
   }
 
   private var language: some View {
-    let languages = ["English", "中文", "हिंदी", "Español", "Français", "العربية",
-                     "Português brasileiro", "Русский", "Bahasa Indonesia", "日本語",
-                     "Türkçe", "한국어", "ภาษาไทย"]
-    return ScrollView {
+    ScrollView {
       group {
-        ForEach(Array(languages.enumerated()), id: \.offset) { index, name in
+        ForEach(Array(L.languages.enumerated()), id: \.element.code) { index, item in
           if index > 0 { separator }
-          HStack {
-            RText(name, itemType, color: RColor.Legacy.sky, numberOfLines: 1)
-            Spacer()
-            if index == 0 { Image(systemName: "checkmark.circle.fill").foregroundStyle(RColor.Legacy.appleBlue) }
-          }.padding(.horizontal, 16).frame(height: 52)
-            .opacity(index == 0 ? 1 : 0.5)
-            .accessibilityLabel(index == 0 ? "\(name), selected" : "\(name), unavailable")
+          Button {
+            L.shared.language = item.code
+          } label: {
+            HStack {
+              RText(item.label, itemType, color: RColor.Legacy.sky, numberOfLines: 1)
+              Spacer()
+              if item.code == L.shared.language {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(RColor.Legacy.appleBlue)
+              }
+            }.padding(.horizontal, 16).frame(height: 52).contentShape(Rectangle())
+          }
+          .buttonStyle(.pressAnimation(scaleTo: 0.96))
+          .accessibilityAddTraits(item.code == L.shared.language ? .isSelected : [])
         }
       }.padding(.horizontal, 19).padding(.top, 12)
     }.background(RColor.surfacePrimary)
@@ -301,10 +302,10 @@ struct SettingsSheet: View {
       VStack(alignment: .leading, spacing: 12) {
         group {
           Toggle(isOn: Binding(get: { !doNotTrack }, set: { doNotTrack = !$0 })) {
-            RText("Analytics", itemType, color: RColor.Legacy.sky)
+            RText(L.t("settings.privacy_section.analytics_toggle"), itemType, color: RColor.Legacy.sky)
           }.tint(.green).padding(.horizontal, 16).frame(height: 52)
         }
-        RText("Help Rainbow improve its products and services by allowing analytics of usage data. Collected data is not associated with you or your account. When disabled, only essential crash diagnostics are collected.", .caption13, color: RColor.labelSecondary)
+        RText(L.t("settings.privacy_section.analytics_toggle_description"), .caption13, color: RColor.labelSecondary)
           .padding(.horizontal, 16)
       }.padding(.horizontal, 19).padding(.top, 12)
     }.background(RColor.surfacePrimary)
@@ -351,14 +352,14 @@ struct SettingsSheet: View {
           .tint(.green).padding(.horizontal, 16).frame(height: 52)
           .onChange(of: rpcFork) { _, _ in restartNotice = true }
           separator
-          row("Network", emoji: "🌐", arrow: true, height: 52) { path.append(.network) }
+          row(L.t("settings.network"), emoji: "🌐", arrow: true, height: 52) { path.append(.network) }
           separator
-          row("Reset Experimental Config", emoji: "🤷", height: 52) {
+          row(L.t("developer_settings.reset_experimental_config"), emoji: "🤷", height: 52) {
             for flag in ExperimentalFlags.Flag.allCases { UserDefaults.standard.removeObject(forKey: flag.key) }
             experimentalRevision += 1
           }
         }
-        RText("Feature Flags", .sub15Semibold, color: RColor.labelSecondary).padding(.horizontal, 16)
+        RText(L.t("developer_settings.headers.feature_flags"), .sub15Semibold, color: RColor.labelSecondary).padding(.horizontal, 16)
         group {
         ForEach(Array(ExperimentalFlags.Flag.allCases.filter(\.visible).sorted { $0.rawValue < $1.rawValue }.enumerated()), id: \.element) { index, flag in
           if index > 0 { separator }
@@ -410,19 +411,19 @@ struct SettingsSheet: View {
           VStack(spacing: 16) {
             HStack(spacing: 10) {
               Text("🙋").font(.system(size: 20))
-              RText("Contact Support", .title20, weight: .heavy)
+              RText(L.t("settings.support.entry.contact_support"), .title20, weight: .heavy)
             }
-            RText("Personalized email support for issues, questions, or urgent concerns", .sub15, color: RColor.labelTertiary, align: .center)
-            RText("Get Started  →", .body17Semibold, color: RColor.Legacy.appleBlue)
+            RText(L.t("settings.support.entry.contact_support_description"), .sub15, color: RColor.labelTertiary, align: .center)
+            RText(L.t("settings.support.entry.get_started") + "  →", .body17Semibold, color: RColor.Legacy.appleBlue)
               .padding(.vertical, 12).padding(.horizontal, 16)
               .background(RColor.Legacy.appleBlue.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
           }.frame(maxWidth: .infinity).padding(20)
             .background(RColor.surfaceSecondaryElevated, in: RoundedRectangle(cornerRadius: 18))
         }.buttonStyle(.pressAnimation(scaleTo: 0.98))
         group {
-          row("Share Feedback", emoji: "💡", height: 60) { sendMail(category: nil) }
+          row(L.t("settings.support.entry.share_feedback"), emoji: "💡", height: 60) { sendMail(category: nil) }
           separator
-          row("FAQs & Guides", emoji: "📚", height: 52) { open("https://rainbow.me/support") }
+          row(L.t("settings.support.entry.faqs_and_guides"), emoji: "📚", height: 52) { open("https://rainbow.me/support") }
         }
       }.padding(.horizontal, 19).padding(.top, 12)
     }.background(RColor.surfacePrimary)
@@ -430,18 +431,18 @@ struct SettingsSheet: View {
 
   private var supportCategories: some View {
     let categories: [(String, String, String, String)] = [
-      ("☁️", "Backup & Recovery", "Restore, create backups", "Backup & Recovery"),
-      ("🚀", "Getting Started", "Setup, basics, networks", "Getting Started"),
-      ("💰", "Tokens & Transactions", "Missing tokens, balances", "Tokens & Transactions"),
-      ("🔄", "Bridge & Swap", "Cross-chain, swap issues", "Bridge & Swap"),
-      ("⭐", "Rewards", "Rewards, airdrops, launches", "Rewards"),
-      ("🚨", "Security Concerns", "Compromised wallet, lost phrase", "Security"),
-      ("🤝", "Partnership Inquiry", "Business, integrations", "Partnership"),
-      ("❓", "Something Else", "Other questions", "Other")
+      ("☁️", L.t("settings.support.category.backup_recovery.name"), L.t("settings.support.category.backup_recovery.description"), "Backup & Recovery"),
+      ("🚀", L.t("settings.support.category.getting_started.name"), L.t("settings.support.category.getting_started.description"), "Getting Started"),
+      ("💰", L.t("settings.support.category.tokens_transactions.name"), L.t("settings.support.category.tokens_transactions.description"), "Tokens & Transactions"),
+      ("🔄", L.t("settings.support.category.bridge_swap.name"), L.t("settings.support.category.bridge_swap.description"), "Bridge & Swap"),
+      ("⭐", L.t("settings.support.category.rewards.name"), L.t("settings.support.category.rewards.description"), "Rewards"),
+      ("🚨", L.t("settings.support.category.security.name"), L.t("settings.support.category.security.description"), "Security"),
+      ("🤝", L.t("settings.support.category.partnership.name"), L.t("settings.support.category.partnership.description"), "Partnership"),
+      ("❓", L.t("settings.support.category.other.name"), L.t("settings.support.category.other.description"), "Other")
     ]
     return ScrollView {
       VStack(alignment: .leading, spacing: 12) {
-        RText("What do you need help with?", .sub15Semibold, color: RColor.labelSecondary)
+        RText(L.t("settings.support.entry.category_picker_description"), .sub15Semibold, color: RColor.labelSecondary)
           .padding(.horizontal, 16)
         group {
           ForEach(Array(categories.enumerated()), id: \.offset) { index, category in
@@ -475,7 +476,7 @@ struct SettingsSheet: View {
     openURL(url) { accepted in if !accepted { mailError = true } }
   }
 
-  private var kindName: String { secretKind == .phrase ? "Secret Phrase" : "Private Key" }
+  private var kindName: String { L.t(secretKind == .phrase ? "back_up.secret.secret_phrase_title" : "back_up.secret.private_key_title") }
 
   private var warning: some View {
     VStack {
@@ -483,24 +484,24 @@ struct SettingsSheet: View {
         VStack(spacing: 44) {
           VStack(spacing: 20) {
             Image(systemName: "eye.slash.fill").font(.system(size: 34, weight: .bold)).foregroundStyle(Color.orange50)
-            RText("View your \(kindName)", .title20, align: .center)
+            RText(L.t("back_up.warning.title", ["typeName": kindName]), .title20, align: .center)
           }
           VStack(spacing: 36) {
-            warningRow("exclamationmark.triangle.fill", color: .orange50, text: "Never share your \(kindName) or enter it into apps or websites.")
-            warningRow("person.fill", color: .red50, text: "Anyone who has your \(kindName) can access your entire wallet.")
-            warningRow("eye.slash.fill", color: .pink50, text: "Make sure nobody can see your screen when viewing your \(kindName).")
-            warningRow("questionmark.bubble.fill", color: .blue50, text: "Rainbow Support will never ask you for your \(kindName).")
+            warningRow("exclamationmark.triangle.fill", color: .orange50, text: L.t("back_up.warning.never_share", ["typeName": kindName]))
+            warningRow("person.fill", color: .red50, text: L.t("back_up.warning.access", ["typeName": kindName]))
+            warningRow("eye.slash.fill", color: .pink50, text: L.t("back_up.warning.hide", ["typeName": kindName]))
+            warningRow("questionmark.bubble.fill", color: .blue50, text: L.t("back_up.warning.support", ["typeName": kindName]))
           }
         }.padding(.horizontal, 24).padding(.top, 104)
       }
-      TintButton(title: "Show \(kindName)", accent: .red50, height: 52) { Task { await reveal() } }
+      TintButton(title: L.t("back_up.warning.button", ["typeName": kindName]), accent: .red50, height: 52) { Task { await reveal() } }
         .padding(.horizontal, 24).padding(.bottom, 20)
     }
     .background(RColor.surfacePrimary)
-    .alert("For your eyes only", isPresented: $authenticationError) {
-      Button("OK", role: .cancel) { }
+    .alert(L.t("back_up.secret.for_your_eyes_only"), isPresented: $authenticationError) {
+      Button(L.t("button.ok"), role: .cancel) { }
     } message: {
-      Text("You need to authenticate in order to access your recovery \(kindName)")
+      Text(L.t("back_up.secret.you_need_to_authenticate", ["typeName": kindName]))
     }
   }
 
@@ -542,11 +543,11 @@ struct SettingsSheet: View {
         VStack(spacing: 20) {
           Image(systemName: secretKind == .phrase ? "eye.slash.fill" : "key.fill")
             .font(.system(size: 34, weight: .bold)).foregroundStyle(Color.orange50)
-          RText("Your \(kindName)", .title20, align: .center)
-          RText(secretKind == .phrase ? "These words are the keys to your wallet. Make sure you save them in a secure location." : "Anyone who has this key can access your wallet! You should never share it.", .sub15Semibold, color: RColor.labelTertiary, align: .center)
+          RText(L.t("back_up.manual.with_your_label", ["typeName": kindName]), .title20, align: .center)
+          RText(L.t(secretKind == .phrase ? "back_up.manual.seed.description" : "back_up.manual.pkey.description"), .sub15Semibold, color: RColor.labelTertiary, align: .center)
             .padding(.top, 16)
           Button { UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: secret]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(60)]) } label: {
-            RText("􀐅 Copy to Clipboard", .deprecated16, weight: .bold, color: RColor.Legacy.appleBlue)
+            RText("􀐅 " + L.t("back_up.secret.copy_to_clipboard"), .deprecated16, weight: .bold, color: RColor.Legacy.appleBlue)
           }.buttonStyle(.pressAnimation(scaleTo: 0.96)).padding(.vertical, 16)
           Group {
             if secretKind == .phrase {
@@ -564,7 +565,7 @@ struct SettingsSheet: View {
           .padding(.horizontal, 24)
           .background(RoundedRectangle(cornerRadius: 25).fill(RColor.surfaceSecondaryElevated))
           if isBackingUp {
-            TintButton(title: secretKind == .phrase ? "I've saved these words" : "I've saved this key", accent: RColor.Legacy.appleBlue, height: 52) {
+            TintButton(title: L.t(secretKind == .phrase ? "back_up.manual.seed.confirm_save" : "back_up.manual.pkey.confirm_save"), accent: RColor.Legacy.appleBlue, height: 52) {
               guard let account = backupAccount else { return }
               UserDefaults.standard.set(true, forKey: "manualBackup.\((account.groupID ?? account.id).uuidString)")
               backupRevision += 1
@@ -624,7 +625,7 @@ struct SettingsSheet: View {
       if let selection { RText(selection, itemType, color: RColor.secondary60) }
       if warning {
         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.red50)
-          .frame(width: 44, height: 44).accessibilityLabel("Not backed up")
+          .frame(width: 44, height: 44).accessibilityLabel(L.t("wallet.back_ups.not_backed_up"))
       }
       if arrow { Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(RColor.secondary60).padding(.leading, 9) }
       if chevron { Image(systemName: "chevron.up.chevron.down").font(.system(size: 13, weight: .bold)).foregroundStyle(RColor.secondary60).padding(.leading, 9) }

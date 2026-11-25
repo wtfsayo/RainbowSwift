@@ -118,13 +118,13 @@ struct ActivityRowModel: Identifiable {
   var date: Date? {
     switch source {
     case .platform(let row): return row.date
-    case .pending(let pending): return pending.createdAt
+    case .pending(let pending): return pending.resolvedAt ?? pending.createdAt
     }
   }
   var isPending: Bool {
     switch source {
     case .platform(let row): return row.transaction.status == "pending"
-    case .pending: return true
+    case .pending(let pending): return pending.resolution == nil
     }
   }
 }
@@ -157,6 +157,7 @@ struct ActivitySection: Identifiable {
   private var networks: [BackendNetwork] = []
   private var generation = 0
   private var minedPendingIDs: Set<String> = []
+  private var pendingIndex = 0
 
   var sections: [ActivitySection] {
     let calendar = Calendar.current
@@ -241,38 +242,55 @@ struct ActivitySection: Identifiable {
     }
   }
 
-  func pollPending(address: String) async {
-    guard self.address?.caseInsensitiveCompare(address) == .orderedSame else { return }
-    let requestGeneration = generation
+  func pollPending(address: String) async -> Bool {
+    guard self.address?.caseInsensitiveCompare(address) == .orderedSame else { return false }
     let active = TransferNetwork.active
-    var receipts = Set<String>()
-    for pending in PendingSendStore.forAddress(address) where pending.chainID == active.chainID {
-      do {
-        if try await active.rpc.transactionReceipt(hash: pending.hash) != nil { receipts.insert(pending.id) }
-      } catch {
-        continue
-      }
+    let pending = PendingSendStore.forAddress(address).filter { $0.chainID == active.chainID && $0.resolution == nil }
+    guard !pending.isEmpty else { pendingIndex = 0; return false }
+    let item = pending[pendingIndex % pending.count]
+    pendingIndex = (pendingIndex + 1) % pending.count
+    let requestGeneration = generation
+    do {
+      guard let receipt = try await active.rpc.transactionReceipt(hash: item.hash),
+            !Task.isCancelled, generation == requestGeneration,
+            var current = PendingSendStore.find(hash: item.hash, chainID: item.chainID),
+            current.resolution == nil else { return false }
+      current.resolution = receipt.status ? "confirmed" : "failed"
+      current.resolvedAt = Date()
+      PendingSendStore.save(current)
+      minedPendingIDs.insert(item.id)
+      mergePending(platform: platformTransactions)
+      return true
+    } catch {
+      return false
     }
-    guard generation == requestGeneration else { return }
-    minedPendingIDs.formUnion(receipts)
-    mergePending(platform: platformTransactions, receiptIDs: receipts)
   }
 
   private func mergePending(platform: [PlatformTransaction], receiptIDs: Set<String> = []) {
     guard let address else { return }
     let all = PendingSendStore.forAddress(address)
+    let resolvedIDs = Set(all.filter { $0.resolution != nil }.map(\.id)).union(minedPendingIDs).union(receiptIDs)
     let visiblePlatform = platform.filter { transaction in
-      transaction.status != "pending" || !minedPendingIDs.contains("\(transaction.chainId.value)-\(transaction.hash.lowercased())")
+      transaction.status != "pending" || !resolvedIDs.contains("\(transaction.chainId.value)-\(transaction.hash.lowercased())")
     }
-    let unresolved = PendingTransactionMerge.unresolved(all, platform: visiblePlatform, receiptIDs: minedPendingIDs.union(receiptIDs))
-    let unresolvedIDs = Set(unresolved.map(\.id))
-    for pending in all where !unresolvedIDs.contains(pending.id) {
+    let unresolved = PendingTransactionMerge.unresolved(all.filter { $0.resolution == nil }, platform: visiblePlatform, receiptIDs: resolvedIDs)
+    let resolved = all.filter { pending in
+      guard pending.resolution != nil else { return false }
+      let indexed = visiblePlatform.contains {
+        $0.status != "pending" && $0.chainId.value == pending.chainID &&
+          ($0.hash.caseInsensitiveCompare(pending.hash) == .orderedSame ||
+           ($0.nonce?.value == pending.nonce && $0.addressFrom?.caseInsensitiveCompare(pending.from) == .orderedSame))
+      }
+      if indexed { PendingSendStore.remove(pending) }
+      return !indexed
+    }
+    for pending in all where pending.resolution == nil && !unresolved.contains(where: { $0.id == pending.id }) {
       let matchingPending = visiblePlatform.contains {
         $0.chainId.value == pending.chainID && $0.hash.caseInsensitiveCompare(pending.hash) == .orderedSame && $0.status == "pending"
       }
-      if minedPendingIDs.contains(pending.id) || receiptIDs.contains(pending.id) || !matchingPending { PendingSendStore.remove(pending) }
+      if !matchingPending { PendingSendStore.remove(pending) }
     }
-    rows = unresolved.sorted { $0.createdAt > $1.createdAt }.map { ActivityRowModel(source: .pending($0)) } + makeRows(visiblePlatform)
+    rows = (unresolved + resolved).sorted { $0.createdAt > $1.createdAt }.map { ActivityRowModel(source: .pending($0)) } + makeRows(visiblePlatform)
   }
   private func makeRows(_ transactions: [PlatformTransaction]) -> [ActivityRowModel] {
     let byID = Dictionary(networks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

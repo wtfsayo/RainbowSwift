@@ -53,7 +53,7 @@ struct WelcomeScreen: View {
             Spacer(minLength: 0)
             WelcomeButton(
               emoji: "🏰",
-              title: "Get a new wallet",
+              title: L.t("wallet.new.get_new_wallet"),
               width: 230,
               height: 54,
               textColor: colorScheme == .dark ? RColor.Legacy.dark : .white,
@@ -65,7 +65,7 @@ struct WelcomeScreen: View {
             Spacer(minLength: 0)
             WelcomeButton(
               emoji: "🗝️",
-              title: "I already have one",
+              title: L.t("wallet.new.already_have_wallet"),
               width: 248,
               height: 56,
               textColor: RColor.Legacy.blueGreyDark.opacity(0.8),
@@ -92,9 +92,9 @@ struct WelcomeScreen: View {
 
   private var termsOfUse: some View {
     let base = RColor.Legacy.blueGreyDark.opacity(0.5)
-    var text = AttributedString("By proceeding, you agree to Rainbow’s ")
+    var text = AttributedString(L.t("wallet.new.terms"))
     text.foregroundColor = base
-    var link = AttributedString("Terms of Use")
+    var link = AttributedString(L.t("wallet.new.terms_link"))
     link.foregroundColor = Color(hex: 0x579DFF)
     link.link = URL(string: "https://rainbow.me/terms-of-use")
     return Text(text + link)

@@ -20,17 +20,18 @@ struct WalletProfileModal: View {
   @State private var emoji: String
   @State private var colorIndex: Int
   @State private var showAvatarBuilder = false
-  @State private var showCopied = false
+  var additionalKeyboardPadding = false
 
   @State private var name: String
   @FocusState private var nameFocused: Bool
 
-  init(address: String, initialName: String, submitTitle: String = "Import Wallet", placeholder: String = "Name your wallet", showsAvatar: Bool = true, initialEmoji: String? = nil, initialColorIndex: Int? = nil, onAvatarChange: @escaping (String, Int) -> Void = { _, _ in }, onSubmit: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
+  init(address: String, initialName: String, submitTitle: String = "Import Wallet", placeholder: String = "Name your wallet", showsAvatar: Bool = true, initialEmoji: String? = nil, initialColorIndex: Int? = nil, additionalKeyboardPadding: Bool = false, onAvatarChange: @escaping (String, Int) -> Void = { _, _ in }, onSubmit: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
     self.address = address
     self.initialName = initialName
     self.submitTitle = submitTitle
     self.placeholder = placeholder
     self.showsAvatar = showsAvatar
+    self.additionalKeyboardPadding = additionalKeyboardPadding
     self.onSubmit = onSubmit
     self.onAvatarChange = onAvatarChange
     _emoji = State(initialValue: initialEmoji ?? AccountProfile.addressHashedEmoji(address))
@@ -72,11 +73,9 @@ struct WalletProfileModal: View {
                 if value.first == " " { name.removeFirst() }
               }
             if !address.isEmpty {
-            Button {
-              UIPasteboard.general.string = address
-              showCopied = true
-              DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                showCopied = false
+            Menu {
+              Button("Copy") {
+                UIPasteboard.general.string = address
                 nameFocused = true
               }
             } label: {
@@ -87,14 +86,7 @@ struct WalletProfileModal: View {
                 .padding(.top, 6).padding(.bottom, 5)
             }
             .accessibilityLabel("Copy address")
-            .overlay(alignment: .top) {
-              if showCopied {
-                Text("Copied!").font(.custom(RainbowWeight.bold.rawValue, size: 13))
-                  .foregroundStyle(RColor.label)
-                  .padding(8).background(RColor.surfacePrimaryElevated, in: Capsule())
-                  .offset(y: -28)
-              }
-            }
+            .simultaneousGesture(TapGesture().onEnded { nameFocused = false })
             }
           }
           .padding(.top, 24).padding(.horizontal, 19).padding(.bottom, 30)
@@ -114,12 +106,14 @@ struct WalletProfileModal: View {
         .frame(maxWidth: max(0, geometry.size.width - 110))
         .background(RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .rainbowShadow(RShadow.s18)
-      }
-    }
-    .sheet(isPresented: $showAvatarBuilder) {
-      AvatarBuilder(emoji: $emoji, colorIndex: $colorIndex, onChange: onAvatarChange) {
-        showAvatarBuilder = false
-        nameFocused = true
+        .padding(.top, geometry.safeAreaInsets.top)
+        .padding(.bottom, 10 + (additionalKeyboardPadding ? 80 : 0))
+        if showAvatarBuilder {
+          AvatarBuilder(emoji: $emoji, colorIndex: $colorIndex, onChange: onAvatarChange) {
+            showAvatarBuilder = false
+            nameFocused = true
+          }
+        }
       }
     }
     .onAppear { nameFocused = true }

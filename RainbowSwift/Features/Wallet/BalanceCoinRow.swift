@@ -22,10 +22,37 @@ import SwiftUI
 
 struct BalanceCoinRow: View {
   let asset: WalletAsset
+  var isEditing = false
+  var isHidden = false
+  var isPinned = false
+  var isSelected = false
   var onPress: () -> Void = {}
 
   var body: some View {
-    Button(action: onPress) {
+    HStack(spacing: 0) {
+      if isEditing {
+        Button(action: onPress) {
+          ZStack {
+            if isSelected {
+              Circle().fill(RColor.Legacy.appleBlue)
+              Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+            } else if isHidden || isPinned {
+              Circle().fill(RColor.Legacy.blueGreyDark50)
+              Image(systemName: isPinned ? "pin.fill" : "eye.slash.fill")
+                .font(.system(size: isPinned ? 11 : 10, weight: .bold)).foregroundStyle(.white)
+            } else {
+              Circle().stroke(RColor.Legacy.blueGreyDark.opacity(0.12), lineWidth: 1.5)
+            }
+          }
+          .frame(width: 22, height: 22)
+          .frame(width: 51, height: 40, alignment: .leading)
+          .padding(.leading, 19)
+          .frame(width: 47, alignment: .leading)
+        }
+        .buttonStyle(.pressAnimation())
+        .accessibilityLabel(isSelected ? "Deselect \(asset.name)" : "Select \(asset.name)")
+      }
+      Button(action: onPress) {
       HStack(alignment: .center, spacing: 0) {
         RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: assetColor, size: 40,
                         chainBadge: asset.chainId == 1 ? nil : asset.chainBadgeURL)
@@ -49,16 +76,18 @@ struct BalanceCoinRow: View {
           }
           .padding(.top, 10)
         }
+        .opacity(isHidden ? 0.4 : 1)
         .padding(.leading, 10)
         .padding(.bottom, 1)
       }
       .padding(.leading, 9)
       .padding(.trailing, 19)
       .contentShape(Rectangle())
+      }
+      .buttonStyle(.pressAnimation(scaleTo: 0.96))
     }
-    .buttonStyle(.pressAnimation(scaleTo: 0.96))
-    .padding(.leading, 10)
-    .accessibilityElement(children: .combine)
+    .padding(.leading, isEditing ? 0 : 10)
+    .accessibilityElement(children: .contain)
     .accessibilityIdentifier("balance-coin-row-\(asset.name)")
   }
 

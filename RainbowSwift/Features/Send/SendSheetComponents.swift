@@ -483,6 +483,8 @@ struct SendConfirmation: View {
   let recipient: String
   let recipientAddress: String
   let from: String
+  let fromAddress: String
+  let isOwnWallet: Bool
   let fee: String
   let sending: Bool
   let networkName: String
@@ -493,6 +495,15 @@ struct SendConfirmation: View {
   @State private var shimmer = false
   @State private var biometry: LABiometryType = .none
   @State private var explanation: ExplainType?
+  @State private var interactionCounts: (total: Int, chain: Int)?
+  @State private var historyLoading = false
+  @State private var supportsNetwork = false
+
+  private var requiresNetworkCheck: Bool {
+    asset.chainId == 8453 && !isOwnWallet && (interactionCounts?.chain ?? 0) < 3
+  }
+
+  private var canSend: Bool { !sending && (!requiresNetworkCheck || supportsNetwork) }
 
   private var assetColor: Color {
     guard let value = asset.primaryColor, value.hasPrefix("#"),
@@ -500,12 +511,14 @@ struct SendConfirmation: View {
     return Color(hex: hex)
   }
 
-  init(asset: WalletAsset, amount: String, recipient: String, recipientAddress: String, from: String, fee: String, sending: Bool, networkName: String, send: @escaping () -> Void) {
+  init(asset: WalletAsset, amount: String, recipient: String, recipientAddress: String, from: String, fromAddress: String, isOwnWallet: Bool, fee: String, sending: Bool, networkName: String, send: @escaping () -> Void) {
     self.asset = asset
     self.amount = amount
     self.recipient = recipient
     self.recipientAddress = recipientAddress
     self.from = from
+    self.fromAddress = fromAddress
+    self.isOwnWallet = isOwnWallet
     self.fee = fee
     self.sending = sending
     self.networkName = networkName
@@ -539,6 +552,14 @@ struct SendConfirmation: View {
           .frame(width: 50, height: 50)
           .background(RColor.avatarPalette[AccountProfile.addressHashedColorIndex(recipientAddress)], in: Circle())
       }
+      if isOwnWallet {
+        RText("You own this wallet", .deprecated16, weight: .bold, color: RColor.secondary60).padding(.top, 12)
+      } else if historyLoading {
+        Skeleton { FakeText(width: 140, height: 18) }.frame(width: 140, height: 18).padding(.top, 12)
+      } else if let counts = interactionCounts {
+        RText(counts.total == 0 ? "First time send" : "\(counts.total) previous \(counts.total == 1 ? "send" : "sends")",
+              .deprecated16, weight: .bold, color: RColor.secondary60).padding(.top, 12)
+      }
       RText("From: \(from) · \(networkName)", .deprecated14, weight: .bold, color: RColor.secondary60).padding(.top, 12)
       RText("Network fee: \(fee) ETH", .deprecated14, weight: .bold, color: RColor.secondary60).padding(.top, 8)
       Rectangle().fill(RColor.separator).frame(height: 1).padding(.vertical, 30)
@@ -559,6 +580,23 @@ struct SendConfirmation: View {
         }
         .buttonStyle(.pressAnimation(scaleTo: 0.95))
         .padding(.bottom, 30)
+      }
+      if requiresNetworkCheck {
+        Button { supportsNetwork.toggle() } label: {
+          HStack(spacing: 8) {
+            RoundedRectangle(cornerRadius: 7)
+              .fill(supportsNetwork ? assetColor : .clear)
+              .frame(width: 20, height: 20)
+              .overlay(RoundedRectangle(cornerRadius: 7).stroke(supportsNetwork ? assetColor : RColor.secondary60, lineWidth: 2))
+              .overlay { if supportsNetwork { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.white) } }
+            RText("The address I’m sending to supports \(networkName)", .sub15, weight: .bold,
+                  color: supportsNetwork ? assetColor : RColor.secondary80)
+            Spacer()
+          }.contentShape(Rectangle()).frame(minHeight: 44)
+        }
+        .buttonStyle(.pressAnimation(scaleTo: 0.925))
+        .accessibilityAddTraits(supportsNetwork ? .isSelected : [])
+        .padding(.bottom, 24)
       }
       ZStack(alignment: .leading) {
         Capsule().fill(assetColor)
@@ -587,6 +625,7 @@ struct SendConfirmation: View {
         }
       }
       .frame(height: 56)
+      .opacity(canSend ? 1 : 0.5)
       .rainbowShadow([
         ShadowLayer(x: 0, y: 10, blur: 30, color: .black, opacity: 0.2),
         ShadowLayer(x: 0, y: 5, blur: 15, color: .black, opacity: 0.4),
@@ -603,22 +642,82 @@ struct SendConfirmation: View {
       .scaleEffect(reduceMotion ? 1 : (pressing ? 0.97 : 1))
       .contentShape(Capsule())
       .onLongPressGesture(minimumDuration: 0.5, maximumDistance: 30, pressing: { down in
-        guard !sending else { return }
+        guard canSend else { return }
         withAnimation(reduceMotion ? nil : .linear(duration: down ? 0.5 : 0.15)) {
           pressing = down
           progress = down ? 1 : 0
         }
       }, perform: {
-        guard !sending else { return }
+        guard canSend else { return }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         send()
       })
       .accessibilityAddTraits(.isButton)
-      .accessibilityAction { if !sending { send() } }
+      .accessibilityLabel("Hold to Send")
+      .accessibilityAction { if canSend { send() } }
       Spacer(minLength: 24)
     }
     .padding(.horizontal, 24)
     .background(RColor.surfacePrimary)
     .explainSheet(item: $explanation)
+    .task { await loadInteractionHistory() }
+  }
+  @MainActor private func loadInteractionHistory() async {
+    guard !isOwnWallet, !fromAddress.isEmpty else { return }
+    historyLoading = true
+    defer { historyLoading = false }
+    do {
+      struct NetworksResponse: Decodable {
+        struct Payload: Decodable {
+          struct Network: Decodable {
+            struct Services: Decodable {
+              struct Addys: Decodable { let interactionsWith: Bool }
+              let addys: Addys
+            }
+            let id: LossyInt
+            let enabledServices: Services
+          }
+          let networks: [Network]
+        }
+        let data: Payload
+      }
+      struct InteractionsResponse: Decodable {
+        struct Metadata: Decodable { let status: String }
+        struct Payload: Decodable {
+          struct Transaction: Decodable { let chain_id: LossyInt }
+          let transactions: [Transaction]
+        }
+        let meta: Metadata
+        let payload: Payload
+      }
+      guard let metadataURL = URL(string: Env.metadataBaseURL + "/v1/graph") else { throw RPCError.badResponse }
+      var metadataRequest = URLRequest(url: metadataURL)
+      metadataRequest.httpMethod = "POST"
+      metadataRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      metadataRequest.httpBody = try JSONSerialization.data(withJSONObject: [
+        "query": "query getNetworks($device: Device!, $includeTestnets: Boolean!) { networks(device: $device, includeTestnets: $includeTestnets) { id enabledServices { addys { interactionsWith } } } }",
+        "variables": ["device": "APP", "includeTestnets": true],
+      ])
+      let (metadataData, metadataResponse) = try await URLSession.shared.data(for: metadataRequest)
+      guard let metadataHTTP = metadataResponse as? HTTPURLResponse, (200..<300).contains(metadataHTTP.statusCode) else { throw RPCError.badResponse }
+      let networks = try JSONDecoder().decode(NetworksResponse.self, from: metadataData).data.networks
+      let chainIds = networks.filter { $0.enabledServices.addys.interactionsWith }.map { String($0.id.value) }
+      guard !chainIds.isEmpty,
+            var components = URLComponents(string: Env.addysBaseURL + "/" + chainIds.joined(separator: ",") + "/" + fromAddress.lowercased() + "/transactions") else { throw RPCError.badResponse }
+      components.queryItems = [URLQueryItem(name: "currency", value: NativeCurrency.selected.code.lowercased()), URLQueryItem(name: "interactions_with", value: recipientAddress)]
+      guard let url = components.url else { throw RPCError.badResponse }
+      var request = URLRequest(url: url, timeoutInterval: 20)
+      request.setValue("Bearer \(Env.addysAPIKey)", forHTTPHeaderField: "Authorization")
+      let (data, response) = try await URLSession.shared.data(for: request)
+      guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw RPCError.badResponse }
+      let interactions = try JSONDecoder().decode(InteractionsResponse.self, from: data)
+      guard interactions.meta.status == "ok" else { throw RPCError.badResponse }
+      let total = interactions.payload.transactions.count
+      let chain = interactions.payload.transactions.filter { $0.chain_id.value == asset.chainId }.count
+      guard !Task.isCancelled else { return }
+      interactionCounts = (total, chain)
+    } catch {
+      if !Task.isCancelled { interactionCounts = (0, 0) }
+    }
   }
 }

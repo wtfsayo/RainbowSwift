@@ -1,7 +1,8 @@
 // Port of src/screens/AvatarBuilder.js
-// AvatarBuilder: backdrop; color row top 15, bottom 16, horizontal 10
-// ├── 40x42 color cells, 24 circle, selected 38 ring / 3 stroke
-// └── emoji sheet radius 20, seven columns, horizontal inset 10, iOS tabs
+// AvatarBuilder: transparent backdrop, top = safe area + 44 + 60 + 2 + 4
+// ├── color row top 15, bottom 16, horizontal 10; 40x42 cells, 24 circle, 38 ring / 3 stroke
+// └── emoji sheet radius 20, height floor((screenHeight / 13)^1.5), seven columns, sticky titles
+//     └── floating category tabs 276x38, bottom 24, selected gradient; scroll follows category
 import SwiftUI
 import UIKit
 
@@ -11,6 +12,7 @@ struct AvatarBuilder: View {
   var onChange: (String, Int) -> Void
   var onClose: () -> Void
   @State private var category = 0
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private let sections: [(String, String)] = [
     ("Smileys & People", "😀"), ("Animals & Nature", "🐻"),
@@ -28,68 +30,113 @@ struct AvatarBuilder: View {
 
   var body: some View {
     GeometryReader { geo in
-      VStack(spacing: 0) {
-        HStack {
-          Button("Done", action: onClose).foregroundStyle(Color.blue50)
-          Spacer()
-          Text(emoji).font(.system(size: 38)).frame(width: 60, height: 60)
-            .background(RColor.avatarPalette[colorIndex], in: Circle())
-          Spacer()
-          Color.clear.frame(width: 40)
-        }.padding(.horizontal, 20)
-        ScrollView(.horizontal, showsIndicators: false) {
-          HStack(spacing: 0) {
-            ForEach(RColor.avatarPalette.indices, id: \.self) { index in
-              Button {
-                colorIndex = index
-                onChange(emoji, index)
-              } label: {
-                Circle().fill(RColor.avatarPalette[index]).frame(width: 24, height: 24)
-                  .frame(width: 38, height: 38)
-                  .overlay(Circle().stroke(index == colorIndex ? RColor.avatarPalette[index] : .clear, lineWidth: 3))
-                  .frame(width: 40, height: 42)
-              }.buttonStyle(.pressAnimation(scaleTo: 0.7))
-                .accessibilityLabel("Color \(index + 1)")
-            }
-          }.padding(.horizontal, 10)
-        }.padding(.top, 15).padding(.bottom, 16)
+      ZStack(alignment: .top) {
+        Color.clear.ignoresSafeArea().contentShape(Rectangle()).onTapGesture(perform: onClose)
         VStack(spacing: 0) {
-          ScrollViewReader { proxy in
-            ScrollView {
-              LazyVStack(alignment: .leading, spacing: 0) {
-                if Self.emojis.isEmpty {
-                  RText("Unable to load emoji", .sub15, color: RColor.labelSecondary)
-                    .padding(20)
+          ScrollViewReader { colorProxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+              HStack(spacing: 0) {
+                ForEach(RColor.avatarPalette.indices, id: \.self) { index in
+                  Button {
+                    colorIndex = index
+                    onChange(emoji, index)
+                  } label: {
+                    Circle().fill(RColor.avatarPalette[index]).frame(width: 24, height: 24)
+                      .frame(width: 40, height: 42)
+                  }
+                  .buttonStyle(.pressAnimation(scaleTo: 0.7))
+                  .accessibilityLabel("Color \(index + 1)")
+                  .id(index)
                 }
-                ForEach(sections.indices, id: \.self) { index in
-                  RText(sections[index].0, .caption13, weight: .bold, color: RColor.labelTertiary)
-                    .frame(height: 35).id(index)
-                  LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 0) {
-                    ForEach((Self.emojis[String(index)] ?? []).indices, id: \.self) { itemIndex in
-                      let item = Self.emojis[String(index)]![itemIndex]
-                      Button { emoji = item; UISelectionFeedbackGenerator().selectionChanged(); onChange(item, colorIndex) } label: {
-                        Text(item).font(.system(size: ceil(geo.size.width / 7) - 15))
-                          .frame(maxWidth: .infinity).frame(height: (geo.size.width - 20) / 7)
-                      }.buttonStyle(.plain)
+              }
+              .overlay(alignment: .leading) {
+                Circle().stroke(RColor.avatarPalette[colorIndex], lineWidth: 3)
+                  .frame(width: 38, height: 38)
+                  .offset(x: CGFloat(colorIndex * 40 + 1))
+                  .animation(reduceMotion ? nil : .interpolatingSpring(mass: 1, stiffness: 600, damping: 38, initialVelocity: 0), value: colorIndex)
+                  .allowsHitTesting(false)
+              }
+              .padding(.horizontal, 10)
+            }
+            .onAppear { colorProxy.scrollTo(colorIndex, anchor: .center) }
+          }
+          .frame(height: 42).padding(.top, 15).padding(.bottom, 16)
+          ScrollViewReader { proxy in
+            ZStack(alignment: .bottom) {
+              ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                  if Self.emojis.isEmpty {
+                    RText("Unable to load emoji", .sub15, color: RColor.labelSecondary).padding(20)
+                  }
+                  ForEach(sections.indices, id: \.self) { index in
+                    Section {
+                      LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 0) {
+                        ForEach((Self.emojis[String(index)] ?? []).indices, id: \.self) { itemIndex in
+                          let item = Self.emojis[String(index)]![itemIndex]
+                          Button { emoji = item; UISelectionFeedbackGenerator().selectionChanged(); onChange(item, colorIndex) } label: {
+                            Text(item).font(.system(size: ceil(geo.size.width / 7) - 15))
+                              .frame(maxWidth: .infinity).frame(height: (geo.size.width - 20) / 7)
+                          }.buttonStyle(.plain)
+                        }
+                      }
+                      .background(GeometryReader { position in
+                        Color.clear.preference(key: AvatarSectionPositions.self, value: [index: position.frame(in: .named("emojiScroll")).minY])
+                      })
+                    } header: {
+                      RText(sections[index].0, .caption13, weight: .bold, color: RColor.labelTertiary)
+                        .frame(maxWidth: .infinity, alignment: .leading).frame(height: 35)
+                        .background(RColor.surfacePrimary).id(index)
                     }
                   }
-                }
-              }.padding(.horizontal, 10)
-            }
-            HStack(spacing: 0) {
-              ForEach(sections.indices, id: \.self) { index in
-                Button { category = index; withAnimation { proxy.scrollTo(index, anchor: .top) } } label: {
-                  Text(sections[index].1).frame(maxWidth: .infinity).frame(height: 44)
-                    .opacity(category == index ? 1 : 0.5)
-                }.accessibilityLabel(sections[index].0)
+                  Color.clear.frame(height: 100)
+                }.padding(.horizontal, 10)
               }
+              .coordinateSpace(name: "emojiScroll")
+              .onPreferenceChange(AvatarSectionPositions.self) { positions in
+                if let current = positions.filter({ $0.value <= 36 }).max(by: { $0.key < $1.key })?.key {
+                  category = current
+                } else if let first = positions.min(by: { $0.key < $1.key })?.key {
+                  category = first
+                }
+              }
+              HStack(spacing: 0) {
+                ForEach(sections.indices, id: \.self) { index in
+                  Button {
+                    category = index
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { proxy.scrollTo(index, anchor: .top) }
+                  } label: {
+                    Text(sections[index].1).font(.system(size: 17))
+                      .frame(maxWidth: .infinity).frame(height: 30)
+                      .background {
+                        if category == index {
+                          LinearGradient(colors: [Color(hex: 0x00F0FF), Color(hex: 0xFF54BB), Color(hex: 0xFFB114)], startPoint: .leading, endPoint: .trailing)
+                            .opacity(0.1).clipShape(Circle())
+                        }
+                      }
+                      .opacity(category == index ? 1 : 0.4)
+                  }.buttonStyle(.pressAnimation(scaleTo: 0.75)).accessibilityLabel(sections[index].0)
+                }
+              }
+              .padding(4).frame(width: 276, height: 38)
+              .background(RColor.surfacePrimary, in: Capsule())
+              .rainbowShadow(RShadow.s12)
+              .padding(.bottom, 24)
             }
           }
+          .frame(height: floor(pow(UIScreen.main.bounds.height / 13, 1.5)))
+          .background(RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 20))
+          .clipShape(RoundedRectangle(cornerRadius: 20))
         }
-        .background(RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 20))
+        .padding(.top, geo.safeAreaInsets.top + 110)
       }
-      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-      .background(RColor.surfaceSecondary.ignoresSafeArea())
+      .ignoresSafeArea()
     }
+  }
+}
+
+private struct AvatarSectionPositions: PreferenceKey {
+  static var defaultValue: [Int: CGFloat] = [:]
+  static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) {
+    value.merge(nextValue(), uniquingKeysWith: { _, new in new })
   }
 }

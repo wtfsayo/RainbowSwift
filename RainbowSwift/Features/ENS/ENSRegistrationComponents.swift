@@ -133,20 +133,56 @@ struct ENSIntroMarquee: View {
   let small: Bool
   let onSelect: (String) -> Void
   @State private var accounts: [ENSMarqueeAccount] = ENSMarqueeAccount.initial
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var epoch = Date()
+  @State private var dragOffset: CGFloat = 0
+  @GestureState private var dragging: CGFloat = 0
+  @State private var contentWidth: CGFloat = 0
+  @State private var pausedAt: Date?
+
+  private var marqueeItems: some View {
+    HStack(spacing: 0) {
+      ForEach(accounts) { account in
+        Button { onSelect(account.name) } label: {
+          VStack(spacing: 13) {
+            AsyncImage(url: URL(string: account.avatar)) { image in image.resizable().scaledToFill() } placeholder: { RColor.fill }
+              .frame(width: 80, height: 80).clipShape(Circle())
+            RText(account.name, RainbowType(size: 12, lineHeight: 14, tracking: 0.6, weight: .semibold), color: RColor.secondary60, numberOfLines: 1)
+          }.padding(.horizontal, 12)
+        }.buttonStyle(.pressAnimation(scaleTo: 0.8))
+      }
+    }
+    .fixedSize()
+  }
 
   var body: some View {
-    ScrollView(.horizontal, showsIndicators: false) {
+    TimelineView(.animation(paused: reduceMotion || pausedAt != nil)) { timeline in
+      let now = pausedAt ?? timeline.date
+      let elapsed = reduceMotion ? 0 : now.timeIntervalSince(epoch)
+      let distance = dragOffset + dragging - CGFloat(elapsed * 15)
+      let offset = contentWidth > 0 ? distance.truncatingRemainder(dividingBy: contentWidth) : 0
       HStack(spacing: 0) {
-        ForEach(accounts) { account in
-          Button { onSelect(account.name) } label: {
-            VStack(spacing: 13) {
-              AsyncImage(url: URL(string: account.avatar)) { image in image.resizable().scaledToFill() } placeholder: { RColor.fill }
-                .frame(width: 80, height: 80).clipShape(Circle())
-              RText(account.name, RainbowType(size: 12, lineHeight: 14, tracking: 0.6, weight: .semibold), color: RColor.secondary60, numberOfLines: 1)
-            }.padding(.horizontal, 12)
-          }.buttonStyle(.pressAnimation(scaleTo: 0.8))
-        }
+        marqueeItems
+          .background(GeometryReader { geometry in
+            Color.clear.onAppear { contentWidth = geometry.size.width }
+              .onChange(of: geometry.size.width) { _, width in contentWidth = width }
+          })
+        marqueeItems.accessibilityHidden(true)
+        marqueeItems.accessibilityHidden(true)
       }
+      .offset(x: offset > 0 ? offset - contentWidth : offset)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .clipped()
+      .simultaneousGesture(
+        DragGesture(minimumDistance: 6)
+          .updating($dragging) { value, state, _ in state = value.translation.width }
+          .onChanged { _ in if pausedAt == nil { pausedAt = Date() } }
+          .onEnded { value in
+            if let pausedAt { epoch = epoch.addingTimeInterval(Date().timeIntervalSince(pausedAt)) }
+            dragOffset += value.translation.width
+            pausedAt = nil
+          }
+      )
     }
     .frame(height: small ? 90 : 100)
     .task { if let fetched = try? await ENSMarqueeAccount.fetch(), !fetched.isEmpty { accounts = fetched } }

@@ -56,6 +56,7 @@ struct ImportOrWatchWalletSheet: View {
         .tint(.purple60)
         .lineLimit(3...10)
         .frame(width: 232)
+        .offset(y: -8.5)
         .focused($inputFocused)
         .submitLabel(.done)
         .onSubmit { if valid { begin() } }
@@ -86,11 +87,14 @@ struct ImportOrWatchWalletSheet: View {
         .padding(20)
       }
       if busy {
-        Color.black.opacity(0.4).ignoresSafeArea()
-        ProgressView().tint(.white)
+        Color.black.opacity(0.7).ignoresSafeArea()
+        ProgressView()
+          .tint(RColor.Legacy.dark)
+          .padding(.top, 19).padding(.horizontal, 19).padding(.bottom, 22)
+          .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
       }
       if let profile {
-        WalletProfileModal(address: profile.address, initialName: profile.name, onAvatarChange: { emoji, color in
+        WalletProfileModal(address: profile.address, initialName: profile.name, additionalKeyboardPadding: true, onAvatarChange: { emoji, color in
           pendingAvatar = (emoji, color)
         }) { name in
           finish(profile, name: name)

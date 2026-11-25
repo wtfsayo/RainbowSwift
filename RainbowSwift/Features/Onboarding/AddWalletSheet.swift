@@ -11,12 +11,12 @@ struct AddWalletSheet: View {
   var body: some View {
     VStack(spacing: 24) {
       if !isFirstWallet {
-        row(image: "CreateNewWallet", title: "Create a new wallet", description: "Create a new wallet on one of your seed phrases", type: .create)
+        row(image: "CreateNewWallet", title: L.t("wallet.new.add_wallet_sheet.options.create_new.title"), description: L.t("wallet.new.add_wallet_sheet.options.create_new.description"), type: .create)
         RColor.separator.frame(height: 1 / UIScreen.main.scale)
       }
-      row(image: "ImportSecretPhraseOrPrivateKey", title: "Import a Secret Phrase or Private Key", description: "Use your Secret Phrase from Rainbow, MetaMask, or another wallet", type: .import)
+      row(image: "ImportSecretPhraseOrPrivateKey", title: L.t("wallet.new.add_wallet_sheet.options.seed.title"), description: L.t("wallet.new.add_wallet_sheet.options.seed.description"), type: .import)
       RColor.separator.frame(height: 1 / UIScreen.main.scale)
-      row(image: "WatchWallet", title: "Watch a wallet", description: "Watch an ENS name or a public address", type: .watch)
+      row(image: "WatchWallet", title: L.t("wallet.new.add_wallet_sheet.options.watch.title"), description: L.t("wallet.new.add_wallet_sheet.options.watch.description"), type: .watch)
       Spacer(minLength: 0)
     }
     .padding(.horizontal, 28)

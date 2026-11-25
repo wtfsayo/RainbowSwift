@@ -76,12 +76,12 @@ struct ReceiveModal: View {
             }
           }
           .buttonStyle(.pressAnimation())
-          .accessibilityLabel("Copy address, \(address)")
+          .accessibilityLabel("\(L.t("wallet.settings.copy_address")), \(address)")
 
-          ShareLink(item: address, subject: Text("My account address:")) {
+          ShareLink(item: address, subject: Text(L.t("wallet.my_account_address"))) {
             HStack(spacing: 6) {
               Image(systemName: "square.and.arrow.up")
-              Text("Share")
+              Text(L.t("button.share"))
             }
             .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
             .tracking(0.6)
@@ -95,7 +95,7 @@ struct ReceiveModal: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay {
-          Toast(text: "􀁣 Copied \"\(AccountProfile.abbreviateAddress(address, truncationLength: 4, firstSectionLength: 10))\"", isVisible: toastVisible)
+          Toast(text: "􀁣 " + L.t("toasts.copied", ["copiedText": AccountProfile.abbreviateAddress(address, truncationLength: 4, firstSectionLength: 10)]), isVisible: toastVisible)
         }
         .task(id: address) {
           matrix = Self.generateQR(address)

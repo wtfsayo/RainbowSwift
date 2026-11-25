@@ -16,6 +16,9 @@
 // Empty wallet: RECEIVE_CARD 174, EMPTY_WALLET_SPACER 20, ETH_CARD 284.3, EMPTY_WALLET_SPACER 20,
 //   LEARN_CARD 185, BIG_EMPTY_WALLET_SPACER 32, DISCOVER_MORE_BUTTON 40 (discover enabled).
 // ExternalScrollView adds paddingBottom 100 + safe-area bottom.
+// CoinDivider: visible pinned coins first, then standard/small; edit mode selects rows,
+// exposes Pin/Unpin and Hide/Unhide, then appends dimmed hidden coins after visible rows.
+// RNBW card: 131 high, radius 28, gradient 340x260 blur 40, outer 62 coin and clipped 61/122 coins.
 //
 // NavbarOverlay (same file): navbar 60 at safe-area top, inset 20, QR (U+1003B9) left, menu (U+100360) right.
 //   background (surfacePrimary): opacity 0 → 1 once scrolled past yOffset (= insets.top)
@@ -35,6 +38,7 @@ struct WalletView: View {
   @State private var toastVisible = false
   @State private var ethCard = EthCardLoader()
   @State private var smallBalancesOpen = false
+  @State private var coinPreferences = CoinListPreferences()
   @State private var selectedAsset: WalletAsset?
   @State private var sendAfterAssetDismissal = false
   @State private var assetSendPrefill: SendPrefill?
@@ -96,6 +100,12 @@ struct WalletView: View {
         )
 
         Toast(text: "\u{100063} Address Copied", isVisible: toastVisible)
+        if showAvatarBuilder {
+          AvatarBuilder(emoji: $avatarEmoji, colorIndex: $avatarColor, onChange: { emoji, color in
+            app.account?.emoji = emoji
+            app.account?.colorIndex = color
+          }, onClose: { showAvatarBuilder = false })
+        }
       }
       .background(RColor.surfacePrimary.ignoresSafeArea())
     }
@@ -119,12 +129,6 @@ struct WalletView: View {
     }
     .sheet(isPresented: $showRegistration) {
       RegisterENSFlow(initialName: ownsENS ? app.account?.ens : nil)
-    }
-    .sheet(isPresented: $showAvatarBuilder) {
-      AvatarBuilder(emoji: $avatarEmoji, colorIndex: $avatarColor, onChange: { emoji, color in
-        app.account?.emoji = emoji
-        app.account?.colorIndex = color
-      }, onClose: { showAvatarBuilder = false })
     }
     .sheet(isPresented: $showWalletError, onDismiss: {
       if restoreAfterError {
@@ -173,6 +177,7 @@ struct WalletView: View {
     }
     .task { await ethCard.load() }
     .task(id: "\(app.account?.address ?? "")|\(currencyCode)") {
+      coinPreferences.load(address: app.account?.address ?? "")
       smallBalancesOpen = false
       await app.refreshUserAssets()
       if !AppEnvironment.isTest, RemoteConfigDefaults.perps, let address = app.account?.address {
@@ -209,7 +214,7 @@ struct WalletView: View {
       Color.clear.frame(height: 19)
       if showsBalanceRow {
         ProfileBalanceRow(balance: app.userAssets.map { assets in
-          AmountFormatting.nativeDisplay(assets.reduce(Decimal.zero) { $0 + $1.nativeValue })
+          AmountFormatting.nativeDisplay(assets.filter { !coinPreferences.hidden.contains($0.id) }.reduce(Decimal.zero) { $0 + $1.nativeValue })
         })
           .frame(height: 24)
         Color.clear.frame(height: 24)
@@ -246,18 +251,19 @@ struct WalletView: View {
     }
     if hasTokens {
       ForEach(assetsAboveDivider) { asset in
-        BalanceCoinRow(asset: asset) { selectedAsset = asset }
+        coinRow(asset)
           .recyclerCell(height: 59)
       }
       CoinDivider(
         balance: assetsBelowDivider.reduce(Decimal.zero) { $0 + $1.nativeValue },
         hasSmallBalances: !assetsBelowDivider.isEmpty,
-        isOpen: $smallBalancesOpen
+        isOpen: $smallBalancesOpen,
+        preferences: coinPreferences
       )
-      if smallBalancesOpen && !assetsBelowDivider.isEmpty {
+      if (smallBalancesOpen || coinPreferences.isEditing) && (!assetsBelowDivider.isEmpty || (coinPreferences.isEditing && !hiddenAssets.isEmpty)) {
         Color.clear.frame(height: 13)
-        ForEach(assetsBelowDivider) { asset in
-          BalanceCoinRow(asset: asset) { selectedAsset = asset }
+        ForEach(assetsBelowDivider + (coinPreferences.isEditing ? hiddenAssets : [])) { asset in
+          coinRow(asset)
             .recyclerCell(height: 59)
         }
       }
@@ -299,7 +305,7 @@ struct WalletView: View {
     if !AppEnvironment.isTest && RemoteConfigDefaults.polymarket && (!hasPerpsContent || !hasPolymarketContent) {
       polymarketSection
     }
-    if !isLoadingUserAssets, let address = app.account?.address {
+    if !coinPreferences.isEditing, !isLoadingUserAssets, let address = app.account?.address {
       ClaimablesSection(address: address)
       PositionsSection(address: address)
       CollectiblesSection(address: address)
@@ -413,12 +419,54 @@ struct WalletView: View {
             Image("RnbwCoin").resizable().frame(width: 52, height: 52)
             VStack(alignment: .leading, spacing: 14) {
               RText("INTRODUCING", .caption13, weight: .heavy, color: colorScheme == .dark ? RColor.labelQuaternary : RColor.labelSecondary)
-              RText("Rainbow Token  ↗", .heading22, weight: .heavy)
+              HStack(spacing: 6) {
+                RText("Rainbow Token", .heading22, weight: .heavy)
+                Text("\u{100BFB}").font(.custom(RainbowWeight.heavy.rawValue, size: 13))
+                  .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.3) : RColor.labelQuaternary)
+              }
               RText("Say hello to $RNBW, check your eligibility now.", .sub15, weight: .semibold, color: colorScheme == .dark ? RColor.labelTertiary : RColor.labelSecondary)
             }.frame(maxWidth: 192, alignment: .leading)
             Spacer(minLength: 0)
           }.padding(.leading, 18).frame(maxWidth: .infinity, minHeight: 131)
-            .background(colorScheme == .dark ? Color(hex: 0x677483).opacity(0.06) : Color(hex: 0xF5D66C).opacity(0.6), in: RoundedRectangle(cornerRadius: 28))
+            .background {
+              GeometryReader { geometry in
+                ZStack(alignment: .topLeading) {
+                  RoundedRectangle(cornerRadius: 28)
+                    .fill(colorScheme == .dark ? Color(hex: 0x677483).opacity(0.06) : Color(hex: 0xF5D66C).opacity(0.6))
+                    .overlay {
+                      if colorScheme == .dark {
+                        RoundedRectangle(cornerRadius: 160)
+                          .fill(LinearGradient(stops: [
+                            .init(color: Color(hex: 0x3887F2), location: 0.12),
+                            .init(color: Color(hex: 0x40F5CC), location: 0.4),
+                            .init(color: Color(hex: 0xFF9129), location: 0.68),
+                            .init(color: Color(hex: 0xFFE636), location: 0.92)
+                          ], startPoint: .leading, endPoint: .trailing))
+                          .frame(width: 340, height: 260).blur(radius: 40).opacity(0.12)
+                          .offset(y: 88.5)
+                          .frame(width: geometry.size.width, height: 131)
+                          .clipShape(RoundedRectangle(cornerRadius: 28))
+                      }
+                    }
+                    .overlay {
+                      RoundedRectangle(cornerRadius: 28)
+                        .stroke(colorScheme == .dark ? Color(hex: 0x9CA4AD).opacity(0.06) : Color(hex: 0xF5D66C).opacity(0.2),
+                                lineWidth: colorScheme == .dark ? 1 : 4.0 / 3.0)
+                    }
+                  ZStack(alignment: .topLeading) {
+                    featureCoin(size: 61, rotation: 23.8, opacity: 0.6, blur: 1)
+                      .position(x: 90.5, y: 145.5)
+                    featureCoin(size: 122, rotation: -13.4, opacity: 0.6, blur: 2)
+                      .position(x: geometry.size.width - 26, y: 110)
+                  }
+                  .frame(width: geometry.size.width, height: 131)
+                  .clipShape(RoundedRectangle(cornerRadius: 28))
+                  featureCoin(size: 62, rotation: 11, opacity: 0.9, blur: 1.5)
+                    .position(x: geometry.size.width - 71, y: 9)
+                }
+              }
+              .allowsHitTesting(false).accessibilityHidden(true)
+            }
         }.buttonStyle(.pressAnimation(scaleTo: 0.96))
         Button { dismissedRnbwCard = true } label: {
           Image(systemName: "xmark").font(.system(size: 13, weight: .bold))
@@ -431,24 +479,46 @@ struct WalletView: View {
     }.frame(height: 131)
   }
 
+  private func featureCoin(size: CGFloat, rotation: Double, opacity: Double, blur: CGFloat) -> some View {
+    Image("RnbwCoin").resizable().frame(width: size, height: size)
+      .rotationEffect(.degrees(rotation)).opacity(opacity).blur(radius: blur)
+  }
+
   // MARK: - State
 
   private var accent: Color { app.account?.accentColor ?? .blue50 }
 
   private var ownedAssets: [WalletAsset] { app.userAssets ?? [] }
 
-  // USD smallThreshold is $1: only values strictly above it are standard.
-  // Show up to five standard assets; only if there are none, show the first five
-  // small assets. Remaining standard assets precede small assets below the divider.
-  private var assetsAboveDivider: [WalletAsset] {
-    let standard = ownedAssets.filter { $0.nativeValue > 1 }
-    return Array((standard.isEmpty ? ownedAssets : standard).prefix(5))
+  private var hiddenAssets: [WalletAsset] {
+    ownedAssets.filter { coinPreferences.hidden.contains($0.id) }
   }
 
-  private var assetsBelowDivider: [WalletAsset] {
-    let standard = ownedAssets.filter { $0.nativeValue > 1 }
-    if standard.isEmpty { return Array(ownedAssets.dropFirst(5)) }
-    return Array(standard.dropFirst(5)) + ownedAssets.filter { $0.nativeValue <= 1 }
+  private var visibleAssets: [WalletAsset] {
+    ownedAssets.filter { !coinPreferences.hidden.contains($0.id) }
+  }
+
+  private var groupedAssets: (above: [WalletAsset], below: [WalletAsset]) {
+    let pinned = visibleAssets.filter { coinPreferences.pinned.contains($0.id) }
+    let standard = visibleAssets.filter { !coinPreferences.pinned.contains($0.id) && $0.nativeValue > 1 }
+    let small = visibleAssets.filter { !coinPreferences.pinned.contains($0.id) && $0.nativeValue <= 1 }
+    let regular = pinned + standard
+    let count = max(pinned.count, 5)
+    if regular.isEmpty { return (Array(small.prefix(5)), Array(small.dropFirst(5))) }
+    return (Array(regular.prefix(count)), Array(regular.dropFirst(count)) + small)
+  }
+
+  private var assetsAboveDivider: [WalletAsset] { groupedAssets.above }
+  private var assetsBelowDivider: [WalletAsset] { groupedAssets.below }
+
+  private func coinRow(_ asset: WalletAsset) -> some View {
+    BalanceCoinRow(asset: asset, isEditing: coinPreferences.isEditing,
+                   isHidden: coinPreferences.hidden.contains(asset.id),
+                   isPinned: coinPreferences.pinned.contains(asset.id),
+                   isSelected: coinPreferences.selected.contains(asset.id)) {
+      if coinPreferences.isEditing { coinPreferences.toggleSelection(asset.id) }
+      else { selectedAsset = asset }
+    }
   }
 
   private var hasTokens: Bool { !ownedAssets.isEmpty }

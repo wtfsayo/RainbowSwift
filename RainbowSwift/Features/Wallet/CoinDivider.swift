@@ -10,10 +10,19 @@ struct CoinDivider: View {
   let balance: Decimal
   let hasSmallBalances: Bool
   @Binding var isOpen: Bool
+  let preferences: CoinListPreferences
 
   var body: some View {
     HStack {
-      if hasSmallBalances {
+      if preferences.isEditing {
+        HStack(spacing: 8) {
+          editButton(preferences.action == .unpin ? "Unpin" : "Pin",
+                     active: preferences.action != .none, action: preferences.applyPin)
+          editButton(preferences.action == .unhide ? "Unhide" : "Hide",
+                     active: preferences.action != .none, action: preferences.applyHidden)
+        }
+        .padding(.leading, 17)
+      } else if hasSmallBalances {
         Button {
           withAnimation(.interpolatingSpring(stiffness: 320, damping: 24)) { isOpen.toggle() }
         } label: {
@@ -38,17 +47,35 @@ struct CoinDivider: View {
         .accessibilityLabel(isOpen ? "Show fewer assets" : "Show all assets")
       }
       Spacer()
-      if isOpen && hasSmallBalances {
+      if !preferences.isEditing && isOpen && hasSmallBalances {
         Text(AmountFormatting.nativeDisplay(balance))
           .font(.custom(RainbowWeight.medium.rawValue, size: 15))
           .tracking(0.6)
           .foregroundStyle(RColor.secondary60)
           .padding(.bottom, 1)
       }
+      if preferences.isEditing || isOpen || !hasSmallBalances {
+        editButton(preferences.isEditing ? "Done" : "Edit",
+                   active: preferences.isEditing, action: preferences.toggleEditing, alwaysVisible: true)
+      }
     }
     .padding(.top, 4)
     .padding(.trailing, 19)
     .padding(.bottom, 5)
     .frame(height: 41)
+  }
+
+  private func editButton(_ title: String, active: Bool, action: @escaping () -> Void, alwaysVisible: Bool = false) -> some View {
+    Button(action: action) {
+      Text(title)
+        .font(.custom(RainbowWeight.bold.rawValue, size: 15))
+        .tracking(0.3)
+        .foregroundStyle(active ? Color.white : RColor.secondary60)
+        .opacity(active || alwaysVisible ? 1 : 1.0 / 3.0)
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .background(active ? RColor.Legacy.appleBlue : RColor.Legacy.blueGreyDark.opacity(0.06), in: Capsule())
+    }
+    .buttonStyle(.pressAnimation(scaleTo: active || alwaysVisible ? 0.9 : 1))
   }
 }

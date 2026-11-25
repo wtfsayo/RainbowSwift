@@ -42,8 +42,8 @@ struct ChooseWalletGroup: View {
           }.buttonStyle(.pressAnimation(scaleTo: 0.9))
           Spacer()
         }.padding(.top, 24).padding(.bottom, 12)
-        RText("Choose Wallet Group", .heading22, weight: .heavy, align: .center)
-        RText("Choose the wallet group you’d like to create a new wallet within, or create a new one.", .sub15, weight: .semibold, color: RColor.labelQuaternary, align: .center)
+        RText(L.t("wallet.new.choose_wallet_group.title"), .heading22, weight: .heavy, align: .center)
+        RText(L.t("wallet.new.choose_wallet_group.description"), .sub15, weight: .semibold, color: RColor.labelQuaternary, align: .center)
         RColor.separator.frame(height: 1 / UIScreen.main.scale)
       }.padding(.horizontal, 24)
       ScrollView {
@@ -54,8 +54,8 @@ struct ChooseWalletGroup: View {
             HStack(spacing: 10) {
               Image("CreateNewWallet").resizable().frame(width: 36, height: 36).clipShape(Circle())
               VStack(alignment: .leading, spacing: 10) {
-                RText("New Wallet Group", .body17, weight: .heavy, color: .blue50)
-                RText("Create a new wallet group", .caption13, weight: .bold, color: RColor.labelQuaternary)
+                RText(L.t("wallet.new.new_wallet_group.title"), .body17, weight: .heavy, color: .blue50)
+                RText(L.t("wallet.new.new_wallet_group.description"), .caption13, weight: .bold, color: RColor.labelQuaternary)
               }
               Spacer()
             }.padding(.horizontal, 12).frame(height: 60)
@@ -101,8 +101,8 @@ struct ChooseWalletGroup: View {
     .overlay {
       if showingName {
         WalletProfileModal(address: "", initialName: "",
-                           submitTitle: creatingNew ? "Create Group" : "Create Wallet",
-                           placeholder: creatingNew ? "Wallet Group \(groups.count + 1)" : "Name your wallet",
+                           submitTitle: creatingNew ? "Create Group" : L.t("wallet.new.create_wallet"),
+                           placeholder: creatingNew ? "Wallet Group \(groups.count + 1)" : L.t("wallet.new.name_wallet"),
                            showsAvatar: false) { name in
           showingName = false
           Task { await create(name: name) }
@@ -135,12 +135,12 @@ struct ChooseWalletGroup: View {
           .padding(.horizontal, 24).padding(.vertical, 44)
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
           .background(RColor.surfaceSecondary)
-          .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showingBackup = false } } }
+          .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(L.t("button.done")) { showingBackup = false } } }
         }
       }
     }
-    .alert("Oops!", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-      Button("OK", role: .cancel) { error = nil }
+    .alert(L.t("wallet.new.alert.oops"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+      Button(L.t("button.ok"), role: .cancel) { error = nil }
     } message: { Text(error ?? "") }
   }
 

@@ -13,6 +13,8 @@ struct SwapAmountSlider: View {
   let icon: URL?
   let symbol: String
   let quoteUpdatedAt: Date?
+  let assetColor: Color
+  let onDraggingChanged: (Bool) -> Void
   let onChange: (Double) -> Void
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -30,26 +32,21 @@ struct SwapAmountSlider: View {
         RText(hasBalance ? "\(Int((position * 100).rounded()))%" : "No Balance", .sub15, weight: .heavy, color: RColor.labelSecondary)
           .opacity(hasBalance && position > 0 ? 1 : 0.2)
         Spacer()
-        if let quoteUpdatedAt {
-          TimelineView(.periodic(from: quoteUpdatedAt, by: 1)) { context in
-            let remaining = max(0, 12 - Int(context.date.timeIntervalSince(quoteUpdatedAt)))
-            RText("\(remaining)s", .caption13, color: RColor.labelQuaternary).monospacedDigit()
-          }
-        }
+        
         Button("Max") {
           guard hasBalance else { UINotificationFeedbackGenerator().notificationOccurred(.error); return }
           UIImpactFeedbackGenerator(style: .medium).impactOccurred()
           onChange(1)
         }
         .font(.custom(RainbowWeight.heavy.rawValue, size: 15))
-        .foregroundStyle(hasBalance ? Color.blue50 : RColor.labelSecondary.opacity(0.2))
+        .foregroundStyle(hasBalance ? assetColor : RColor.labelSecondary.opacity(0.2))
         .accessibilityLabel("Maximum swap amount")
       }
       GeometryReader { geometry in
         let width = geometry.size.width
         let usable = max(0, width - 16)
         HStack(spacing: 0) {
-          RoundedRectangle(cornerRadius: 8).fill(Color.blue50.opacity(0.9))
+          RoundedRectangle(cornerRadius: 8).fill(assetColor.opacity(dragging ? 1 : 0.9))
             .frame(width: usable * CGFloat(position))
           RoundedRectangle(cornerRadius: 4).fill(RColor.label)
             .frame(width: 4, height: (dragging ? 16 : 10) * 5 / 6)
@@ -60,11 +57,22 @@ struct SwapAmountSlider: View {
         .offset(x: CGFloat(overshoot * 0.75))
         .scaleEffect(x: CGFloat(1 + abs(overshoot) / max(Double(width), 1)), y: CGFloat(1 - abs(overshoot) / max(Double(width), 1) * 3))
         .frame(height: 16)
+        .overlay(alignment: .trailing) {
+          if let quoteUpdatedAt, !dragging {
+            TimelineView(.periodic(from: quoteUpdatedAt, by: 0.1)) { context in
+              let progress = max(0, min(1, 1 - context.date.timeIntervalSince(quoteUpdatedAt) / 12))
+              Capsule().fill(assetColor.opacity(0.55))
+                .frame(width: max(0, usable * CGFloat(progress)), height: 2)
+            }
+            .allowsHitTesting(false)
+          }
+        }
         .contentShape(Rectangle().inset(by: -10))
         .gesture(DragGesture(minimumDistance: 0)
           .onChanged { gesture in
             if !dragging {
               dragging = true
+              onDraggingChanged(true)
               dragStart = position
               UIImpactFeedbackGenerator(style: .soft).impactOccurred()
             }
@@ -94,6 +102,7 @@ struct SwapAmountSlider: View {
               overshoot = 0
               dragging = false
             }
+            onDraggingChanged(false)
             if hasBalance { onChange(result) }
           })
         .accessibilityElement()

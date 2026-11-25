@@ -1,0 +1,75 @@
+import Foundation
+import Observation
+
+@Observable final class L {
+  static let shared = L()
+
+  static let languages: [(code: String, label: String)] = [
+    ("en_US", "English"), ("zh_CN", "中文"), ("hi_IN", "हिंदी"),
+    ("es_419", "Español"), ("fr_FR", "Français"), ("ar_AR", "العربية"),
+    ("pt_BR", "Português brasileiro"), ("ru_RU", "Русский"),
+    ("id_ID", "Bahasa Indonesia"), ("ja_JP", "日本語"),
+    ("tr_TR", "Türkçe"), ("ko_KR", "한국어"), ("th_TH", "ภาษาไทย")
+  ]
+
+  var language: String {
+    didSet { UserDefaults.standard.set(language, forKey: "language") }
+  }
+
+  private let translations: [String: [String: Any]]
+
+  private init() {
+    let saved = UserDefaults.standard.string(forKey: "language") ?? "en_US"
+    language = Self.languages.contains(where: { $0.code == saved }) ? saved : "en_US"
+    var loaded: [String: [String: Any]] = [:]
+    for locale in Self.languages {
+      if let url = Bundle.main.url(forResource: locale.code, withExtension: "json"),
+         let data = try? Data(contentsOf: url),
+         let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+         let values = root["translation"] as? [String: Any] {
+        loaded[locale.code] = values
+      }
+    }
+    translations = loaded
+  }
+
+  static func t(_ key: String, _ args: [String: String] = [:]) -> String {
+    shared.translate(key, args, numericCount: nil)
+  }
+
+  static func t(_ key: String, _ args: [String: Any]) -> String {
+    let strings = args.mapValues { String(describing: $0) }
+    return shared.translate(key, strings, numericCount: (args["count"] as? NSNumber)?.doubleValue)
+  }
+
+  private func translate(_ key: String, _ args: [String: String], numericCount: Double?) -> String {
+    let locale = language
+    func lookup(_ locale: String) -> Any? {
+      key.split(separator: ".").reduce(translations[locale] as Any?) { value, part in
+        (value as? [String: Any])?[String(part)]
+      }
+    }
+    let value = lookup(locale) ?? lookup("en_US")
+    var text = value as? String
+    if let forms = value as? [String: Any], args["count"] != nil {
+      let candidates = numericCount == 0 ? ["zero", "other"] : numericCount == 1 ? ["one"] : ["other"]
+      let fallback = lookup("en_US") as? [String: Any]
+      text = candidates.compactMap { forms[$0] as? String }.first
+        ?? candidates.compactMap { fallback?[$0] as? String }.first
+      if text == nil { return "[missing \"\(locale).\(key).\(candidates[0])\" translation]" }
+    }
+    guard let text else { return "[missing \"\(locale).\(key)\" translation]" }
+    let pattern = #"(?:\{\{|%\{)(.*?)(?:\}\}?)"#
+    guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
+    var result = text
+    let matches = regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+    for match in matches.reversed() {
+      guard let whole = Range(match.range(at: 0), in: result),
+            let nameRange = Range(match.range(at: 1), in: text),
+            let originalRange = Range(match.range(at: 0), in: text) else { continue }
+      let name = String(text[nameRange])
+      result.replaceSubrange(whole, with: args[name] ?? "[missing \(text[originalRange]) value]")
+    }
+    return result
+  }
+}

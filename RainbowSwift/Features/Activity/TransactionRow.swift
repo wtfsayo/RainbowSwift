@@ -18,8 +18,15 @@ struct TransactionRow: View {
         RainbowCoinIcon(icon: pending.iconURL, symbol: pending.symbol, size: 40)
         VStack(alignment: .leading, spacing: 10) {
           HStack(spacing: 2) {
-            ProgressView().controlSize(.mini).tint(RColor.Legacy.appleBlue).frame(width: 12, height: 12)
-            RText(pending.action == "cancel" ? "Cancelling" : pending.action == "speed_up" ? "Speeding Up" : "Sending", .deprecated14, weight: .semibold, color: RColor.Legacy.appleBlue)
+            if pending.resolution == nil {
+              ProgressView().controlSize(.mini).tint(RColor.Legacy.appleBlue).frame(width: 12, height: 12)
+            } else {
+              Image(systemName: pending.resolution == "failed" ? "xmark" : "checkmark")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(pending.resolution == "failed" ? RColor.negative : RColor.labelTertiary)
+                .frame(width: 12, height: 12)
+            }
+            RText(pending.resolution == "failed" ? "Failed" : pending.resolution == "confirmed" ? (pending.action == "cancel" ? "Cancelled" : pending.action == "speed_up" ? "Sped Up" : "Sent") : (pending.action == "cancel" ? "Cancelling" : pending.action == "speed_up" ? "Speeding Up" : "Sending"), .deprecated14, weight: .semibold, color: pending.resolution == "failed" ? RColor.negative : pending.resolution == nil ? RColor.Legacy.appleBlue : RColor.labelTertiary)
           }
           RText(pending.assetName, .deprecated16, weight: .regular, color: RColor.label, numberOfLines: 1)
         }

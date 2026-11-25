@@ -48,8 +48,13 @@ struct SwapScreen: View {
   @State private var focusedEntry: SwapEntry = .inputAmount
   @State private var entryMethod: SwapEntry = .inputAmount
   @State private var flipRotation = 0.0
+  @Namespace private var panelNamespace
+  @State private var sliderDragging = false
+  @State private var holdingSwap = false
+  @State private var deleteTask: Task<Void, Never>?
   @State private var slippageTenths = 50
   @State private var quote: SwapQuote?
+  @State private var quoteRequestID = ""
   @State private var error: String?
   @State private var searchingSell: Bool?
   @State private var reviewing = false
@@ -59,6 +64,7 @@ struct SwapScreen: View {
   @State private var quoteUpdatedAt: Date?
   @State private var nativeGasReserve: Decimal?
   @State private var gasSuggestions: SendGasSuggestions?
+  @Environment(\.colorScheme) private var colorScheme
   @State private var gasSpeed: SendGasSpeed = .normal
   @State private var customFee: (base: Decimal, priority: Decimal)?
   @State private var legacyGasPrice: Decimal?
@@ -109,7 +115,32 @@ struct SwapScreen: View {
     return max(0, balance - nativeGasReserve)
   }
 
-  private var requestID: String { "\(sell?.id ?? "")|\(buy?.id ?? "")|\(amount)|\(nativeAmount)|\(outputAmount)|\(outputNativeAmount)|\(entryMethod)|\(slippageTenths)|\(app.account?.address ?? "")" }
+  private var quoteInputsID: String { "\(sell?.id ?? "")|\(buy?.id ?? "")|\(amount)|\(nativeAmount)|\(outputAmount)|\(outputNativeAmount)|\(entryMethod)|\(slippageTenths)|\(app.account?.address ?? "")" }
+  private var requestID: String { "\(quoteInputsID)|\(sliderDragging)|\(holdingSwap)" }
+
+  private var sellColor: Color {
+    guard let value = sell?.walletAsset?.primaryColor?.trimmingCharacters(in: CharacterSet(charactersIn: "#")),
+          let hex = UInt32(value, radix: 16), value.count == 6 else {
+      return Color(hex: colorScheme == .dark ? 0x677483 : 0x25292E)
+    }
+    if hex == 0x25292E { return Color(hex: colorScheme == .dark ? 0x677483 : hex) }
+    let color = Color(hex: hex)
+    guard colorScheme == .dark else { return color }
+    let components = [Double((hex >> 16) & 255), Double((hex >> 8) & 255), Double(hex & 255)].map { component in
+      let value = component / 255
+      return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+    }
+    let contrast = (0.2126 * components[0] + 0.7152 * components[1] + 0.0722 * components[2] + 0.05) / 0.05
+    guard contrast < 3 else { return color }
+    var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+    UIColor(color).getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+    let lightness = brightness * (1 - saturation / 2)
+    let hslSaturation = lightness == 0 || lightness == 1 ? 0 : (brightness - lightness) / min(lightness, 1 - lightness)
+    let targetLightness: CGFloat = contrast < 1.5 ? 0.88 : 0.8
+    let targetSaturation = hslSaturation * (contrast < 1.5 ? 0.75 : 0.85)
+    let targetBrightness = targetLightness + targetSaturation * min(targetLightness, 1 - targetLightness)
+    return Color(uiColor: UIColor(hue: hue, saturation: targetBrightness == 0 ? 0 : 2 * (1 - targetLightness / targetBrightness), brightness: targetBrightness, alpha: 1))
+  }
 
   var body: some View {
     VStack(spacing: 12) {
@@ -122,7 +153,13 @@ struct SwapScreen: View {
         Color.clear.frame(width: 36, height: 36)
       }.padding(.horizontal, 20)
       Spacer().frame(height: 29)
-      assetPanel(sell, isSell: true)
+      if searchingSell == true {
+        tokenSearch(isSell: true)
+      } else {
+        assetPanel(sell, isSell: true)
+          .matchedGeometryEffect(id: sell?.id ?? "sell", in: panelNamespace)
+      }
+      if searchingSell == nil {
       Button {
         let output = quote.flatMap { q in buy.map { AmountFormatting.decimalAmount(raw: q.buyAmount, decimals: $0.decimals) } }
         withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) {
@@ -144,13 +181,22 @@ struct SwapScreen: View {
           .foregroundStyle(RColor.label).frame(width: 30, height: 30)
           .background(RColor.fill, in: Circle())
       }.buttonStyle(.pressAnimation())
-      assetPanel(buy, isSell: false)
+      }
+      if searchingSell == false {
+        tokenSearch(isSell: false)
+      } else {
+        assetPanel(buy, isSell: false)
+          .matchedGeometryEffect(id: buy?.id ?? "buy", in: panelNamespace)
+      }
+      if searchingSell == nil {
       SwapAmountSlider(
         fraction: maxSwappable.flatMap { $0 > 0 ? min(1, max(0, NSDecimalNumber(decimal: (sellAmount ?? 0) / $0).doubleValue)) : nil } ?? 0,
         hasBalance: (maxSwappable ?? 0) > 0,
         icon: sell?.icon,
         symbol: sell?.symbol ?? "",
-        quoteUpdatedAt: quote == nil ? nil : quoteUpdatedAt
+        quoteUpdatedAt: quote == nil ? nil : quoteUpdatedAt,
+        assetColor: sellColor,
+        onDraggingChanged: { sliderDragging = $0 }
       ) { fraction in
         guard let balance = maxSwappable, balance > 0 else { return }
         var raw = balance * Decimal(fraction)
@@ -175,6 +221,7 @@ struct SwapScreen: View {
         .disabled(quote == nil || !hasEnoughBalance || app.account?.isReadOnly != false)
         .opacity(quote == nil || !hasEnoughBalance ? 0.4 : 1)
         .padding(.horizontal, 20)
+      }
       }
     }
     .padding(.vertical, 12)
@@ -201,39 +248,32 @@ struct SwapScreen: View {
       do { gasSuggestions = try await SendGasSuggestions.fetch(network: .active) }
       catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
-    .overlay {
-      if let isSell = searchingSell {
-        VStack(spacing: 12) {
-          HStack {
-            Button("Cancel") {
-              withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) { searchingSell = nil }
-            }
-            Spacer()
-          }.padding(.horizontal, 20)
-          SwapTokenList(side: isSell ? .sell : .buy, inputAsset: sell?.walletAsset, onCancel: {
-            withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) { searchingSell = nil }
-          }) { selected in
-            let asset = SwapAsset(selected)
-            if isSell {
-              sell = asset
-              nativeGasReserve = nil
-              if entryMethod == .inputNative && (asset.priceUSD ?? 0) <= 0 { entryMethod = .inputAmount; focusedEntry = .inputAmount }
-            } else {
-              buy = asset
-              if entryMethod == .outputNative && (asset.priceUSD ?? 0) <= 0 { entryMethod = .outputAmount; focusedEntry = .outputAmount }
-            }
-            withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) { searchingSell = nil }
-          }
-        }
-        .padding(.vertical, 16)
-        .background(RColor.surfacePrimaryElevated, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-        .padding(.horizontal, 12)
-        .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.98)))
-      }
-    }
+    .onDisappear { deleteTask?.cancel() }
     .sheet(isPresented: $reviewing) { review }
     .explainSheet(item: $explain)
     .accessibilityIdentifier("swap-screen")
+  }
+
+  private func tokenSearch(isSell: Bool) -> some View {
+    SwapTokenList(side: isSell ? .sell : .buy, inputAsset: sell?.walletAsset, onCancel: {
+      withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) { searchingSell = nil }
+    }) { selected in
+      let asset = SwapAsset(selected)
+      if isSell {
+        sell = asset
+        nativeGasReserve = nil
+        if entryMethod == .inputNative && (asset.priceUSD ?? 0) <= 0 { entryMethod = .inputAmount; focusedEntry = .inputAmount }
+      } else {
+        buy = asset
+        if entryMethod == .outputNative && (asset.priceUSD ?? 0) <= 0 { entryMethod = .outputAmount; focusedEntry = .outputAmount }
+      }
+      withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) { searchingSell = nil }
+    }
+    .frame(maxHeight: .infinity)
+    .background(RColor.surfacePrimaryElevated, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+    .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+    .padding(.horizontal, 12)
+    .transition(reduceMotion ? .identity : .opacity)
   }
 
   private func assetPanel(_ asset: SwapAsset?, isSell: Bool) -> some View {
@@ -250,6 +290,10 @@ struct SwapScreen: View {
           RText(displayed.isEmpty ? "0" : displayed, .heading30, weight: .bold, numberOfLines: 1)
             .frame(maxWidth: .infinity, alignment: .leading)
         }.buttonStyle(.plain)
+        .contextMenu {
+          Button("Copy") { UIPasteboard.general.string = displayedAmount(isSell: isSell) }
+          Button("Paste") { pasteAmount(UIPasteboard.general.string, isSell: isSell) }
+        }
         Button { withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) { searchingSell = isSell } } label: {
           HStack(spacing: 5) {
             RText(asset?.symbol ?? "Select", .sub15, weight: .heavy)
@@ -293,21 +337,26 @@ struct SwapScreen: View {
       if let buy, let sell, let quote {
         let outputDriven = entryMethod == .outputAmount || entryMethod == .outputNative
         let minimum = quote.buyAmountDisplayMinimum ?? quote.buyAmountMinusFees
+        let maximum = quote.sellAmountDisplay ?? quote.sellAmountMinusFees
         let value = outputDriven
-          ? AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: quote.sellAmount, decimals: sell.decimals), decimals: sell.decimals, symbol: sell.symbol)
+          ? maximum.map { AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: $0, decimals: sell.decimals), decimals: sell.decimals, symbol: sell.symbol) } ?? "Unknown"
           : minimum.map { AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: $0, decimals: buy.decimals), decimals: buy.decimals, symbol: buy.symbol) } ?? "–"
         let percent = quote.feePercentageBasisPoints.flatMap { Decimal(string: $0) }.map {
           AmountFormatting.plainString($0 / Decimal(string: "10000000000000000")!) + "%"
         }
+        let feeAmount = quote.fee.map {
+          AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: $0, decimals: quote.feeTokenAsset?.decimals ?? 18),
+                                         decimals: quote.feeTokenAsset?.decimals ?? 18, symbol: quote.feeTokenAsset?.symbol ?? "ETH")
+        }
         SwapReviewPanel(networkName: "Ethereum", networkIcon: nil, minimumOrMaximum: value,
-                        isInputBased: !outputDriven, rainbowFeeAmount: nil, rainbowFeePercent: percent,
+                        isInputBased: !outputDriven, rainbowFeeAmount: feeAmount, rainbowFeePercent: percent,
                         slippageTenths: $slippageTenths,
                         gas: AnyView(SendGasButton(suggestions: gasSuggestions, speed: $gasSpeed, gasLimit: gasLimit,
                                                    customFee: customFee, ethPrice: app.nativeAssetPrice(chainId: 1),
                                                    networkName: "Ethereum") { editingGas = true }))
         if let error { RText(error, .caption13, color: RColor.negative) }
         if executing { ProgressView() } else {
-          SwapHoldButton(disabled: !hasEnoughBalance, color: .swapPurple, textColor: RColor.label) {
+          SwapHoldButton(disabled: !hasEnoughBalance, color: .swapPurple, textColor: RColor.label, onPressingChanged: { holdingSwap = $0 }) {
             Task { await execute(quote) }
           }
         }
@@ -333,7 +382,7 @@ struct SwapScreen: View {
         HStack(spacing: 6) {
           ForEach(row, id: \.self) { key in
             Button {
-              updateAmount(key)
+              if key != "delete" || deleteTask == nil { updateAmount(key) }
             } label: {
               Group {
                 if key == "delete" {
@@ -348,6 +397,22 @@ struct SwapScreen: View {
                           in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
             .buttonStyle(.pressAnimation(scaleTo: 0.95))
+            .simultaneousGesture(LongPressGesture(minimumDuration: 0.207).onEnded { _ in
+              guard key == "delete" else { return }
+              deleteTask?.cancel()
+              deleteTask = Task { @MainActor in
+                while !Task.isCancelled {
+                  updateAmount("delete")
+                  try? await Task.sleep(for: .milliseconds(69))
+                }
+              }
+            })
+            .simultaneousGesture(DragGesture(minimumDistance: 0).onEnded { _ in
+              if key == "delete" {
+                deleteTask?.cancel()
+                deleteTask = nil
+              }
+            })
             .accessibilityLabel(key == "delete" ? "Delete" : key)
           }
         }
@@ -355,6 +420,26 @@ struct SwapScreen: View {
     }
     .padding(.horizontal, 6)
     .frame(height: 209, alignment: .top)
+  }
+
+  private func displayedAmount(isSell: Bool) -> String {
+    if isSell {
+      return entryMethod == .inputAmount ? amount : sellAmount.map(AmountFormatting.plainString) ?? ""
+    }
+    return entryMethod == .outputAmount ? outputAmount : quotedOutput.map(AmountFormatting.plainString) ?? ""
+  }
+
+  private func pasteAmount(_ value: String?, isSell: Bool) {
+    guard let value else { return }
+    let text = value.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: "")
+    guard !text.isEmpty, text.count <= 78,
+          text.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }),
+          text.filter({ $0 == "." }).count <= 1,
+          let parsed = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")), parsed >= 0,
+          AmountFormatting.decimalPlaces(parsed) <= (isSell ? sell?.decimals ?? 18 : buy?.decimals ?? 18) else { return }
+    focusedEntry = isSell ? .inputAmount : .outputAmount
+    entryMethod = focusedEntry
+    if isSell { amount = text } else { outputAmount = text }
   }
 
   private func updateAmount(_ key: String) {
@@ -402,19 +487,24 @@ struct SwapScreen: View {
   }
 
   private func refreshQuote() async {
+    guard !sliderDragging, !holdingSwap, !executing else { return }
+    if quoteRequestID != quoteInputsID {
+      quote = nil
+      quoteRequestID = quoteInputsID
+    }
     let outputDriven = entryMethod == .outputAmount || entryMethod == .outputNative
     let value = outputDriven ? requestedOutput : sellAmount
-    quote = nil
     error = nil
     guard let sell, let buy, sell.id != buy.id, let owner = app.account?.address,
           let value, value > 0,
-          AmountFormatting.decimalPlaces(value) <= (outputDriven ? buy.decimals : sell.decimals) else { return }
+          AmountFormatting.decimalPlaces(value) <= (outputDriven ? buy.decimals : sell.decimals) else { quote = nil; return }
     guard sell.walletAsset?.chainId == 1, buy.walletAsset?.chainId == 1 else {
       error = "The network specified in this request is not supported by Rainbow."
       return
     }
     do {
       try await Task.sleep(for: .milliseconds(350))
+      guard !executing, !sliderDragging, !holdingSwap else { return }
       let request = SwapQuoteRequest(chainId: 1, toChainId: 1, fromAddress: owner, sellTokenAddress: sell.quoteAddress,
                                      buyTokenAddress: buy.quoteAddress,
                                      sellAmount: outputDriven ? nil : Units.baseUnits(value, decimals: sell.decimals),
