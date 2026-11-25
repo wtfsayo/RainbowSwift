@@ -42,6 +42,7 @@ struct MainTabView: View {
   @State private var selectedTab: RainbowTab = .wallet
   @State private var showSend = false
   @State private var showReceive = false
+  @State private var showActivity = false
 
   var body: some View {
     ZStack(alignment: .bottom) {
@@ -49,15 +50,34 @@ struct MainTabView: View {
       Group {
         switch selectedTab {
         case .wallet:
-          WalletView(
-            onSend: { showSend = true },
-            onReceive: { showReceive = true },
-            onOpenSettings: { selectedTab = .profile }
-          )
+          NavigationStack {
+            WalletView(
+              onSend: { showSend = true },
+              onReceive: { showReceive = true },
+              onOpenActivity: { showActivity = true }
+            )
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(isPresented: $showActivity) {
+              ActivityScreen()
+                .toolbar(.hidden, for: .navigationBar)
+            }
+          }
+          .accessibilityElement(children: .contain)
+          .accessibilityIdentifier("scene-wallet")
         case .discover:
-          DiscoverView()
-        case .profile:
-          ProfileView()
+          DiscoverScreen()
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("scene-discover")
+        case .browser:
+          // The browser toolbar sits above the floating tab bar (TAB_BAR_HEIGHT above the safe area).
+          DappBrowserScreen()
+            .safeAreaPadding(.bottom, TabBarMetrics.baseHeight + 6)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("scene-browser")
+        case .sports:
+          SportsScreen()
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("scene-sports")
         }
       }
       .transaction { $0.animation = nil } // animationEnabled: false

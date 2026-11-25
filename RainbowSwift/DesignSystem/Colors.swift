@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - Rainbow palette (ported from rainbow/src/design-system/color/palettes.ts)
 
@@ -130,5 +131,18 @@ extension Color {
       blue: Double(hex & 0xFF) / 255,
       opacity: 1
     )
+  }
+}
+
+extension Color {
+  /// Linear RGBA interpolation (reanimated `interpolateColor` in RGB space); `t` is clamped to 0...1.
+  func interpolated(to other: Color, t: Double) -> Color {
+    let t = min(max(t, 0), 1)
+    var (r1, g1, b1, a1): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+    var (r2, g2, b2, a2): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+    UIColor(self).getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+    UIColor(other).getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+    let lerp = { (a: CGFloat, b: CGFloat) in Double(a + (b - a) * CGFloat(t)) }
+    return Color(.sRGB, red: lerp(r1, r2), green: lerp(g1, g2), blue: lerp(b1, b2), opacity: lerp(a1, a2))
   }
 }
