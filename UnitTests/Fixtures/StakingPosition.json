@@ -1,0 +1,9 @@
+{
+  "result": {
+    "decimals": 18,
+    "hasPosition": true,
+    "stakedRnbw": "1000000000000000000000",
+    "stakedValueInCurrency": "1000",
+    "sessionPnl": { "exchangeRateGain": "50000000000000000000" }
+  }
+}

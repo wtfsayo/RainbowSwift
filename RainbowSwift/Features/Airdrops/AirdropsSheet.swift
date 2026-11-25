@@ -1,0 +1,90 @@
+// Port of src/screens/Airdrops/AirdropsSheet.tsx
+// Panel: inset 8, radius 42; header top 32, title 20 heavy, separator inset 26.
+// Close: 34, top 22, right 24, press 0.8. List: header 10, rows 64,
+// horizontal inset 24, icon 40, gap 12, value pill 28 radius 12, footer 44.
+// Empty: icon 76, gap 20, title 22 heavy. Row press 0.95.
+import SwiftUI
+
+struct AirdropsSheet: View {
+  @Environment(AppModel.self) private var model
+  @Environment(\.dismiss) private var dismiss
+  @State private var store = AirdropsStore()
+  @State private var selected: Airdrop?
+  @State private var networks: [Int: BackendNetwork] = [:]
+  @State private var networkError: String?
+
+  var body: some View {
+    VStack(spacing: 0) {
+      ZStack(alignment: .topTrailing) {
+        VStack(spacing: 24) {
+          Capsule().fill(RColor.labelQuaternary).frame(width: 36, height: 5)
+            .padding(.top, 10).padding(.bottom, -17)
+          RText("Claim Rainbow Coins", .title20, weight: .heavy)
+          RColor.separator.opacity(0.025).frame(height: 1).padding(.horizontal, 26)
+        }.padding(.top, 22)
+        Button { dismiss() } label: {
+          Image(systemName: "xmark").font(.system(size: 14, weight: .black))
+            .foregroundStyle(RColor.labelSecondary).frame(width: 34, height: 34)
+            .background(RColor.fill, in: Circle())
+        }.buttonStyle(.pressAnimation(scaleTo: 0.8)).padding(.top, 22).padding(.trailing, 24)
+          .accessibilityLabel("Close")
+      }
+      if store.isLoading && store.airdrops.isEmpty {
+        Spacer(); ProgressView(); Spacer()
+      } else if store.airdrops.isEmpty {
+        Spacer()
+        VStack(spacing: 20) {
+          Image(systemName: "gift.fill").font(.system(size: 44, weight: .heavy))
+            .foregroundStyle(RColor.surfaceSecondaryElevated).frame(width: 76, height: 76)
+            .background(RColor.fill, in: Circle())
+          RText("No Airdrops Yet", .heading22, weight: .heavy, color: RColor.labelQuaternary.opacity(0.2))
+          if let error = store.error { RText(error.localizedDescription, .caption13, color: RColor.negative, align: .center) }
+          if let networkError { RText(networkError, .caption13, color: RColor.negative, align: .center) }
+        }
+        Spacer()
+      } else {
+        ScrollView {
+          LazyVStack(spacing: 0) {
+            Color.clear.frame(height: 10)
+            ForEach(store.airdrops) { item in
+              Button { selected = item } label: { row(item) }
+                .buttonStyle(.pressAnimation(scaleTo: 0.95))
+                .task { if item.id == store.airdrops.last?.id { await store.loadNextPage() } }
+            }
+            Color.clear.frame(height: 44)
+          }
+        }.refreshable { await store.refresh() }
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(RColor.surfaceSecondaryElevated, in: RoundedRectangle(cornerRadius: 42))
+    .padding(.horizontal, 8)
+    .task(id: model.account?.address) {
+      guard let address = model.account?.address else { return }
+      do {
+        let result = try await BackendNetworksClient().fetchNetworks()
+        networks = Dictionary(result.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        await store.load(address: address, currency: NativeCurrency.selected.code, chainIDs: result.map(\.id))
+      } catch { networkError = error.localizedDescription }
+    }
+    .sheet(item: $selected) { item in
+      ClaimAirdropSheet(airdrop: item, network: networks[item.claimable.network]) { store.markClaimed(item.id) }
+    }
+  }
+
+  private func row(_ item: Airdrop) -> some View {
+    HStack(spacing: 12) {
+      RainbowCoinIcon(icon: item.asset.iconURL.flatMap(URL.init(string:)) ?? URL(string: item.claimable.dapp.iconURL),
+                      symbol: item.asset.symbol, chainBadge: item.claimable.network == 1 ? nil : networks[item.claimable.network]?.icons?.badgeURL.flatMap(URL.init(string:)))
+      VStack(alignment: .leading, spacing: 11) {
+        RText(item.asset.symbol, .body17, weight: .bold, numberOfLines: 1)
+        RText(item.asset.name, .caption13, weight: .bold, color: RColor.labelQuaternary, numberOfLines: 1)
+      }
+      Spacer(minLength: 0)
+      RText(AmountFormatting.nativeDisplay(item.claimable.totalValue), .body17, weight: .bold,
+            color: item.claimable.totalValue == 0 ? RColor.labelTertiary : RColor.label)
+        .padding(.horizontal, 8).frame(height: 28)
+        .background(RColor.fill, in: RoundedRectangle(cornerRadius: 12))
+    }.padding(.horizontal, 24).frame(height: 64).contentShape(Rectangle())
+  }
+}

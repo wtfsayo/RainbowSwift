@@ -1,0 +1,197 @@
+import Foundation
+import Observation
+
+struct NFTCollection: Decodable, Identifiable {
+  let id: String
+  let name: String
+  let imageUrl: String?
+  let totalCount: String
+}
+
+enum NFTJSONValue: Decodable {
+  case string(String), number(Double), bool(Bool), object([String: NFTJSONValue]), array([NFTJSONValue]), null
+
+  init(from decoder: Decoder) throws {
+    let container = try decoder.singleValueContainer()
+    if container.decodeNil() { self = .null }
+    else if let value = try? container.decode(Bool.self) { self = .bool(value) }
+    else if let value = try? container.decode(Double.self) { self = .number(value) }
+    else if let value = try? container.decode(String.self) { self = .string(value) }
+    else if let value = try? container.decode([String: NFTJSONValue].self) { self = .object(value) }
+    else { self = .array(try container.decode([NFTJSONValue].self)) }
+  }
+}
+
+struct UniqueToken: Decodable, Identifiable {
+  struct Images: Decodable {
+    let highResUrl: String?
+    let lowResUrl: String?
+    let animatedUrl: String?
+    let mimeType: String?
+    let animatedMimeType: String?
+  }
+  struct Trait: Decodable {
+    let trait_type: String?
+    let value: NFTJSONValue?
+  }
+
+
+  let uniqueId: String
+  let name: String?
+  let acquiredAt: String?
+  let description: String?
+  let standard: String?
+  let isSendable: Bool?
+  let backgroundColor: String?
+  let images: Images
+  let type: String?
+  let collectionName: String?
+  let collectionUrl: String?
+  let collectionDescription: String?
+  let collectionImageUrl: String?
+  let discordUrl: String?
+  let twitterUrl: String?
+  let websiteUrl: String?
+  let marketplaceName: String?
+  let marketplaceUrl: String?
+  let floorPrice: NFTJSONValue?
+  let traits: [Trait]?
+
+  var id: String { uniqueId.lowercased() }
+  var tokenId: String { String(uniqueId.split(separator: "_").last ?? "") }
+  var contractAddress: String? {
+    let parts = uniqueId.split(separator: "_")
+    return parts.count >= 2 ? String(parts[parts.count - 2]) : nil
+  }
+  var network: String? {
+    let parts = uniqueId.split(separator: "_")
+    return parts.count >= 3 ? String(parts[0]) : nil
+  }
+}
+
+struct NFTCollectionsPage: Decodable {
+  let data: [NFTCollection]
+  let totalCollections: Int?
+  let nextPageKey: String?
+}
+
+struct NFTGraphQLResponse<Payload: Decodable>: Decodable {
+  struct GraphQLError: Decodable { let message: String }
+  let data: Payload?
+  let errors: [GraphQLError]?
+}
+
+struct NFTCollectionsPayload: Decodable { let nftCollections: NFTCollectionsPage? }
+struct NFTTokensPayload: Decodable { let nftsByCollection: [UniqueToken]? }
+
+enum NFTStoreError: LocalizedError {
+  case invalidURL, invalidResponse, graphQL(String)
+  var errorDescription: String? {
+    switch self {
+    case .invalidURL: return "Invalid NFT service URL"
+    case .invalidResponse: return "Invalid NFT service response"
+    case .graphQL(let message): return message
+    }
+  }
+}
+
+struct NFTClient {
+  var session: URLSession = .shared
+  var endpoint: String = Env.arcGraphQLURL
+  var apiKey: String = Env.arcGraphQLAPIKey
+
+  func collections(address: String, pageKey: String?) async throws -> NFTCollectionsPage {
+    var variables: [String: Any] = ["walletAddress": address, "limit": 12]
+    if let pageKey { variables["pageKey"] = pageKey }
+    let response: NFTGraphQLResponse<NFTCollectionsPayload> = try await query(
+      "query getNftCollections($walletAddress: String!, $limit: Int, $pageKey: String) { nftCollections(walletAddress: $walletAddress, limit: $limit, pageKey: $pageKey) { data { id name imageUrl totalCount } totalCollections nextPageKey } }",
+      name: "getNftCollections", variables: variables)
+    guard let page = response.data?.nftCollections else { throw failure(response.errors) }
+    return page
+  }
+
+  func tokens(address: String, collectionID: String) async throws -> [UniqueToken] {
+    let response: NFTGraphQLResponse<NFTTokensPayload> = try await query(
+      "query getNftsByCollection($walletAddress: String!, $collectionId: String!) { nftsByCollection(walletAddress: $walletAddress, collectionId: $collectionId) { name acquiredAt uniqueId description standard isSendable backgroundColor images { highResUrl lowResUrl mimeType animatedUrl animatedMimeType } type collectionName collectionUrl collectionDescription collectionImageUrl discordUrl twitterUrl websiteUrl marketplaceName marketplaceUrl floorPrice traits { trait_type value } } }",
+      name: "getNftsByCollection", variables: ["walletAddress": address, "collectionId": collectionID])
+    guard let tokens = response.data?.nftsByCollection else { throw failure(response.errors) }
+    return tokens
+  }
+
+  private func query<T: Decodable>(_ document: String, name: String, variables: [String: Any]) async throws -> T {
+    guard let url = URL(string: endpoint) else { throw NFTStoreError.invalidURL }
+    var request = URLRequest(url: url)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+    request.httpBody = try JSONSerialization.data(withJSONObject: ["query": document, "operationName": name, "variables": variables])
+    let (data, response) = try await session.data(for: request)
+    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw NFTStoreError.invalidResponse }
+    return try JSONDecoder().decode(T.self, from: data)
+  }
+
+  private func failure<T>(_ errors: [NFTGraphQLResponse<T>.GraphQLError]?) -> NFTStoreError {
+    guard let errors, !errors.isEmpty else { return .invalidResponse }
+    return .graphQL(errors.map(\.message).joined(separator: "; "))
+  }
+}
+
+@MainActor @Observable
+final class NFTStore {
+  private(set) var collections: [NFTCollection] = []
+  private(set) var tokens: [String: [UniqueToken]] = [:]
+  private(set) var nextPageKey: String?
+  private(set) var isLoading = false
+  private(set) var loadingCollections: Set<String> = []
+  private(set) var error: String?
+  private var address = ""
+  private var client = NFTClient()
+
+  func load(address: String) async {
+    self.address = address
+    collections = []
+    tokens = [:]
+    nextPageKey = nil
+    error = nil
+    await fetchPage(address: address, pageKey: nil)
+  }
+
+  func loadNextPage() async {
+    guard let pageKey = nextPageKey, !isLoading else { return }
+    await fetchPage(address: address, pageKey: pageKey)
+  }
+
+  private func fetchPage(address: String, pageKey: String?) async {
+    guard !address.isEmpty else { return }
+    isLoading = true
+    defer { isLoading = false }
+    do {
+      let page = try await client.collections(address: address, pageKey: pageKey)
+      guard self.address == address else { return }
+      var known = Set(collections.map { $0.id.lowercased() })
+      collections += page.data.filter { known.insert($0.id.lowercased()).inserted }
+      nextPageKey = page.nextPageKey
+      error = nil
+    } catch {
+      guard self.address == address else { return }
+      self.error = error.localizedDescription
+    }
+  }
+
+  func loadCollection(_ collection: NFTCollection) async {
+    let key = collection.id.lowercased()
+    guard tokens[key] == nil, !loadingCollections.contains(key), !address.isEmpty else { return }
+    let requestedAddress = address
+    loadingCollections.insert(key)
+    defer { loadingCollections.remove(key) }
+    do {
+      let result = try await client.tokens(address: requestedAddress, collectionID: collection.id)
+      guard address == requestedAddress else { return }
+      tokens[key] = result
+      error = nil
+    } catch {
+      guard address == requestedAddress else { return }
+      self.error = error.localizedDescription
+    }
+  }
+}

@@ -9,6 +9,7 @@ import UIKit
 struct SendSheet: View {
   @Environment(AppModel.self) private var app
   @Environment(\.dismiss) private var dismiss
+  @Environment(AppRouter.self) private var router
   @State private var recipient = ""
   @State private var resolved: String?
   @State private var selected: WalletAsset?
@@ -103,7 +104,11 @@ struct SendSheet: View {
         if !Task.isCancelled { gasLimit = limit }
       } catch {}
     }
-    .onAppear { if app.account?.isReadOnly == true { watching = true } }
+    .onAppear {
+      if app.account?.isReadOnly == true { watching = true }
+      applyPrefill()
+    }
+    .onDisappear { router.clearSendPrefill() }
     .alert("This wallet is currently in \"Watching\" mode!", isPresented: $watching) {
       Button("Nevermind", role: .cancel) { dismiss() }
     } message: {
@@ -158,6 +163,19 @@ struct SendSheet: View {
     // Programmatic changes are ignored by the field's focus-aware handler.
     let next = AmountFormatting.plainString(value / Decimal(price))
     if amount != next { amount = next }
+  }
+
+  /// Seeds recipient / asset / amount from RN-style SEND_SHEET params (scanner EIP-681, asset sheet send).
+  private func applyPrefill() {
+    guard let prefill = router.sendPrefill else { return }
+    if let recipient = prefill.recipient { self.recipient = recipient }
+    if let address = prefill.assetAddress?.lowercased() {
+      selected = app.userAssets?.first { $0.address.lowercased() == address && (prefill.chainId == nil || $0.chainId == prefill.chainId) }
+    }
+    if let value = prefill.amount, selected != nil {
+      amount = AmountFormatting.plainString(value)
+      updateUSD(amount)
+    }
   }
 
   @MainActor private func resolveRecipient() async {

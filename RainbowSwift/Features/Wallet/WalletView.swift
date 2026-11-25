@@ -12,6 +12,7 @@
 //   → PROFILE_ACTION_BUTTONS_ROW 80
 //   → hasTokens ? ACTION_BUTTONS_ROW_SPACE_AFTER 24 : BIG_EMPTY_WALLET_SPACER 32
 //   → content: COIN cells (59) | LOADING_ASSETS ×5 (59) | empty-wallet cards
+//   → CLAIMABLES → POSITIONS, omitted while assets load and when the respective section has no data.
 // Empty wallet: RECEIVE_CARD 174, EMPTY_WALLET_SPACER 20, ETH_CARD 284.3, EMPTY_WALLET_SPACER 20,
 //   LEARN_CARD 185, BIG_EMPTY_WALLET_SPACER 32, DISCOVER_MORE_BUTTON 40 (discover enabled).
 // ExternalScrollView adds paddingBottom 100 + safe-area bottom.
@@ -35,8 +36,30 @@ struct WalletView: View {
   @State private var smallBalancesOpen = false
   @State private var selectedAsset: WalletAsset?
   @State private var sendAfterAssetDismissal = false
+  @State private var assetSendPrefill: SendPrefill?
+  @State private var showAvatarMenu = false
+  @State private var showAvatarBuilder = false
+  @State private var showProfile = false
+  @State private var showRegistration = false
+  @State private var showWalletError = false
+  @State private var restoreAfterError = false
+  @State private var showRestore = false
+  @State private var avatarEmoji = ""
+  @State private var avatarColor = 0
+  @State private var ownsENS = false
+  @State private var hasENSAvatar = false
+  @State private var showScanner = false
+  @State private var scannedProfile: String?
+  @State private var scanEthereumURL: String?
+  @State private var paymentError: String?
   @Environment(\.openURL) private var openURL
   @AppStorage("nativeCurrency") private var currencyCode = NativeCurrency.usd.code
+  @AppStorage("experimental.RNBW Rewards") private var rewardsEnabled = false
+  @AppStorage("experimental.RNBW Membership") private var membershipEnabled = false
+  @AppStorage("dismissed-rnbw-feature-card") private var dismissedRnbwCard = false
+  @State private var perps = PerpsStore()
+  @State private var polymarket = PolymarketBrowseStore()
+  @State private var polymarketWallet = PolymarketStore()
 
   private let navbarHeight: CGFloat = 60
 
@@ -64,7 +87,7 @@ struct WalletView: View {
           scrollY: scrollY,
           yOffset: safeTop,
           safeTop: safeTop,
-          onPressQR: { router.present(.receive) },
+          onPressQR: { showScanner = true },
           onSelectQRCode: { router.present(.receive) },
           onPressActivity: onOpenActivity,
           onPressSettings: { router.present(.settings) },
@@ -78,20 +101,86 @@ struct WalletView: View {
     .sheet(item: $selectedAsset, onDismiss: {
       if sendAfterAssetDismissal {
         sendAfterAssetDismissal = false
-        router.present(.send)
+        router.presentSend(assetSendPrefill)
+        assetSendPrefill = nil
       }
     }) { asset in
       ExpandedAssetSheet(asset: asset) {
+        assetSendPrefill = SendPrefill(recipient: nil, assetAddress: asset.address, chainId: asset.chainId, amount: nil)
         sendAfterAssetDismissal = true
         selectedAsset = nil
       }
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("expanded-asset-sheet")
     }
+    .sheet(isPresented: $showProfile, onDismiss: { scannedProfile = nil }) {
+      if let name = scannedProfile ?? app.account?.ens { ProfileSheet(addressOrName: name, isPreview: false) }
+    }
+    .sheet(isPresented: $showRegistration) {
+      RegisterENSFlow(initialName: ownsENS ? app.account?.ens : nil)
+    }
+    .sheet(isPresented: $showAvatarBuilder) {
+      AvatarBuilder(emoji: $avatarEmoji, colorIndex: $avatarColor, onChange: { emoji, color in
+        app.account?.emoji = emoji
+        app.account?.colorIndex = color
+      }, onClose: { showAvatarBuilder = false })
+    }
+    .sheet(isPresented: $showWalletError, onDismiss: {
+      if restoreAfterError {
+        restoreAfterError = false
+        showRestore = true
+      }
+    }) {
+      WalletErrorSheet(onRestore: { restoreAfterError = true })
+    }
+    .sheet(isPresented: $showRestore) { ImportOrWatchWalletSheet(type: .import) }
+    .confirmationDialog("", isPresented: $showAvatarMenu, titleVisibility: .hidden) {
+      if ownsENS {
+        if canEditProfile { Button("Edit Profile") { showRegistration = true } }
+        Button("View Profile") { showProfile = true }
+      } else if canEditProfile {
+        Button("Create Profile") { showRegistration = true }
+      }
+      Button("Pick Emoji") {
+        avatarEmoji = app.account?.emoji ?? ""
+        avatarColor = app.account?.colorIndex ?? 0
+        showAvatarBuilder = true
+      }
+    }
+    .task(id: "\(app.account?.address ?? "")|\(app.account?.ens ?? "")") {
+      await loadAvatarProfile()
+    }
+    .fullScreenCover(isPresented: $showScanner, onDismiss: {
+      if scannedProfile != nil { showProfile = true }
+      else if let url = scanEthereumURL {
+        scanEthereumURL = nil
+        openPaymentRequest(url)
+      }
+    }) {
+      QRScannerScreen { value in
+        if value.hasPrefix("ethereum:") { scanEthereumURL = value }
+        else { scannedProfile = value }
+        showScanner = false
+      }
+    }
+    .alert("Unable to open payment request", isPresented: Binding(
+      get: { paymentError != nil }, set: { if !$0 { paymentError = nil } }
+    )) {
+      Button("OK") { paymentError = nil }
+    } message: {
+      Text(paymentError ?? "")
+    }
     .task { await ethCard.load() }
     .task(id: "\(app.account?.address ?? "")|\(currencyCode)") {
       smallBalancesOpen = false
       await app.refreshUserAssets()
+      if !AppEnvironment.isTest, RemoteConfigDefaults.perps, let address = app.account?.address {
+        await perps.refresh(address: address)
+      }
+      if !AppEnvironment.isTest && RemoteConfigDefaults.polymarket, let address = app.account?.address {
+        await polymarketWallet.loadWallet(owner: address)
+        await polymarket.loadPositions(address: polymarketWallet.walletAddress)
+      }
     }
   }
 
@@ -102,7 +191,10 @@ struct WalletView: View {
     let collapse = min(max((scrollY - 1) / (navbarHeight + safeTop - 1), 0), 1)
     VStack(spacing: 0) {
       Color.clear.frame(height: 24)
-      Button { router.present(.changeWallet) } label: {
+      Button {
+        if hasENSAvatar && app.account?.ens != nil { showProfile = true }
+        else { showAvatarMenu = true }
+      } label: {
         ProfileAvatarRow(accent: accent, emoji: app.account?.emoji ?? "")
       }
         .buttonStyle(.pressAnimation())
@@ -123,7 +215,7 @@ struct WalletView: View {
       }
       ProfileActionButtonsRow(
         accent: accent,
-        onBuy: nil,
+        onBuy: isDamagedWallet ? { showWalletError = true } : nil,
         onSwap: nil,
         onSend: { router.present(.send) },
         onCopy: copyAddress
@@ -137,6 +229,20 @@ struct WalletView: View {
 
   @ViewBuilder
   private var content: some View {
+    if !AppEnvironment.isTest && (rewardsEnabled || RemoteConfigDefaults.rnbwRewards) && !dismissedRnbwCard {
+      Color.clear.frame(height: 16)
+      rnbwFeatureCard
+      Color.clear.frame(height: 24)
+    }
+    if hasPerpsContent {
+      perpsSection
+      if hasPolymarketContent { polymarketSection }
+      if hasTokens || isLoadingUserAssets {
+        Color.clear.frame(height: 10)
+        RText("Tokens", .heading22, weight: .heavy)
+          .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 19).frame(height: 48)
+      }
+    }
     if hasTokens {
       ForEach(assetsAboveDivider) { asset in
         BalanceCoinRow(asset: asset) { selectedAsset = asset }
@@ -168,8 +274,8 @@ struct WalletView: View {
           priceChange24h: ethCard.priceChange24h,
           chartPoints: ethCard.chartPoints,
           accent: accent,
-          addCashEnabled: true, // production remote config f2c_enabled
-          onPressBuy: {}        // add-cash flow not ported; same inert Buy as the header row
+          addCashEnabled: isDamagedWallet,
+          onPressBuy: { if isDamagedWallet { showWalletError = true } }
         )
       }
       .recyclerCell(height: 284.3)
@@ -184,6 +290,142 @@ struct WalletView: View {
       }
       .recyclerCell(height: 40)
     }
+    if !hasPerpsContent && !AppEnvironment.isTest && RemoteConfigDefaults.perps && perps.accountValue != nil {
+      perpsSection
+    }
+    if !AppEnvironment.isTest && RemoteConfigDefaults.polymarket && (!hasPerpsContent || !hasPolymarketContent) {
+      polymarketSection
+    }
+    if !isLoadingUserAssets, let address = app.account?.address {
+      ClaimablesSection(address: address)
+      PositionsSection(address: address)
+      CollectiblesSection(address: address)
+    }
+  }
+
+  private var perpsPositions: [PerpsClearinghouse.PositionEntry.Position] {
+    perps.accounts.keys.sorted().flatMap { key in
+      (perps.accounts[key]?.assetPositions ?? []).map(\.position).filter { (Decimal(string: $0.szi) ?? 0) != 0 }
+    }
+  }
+
+  private var hasPerpsContent: Bool {
+    !AppEnvironment.isTest && RemoteConfigDefaults.perps &&
+      ((perps.accountValue ?? 0) > 0 || !perpsPositions.isEmpty)
+  }
+
+  private var hasPolymarketContent: Bool {
+    !AppEnvironment.isTest && RemoteConfigDefaults.polymarket && ((polymarketWallet.collateralBalance ?? 0) > 0 || !polymarket.positions.isEmpty)
+  }
+
+  private var polymarketSection: some View {
+    VStack(spacing: 0) {
+      if !hasPolymarketContent { Color.clear.frame(height: 8) }
+      Button { router.present(.polymarket) } label: {
+        HStack(spacing: 8) {
+          RText("Predictions", .heading22, weight: .heavy)
+          Image(systemName: "arrow.up.right").font(.system(size: 14, weight: .heavy))
+            .foregroundStyle(accent).frame(width: 28, height: 28)
+            .background(accent.opacity(0.16), in: Circle())
+          Spacer()
+          if let balance = polymarketWallet.collateralBalance, hasPolymarketContent {
+            RText(AmountFormatting.nativeDisplay(balance + Decimal(polymarket.positions.reduce(0) { $0 + $1.currentValue })), .title20, weight: .bold)
+          }
+        }.padding(.horizontal, 20).frame(height: 48).contentShape(Rectangle())
+      }.buttonStyle(.pressAnimation(scaleTo: 1.05))
+      if hasPolymarketContent, let balance = polymarketWallet.collateralBalance {
+        Button { router.present(.polymarket) } label: {
+          HStack {
+            RText("Balance", .body17Semibold)
+            Spacer()
+            RText(AmountFormatting.nativeDisplay(balance), .body17Semibold)
+          }.padding(.horizontal, 20).frame(height: 59).contentShape(Rectangle())
+        }.buttonStyle(.pressAnimation())
+      }
+      ForEach(polymarket.positions) { position in
+        Button { router.present(.polymarket) } label: {
+          HStack(spacing: 12) {
+            if let url = position.icon.flatMap(URL.init(string:)) {
+              AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
+                .frame(width: 40, height: 40).clipShape(Circle())
+            }
+            VStack(alignment: .leading, spacing: 4) {
+              RText(position.slug, .body17Semibold, numberOfLines: 1)
+              RText(position.outcome, .caption13, color: RColor.labelSecondary)
+            }
+            Spacer()
+            RText(AmountFormatting.nativeDisplay(Decimal(position.currentValue)), .body17Semibold)
+          }.padding(.horizontal, 20).frame(height: 59).contentShape(Rectangle())
+        }.buttonStyle(.pressAnimation())
+      }
+    }
+  }
+
+  private var perpsSection: some View {
+    VStack(spacing: 0) {
+      if !hasPerpsContent { Color.clear.frame(height: 8) }
+      Button { router.present(.perps) } label: {
+        HStack(spacing: 8) {
+          RText("Perps", .heading22, weight: .heavy)
+          Image(systemName: "arrow.up.right").font(.system(size: 14, weight: .heavy))
+            .foregroundStyle(accent).frame(width: 28, height: 28)
+            .background(accent.opacity(0.16), in: Circle())
+          Spacer()
+          if let value = perps.accountValue { RText(AmountFormatting.nativeDisplay(value), .title20, weight: .bold) }
+        }.padding(.horizontal, 20).frame(height: 48).contentShape(Rectangle())
+      }.buttonStyle(.pressAnimation(scaleTo: 1.05))
+      if hasPerpsContent {
+        if let value = perps.availableBalance {
+          Button { router.present(.perps) } label: {
+            HStack {
+              RText("Balance", .body17Semibold)
+              Spacer()
+              RText(AmountFormatting.nativeDisplay(value), .body17Semibold)
+            }.padding(.horizontal, 20).frame(height: 59).contentShape(Rectangle())
+          }.buttonStyle(.pressAnimation())
+        }
+        ForEach(Array(perpsPositions.enumerated()), id: \.offset) { _, position in
+          Button { router.present(.perps) } label: {
+            HStack {
+              VStack(alignment: .leading, spacing: 4) {
+                RText(position.coin, .body17Semibold)
+                RText("\(position.leverage.value)× \(position.leverage.type)", .caption13, color: RColor.labelSecondary)
+              }
+              Spacer()
+              RText(AmountFormatting.nativeDisplay(Decimal(string: position.positionValue) ?? 0), .body17Semibold)
+            }.padding(.horizontal, 20).frame(height: 59).contentShape(Rectangle())
+          }.buttonStyle(.pressAnimation())
+        }
+      }
+    }
+  }
+
+  private var rnbwFeatureCard: some View {
+    CardRowWrapper {
+      ZStack(alignment: .topTrailing) {
+        Button {
+          router.present(membershipEnabled || RemoteConfigDefaults.rnbwMembership ? .membership : .rewards)
+        } label: {
+          HStack(spacing: 12) {
+            Image("RnbwCoin").resizable().frame(width: 52, height: 52)
+            VStack(alignment: .leading, spacing: 14) {
+              RText("INTRODUCING", .caption13, weight: .heavy, color: Color(hex: 0xF5F8FF).opacity(0.4))
+              RText("Rainbow Token  ↗", .heading22, weight: .heavy)
+              RText("Say hello to $RNBW, check your eligibility now.", .sub15, weight: .semibold, color: RColor.labelTertiary)
+            }.frame(maxWidth: 192, alignment: .leading)
+            Spacer(minLength: 0)
+          }.padding(.leading, 18).frame(maxWidth: .infinity, minHeight: 131)
+            .background(Color(hex: 0x677483).opacity(0.06), in: RoundedRectangle(cornerRadius: 28))
+        }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+        Button { dismissedRnbwCard = true } label: {
+          Image(systemName: "xmark").font(.system(size: 13, weight: .bold))
+            .foregroundStyle(.white).frame(width: 28, height: 28)
+            .background(Color.black.opacity(0.32), in: Circle())
+            .frame(width: 44, height: 44)
+        }.buttonStyle(.pressAnimation(scaleTo: 0.8)).accessibilityLabel("Dismiss")
+          .padding(8)
+      }
+    }.frame(height: 131)
   }
 
   // MARK: - State
@@ -210,6 +452,76 @@ struct WalletView: View {
   private var isLoadingUserAssets: Bool { app.userAssets == nil }
   /// shouldHideBalanceRow = !isLoadingUserAssets && !isLoadingBalance && !hasTokens
   private var showsBalanceRow: Bool { hasTokens || isLoadingUserAssets }
+
+  private var canEditProfile: Bool {
+    guard let account = app.account, !account.isReadOnly else { return false }
+    return ownedAssets.contains { $0.chainId == 1 && $0.isNativeAsset && $0.amount > 0 }
+  }
+
+  private var isDamagedWallet: Bool {
+    guard let account = app.account, !account.isReadOnly,
+          let hasSecret = try? WalletService.shared.hasSecret(for: account.id) else { return false }
+    return !hasSecret
+  }
+
+  private func openPaymentRequest(_ uri: String) {
+    guard let components = URLComponents(string: uri), components.scheme == "ethereum" else {
+      paymentError = "Invalid ethereum url"
+      return
+    }
+    let path = components.path.hasPrefix("pay-") ? String(components.path.dropFirst(4)) : components.path
+    let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+    let targetParts = parts[0].split(separator: "@", omittingEmptySubsequences: false)
+    guard parts.count <= 2, targetParts.count <= 2, !targetParts[0].isEmpty,
+          let chainId = targetParts.count == 2 ? Int(targetParts[1]) : 1 else {
+      paymentError = "Invalid ethereum url"
+      return
+    }
+    let target = String(targetParts[0])
+    let function = parts.count == 2 ? String(parts[1]) : nil
+    guard function == nil || function == "transfer" else {
+      paymentError = "This action is currently not supported :("
+      return
+    }
+    let asset = ownedAssets.first {
+      $0.chainId == chainId && (function == nil ? $0.isNativeAsset : $0.address.caseInsensitiveCompare(target) == .orderedSame)
+    }
+    guard let asset, asset.amount > 0 else {
+      paymentError = "Looks like you don't have that asset in your wallet..."
+      return
+    }
+    let query = components.queryItems ?? []
+    let recipient = function == nil ? target : query.first(where: { $0.name == "address" })?.value
+    let rawAmount = query.first(where: { $0.name == (function == nil ? "value" : "uint256") })?.value
+    var amount: Decimal?
+    if let rawAmount {
+      guard let raw = Decimal(string: rawAmount), raw >= 0, asset.decimals >= 0, asset.decimals <= 38 else {
+        paymentError = "Invalid ethereum url"
+        return
+      }
+      amount = raw / pow(Decimal(10), asset.decimals)
+    }
+    router.presentSend(SendPrefill(recipient: recipient, assetAddress: asset.address, chainId: chainId, amount: amount))
+  }
+
+  private func loadAvatarProfile() async {
+    ownsENS = false
+    hasENSAvatar = false
+    guard let account = app.account, let name = account.ens,
+          let node = EnsResolver.namehash(name) else { return }
+    let resolver = EnsResolver()
+    async let avatar = try? resolver.text(forName: name, key: "avatar")
+    async let owner = try? EthereumRPC.mainnetReadOnly.ethCall(
+      to: "0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e",
+      data: "0x02571be3" + node.dropFirst(2)
+    )
+    let (avatarRecord, ownerResult) = await (avatar, owner)
+    guard !Task.isCancelled, app.account?.id == account.id, app.account?.ens == name else { return }
+    hasENSAvatar = !(avatarRecord ?? "").isEmpty
+    if let ownerResult, ownerResult.count == 66 {
+      ownsENS = String(ownerResult.suffix(40)).lowercased() == String(account.address.dropFirst(2)).lowercased()
+    }
+  }
 
   private func copyAddress() {
     guard let address = app.account?.address else { return }

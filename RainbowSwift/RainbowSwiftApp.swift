@@ -50,6 +50,8 @@ struct MainTabView: View {
   @Environment(AppRouter.self) private var router
   @State private var selectedTab: RainbowTab = .wallet
   @State private var showActivity = false
+  @AppStorage("experimental.RNBW Membership") private var membership = false
+  @AppStorage("experimental.RNBW Rewards") private var rewards = false
 
   var body: some View {
     ZStack(alignment: .bottom) {
@@ -81,28 +83,54 @@ struct MainTabView: View {
           SportsScreen()
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("scene-sports")
+        case .rnbw:
+          Group {
+            if membership || RemoteConfigDefaults.rnbwMembership || AppEnvironment.isTest {
+              MembershipScreen().accessibilityIdentifier("scene-membership")
+            } else {
+              RewardsScreen().accessibilityIdentifier("scene-rewards")
+            }
+          }.accessibilityElement(children: .contain)
         }
       }
       .transaction { $0.animation = nil } // animationEnabled: false
 
       SwipeNavigatorTabBar(selection: $selectedTab, accent: app.account?.accentColor ?? .blue50)
+      .onChange(of: membership || rewards) { _, enabled in
+        if !enabled && !AppEnvironment.isTest && selectedTab == .rnbw { selectedTab = .wallet }
+      }
     }
     .ignoresSafeArea(.keyboard)
     .background(selectedTab.backgroundColor.ignoresSafeArea())
-    .sheet(item: Binding(get: { router.sheet }, set: { router.sheet = $0 })) { sheet in
-      Group {
-        switch sheet {
-        case .send: SendSheet()
-        case .receive: ReceiveModal()
-        case .changeWallet: ChangeWalletSheet()
-        case .settings: SettingsSheet()
-        case .swap: SwapScreen()
-        }
+    .sheet(item: route(fullScreen: false), content: present)
+    .fullScreenCover(item: route(fullScreen: true), content: present)
+  }
+
+  /// Router binding filtered by presentation style, so one `router.sheet` drives both sheets and full-screen routes.
+  private func route(fullScreen: Bool) -> Binding<AppRouter.Sheet?> {
+    Binding(get: { router.sheet.flatMap { $0.isFullScreen == fullScreen ? $0 : nil } }, set: { router.sheet = $0 })
+  }
+
+  private func present(_ sheet: AppRouter.Sheet) -> some View {
+    Group {
+      switch sheet {
+      case .send: SendSheet()
+      case .receive: ReceiveModal()
+      case .changeWallet: ChangeWalletSheet()
+      case .settings: SettingsSheet()
+      case .swap: SwapScreen()
+      case .perps: PerpsNavigator()
+      case .polymarket: PolymarketNavigator()
+      case .rewards: RewardsScreen()
+      case .membership: MembershipScreen()
+      case .staking: RnbwStakingScreen()
+      case .airdrops: AirdropsSheet()
+      case .rnbwAirdrop: RnbwAirdropScreen()
       }
-      .accessibilityElement(children: .contain)
-      .accessibilityIdentifier(sheet.accessibilityIdentifier)
-      .environment(app)
-      .environment(router)
     }
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier(sheet.accessibilityIdentifier)
+    .environment(app)
+    .environment(router)
   }
 }

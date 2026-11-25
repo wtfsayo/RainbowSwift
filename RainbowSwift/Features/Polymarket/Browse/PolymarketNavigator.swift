@@ -1,0 +1,244 @@
+// Port of src/features/polymarket/screens/polymarket-navigator/PolymarketNavigator.tsx
+// Navigator: sheet handle, account / Predictions navbar, browse / portfolio pager
+//   Browse: 40pt horizontal categories, two-column event grid, 12pt gaps
+//     event card: 224pt high, radius 26, padding 20/20/12, icon 32 radius 9
+//     outcome pill: radius 14, two 32pt rows, gap 5, horizontal padding 12
+//   Portfolio: horizontal padding 16, top 8, balance / separator / positions gap 20
+//   Footer: Browse and Portfolio pills 106 x 54, search; search field 52pt
+import SwiftUI
+
+struct PolymarketNavigator: View {
+  @Environment(AppModel.self) private var app
+  @Environment(\.dismiss) private var dismiss
+  @State private var store = PolymarketBrowseStore()
+  @State private var page: Page = .browse
+  @State private var category = "trending"
+  @State private var searchText = ""
+  @State private var selectedEvent: EventLink?
+
+  private enum Page { case browse, portfolio, search }
+  private struct EventLink: Identifiable, Hashable { let id: String }
+  private struct Category: Identifiable {
+    let id: String
+    let label: String
+    let symbol: String
+    let color: Color
+  }
+  private let categories: [Category] = [
+    .init(id: "trending", label: "Trending", symbol: "flame.fill", color: Color(hex: 0xC863E8)),
+    .init(id: "sports", label: "Sports", symbol: "sportscourt.fill", color: Color(hex: 0x61D36E)),
+    .init(id: "politics", label: "Politics", symbol: "building.columns.fill", color: Color(hex: 0xF8A24B)),
+    .init(id: "finance", label: "Finance", symbol: "chart.bar.fill", color: Color(hex: 0x4F60FF)),
+    .init(id: "crypto", label: "Crypto", symbol: "bitcoinsign.circle.fill", color: Color(hex: 0xAA75FF)),
+    .init(id: "geopolitics", label: "Geopolitics", symbol: "globe", color: Color(hex: 0xEEA929)),
+    .init(id: "earnings", label: "Earnings", symbol: "dollarsign.circle.fill", color: Color(hex: 0xBAE447)),
+    .init(id: "tech", label: "Tech", symbol: "desktopcomputer", color: Color(hex: 0x438DFB)),
+    .init(id: "pop-culture", label: "Culture", symbol: "star.fill", color: Color(hex: 0xF54F4F)),
+    .init(id: "world", label: "World", symbol: "globe.americas.fill", color: Color(hex: 0x6BBDFF)),
+    .init(id: "economy", label: "Economy", symbol: "chart.line.uptrend.xyaxis", color: Color(hex: 0x43D4C8)),
+    .init(id: "elections", label: "Elections", symbol: "checkmark.seal.fill", color: Color(hex: 0x479DE4)),
+    .init(id: "mention-markets", label: "Mentions", symbol: "quote.bubble.fill", color: Color(hex: 0xF262E3))
+  ]
+  private let accent = Color(hex: 0xC863E8)
+  private let background = Color(hex: 0x0C060D)
+
+  var body: some View {
+    NavigationStack {
+    VStack(spacing: 0) {
+      Capsule().fill(RColor.labelQuaternary).frame(width: 36, height: 5).padding(.top, 8)
+      navbar
+      if page == .browse { categorySelector }
+      Group {
+        switch page {
+        case .browse: eventList(store.events, loading: store.loading, error: store.error, loadMore: { await store.loadMore() })
+        case .search:
+          if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            emptyMessage("Search for prediction markets")
+          } else if store.searchEvents.isEmpty && !store.searchLoading && store.searchError == nil {
+            emptyMessage("No results found")
+          } else {
+            eventList(store.searchEvents, loading: store.searchLoading, error: store.searchError, loadMore: { await store.searchMore() })
+          }
+        case .portfolio: portfolio
+        }
+      }.frame(maxWidth: .infinity, maxHeight: .infinity)
+      footer
+    }
+    .background(background.ignoresSafeArea())
+    .task { await store.selectCategory(category) }
+    .task(id: app.account?.address) { await store.loadPositions(address: app.account?.address) }
+    .task(id: searchText) {
+      guard page == .search else { return }
+      do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
+      await store.search(searchText)
+    }
+    .navigationDestination(item: $selectedEvent) { link in PolymarketEventScreen(eventId: link.id) }
+    }
+  }
+
+  private var navbar: some View {
+    HStack {
+      if let account = app.account {
+        Text(account.emoji).font(.system(size: 20)).frame(width: 36, height: 36)
+          .background(account.accentColor.opacity(0.25), in: Circle())
+          .accessibilityLabel(account.displayName)
+      }
+      Spacer()
+      Image(systemName: "sparkles").foregroundStyle(accent)
+      RText("Predictions", .title20, weight: .heavy)
+      Spacer()
+      Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).foregroundStyle(RColor.labelSecondary).frame(width: 36, height: 36).background(RColor.fill, in: Circle()) }
+        .accessibilityLabel("Close")
+    }.padding(.horizontal, 20).padding(.vertical, 14)
+  }
+
+  private var categorySelector: some View {
+    ScrollView(.horizontal, showsIndicators: false) {
+      HStack(spacing: 8) {
+        ForEach(categories) { item in
+          Button {
+            category = item.id
+            Task { await store.selectCategory(item.id) }
+          } label: {
+            HStack(spacing: 6) {
+              Image(systemName: item.symbol)
+              RText(item.label, .sub15, weight: .bold, color: category == item.id ? item.color : RColor.labelSecondary)
+            }
+            .foregroundStyle(category == item.id ? item.color : RColor.labelSecondary)
+            .padding(.horizontal, 12).frame(height: 40)
+            .background(category == item.id ? item.color.opacity(0.16) : Color.clear, in: Capsule())
+          }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+        }
+      }.padding(.horizontal, 16)
+    }.frame(height: 40)
+  }
+
+  private func eventList(_ events: [PolymarketEvent], loading: Bool, error: String?, loadMore: @escaping () async -> Void) -> some View {
+    ScrollView {
+      LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+        ForEach(events) { event in
+          Button { selectedEvent = EventLink(id: event.id) } label: { eventCard(event) }
+            .buttonStyle(.pressAnimation(scaleTo: 0.96))
+            .task { if event.id == events.last?.id { await loadMore() } }
+        }
+      }.padding(12)
+      if loading { ProgressView().padding(20) }
+      if error != nil {
+        VStack(spacing: 12) {
+          RText("Unable to load predictions", .body17, weight: .bold, color: RColor.labelSecondary)
+          Button("Retry") { Task { await loadMore() } }.foregroundStyle(accent).frame(height: 44)
+        }.padding(20)
+      }
+    }
+  }
+
+  private func eventCard(_ event: PolymarketEvent) -> some View {
+    let outcomes = eventOutcomes(event)
+    return VStack(alignment: .leading, spacing: 0) {
+      AsyncImage(url: (event.icon ?? event.image).flatMap(URL.init(string:))) { image in image.resizable().scaledToFill() } placeholder: { RColor.fill }
+        .frame(width: 32, height: 32).clipShape(RoundedRectangle(cornerRadius: 9)).padding(.bottom, 16)
+      RText(event.title, .body17, weight: .heavy, numberOfLines: outcomes.count > 1 ? 3 : 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      Spacer(minLength: 4)
+      VStack(spacing: 0) {
+        ForEach(Array(outcomes.enumerated()), id: \.offset) { index, outcome in
+          if index > 0 { Rectangle().fill(accent.opacity(0.08)).frame(height: 1) }
+          HStack(spacing: 5) {
+            RText(outcome.0, .caption13, weight: .heavy, color: accent)
+            RText(outcome.1, .caption13, weight: index == 0 ? .heavy : .bold, color: index == 0 ? RColor.label : RColor.labelSecondary, numberOfLines: 1)
+            Spacer(minLength: 0)
+          }.padding(.horizontal, 12).frame(height: 32)
+        }
+      }.background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 14))
+        .padding(.leading, -8).padding(.trailing, -16)
+    }
+    .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 12)
+    .frame(maxWidth: .infinity, minHeight: 224, maxHeight: 224, alignment: .topLeading)
+    .background(LinearGradient(colors: [accent.opacity(0.24), accent.opacity(0)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 26))
+    .overlay(RoundedRectangle(cornerRadius: 26).stroke(accent.opacity(0.16), lineWidth: 2))
+  }
+
+  private func eventOutcomes(_ event: PolymarketEvent) -> [(String, String)] {
+    let markets = (event.markets ?? []).filter { $0.active != false && $0.closed != true }
+    guard let first = markets.first else { return [("", "Yes")] }
+    if markets.count == 1 || (first.sportsMarketType == "moneyline" && first.outcomeNames.first != "Yes") {
+      return Array(first.outcomeNames.prefix(2).enumerated()).map { index, name in
+        let price = index < first.prices.count ? Double(first.prices[index]) ?? 0 : 0
+        return ("\(Int((price * 100).rounded()))%", name)
+      }
+    }
+    let filtered = [0.05, 0.01].map { threshold in markets.filter { ($0.lastTradePrice ?? 0) >= threshold } }.first { $0.count >= 2 } ?? markets
+    return filtered.prefix(2).map { market in
+      let price = market.lastTradePrice ?? ((market.bestAsk != nil && market.bestBid != nil) ? ((market.bestAsk! + market.bestBid!) / 2) : 0)
+      return ("\(Int((price * 100).rounded()))%", market.groupItemTitle ?? market.outcomeNames.first ?? "Yes")
+    }
+  }
+
+  private var portfolio: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 20) {
+        Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
+        VStack(alignment: .leading, spacing: 16) {
+          RText("Open Positions", .body17, weight: .heavy, color: store.positions.isEmpty ? RColor.labelQuaternary : RColor.labelTertiary)
+          if store.positionsLoading { ProgressView() }
+          else if store.positionsError == nil {
+            RText(store.positions.reduce(0) { $0 + $1.currentValue }.formatted(.currency(code: "USD")), .heading30, weight: .heavy, color: store.positions.isEmpty ? RColor.labelQuaternary : RColor.label)
+          }
+          if store.positionsError != nil {
+            RText("Unable to load predictions", .body17, weight: .bold, color: RColor.labelSecondary)
+            Button("Retry") { Task { await store.loadPositions(address: app.account?.address) } }.foregroundStyle(accent)
+          } else if !store.positionsLoading && store.positions.isEmpty {
+            VStack(spacing: 20) {
+              Image(systemName: "sparkles").font(.system(size: 34, weight: .heavy)).foregroundStyle(accent)
+              RText("No open positions", .title20, weight: .heavy, color: RColor.labelSecondary)
+            }.frame(maxWidth: .infinity).frame(height: 124)
+          } else {
+            ForEach(store.positions) { position in
+              Button { selectedEvent = EventLink(id: position.eventId) } label: {
+                HStack(spacing: 12) {
+                  AsyncImage(url: position.icon.flatMap(URL.init(string:))) { image in image.resizable().scaledToFill() } placeholder: { RColor.fill }
+                    .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 9))
+                  VStack(alignment: .leading, spacing: 6) {
+                    RText(position.slug.replacingOccurrences(of: "-", with: " "), .sub15, weight: .bold, numberOfLines: 2)
+                    RText(position.outcome, .caption13, weight: .bold, color: RColor.labelSecondary)
+                  }
+                  Spacer()
+                  RText(position.currentValue.formatted(.currency(code: "USD")), .body17, weight: .heavy)
+                }.padding(16).background(RColor.fill, in: RoundedRectangle(cornerRadius: 20))
+              }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+            }
+          }
+        }.padding(.horizontal, 8)
+      }.padding(.horizontal, 16).padding(.top, 8)
+    }.refreshable { await store.loadPositions(address: app.account?.address) }
+  }
+
+  private func emptyMessage(_ text: String) -> some View {
+    VStack { RText(text, .body17, weight: .bold, color: RColor.labelSecondary, align: .center).padding(.top, 100); Spacer() }.frame(maxWidth: .infinity)
+  }
+
+  private var footer: some View {
+    HStack(spacing: 10) {
+      if page == .search {
+        Image(systemName: "magnifyingglass").foregroundStyle(accent)
+        TextField("Search markets", text: $searchText).font(.custom(RainbowWeight.bold.rawValue, size: 17)).submitLabel(.search).autocorrectionDisabled()
+        Button("Cancel") { searchText = ""; page = .browse }.foregroundStyle(accent).frame(height: 52)
+      } else {
+        HStack(spacing: 0) {
+          tab("Browse", symbol: "sparkles", selected: page == .browse) { page = .browse }
+          tab("Portfolio", symbol: "chart.bar.fill", selected: page == .portfolio) { page = .portfolio }
+        }.padding(6).background(RColor.fill, in: Capsule())
+        Button { page = .search } label: { Image(systemName: "magnifyingglass").foregroundStyle(RColor.label).frame(width: 54, height: 54).background(RColor.fill, in: Circle()) }
+          .accessibilityLabel("Search")
+      }
+    }.padding(.horizontal, 16).padding(.vertical, 8)
+  }
+
+  private func tab(_ label: String, symbol: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      HStack(spacing: 6) { Image(systemName: symbol); RText(label, .caption13, weight: .bold, color: selected ? RColor.label : RColor.labelSecondary) }
+        .foregroundStyle(selected ? RColor.label : RColor.labelSecondary)
+        .frame(width: 106, height: 54).background(selected ? RColor.fill : Color.clear, in: Capsule())
+    }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+  }
+}

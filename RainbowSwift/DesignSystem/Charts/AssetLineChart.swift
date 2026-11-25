@@ -31,8 +31,6 @@ struct AssetChart: View {
   @State private var chartFailed = false
   @State private var chartLoading = true
   @State private var selectedPoint: AssetChartPoint?
-  @State private var scrubPosition: CGFloat?
-  @State private var pulse = false
   @State private var showCandles = false
   @State private var candlePrice: Double?
   @State private var candleChange: Double?
@@ -89,64 +87,9 @@ struct AssetChart: View {
           .overlay(alignment: .bottomTrailing) { chartTypeToggle.padding(.trailing, 24) }
       } else {
       VStack(spacing: 20) {
-        GeometryReader { geometry in
-          if points.count > 1 {
-            let line = AssetChartLine(points: points)
-            let chartRect = CGRect(x: 0, y: 6, width: max(geometry.size.width - 32, 1), height: geometry.size.height - 12)
-            let positions = line.positions(in: chartRect)
-            ZStack(alignment: .topLeading) {
-              line.path(positions: positions)
-                .stroke(selectedPoint == nil ? accent : accent.interpolated(to: background, t: 0.3),
-                        style: StrokeStyle(lineWidth: selectedPoint == nil ? 3.5 : 3, lineCap: .round, lineJoin: .round))
-              if let end = positions.last {
-                if !AppEnvironment.isTest {
-                  Circle().fill(accent.opacity(selectedPoint != nil || pulse ? 0 : 0.5))
-                    .frame(width: 10, height: 10).scaleEffect(pulse ? 4 : 1)
-                    .position(end)
-                }
-                Circle().fill(accent).frame(width: 10, height: 10)
-                  .shadow(color: .black.opacity(0.6), radius: 4.5, y: 3).position(end)
-              }
-              if let low = points.filter({ $0.price != 0 }).min(by: { $0.price < $1.price }),
-                 let high = points.filter({ $0.price != 0 }).max(by: { $0.price < $1.price }),
-                 let first = points.first, let last = points.last, last.timestamp > first.timestamp {
-                ChartExtremeLabel(text: priceDisplay(high.price), color: accent.opacity(0.8),
-                                  x: chartRect.width * CGFloat((high.timestamp - first.timestamp) / (last.timestamp - first.timestamp)),
-                                  y: -19, width: geometry.size.width)
-                ChartExtremeLabel(text: priceDisplay(low.price), color: accent.opacity(0.8),
-                                  x: chartRect.width * CGFloat((low.timestamp - first.timestamp) / (last.timestamp - first.timestamp)),
-                                  y: geometry.size.height + 19, width: geometry.size.width)
-              }
-              if let x = scrubPosition, let y = line.y(at: x, positions: positions) {
-                Circle().fill(accent.opacity(0.06)).frame(width: 40, height: 40).position(x: x, y: y)
-                Circle().fill(accent).frame(width: 10, height: 10).position(x: x, y: y)
-              }
-            }
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { value in
-              let width = chartRect.width
-              let raw = value.location.x
-              let x = raw < 30 ? max(3 * raw - 60, 0) : width - raw < 30 ? min(30 + 2 * raw - width, width) : raw
-              if scrubPosition == nil { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
-              scrubPosition = min(max(x, 0), width)
-              guard let first = points.first, let last = points.last else { return }
-              let time = first.timestamp + (last.timestamp - first.timestamp) * Double(scrubPosition! / width)
-              selectedPoint = points.min { abs($0.timestamp - time) < abs($1.timestamp - time) }
-            }.onEnded { _ in
-              selectedPoint = nil
-              scrubPosition = nil
-              UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-            })
-            .onAppear {
-              withAnimation(.easeInOut(duration: 1.25).repeatForever(autoreverses: false).delay(0.75)) { pulse = true }
-            }
-          } else if chartLoading {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-          } else {
-            RText("􀋪  No Chart Data", .body17, weight: .heavy, color: RColor.labelQuaternary)
-              .frame(maxWidth: .infinity, maxHeight: .infinity)
-          }
-        }
+        AssetLineChart(points: points, color: accent, background: background,
+                       valueFormatter: priceDisplay, selectedPoint: $selectedPoint,
+                       loading: chartLoading)
         .frame(height: 234)
         .padding(.top, 20)
         .padding(.bottom, 32)
@@ -253,11 +196,132 @@ struct AssetChart: View {
   }
 }
 
+struct ChartPoint {
+  let timestamp: Double
+  let value: Double
+
+  init(timestamp: Double, value: Double) {
+    self.timestamp = timestamp
+    self.value = value
+  }
+
+  init(timestamp: Double, price: Double) {
+    self.init(timestamp: timestamp, value: price)
+  }
+
+  var price: Double { value }
+}
+
+struct AssetLineChart: View {
+  let points: [ChartPoint]
+  let color: Color
+  let background: Color
+  let valueFormatter: (Double) -> String
+  @Binding var selectedPoint: ChartPoint?
+  var loading = false
+  var showExtremes = true
+  var showEndpoint = true
+  var valueDomain: ClosedRange<Double>? = nil
+  var timeDomain: ClosedRange<Double>? = nil
+  var excludeZero = true
+  var lineWidth: CGFloat = 3.5
+  @State private var scrubPosition: CGFloat?
+
+  init(points: [ChartPoint], color: Color, background: Color,
+       valueFormatter: @escaping (Double) -> String, selectedPoint: Binding<ChartPoint?>,
+       loading: Bool = false, showExtremes: Bool = true, showEndpoint: Bool = true,
+       valueDomain: ClosedRange<Double>? = nil, timeDomain: ClosedRange<Double>? = nil,
+       excludeZero: Bool = true, lineWidth: CGFloat = 3.5) {
+    self.points = points
+    self.color = color
+    self.background = background
+    self.valueFormatter = valueFormatter
+    self._selectedPoint = selectedPoint
+    self.loading = loading
+    self.showExtremes = showExtremes
+    self.showEndpoint = showEndpoint
+    self.valueDomain = valueDomain
+    self.timeDomain = timeDomain
+    self.excludeZero = excludeZero
+    self.lineWidth = lineWidth
+  }
+  @State private var pulse = false
+
+  var body: some View {
+    GeometryReader { geometry in
+      if points.count > 1 {
+        let line = AssetChartLine(points: points, valueDomain: valueDomain, timeDomain: timeDomain, excludeZero: excludeZero)
+        let chartRect = CGRect(x: 0, y: showEndpoint ? 6 : 0,
+                               width: max(geometry.size.width - (showEndpoint ? 32 : 0), 1),
+                               height: max(geometry.size.height - (showEndpoint ? 12 : 0), 1))
+        let positions = line.positions(in: chartRect)
+        ZStack(alignment: .topLeading) {
+          line.path(positions: positions)
+            .stroke(selectedPoint == nil ? color : color.interpolated(to: background, t: 0.3),
+                    style: StrokeStyle(lineWidth: selectedPoint == nil ? lineWidth : min(lineWidth, 3), lineCap: .round, lineJoin: .round))
+          if showEndpoint, let end = positions.last {
+            if !AppEnvironment.isTest {
+              Circle().fill(color.opacity(selectedPoint != nil || pulse ? 0 : 0.5))
+                .frame(width: 10, height: 10).scaleEffect(pulse ? 4 : 1).position(end)
+            }
+            Circle().fill(color).frame(width: 10, height: 10)
+              .shadow(color: .black.opacity(0.6), radius: 4.5, y: 3).position(end)
+          }
+          if showExtremes,
+             let low = points.filter({ !excludeZero || $0.value != 0 }).min(by: { $0.value < $1.value }),
+             let high = points.filter({ !excludeZero || $0.value != 0 }).max(by: { $0.value < $1.value }),
+             let first = points.first, let last = points.last, last.timestamp > first.timestamp {
+            ChartExtremeLabel(text: valueFormatter(high.value), color: color.opacity(0.8),
+                              x: chartRect.width * CGFloat((high.timestamp - first.timestamp) / (last.timestamp - first.timestamp)),
+                              y: -19, width: geometry.size.width)
+            ChartExtremeLabel(text: valueFormatter(low.value), color: color.opacity(0.8),
+                              x: chartRect.width * CGFloat((low.timestamp - first.timestamp) / (last.timestamp - first.timestamp)),
+                              y: geometry.size.height + 19, width: geometry.size.width)
+          }
+          if let x = scrubPosition, let y = line.y(at: x, positions: positions) {
+            Circle().fill(color.opacity(0.06)).frame(width: 40, height: 40).position(x: x, y: y)
+            Circle().fill(color).frame(width: 10, height: 10).position(x: x, y: y)
+          }
+        }
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+          let width = chartRect.width
+          let raw = value.location.x
+          let x = raw < 30 ? max(3 * raw - 60, 0) : width - raw < 30 ? min(30 + 2 * raw - width, width) : raw
+          if scrubPosition == nil { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
+          scrubPosition = min(max(x, 0), width)
+          guard let first = points.first, let last = points.last else { return }
+          let domain = timeDomain ?? (first.timestamp...last.timestamp)
+          let time = domain.lowerBound + (domain.upperBound - domain.lowerBound) * Double(scrubPosition! / width)
+          selectedPoint = points.min { abs($0.timestamp - time) < abs($1.timestamp - time) }
+        }.onEnded { _ in
+          selectedPoint = nil
+          scrubPosition = nil
+          UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+        })
+        .onAppear {
+          if showEndpoint {
+            withAnimation(.easeInOut(duration: 1.25).repeatForever(autoreverses: false).delay(0.75)) { pulse = true }
+          }
+        }
+      } else if loading {
+        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else {
+        RText("􀋪  No Chart Data", .body17, weight: .heavy, color: RColor.labelQuaternary)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+      }
+    }
+  }
+}
+
 private struct AssetChartLine {
   let points: [AssetChartPoint]
+  var valueDomain: ClosedRange<Double>? = nil
+  var timeDomain: ClosedRange<Double>? = nil
+  var excludeZero = true
 
   private var interpolated: [AssetChartPoint] {
-    let data = points.filter { $0.price != 0 }
+    let data = points.filter { !excludeZero || $0.price != 0 }
     guard data.count > 1, let first = data.first, let last = data.last,
           last.timestamp > first.timestamp else { return data }
     let n = data.count
@@ -328,10 +392,12 @@ private struct AssetChartLine {
           let first = data.first, let last = data.last, last.timestamp > first.timestamp else { return [] }
     let stable = Double(data.filter { abs($0.price - 1) < 0.01 }.count) / Double(data.count) > 0.95
     let padding = max((high - low) * 0.005, low * 0.005)
-    let lower = stable ? low.rounded() : low - padding
-    let upper = stable ? high.rounded() : high + padding
+    let lower = valueDomain?.lowerBound ?? (stable ? low.rounded() : low - padding)
+    let upper = valueDomain?.upperBound ?? (stable ? high.rounded() : high + padding)
+    let start = timeDomain?.lowerBound ?? first.timestamp
+    let end = timeDomain?.upperBound ?? last.timestamp
     return data.map { point in
-      let x = rect.minX + rect.width * CGFloat((point.timestamp - first.timestamp) / (last.timestamp - first.timestamp))
+      let x = rect.minX + rect.width * CGFloat((point.timestamp - start) / (end - start))
       let y = upper == lower ? rect.midY : rect.maxY - rect.height * CGFloat((point.price - lower) / (upper - lower))
       return CGPoint(x: x, y: y)
     }
@@ -409,10 +475,7 @@ private enum AssetChartPeriod: String, CaseIterable, Identifiable {
   }
 }
 
-private struct AssetChartPoint {
-  let timestamp: Double
-  let price: Double
-}
+private typealias AssetChartPoint = ChartPoint
 
 private enum AssetChartAPI {
   private struct Envelope<T: Decodable>: Decodable { let data: Payload<T>?; struct Payload<U: Decodable>: Decodable { let token: U? } }

@@ -8,7 +8,15 @@ struct TransferNetwork {
 
   static let sepolia = TransferNetwork(rpc: .sepolia, chainID: 11155111, name: "Sepolia", explorer: URL(string: "https://sepolia.etherscan.io"))
   static let localFork = TransferNetwork(rpc: EthereumRPC(endpoint: URL(string: "http://127.0.0.1:8545")!), chainID: 1, name: "Mainnet fork", explorer: nil)
+  /// Base-only flows (e.g. RNBW staking, STAKING_CHAIN_ID 8453) run against a second local fork: `CHAIN=base scripts/anvil-fork.sh`.
+  static let localBaseFork = TransferNetwork(rpc: EthereumRPC(endpoint: URL(string: "http://127.0.0.1:8546")!), chainID: 8453, name: "Base fork", explorer: nil)
   static let active: TransferNetwork = UserDefaults.standard.bool(forKey: "RPC_FORK") ? .localFork : .sepolia
+
+  /// The network that may broadcast for `chainId`: the matching local fork in fork mode, Sepolia otherwise; nil when unsupported.
+  static func broadcasting(chainId: Int) -> TransferNetwork? {
+    if UserDefaults.standard.bool(forKey: "RPC_FORK") { return [localFork, localBaseFork].first { $0.chainID == chainId } }
+    return chainId == sepolia.chainID ? sepolia : nil
+  }
 }
 
 struct TransferFeeHistory {

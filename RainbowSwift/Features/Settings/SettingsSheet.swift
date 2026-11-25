@@ -9,6 +9,9 @@
 // CurrencySection: MenuItem height 52, flags and selected checkmark.
 // SecretWarning: inset 24, top 104, heading gap 20, warning rows gap 36;
 // SecretDisplayCard: radius 25, horizontal 24, height 240 (phrase) / 120 (key).
+// Theme: System / Light / Dark context menu; Language: 52pt rows and selected check.
+// Backup status: 72pt header icon, title and description; wallet rows show warning.
+// AppVersionStamp: 15 presses, reset after 3 seconds without a press.
 import SwiftUI
 import UIKit
 import LocalAuthentication
@@ -34,12 +37,18 @@ struct SettingsSheet: View {
   @State private var restartNotice = false
   @State private var mailError = false
   @State private var selectedIcon = UIApplication.shared.alternateIconName
+  @State private var diagnosticsPresented = false
+  @State private var versionTapCount = 0
+  @State private var versionLastTap: Date?
+  @State private var backupRevision = 0
+  @State private var experimentalRevision = 0
+  @AppStorage("languageSettings") private var languageSettings = true
   @AppStorage("doNotTrack") private var doNotTrack = false
   @AppStorage("RPC_FORK") private var rpcFork = false
   @AppStorage("nativeCurrency") private var currencyCode = "USD"
   @Environment(\.scenePhase) private var scenePhase
 
-  private enum Page: Hashable { case backup, walletBackup, manualBackup, currency, warning, secret, privacy, appIcon, developer, network, support, supportCategories }
+  private enum Page: Hashable { case backup, walletBackup, manualBackup, currency, language, warning, secret, privacy, appIcon, developer, network, support, supportCategories }
   private enum SecretKind { case phrase, key }
   private let itemType = RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .semibold)
 
@@ -71,6 +80,7 @@ struct SettingsSheet: View {
             }, onAlreadyBackedUp: { path.removeLast() })
               .navigationTitle(backupAccount?.displayName ?? "Wallet")
           case .currency: currency.navigationTitle("Currency")
+          case .language: language.navigationTitle("Language")
           case .warning: warning.navigationTitle(backupAccount?.displayName ?? "Wallet")
           case .secret: secretView.navigationTitle(backupAccount?.displayName ?? "Wallet")
           case .privacy: privacy.navigationTitle("Privacy")
@@ -83,6 +93,7 @@ struct SettingsSheet: View {
         }
     }
     .tint(RColor.Legacy.appleBlue)
+    .sheet(isPresented: $diagnosticsPresented) { WalletDiagnosticsSheet() }
     .preferredColorScheme(.dark)
     .onAppear {
       guard let backupGroupID, let account = app.wallets.first(where: { $0.id == backupGroupID }) else { return }
@@ -108,12 +119,24 @@ struct SettingsSheet: View {
     ScrollView {
       VStack(spacing: 36) {
         group {
-          row("Wallets & Backup", image: "WalletsAndBackup", arrow: true, height: 60) { path.append(.backup) }
+          row("Wallets & Backup", image: "WalletsAndBackup", warning: hasUnbackedWallets, arrow: true, height: 60) { path.append(.backup) }
           separator
           row("Currency", image: "settingsCurrencyDark", selection: currencyCode, arrow: true, height: 60) { path.append(.currency) }
+          separator
+          Menu {
+            Label("System", systemImage: "gear").disabled(true)
+            Label("Light", systemImage: "sun.max").disabled(true)
+            Label("Dark", systemImage: "checkmark")
+          } label: {
+            rowContents("Theme", image: "settingsDarkModeDark", selection: "Dark", chevron: true, height: 60)
+          }
           if app.account?.isReadOnly == false {
             separator
             row("Privacy", image: "settingsPrivacyDark", arrow: true, height: 60) { path.append(.privacy) }
+          }
+          if languageSettings {
+            separator
+            row("Language", emoji: "🌐", selection: "English", arrow: true, height: 60) { path.append(.language) }
           }
           separator
           row("App Icon", image: "settingsAppIconDark", arrow: true, height: 60) { path.append(.appIcon) }
@@ -136,9 +159,23 @@ struct SettingsSheet: View {
       }
       .padding(.horizontal, 19)
       .padding(.top, 12)
-      RText("\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") · internal", .deprecated14, color: RColor.secondary60.opacity(0.5))
-        .padding(.top, 32)
-        .padding(.bottom, 24)
+      Button {
+        let now = Date()
+        if let start = versionLastTap, now.timeIntervalSince(start) <= 3 {
+          versionTapCount += 1
+        } else {
+          versionTapCount = 1
+          versionLastTap = now
+        }
+        if versionTapCount == 15 {
+          versionTapCount = 0
+          versionLastTap = nil
+          diagnosticsPresented = true
+        }
+      } label: {
+        RText("\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") · internal", .deprecated14, color: RColor.secondary60.opacity(0.5))
+          .padding(.horizontal, 40).padding(.vertical, 10).contentShape(Rectangle())
+      }.buttonStyle(.plain).padding(.top, 22).padding(.bottom, 14)
     }
     .background(RColor.surfacePrimary)
   }
@@ -148,7 +185,7 @@ struct SettingsSheet: View {
       group {
         ForEach(Array(app.wallets.enumerated()), id: \.element.id) { index, account in
           if index > 0 { separator }
-          row(account.displayName, emoji: account.emoji, arrow: true, height: 60) {
+          row(account.displayName, emoji: account.emoji, selection: !account.isReadOnly && !isBackedUp(account) ? "Not backed up" : nil, arrow: true, height: 60) {
             backupAccount = account
             let service = WalletService()
             service.selectSecret(for: account.id)
@@ -163,12 +200,39 @@ struct SettingsSheet: View {
   private var walletBackup: some View {
     ScrollView {
       if let account = backupAccount {
+        if !account.isReadOnly {
+          let backedUp = isBackedUp(account)
+          let kind = hasPhrase ? "secret phrase" : "private key"
+          group {
+            VStack(spacing: 16) {
+              if backedUp {
+                Image("ManuallyBackedUp").resizable().frame(width: 72, height: 72)
+              } else {
+                Image(systemName: "exclamationmark.triangle.fill")
+                  .font(.system(size: 40)).foregroundStyle(Color.red50).frame(width: 72, height: 72)
+              }
+              RText(backedUp ? "Backed up manually" : "Not backed up", itemType, weight: .heavy, align: .center)
+              RText(backedUp
+                    ? "You opted to save this \(kind) yourself. Make sure you have it stored in a secure location."
+                    : "This \(kind) isn't backed up. Back up now so you can restore it if you lose your device or get a new one.",
+                    .caption14, color: RColor.secondary60, align: .center)
+            }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 24)
+          }.padding(.horizontal, 19).padding(.top, 12)
+        }
         group {
           row(account.displayName, emoji: account.emoji, height: 60, action: nil)
           if !account.isReadOnly {
+            separator
+            row("Back Up Manually", arrow: true, height: 52) {
+              if hasPhrase {
+                path.append(.manualBackup)
+              } else {
+                secretKind = .key
+                isBackingUp = true
+                path.append(.warning)
+              }
+            }
             if hasPhrase {
-              separator
-              row("Back Up Manually", arrow: true, height: 52) { path.append(.manualBackup) }
               separator
               row("View Secret Phrase", arrow: true, height: 52) { isBackingUp = false; secretKind = .phrase; path.append(.warning) }
             }
@@ -199,6 +263,40 @@ struct SettingsSheet: View {
         }
       }.padding(.horizontal, 19).padding(.top, 12)
     }.background(RColor.surfacePrimary)
+  }
+
+  private var language: some View {
+    let languages = ["English", "中文", "हिंदी", "Español", "Français", "العربية",
+                     "Português brasileiro", "Русский", "Bahasa Indonesia", "日本語",
+                     "Türkçe", "한국어", "ภาษาไทย"]
+    return ScrollView {
+      group {
+        ForEach(Array(languages.enumerated()), id: \.offset) { index, name in
+          if index > 0 { separator }
+          HStack {
+            RText(name, itemType, color: RColor.Legacy.sky, numberOfLines: 1)
+            Spacer()
+            if index == 0 { Image(systemName: "checkmark.circle.fill").foregroundStyle(RColor.Legacy.appleBlue) }
+          }.padding(.horizontal, 16).frame(height: 52)
+            .opacity(index == 0 ? 1 : 0.5)
+            .accessibilityLabel(index == 0 ? "\(name), selected" : "\(name), unavailable")
+        }
+      }.padding(.horizontal, 19).padding(.top, 12)
+    }.background(RColor.surfacePrimary)
+  }
+
+  private func isBackedUp(_ account: Account) -> Bool {
+    _ = backupRevision
+    let defaults = UserDefaults.standard
+    return defaults.bool(forKey: "manualBackup.\((account.groupID ?? account.id).uuidString)")
+      || app.wallets.contains { wallet in
+        wallet.groupID != nil && wallet.groupID == account.groupID
+          && defaults.bool(forKey: "manualBackup.\(wallet.id.uuidString)")
+      }
+  }
+
+  private var hasUnbackedWallets: Bool {
+    app.wallets.contains { !$0.isReadOnly && !isBackedUp($0) }
   }
 
   private var privacy: some View {
@@ -246,15 +344,42 @@ struct SettingsSheet: View {
   }
 
   private var developer: some View {
-    ScrollView {
-      group {
-        Toggle(isOn: $rpcFork) {
-          RText("Mainnet fork via anvil", itemType, color: RColor.Legacy.sky)
+    let _ = experimentalRevision
+    return ScrollView {
+      VStack(alignment: .leading, spacing: 24) {
+        group {
+          Toggle(isOn: $rpcFork) {
+            RText("Mainnet fork via anvil", itemType, color: RColor.Legacy.sky)
+          }
+          .tint(.green).padding(.horizontal, 16).frame(height: 52)
+          .onChange(of: rpcFork) { _, _ in restartNotice = true }
+          separator
+          row("Network", emoji: "🌐", arrow: true, height: 52) { path.append(.network) }
+          separator
+          row("Reset Experimental Config", emoji: "🤷", height: 52) {
+            for flag in ExperimentalFlags.Flag.allCases { UserDefaults.standard.removeObject(forKey: flag.key) }
+            experimentalRevision += 1
+          }
         }
-        .tint(.green).padding(.horizontal, 16).frame(height: 52)
-        .onChange(of: rpcFork) { _, _ in restartNotice = true }
-        separator
-        row("Network", emoji: "🌐", arrow: true, height: 52) { path.append(.network) }
+        RText("Feature Flags", .sub15Semibold, color: RColor.labelSecondary).padding(.horizontal, 16)
+        group {
+        ForEach(Array(ExperimentalFlags.Flag.allCases.filter(\.visible).sorted { $0.rawValue < $1.rawValue }.enumerated()), id: \.element) { index, flag in
+          if index > 0 { separator }
+          Button {
+            ExperimentalFlags.set(flag, to: !ExperimentalFlags.isOn(flag))
+            experimentalRevision += 1
+            if flag.needsRestart { restartNotice = true }
+          } label: {
+            HStack {
+              RText(flag.rawValue, itemType, color: RColor.Legacy.sky)
+              Spacer()
+              if ExperimentalFlags.isOn(flag) {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(RColor.Legacy.appleBlue)
+              }
+            }.padding(.horizontal, 16).frame(height: 52).contentShape(Rectangle())
+          }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+        }
+        }
       }.padding(.horizontal, 19).padding(.top, 12)
     }.background(RColor.surfacePrimary)
   }
@@ -440,9 +565,10 @@ struct SettingsSheet: View {
           .padding(.horizontal, 24)
           .background(RoundedRectangle(cornerRadius: 25).fill(RColor.surfaceSecondaryElevated))
           if isBackingUp {
-            TintButton(title: "I've saved these words", accent: RColor.Legacy.appleBlue, height: 52) {
+            TintButton(title: secretKind == .phrase ? "I've saved these words" : "I've saved this key", accent: RColor.Legacy.appleBlue, height: 52) {
               guard let account = backupAccount else { return }
-              UserDefaults.standard.set(true, forKey: "manualBackup.\(account.id.uuidString)")
+              UserDefaults.standard.set(true, forKey: "manualBackup.\((account.groupID ?? account.id).uuidString)")
+              backupRevision += 1
               self.secret = nil
               isBackingUp = false
               if let index = path.lastIndex(of: .walletBackup) {
@@ -476,18 +602,18 @@ struct SettingsSheet: View {
 
   private var separator: some View { RColor.separatorSecondary.frame(height: 1 / UIScreen.main.scale) }
 
-  private func row(_ title: String, image: String? = nil, emoji: String? = nil, selection: String? = nil, arrow: Bool = false, chevron: Bool = false, height: CGFloat, action: (() -> Void)?) -> some View {
+  private func row(_ title: String, image: String? = nil, emoji: String? = nil, selection: String? = nil, warning: Bool = false, arrow: Bool = false, chevron: Bool = false, height: CGFloat, action: (() -> Void)?) -> some View {
     Group {
       if let action {
-        Button(action: action) { rowContents(title, image: image, emoji: emoji, selection: selection, arrow: arrow, chevron: chevron, height: height) }
+        Button(action: action) { rowContents(title, image: image, emoji: emoji, selection: selection, warning: warning, arrow: arrow, chevron: chevron, height: height) }
           .buttonStyle(.pressAnimation(scaleTo: 0.96))
       } else {
-        rowContents(title, image: image, emoji: emoji, selection: selection, arrow: arrow, chevron: chevron, height: height)
+        rowContents(title, image: image, emoji: emoji, selection: selection, warning: warning, arrow: arrow, chevron: chevron, height: height)
       }
     }
   }
 
-  private func rowContents(_ title: String, image: String? = nil, emoji: String? = nil, selection: String? = nil, arrow: Bool = false, chevron: Bool = false, height: CGFloat) -> some View {
+  private func rowContents(_ title: String, image: String? = nil, emoji: String? = nil, selection: String? = nil, warning: Bool = false, arrow: Bool = false, chevron: Bool = false, height: CGFloat) -> some View {
     HStack(spacing: 0) {
       if let image {
         Image(image).resizable().frame(width: 60, height: 60).offset(x: -12, y: 8).frame(width: 46, alignment: .leading)
@@ -497,6 +623,10 @@ struct SettingsSheet: View {
       RText(title, itemType, color: RColor.Legacy.sky, numberOfLines: 1)
       Spacer(minLength: 8)
       if let selection { RText(selection, itemType, color: RColor.secondary60) }
+      if warning {
+        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.red50)
+          .frame(width: 44, height: 44).accessibilityLabel("Not backed up")
+      }
       if arrow { Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(RColor.secondary60).padding(.leading, 9) }
       if chevron { Image(systemName: "chevron.up.chevron.down").font(.system(size: 13, weight: .bold)).foregroundStyle(RColor.secondary60).padding(.leading, 9) }
     }.padding(.horizontal, 16).frame(height: height).contentShape(Rectangle())

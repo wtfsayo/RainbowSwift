@@ -2,7 +2,9 @@ import SwiftUI
 
 // Port of src/features/charts/candlestick and its platform candle endpoint.
 struct CandlestickChart: View {
-  let asset: WalletAsset
+  private let asset: WalletAsset?
+  private let suppliedCandles: [ChartCandle]?
+  private let symbol: String
   let accent: Color
   let background: Color
   @Binding var displayedPrice: Double?
@@ -16,6 +18,24 @@ struct CandlestickChart: View {
        isInspecting: Binding<Bool> = .constant(false),
        timeframeLabel: Binding<String> = .constant("1H")) {
     self.asset = asset
+    self.suppliedCandles = nil
+    self.symbol = asset.symbol
+    self.accent = accent
+    self.background = background
+    self._displayedPrice = displayedPrice
+    self._displayedChange = displayedChange
+    self._isInspecting = isInspecting
+    self._timeframeLabel = timeframeLabel
+  }
+
+  init(candles: [ChartCandle], symbol: String, accent: Color, background: Color,
+       displayedPrice: Binding<Double?> = .constant(nil),
+       displayedChange: Binding<Double?> = .constant(nil),
+       isInspecting: Binding<Bool> = .constant(false),
+       timeframeLabel: Binding<String> = .constant("1H")) {
+    self.asset = nil
+    self.suppliedCandles = candles
+    self.symbol = symbol
     self.accent = accent
     self.background = background
     self._displayedPrice = displayedPrice
@@ -64,7 +84,7 @@ struct CandlestickChart: View {
               .simultaneousGesture(zoomGesture(plotWidth: plotWidth))
               .simultaneousGesture(selectionGesture(plotWidth: plotWidth))
               .accessibilityElement(children: .ignore)
-              .accessibilityLabel("\(asset.symbol) candlestick chart")
+              .accessibilityLabel("\(symbol) candlestick chart")
               .accessibilityValue(accessibilityValue)
               .accessibilityAdjustableAction { direction in
                 guard !candles.isEmpty else { return }
@@ -90,6 +110,7 @@ struct CandlestickChart: View {
         Text(historyFailed ? "Unable to load earlier candles" : "Unable to refresh chart")
           .font(.system(size: 11)).foregroundStyle(accent.opacity(0.7))
       }
+      if asset != nil {
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 4) {
           ForEach(CandleResolution.allCases, id: \.self) { item in
@@ -107,12 +128,22 @@ struct CandlestickChart: View {
           }
         }
       }
+      }
     }
     .background(background)
     .onChange(of: selected) { _, _ in publishPrice() }
-    .onChange(of: resolution, initial: true) { _, value in timeframeLabel = value.label }
+    .onChange(of: resolution, initial: true) { _, value in if asset != nil { timeframeLabel = value.label } }
     .onDisappear { isInspecting = false }
-    .task(id: "\(asset.id):\(resolution.rawValue)") {
+    .onChange(of: suppliedCandles, initial: true) { _, supplied in
+      guard let supplied else { return }
+      candles = supplied
+      loading = false
+      selected = nil
+      offset = 0
+      publishPrice()
+    }
+    .task(id: "\(asset?.id ?? ""):\(resolution.rawValue)") {
+      guard asset != nil else { return }
       await reload()
       while !Task.isCancelled {
         do { try await Task.sleep(for: .seconds(5)) } catch { break }
@@ -279,7 +310,7 @@ struct CandlestickChart: View {
   }
 
   @MainActor private func loadHistory() async {
-    guard !loadingHistory, hasHistory, let first = candles.first, candles.count < 5000 else { return }
+    guard asset != nil, !loadingHistory, hasHistory, let first = candles.first, candles.count < 5000 else { return }
     loadingHistory = true
     let requested = resolution
     defer { loadingHistory = false }
@@ -315,6 +346,7 @@ struct CandlestickChart: View {
   }
 
   private func fetch(resolution: CandleResolution, count: Int, start: TimeInterval? = nil) async throws -> CandleResponse {
+    guard let asset else { throw URLError(.unsupportedURL) }
     var query = [URLQueryItem(name: "currency", value: "usd"), URLQueryItem(name: "requested_candles", value: String(count)), URLQueryItem(name: "resolution", value: resolution.rawValue), URLQueryItem(name: "token_id", value: "\(asset.address):\(asset.chainId)")]
     if let start { query.append(URLQueryItem(name: "start_time", value: String(Int(start)))) }
     return try await PlatformClient().get("/tokens/charts/GetCandleChart", query: query)
@@ -339,7 +371,7 @@ private enum CandleResolution: String, CaseIterable {
   }
 }
 
-private struct Candle {
+struct ChartCandle: Equatable {
   let date: Date
   let open: Double
   let high: Double
@@ -347,6 +379,8 @@ private struct Candle {
   let close: Double
   let volume: Double
 }
+
+private typealias Candle = ChartCandle
 
 private struct CandleResponse: Decodable {
   struct Payload: Decodable { let c, h, l, o, t, v: [String] }

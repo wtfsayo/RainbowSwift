@@ -32,7 +32,7 @@ import UIKit
 // Tab presses set position without animation (scenes: swipeEnabled false, animationEnabled false).
 
 enum RainbowTab: Int, CaseIterable, Identifiable {
-  case wallet, discover, browser, sports
+  case wallet, discover, browser, sports, rnbw
 
   var id: Int { rawValue }
 
@@ -43,11 +43,12 @@ enum RainbowTab: Int, CaseIterable, Identifiable {
     case .discover: "TabDiscover"
     case .browser: "TabDappBrowser"
     case .sports: "TabSports"
+    case .rnbw: ExperimentalFlags.isOn(.rnbwMembership) || RemoteConfigDefaults.rnbwMembership || AppEnvironment.isTest ? "TabMembership" : "TabPoints"
     }
   }
 
   /// hasTransparentInnerFill = tabDiscover | tabPoints | tabDappBrowser
-  var hasTransparentInnerFill: Bool { self == .discover || self == .browser }
+  var hasTransparentInnerFill: Bool { self == .discover || self == .browser || (self == .rnbw && icon == "TabPoints") }
 
   /// Icon.js registers `<icon>InnerFill` / `<icon>Inner` for these; tabSports has neither, so its
   /// masked fill layers render nothing (Icon falls back to an empty Flex).
@@ -59,6 +60,7 @@ enum RainbowTab: Int, CaseIterable, Identifiable {
     case .wallet: Color(hex: 0x12131A)              // darkModeThemeColors.white
     case .discover, .browser: .black                // BROWSER_BACKGROUND_COLOR_DARK = grey100
     case .sports: Color(hex: 0x0B0B0B)              // SPORTS_BACKGROUND_COLOR_DARK
+    case .rnbw: icon == "TabMembership" ? Color(hex: 0x12131A) : .black
     }
   }
 
@@ -68,6 +70,7 @@ enum RainbowTab: Int, CaseIterable, Identifiable {
     case .discover: "Discover"
     case .browser: "Browser"
     case .sports: "Sports"
+    case .rnbw: icon == "TabMembership" ? "Membership" : "Rewards"
     }
   }
 }
@@ -92,6 +95,13 @@ enum TabBarMetrics {
 struct SwipeNavigatorTabBar: View {
   @Binding var selection: RainbowTab
   let accent: Color
+  @AppStorage("experimental.RNBW Rewards") private var rewards = false
+  @AppStorage("experimental.RNBW Membership") private var membership = false
+
+  private var tabs: [RainbowTab] {
+    let showRnbw = rewards || membership || RemoteConfigDefaults.rnbwRewards || RemoteConfigDefaults.rnbwMembership || AppEnvironment.isTest
+    return showRnbw ? RainbowTab.allCases : RainbowTab.allCases.filter { $0 != .rnbw }
+  }
 
   var body: some View {
     GeometryReader { geo in
@@ -100,7 +110,7 @@ struct SwipeNavigatorTabBar: View {
       let inset = safeBottom + 6
       let deviceWidth = geo.size.width
       let barWidth = deviceWidth - inset * 2
-      let tabWidth = (barWidth - TabBarMetrics.innerPadding * 2) / CGFloat(RainbowTab.allCases.count)
+      let tabWidth = (barWidth - TabBarMetrics.innerPadding * 2) / CGFloat(tabs.count)
       let pillWidth = (barWidth - TabBarMetrics.innerPadding * 2) / 5
       let pillX = (tabWidth - pillWidth) / 2 + TabBarMetrics.innerPadding + tabWidth * CGFloat(selection.rawValue)
       let totalHeight = TabBarMetrics.baseHeight + safeBottom + 6
@@ -129,7 +139,7 @@ struct SwipeNavigatorTabBar: View {
             .animation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70), value: selection)
 
           HStack(spacing: 0) {
-            ForEach(RainbowTab.allCases) { tab in
+            ForEach(tabs) { tab in
               BaseTabIcon(tab: tab, isFocused: tab == selection, accent: accent) {
                 selection = tab
               }
@@ -164,8 +174,16 @@ private struct BaseTabIcon: View {
   var body: some View {
     VStack(spacing: 0) {
       Button(action: onPress) {
-        TabBarIcon(icon: tab.icon, hasTransparentInnerFill: tab.hasTransparentInnerFill,
-                   hasInnerLayers: tab.hasInnerLayers, isFocused: isFocused, accent: accent)
+        Group {
+        if tab == .rnbw {
+          Image(systemName: tab.icon == "TabMembership" ? "star.circle.fill" : "star.fill")
+            .font(.system(size: 25, weight: .bold))
+            .foregroundStyle(isFocused ? accent : Color.white.opacity(0.7))
+        } else {
+          TabBarIcon(icon: tab.icon, hasTransparentInnerFill: tab.hasTransparentInnerFill,
+                     hasInnerLayers: tab.hasInnerLayers, isFocused: isFocused, accent: accent)
+        }
+        }
           .frame(height: TabBarMetrics.pillHeight)
           .frame(maxWidth: .infinity)
           .contentShape(Rectangle())

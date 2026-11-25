@@ -1,7 +1,7 @@
 import XCTest
 
 final class ScreenWalkerUITest: XCTestCase {
-  func testWatchedWalletWalk() {
+  func testWatchedWalletWalk() throws {
     let app = XCUIApplication.watching(UITestAddresses.balances)
     let coinRow = app.descendants(matching: .any)
       .matching(NSPredicate(format: "identifier BEGINSWITH %@", "balance-coin-row-")).firstMatch
@@ -15,11 +15,14 @@ final class ScreenWalkerUITest: XCTestCase {
     app.dismissSheet(expanded)
     XCTAssertTrue(expanded.waitForNonExistence(timeout: 10), "Expanded asset sheet should dismiss")
 
-    let avatar = app.buttons["avatar-button"]
-    XCTAssertTrue(avatar.waitForExistence(timeout: 10), "Avatar should be available")
-    avatar.tap()
+    // ProfileNameRow navigates to CHANGE_WALLET_SHEET; the avatar follows useOnAvatarPress (profile/avatar menu).
+    // Two ProfileNameRows exist (header + navbar title faded to opacity 0 until scroll): tap the visible one.
+    let nameRows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "profile-name-"))
+    XCTAssertTrue(nameRows.firstMatch.waitForExistence(timeout: 10), "Profile name row should be available")
+    let nameRow = try XCTUnwrap(nameRows.allElementsBoundByIndex.first { $0.isHittable }, "A visible profile name row")
+    nameRow.tap()
     let changeWallet = app.descendants(matching: .any)["change-wallet-sheet"].firstMatch
-    XCTAssertTrue(changeWallet.waitForExistence(timeout: 10), "Avatar should open the wallet switcher")
+    XCTAssertTrue(changeWallet.waitForExistence(timeout: 10), "Name row should open the wallet switcher")
     app.snap("10-change-wallet", in: self)
     app.dismissSheet(changeWallet)
     XCTAssertTrue(changeWallet.waitForNonExistence(timeout: 10), "Wallet switcher should dismiss")

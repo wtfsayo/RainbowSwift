@@ -1,0 +1,236 @@
+// Port of src/features/rnbw-staking/screens/rnbw-staking-learn-screen/RnbwStakingLearnScreen.tsx
+// Learn: #090909, 300px gold gradient, horizontal 32; heading gap 24, reasons gap 42,
+// icon width 62, icon/text gap 20, bottom action 48. Unstake: warning inset 20,
+// top 52, sign 81x58, gap 24/20/32, buttons 48; detail top 33, rows 44.
+import SwiftUI
+
+struct RnbwStakingLearnScreen: View {
+  @Environment(AppModel.self) private var model
+  @Environment(\.dismiss) private var dismiss
+  @State private var store = StakingStore()
+  @State private var showStake = false
+
+  var body: some View {
+    ZStack(alignment: .top) {
+      Color(hex: 0x090909).ignoresSafeArea()
+      LinearGradient(colors: [Color(hex: 0xFADB71).opacity(0.2), .clear], startPoint: .top, endPoint: .bottom)
+        .frame(height: 300).ignoresSafeArea(edges: .top)
+      if let fee = store.exitFeePercentage {
+        VStack(spacing: 0) {
+          Capsule().fill(RColor.labelTertiary).frame(width: 36, height: 5).padding(.top, 6)
+          ScrollView {
+            VStack(spacing: 64) {
+              VStack(spacing: 24) {
+                RText("INTRODUCING", .body17, weight: .heavy, color: Color(hex: 0xD7A921), align: .center)
+                RText("Staking", .heading44, weight: .heavy, align: .center)
+                RText("Stake RNBW to unlock status tiers and exclusive member benefits.", RainbowType(size: 20, lineHeight: 27, tracking: 0.36, weight: .semibold), color: RColor.labelTertiary, align: .center)
+              }
+              VStack(spacing: 42) {
+                reason("Fee Cashback", "Receive up to 100% of fees as staked RNBW.") {
+                  RainbowCoinIcon(icon: StakingStore.iconURL, symbol: "RNBW", size: 52)
+                    .overlay(alignment: .topTrailing) { Image(systemName: "lock.fill").font(.system(size: 13, weight: .heavy)).foregroundStyle(Color(hex: 0x968316)).offset(x: 5, y: -5) }
+                }
+                reason("\(fee)% Exit Fee", "You can unstake anytime. Just pay a \(fee)% exit fee that's distributed to other stakers.") {
+                  StakingPenaltySign(fee: fee, small: true)
+                }
+                reason("Stay in to earn more", "When someone unstakes their RNBW, exit fees go back to those still in the pool.") {
+                  ZStack(alignment: .bottom) {
+                    Capsule().fill(RColor.fill).frame(width: 28, height: 63)
+                    Capsule().fill(RColor.positive).frame(width: 28, height: 31)
+                    RText("52%", .caption13, weight: .heavy, color: RColor.positive).padding(6)
+                      .background(Color(hex: 0x383A40), in: RoundedRectangle(cornerRadius: 10)).offset(x: 25, y: -19)
+                  }.frame(width: 62, alignment: .leading)
+                }
+              }
+            }.padding(.top, 40).padding(.bottom, 30)
+          }
+          Button { showStake = true } label: {
+            RText("Enable Staking", .heading22, weight: .heavy, color: .black).frame(maxWidth: .infinity).frame(height: 48)
+              .background(Color(hex: 0xFFDD20), in: Capsule())
+          }.buttonStyle(.pressAnimation(scaleTo: 0.96)).padding(.bottom, 8)
+        }.padding(.horizontal, 32)
+      } else if store.loading {
+        ProgressView().tint(RColor.labelSecondary).frame(maxHeight: .infinity)
+      } else if let error = store.error {
+        VStack(spacing: 16) {
+          RText(error, .body17, color: RColor.labelTertiary, align: .center)
+          Button("Try again") { Task { await load() } }
+        }.padding(32).frame(maxHeight: .infinity)
+      }
+    }
+    .task(id: model.account?.address) { await load() }
+    .fullScreenCover(isPresented: $showStake) { RnbwStakingScreen() }
+  }
+
+  private func load() async { if let address = model.account?.address { await store.load(address: address) } }
+
+  private func reason<Icon: View>(_ title: String, _ subtitle: String, @ViewBuilder icon: () -> Icon) -> some View {
+    HStack(alignment: .top, spacing: 20) {
+      icon().frame(width: 62, alignment: .leading)
+      VStack(alignment: .leading, spacing: 12) {
+        RText(title, .title20, weight: .heavy)
+        RText(subtitle, RainbowType(size: 17, lineHeight: 23, tracking: 0.37, weight: .semibold), color: RColor.labelTertiary)
+      }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+}
+
+private struct StakingPenaltySign: View {
+  let fee: String
+  var small = false
+  var body: some View {
+    VStack(spacing: 0) {
+      RText("\(fee)%", small ? .title20 : .heading26, weight: .heavy)
+        .frame(width: small ? 62 : 81, height: small ? 42 : 58)
+        .background(Color(hex: 0x090909), in: RoundedRectangle(cornerRadius: small ? 14 : 18))
+        .overlay(RoundedRectangle(cornerRadius: small ? 14 : 18).stroke(Color.red60, lineWidth: small ? 3.33 : 4.33))
+      LinearGradient(colors: [.white.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom)
+        .frame(width: 8, height: small ? 16 : 24)
+    }
+  }
+}
+
+struct RnbwStakingScreen: View {
+  @Environment(AppModel.self) private var model
+  @Environment(\.dismiss) private var dismiss
+  @State private var store = StakingStore()
+  @State private var amount = ""
+  @State private var processing = false
+  @State private var error: String?
+  @State private var completed = false
+
+  private var asset: WalletAsset? { model.userAssets?.first { $0.chainId == StakingStore.chainID && $0.address.lowercased() == StakingStore.token } }
+  private var parsedAmount: Decimal? { Decimal(string: amount, locale: Locale(identifier: "en_US_POSIX")) }
+  private var available: Bool { TransferNetwork.broadcasting(chainId: StakingStore.chainID) != nil && model.account?.isReadOnly == false }
+  private var canStake: Bool {
+    guard let value = parsedAmount, let balance = asset?.amount else { return false }
+    return available && value >= 1 && value <= balance && AmountFormatting.decimalPlaces(value) <= 18 && !processing
+  }
+
+  var body: some View {
+    VStack(spacing: 24) {
+      HStack {
+        Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
+        Spacer()
+        RText("Stake $RNBW", .title20, weight: .heavy)
+        Spacer()
+        Color.clear.frame(width: 44, height: 44)
+      }
+      Spacer()
+      RainbowCoinIcon(icon: StakingStore.iconURL, symbol: "RNBW", size: 80)
+      TextField("0", text: $amount).keyboardType(.decimalPad).multilineTextAlignment(.center)
+        .font(.custom(RainbowWeight.heavy.rawValue, size: 44)).accessibilityLabel("RNBW amount")
+      if let asset { RText("Available: \(asset.balanceDisplay)", .body17, color: RColor.labelTertiary) }
+      RText("Minimum 1 RNBW", .caption13, color: RColor.labelTertiary)
+      Spacer()
+      if let error { RText(error, .caption13, color: RColor.negative, align: .center) }
+      if completed {
+        Button("Done") { dismiss() }.frame(maxWidth: .infinity).frame(height: 48)
+      } else if !available {
+        RText("Staking is unavailable on this network", .body17, color: RColor.labelTertiary, align: .center)
+      } else {
+        RText(processing ? "Staking..." : "Hold to Stake", .heading22, weight: .heavy, color: .black)
+          .frame(maxWidth: .infinity).frame(height: 48).background(Color(hex: 0xFFDD20).opacity(canStake ? 1 : 0.4), in: Capsule())
+          .contentShape(Capsule()).onLongPressGesture(minimumDuration: 1) { if canStake { Task { await submit() } } }
+          .accessibilityAddTraits(.isButton)
+      }
+    }.padding(.horizontal, 20).padding(.bottom, 20)
+      .background(Color(hex: 0x090909).ignoresSafeArea())
+  }
+
+  @MainActor private func submit() async {
+    guard canStake, let address = model.account?.address, let value = parsedAmount else { return }
+    processing = true
+    error = nil
+    defer { processing = false }
+    do { try await store.stake(amount: value, address: address); completed = true }
+    catch { self.error = error.localizedDescription }
+  }
+}
+
+struct RnbwUnstakeSheet: View {
+  @Environment(AppModel.self) private var model
+  @Environment(\.dismiss) private var dismiss
+  @State private var store = StakingStore()
+  @State private var confirmed = false
+  @State private var processing = false
+  @State private var error: String?
+  @State private var completed = false
+
+  var body: some View {
+    VStack {
+      if let fee = store.exitFeePercentage, let bps = store.exitFeeBps, let position = store.position {
+        if confirmed {
+          let values = position.amounts(exitFeeBps: bps)
+          VStack(spacing: 0) {
+            RText("Unstake $RNBW", .title20, weight: .heavy)
+            VStack(spacing: 24) {
+              RainbowCoinIcon(icon: StakingStore.iconURL, symbol: "RNBW", size: 80)
+              VStack(spacing: 12) {
+                RText(AmountFormatting.plainString(values.balance), .heading44, weight: .heavy)
+                RText(AmountFormatting.nativeDisplay(Decimal(string: position.stakedValueInCurrency) ?? 0), .body17, weight: .bold, color: RColor.labelTertiary)
+              }
+            }.padding(.top, 44)
+            VStack(spacing: 0) {
+              row("Exit Fee", "\(fee)%")
+              row("Receive", "\(AmountFormatting.plainString(values.receive)) RNBW")
+              row("Total Return", "\(values.netReturn > 0 ? "+" : "")\(AmountFormatting.plainString(values.netReturn)) RNBW", color: values.netReturn > 0 ? RColor.positive : RColor.negative)
+            }.padding(.horizontal, 16).padding(.top, 48)
+            if let error { RText(error, .caption13, color: RColor.negative).padding(.top, 12) }
+            if completed {
+              Button("Done") { dismiss() }.frame(height: 48).padding(.top, 32)
+            } else if TransferNetwork.broadcasting(chainId: StakingStore.chainID) == nil || model.account?.isReadOnly != false {
+              RText("Unstaking is unavailable on this network", .body17, color: RColor.labelTertiary).padding(.top, 32)
+            } else {
+              RText(processing ? "Unstaking..." : "Hold to Unstake", .heading22, weight: .heavy, color: .black)
+                .frame(maxWidth: .infinity).frame(height: 48).background(Color(hex: 0xFFDD20), in: Capsule())
+                .contentShape(Capsule()).onLongPressGesture(minimumDuration: 1) { if !processing && position.hasPosition { Task { await submit() } } }
+                .accessibilityAddTraits(.isButton).padding(.top, 32)
+            }
+          }.padding(.top, 33)
+        } else {
+          VStack(spacing: 32) {
+            VStack(spacing: 24) {
+              StakingPenaltySign(fee: fee)
+              VStack(spacing: 20) {
+                RText("Exit Fee", .heading34, weight: .heavy, align: .center)
+                RText("Unstaking will charge a \(fee)% fee to your currently staked balance.", RainbowType(size: 17, lineHeight: 23, tracking: 0.37, weight: .semibold), color: RColor.labelTertiary, align: .center)
+              }
+            }
+            VStack(spacing: 16) {
+              Button { confirmed = true } label: {
+                RText("Continue", .heading22, weight: .heavy, color: .red60).frame(maxWidth: .infinity).frame(height: 48)
+                  .background(Color.red60.opacity(0.16), in: Capsule()).overlay(Capsule().stroke(Color.red60.opacity(0.1), lineWidth: 2))
+              }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+              Button { dismiss() } label: { RText("Cancel", .heading22, weight: .heavy).frame(height: 48) }
+                .buttonStyle(.pressAnimation())
+            }
+          }.padding(.top, 52)
+        }
+      } else if store.loading {
+        ProgressView().tint(RColor.labelSecondary).frame(height: 400)
+      } else if let error = store.error {
+        VStack(spacing: 16) {
+          RText(error, .body17, color: RColor.labelTertiary, align: .center)
+          Button("Try again") { Task { await load() } }
+        }.frame(height: 400)
+      }
+    }.padding(.horizontal, 20).padding(.bottom, 20).frame(maxWidth: .infinity)
+      .background(RColor.surfaceSecondaryElevated)
+      .task(id: model.account?.address) { await load() }
+  }
+
+  private func row(_ label: String, _ value: String, color: Color = RColor.label) -> some View {
+    HStack { RText(label, .body17, weight: .semibold, color: RColor.labelTertiary); Spacer(); RText(value, .body17, weight: .bold, color: color) }
+      .frame(height: 44).overlay(alignment: .top) { RColor.separatorSecondary.frame(height: 1) }
+  }
+  private func load() async { if let address = model.account?.address { await store.load(address: address) } }
+  @MainActor private func submit() async {
+    guard !processing, let address = model.account?.address else { return }
+    processing = true
+    error = nil
+    defer { processing = false }
+    do { try await store.unstake(address: address); completed = true }
+    catch { self.error = error.localizedDescription }
+  }
+}

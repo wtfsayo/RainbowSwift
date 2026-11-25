@@ -1,0 +1,23 @@
+{
+  "collections": {
+    "data": {
+      "nftCollections": {
+        "data": [
+          {"id": "ethereum_0xAbC", "name": "Example Collection", "imageUrl": "https://example.com/collection.png", "totalCount": "2"}
+        ],
+        "totalCollections": 2,
+        "nextPageKey": "next-page"
+      }
+    }
+  },
+  "tokens": {
+    "data": {
+      "nftsByCollection": [
+        {"uniqueId": "ethereum_0xAbC_42", "name": "Example #42", "standard": "ERC721", "isSendable": true,
+         "collectionName": "Example Collection", "images": {"lowResUrl": "https://example.com/42.png", "highResUrl": null, "mimeType": "image/png", "animatedUrl": null, "animatedMimeType": null},
+         "floorPrice": 1.25, "traits": [{"trait_type": "Level", "value": 5}]},
+        {"uniqueId": "0xDef_7", "name": null, "images": {"lowResUrl": null, "highResUrl": null, "mimeType": null, "animatedUrl": null, "animatedMimeType": null}}
+      ]
+    }
+  }
+}

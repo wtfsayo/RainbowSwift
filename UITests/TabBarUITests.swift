@@ -4,7 +4,7 @@ import XCTest
 ///   inset = safeBottom + 6, bar height 52 sitting `inset` above the bottom edge,
 ///   tabWidth = (deviceWidth - 2 * inset - 2 * 4) / numberOfTabs, buttons 44 tall starting 4 below the bar top.
 final class TabBarUITests: XCTestCase {
-  private let tabs = ["Wallet", "Discover", "Browser", "Sports"]
+  private let tabs = ["Wallet", "Discover", "Browser", "Sports", "Membership"]
 
   func testTabGeometryMatchesSwipeNavigator() throws {
     let app = XCUIApplication.watching(UITestAddresses.balances)
