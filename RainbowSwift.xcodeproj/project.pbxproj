@@ -1,0 +1,854 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		00C1D9A4782D49C9C91464A9 /* RainbowCoinIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54BF322E4ED7D14146CF01E2 /* RainbowCoinIcon.swift */; };
+		10F088F08A2F5E7E01040A84 /* RText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25300E42093FAC28DF031B6B /* RText.swift */; };
+		133B9DF2FF33CA5A4B732912 /* MockData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AED759CE2C034978876BE9D /* MockData.swift */; };
+		144C6DDB7C8ECD22561D6378 /* SF-Pro-Rounded-Semibold.otf in Resources */ = {isa = PBXBuildFile; fileRef = 96826B6E5855D249AA58B508 /* SF-Pro-Rounded-Semibold.otf */; };
+		14BB635A79D64B9700A65D67 /* SF-Pro-Rounded-Heavy.otf in Resources */ = {isa = PBXBuildFile; fileRef = 7559F0E08EB06D5EC7E5D0FD /* SF-Pro-Rounded-Heavy.otf */; };
+		17378553CEF5D2CDF9D21858 /* Pods_RainbowSwiftTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 37811369995CE9119517D5D3 /* Pods_RainbowSwiftTests.framework */; };
+		2862EA72D1F95CB36217BC21 /* Colors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33B12B49E5979E7304FF9FB7 /* Colors.swift */; };
+		35C85023FE30FB9D6D702CB2 /* EthereumRPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B76274A7D95A11C3E85076C /* EthereumRPC.swift */; };
+		3907B574DC0A20398E51C7FF /* BalanceCoinRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 369A837E75234C3A3149FA59 /* BalanceCoinRow.swift */; };
+		3FB1345D87FCF2402DBDC52D /* OnboardingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 665081201EC6559D131F2686 /* OnboardingViews.swift */; };
+		4750CB991647E61B8327F221 /* Typography.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66030DEDBAEDB3282E7873A9 /* Typography.swift */; };
+		48B93BCC7E8A0FE8AAF66F57 /* RainbowSwiftApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72F03238741548AE19F452D1 /* RainbowSwiftApp.swift */; };
+		4CE831D9AAEF24EA2C2408D9 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 256843E2537F6DCD618125D9 /* Components.swift */; };
+		50EB215C5033F28E30D12663 /* SF-Pro-Rounded-Black.otf in Resources */ = {isa = PBXBuildFile; fileRef = 449CA6E51042523DD55A88EC /* SF-Pro-Rounded-Black.otf */; };
+		5F7936175C95F7DB1B1F8BD9 /* WalletService.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACD4B495DA3866CFCAA9CB82 /* WalletService.swift */; };
+		667889E15C9126519F39922A /* SF-Mono-Bold.otf in Resources */ = {isa = PBXBuildFile; fileRef = 03F9A8BF44DBA1A068B7C734 /* SF-Mono-Bold.otf */; };
+		6F2E4E86D1C753465D4531AF /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90F27F3DAD7BD5B5006C47F8 /* AppModel.swift */; };
+		83BB79EFB5C65DFC877E75C2 /* EncodingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D256B4903500D0939D25DD4A /* EncodingTests.swift */; };
+		8586D29400A79BEB5337E1BD /* ButtonPressAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58663D86247D54FE313C54DF /* ButtonPressAnimation.swift */; };
+		9D93B1CBA4CC958774EB4601 /* Pods_RainbowSwiftUITests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 28C6BB262E8BA39376A71C2F /* Pods_RainbowSwiftUITests.framework */; };
+		A2C04348860A59182B55E0AA /* SendReceiveViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E7B905B1CF6A9A440AF54F2 /* SendReceiveViews.swift */; };
+		BA03230FD8C98E4EFC4795B6 /* WalletView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DCE9F812CA1B17A585B1A06 /* WalletView.swift */; };
+		BBBA46262558A3DCCAD1D65E /* DiscoverProfileViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8214B392C9E89A44BC2E63F5 /* DiscoverProfileViews.swift */; };
+		BD1331DF7BC13AFBC75E5393 /* SF-Pro-Rounded-Regular.otf in Resources */ = {isa = PBXBuildFile; fileRef = DCE5E44FEBEB92D906C7716D /* SF-Pro-Rounded-Regular.otf */; };
+		C759ADB4049361D4BBE9C047 /* ScreenWalkerUITest.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFDCABF98D52E2365985088A /* ScreenWalkerUITest.swift */; };
+		CCC9FDF1DFEB62F481E710A6 /* SF-Mono-Semibold.otf in Resources */ = {isa = PBXBuildFile; fileRef = 501A7FDEBE62353DFE507111 /* SF-Mono-Semibold.otf */; };
+		D26891130D709CD09D76CDA3 /* Pods_RainbowSwift.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9AC62F44A6FB9648F2D16EDA /* Pods_RainbowSwift.framework */; };
+		D60A9F16B46DA935B52D829F /* SF-Pro-Rounded-Medium.otf in Resources */ = {isa = PBXBuildFile; fileRef = 1327BEB74865FAE6A3971180 /* SF-Pro-Rounded-Medium.otf */; };
+		E7649291DA4E02CC55DFB67D /* rainbowTextLogo.png in Resources */ = {isa = PBXBuildFile; fileRef = 8095B948361E7056A8DE9810 /* rainbowTextLogo.png */; };
+		F0F160CDC0E696D27A283E51 /* SF-Pro-Rounded-Bold.otf in Resources */ = {isa = PBXBuildFile; fileRef = 628AD03FB11C10C68C6E6664 /* SF-Pro-Rounded-Bold.otf */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		CBF471AC8288D67F8F9EDB56 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = B699967FC02EFEE12C98AC58 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 05EA7F53F292EAA6CDDF3050;
+			remoteInfo = RainbowSwift;
+		};
+		F23DC262CBCE7440461CBA95 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = B699967FC02EFEE12C98AC58 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 05EA7F53F292EAA6CDDF3050;
+			remoteInfo = RainbowSwift;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		03F9A8BF44DBA1A068B7C734 /* SF-Mono-Bold.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "SF-Mono-Bold.otf"; sourceTree = "<group>"; };
+		0DCE9F812CA1B17A585B1A06 /* WalletView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletView.swift; sourceTree = "<group>"; };
+		113A23B9A9072849E3D059BA /* Pods-RainbowSwift.debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Pods-RainbowSwift.debug.xcconfig"; sourceTree = "<group>"; };
+		1327BEB74865FAE6A3971180 /* SF-Pro-Rounded-Medium.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "SF-Pro-Rounded-Medium.otf"; sourceTree = "<group>"; };
+		1AED759CE2C034978876BE9D /* MockData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockData.swift; sourceTree = "<group>"; };
+		25300E42093FAC28DF031B6B /* RText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RText.swift; sourceTree = "<group>"; };
+		256843E2537F6DCD618125D9 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		28C6BB262E8BA39376A71C2F /* Pods_RainbowSwiftUITests.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_RainbowSwiftUITests.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		2B76274A7D95A11C3E85076C /* EthereumRPC.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EthereumRPC.swift; sourceTree = "<group>"; };
+		33B12B49E5979E7304FF9FB7 /* Colors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Colors.swift; sourceTree = "<group>"; };
+		369A837E75234C3A3149FA59 /* BalanceCoinRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BalanceCoinRow.swift; sourceTree = "<group>"; };
+		37811369995CE9119517D5D3 /* Pods_RainbowSwiftTests.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_RainbowSwiftTests.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		395B2E4EA8BC0DFD2BD1BA3B /* Pods-RainbowSwift.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RainbowSwift.release.xcconfig"; path = "Target Support Files/Pods-RainbowSwift/Pods-RainbowSwift.release.xcconfig"; sourceTree = "<group>"; };
+		3A28B97A537FF97EE861CFA4 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		449CA6E51042523DD55A88EC /* SF-Pro-Rounded-Black.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "SF-Pro-Rounded-Black.otf"; sourceTree = "<group>"; };
+		44AD64DB557B7BB60B915EBD /* Pods-RainbowSwiftTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RainbowSwiftTests.debug.xcconfig"; path = "Target Support Files/Pods-RainbowSwiftTests/Pods-RainbowSwiftTests.debug.xcconfig"; sourceTree = "<group>"; };
+		501A7FDEBE62353DFE507111 /* SF-Mono-Semibold.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "SF-Mono-Semibold.otf"; sourceTree = "<group>"; };
+		521EA9B745F0B202366772AD /* Pods-RainbowSwiftTests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RainbowSwiftTests.release.xcconfig"; path = "Target Support Files/Pods-RainbowSwiftTests/Pods-RainbowSwiftTests.release.xcconfig"; sourceTree = "<group>"; };
+		54BF322E4ED7D14146CF01E2 /* RainbowCoinIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RainbowCoinIcon.swift; sourceTree = "<group>"; };
+		58663D86247D54FE313C54DF /* ButtonPressAnimation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ButtonPressAnimation.swift; sourceTree = "<group>"; };
+		628AD03FB11C10C68C6E6664 /* SF-Pro-Rounded-Bold.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "SF-Pro-Rounded-Bold.otf"; sourceTree = "<group>"; };
+		66030DEDBAEDB3282E7873A9 /* Typography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Typography.swift; sourceTree = "<group>"; };
+		665081201EC6559D131F2686 /* OnboardingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingViews.swift; sourceTree = "<group>"; };
+		70CBCFBF385D7F3BBD2ADFEF /* RainbowSwiftUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = RainbowSwiftUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		72F03238741548AE19F452D1 /* RainbowSwiftApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RainbowSwiftApp.swift; sourceTree = "<group>"; };
+		7559F0E08EB06D5EC7E5D0FD /* SF-Pro-Rounded-Heavy.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "SF-Pro-Rounded-Heavy.otf"; sourceTree = "<group>"; };
+		8095B948361E7056A8DE9810 /* rainbowTextLogo.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = rainbowTextLogo.png; sourceTree = "<group>"; };
+		8214B392C9E89A44BC2E63F5 /* DiscoverProfileViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoverProfileViews.swift; sourceTree = "<group>"; };
+		85147B3D8839F6D7956F2257 /* Pods-RainbowSwiftUITests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RainbowSwiftUITests.release.xcconfig"; path = "Target Support Files/Pods-RainbowSwiftUITests/Pods-RainbowSwiftUITests.release.xcconfig"; sourceTree = "<group>"; };
+		8E7B905B1CF6A9A440AF54F2 /* SendReceiveViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendReceiveViews.swift; sourceTree = "<group>"; };
+		90F27F3DAD7BD5B5006C47F8 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		930EC2CAF3A7CB7FE07AB88F /* RainbowSwiftTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = RainbowSwiftTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		96826B6E5855D249AA58B508 /* SF-Pro-Rounded-Semibold.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "SF-Pro-Rounded-Semibold.otf"; sourceTree = "<group>"; };
+		9AC62F44A6FB9648F2D16EDA /* Pods_RainbowSwift.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_RainbowSwift.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		9FCAC0A2287DA795EF4D732C /* Pods-RainbowSwiftUITests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RainbowSwiftUITests.debug.xcconfig"; path = "Target Support Files/Pods-RainbowSwiftUITests/Pods-RainbowSwiftUITests.debug.xcconfig"; sourceTree = "<group>"; };
+		ACD4B495DA3866CFCAA9CB82 /* WalletService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletService.swift; sourceTree = "<group>"; };
+		C7F2E6D1F78B7919C5435582 /* Pods-RainbowSwift.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RainbowSwift.debug.xcconfig"; path = "Target Support Files/Pods-RainbowSwift/Pods-RainbowSwift.debug.xcconfig"; sourceTree = "<group>"; };
+		CFDCABF98D52E2365985088A /* ScreenWalkerUITest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenWalkerUITest.swift; sourceTree = "<group>"; };
+		D256B4903500D0939D25DD4A /* EncodingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EncodingTests.swift; sourceTree = "<group>"; };
+		DCE5E44FEBEB92D906C7716D /* SF-Pro-Rounded-Regular.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "SF-Pro-Rounded-Regular.otf"; sourceTree = "<group>"; };
+		E9871C2EE3CFC0B56C269585 /* Pods-RainbowSwift.release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Pods-RainbowSwift.release.xcconfig"; sourceTree = "<group>"; };
+		F917D896D46964396433D707 /* RainbowSwift.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = RainbowSwift.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		0B649AABEF3AA8F11EA25FD6 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				17378553CEF5D2CDF9D21858 /* Pods_RainbowSwiftTests.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8FB678A377F224A7422AE4D7 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9D93B1CBA4CC958774EB4601 /* Pods_RainbowSwiftUITests.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D673215995AFFFFEE31D6F59 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D26891130D709CD09D76CDA3 /* Pods_RainbowSwift.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1A6FD3A6837CCC057BC28C88 /* Send */ = {
+			isa = PBXGroup;
+			children = (
+				8E7B905B1CF6A9A440AF54F2 /* SendReceiveViews.swift */,
+			);
+			path = Send;
+			sourceTree = "<group>";
+		};
+		1E35D0F52E0C7044571574D9 /* Pods-RainbowSwift */ = {
+			isa = PBXGroup;
+			children = (
+				113A23B9A9072849E3D059BA /* Pods-RainbowSwift.debug.xcconfig */,
+				E9871C2EE3CFC0B56C269585 /* Pods-RainbowSwift.release.xcconfig */,
+			);
+			path = "Pods-RainbowSwift";
+			sourceTree = "<group>";
+		};
+		23909ADBFF68FE6BC45DE56C /* Wallet */ = {
+			isa = PBXGroup;
+			children = (
+				369A837E75234C3A3149FA59 /* BalanceCoinRow.swift */,
+				0DCE9F812CA1B17A585B1A06 /* WalletView.swift */,
+			);
+			path = Wallet;
+			sourceTree = "<group>";
+		};
+		2D82F31EEB60E536E6E90891 /* Onboarding */ = {
+			isa = PBXGroup;
+			children = (
+				665081201EC6559D131F2686 /* OnboardingViews.swift */,
+			);
+			path = Onboarding;
+			sourceTree = "<group>";
+		};
+		3C06E6BE878ADBCB71BC8CCC /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				8095B948361E7056A8DE9810 /* rainbowTextLogo.png */,
+				FDF0977A3B2D672786EDBB5A /* Fonts */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		4D2BCB6C56B1512D2897D01F /* RainbowSwift */ = {
+			isa = PBXGroup;
+			children = (
+				3A28B97A537FF97EE861CFA4 /* Info.plist */,
+				72F03238741548AE19F452D1 /* RainbowSwiftApp.swift */,
+				A2D7D9CD93D75FD63484A021 /* DesignSystem */,
+				51686DB3F3A5FDB93ABAE7BF /* Features */,
+				FE3375C8A708C677BEBA453D /* Models */,
+				3C06E6BE878ADBCB71BC8CCC /* Resources */,
+				DF08A59CE8C83A887A51C06D /* Services */,
+			);
+			path = RainbowSwift;
+			sourceTree = "<group>";
+		};
+		51686DB3F3A5FDB93ABAE7BF /* Features */ = {
+			isa = PBXGroup;
+			children = (
+				B82F40D2681BBBED972F2EED /* Discover */,
+				2D82F31EEB60E536E6E90891 /* Onboarding */,
+				1A6FD3A6837CCC057BC28C88 /* Send */,
+				23909ADBFF68FE6BC45DE56C /* Wallet */,
+			);
+			path = Features;
+			sourceTree = "<group>";
+		};
+		57C62AEF580F8B774D40DD3B = {
+			isa = PBXGroup;
+			children = (
+				5D638CDA4AFB8C4C512FA10F /* Pods */,
+				4D2BCB6C56B1512D2897D01F /* RainbowSwift */,
+				B98F662AF81BEF0B1ED6E679 /* UITests */,
+				72140DDB5897A6ECE6725539 /* UnitTests */,
+				FC5223A4BE0B5711D9EBA3B5 /* Products */,
+				A08D4765D5820A422E65136B /* Frameworks */,
+			);
+			sourceTree = "<group>";
+		};
+		5D638CDA4AFB8C4C512FA10F /* Pods */ = {
+			isa = PBXGroup;
+			children = (
+				F75CEA4782870FF2777F937A /* Target Support Files */,
+				C7F2E6D1F78B7919C5435582 /* Pods-RainbowSwift.debug.xcconfig */,
+				395B2E4EA8BC0DFD2BD1BA3B /* Pods-RainbowSwift.release.xcconfig */,
+				44AD64DB557B7BB60B915EBD /* Pods-RainbowSwiftTests.debug.xcconfig */,
+				521EA9B745F0B202366772AD /* Pods-RainbowSwiftTests.release.xcconfig */,
+				9FCAC0A2287DA795EF4D732C /* Pods-RainbowSwiftUITests.debug.xcconfig */,
+				85147B3D8839F6D7956F2257 /* Pods-RainbowSwiftUITests.release.xcconfig */,
+			);
+			path = Pods;
+			sourceTree = "<group>";
+		};
+		72140DDB5897A6ECE6725539 /* UnitTests */ = {
+			isa = PBXGroup;
+			children = (
+				D256B4903500D0939D25DD4A /* EncodingTests.swift */,
+			);
+			path = UnitTests;
+			sourceTree = "<group>";
+		};
+		A08D4765D5820A422E65136B /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				9AC62F44A6FB9648F2D16EDA /* Pods_RainbowSwift.framework */,
+				37811369995CE9119517D5D3 /* Pods_RainbowSwiftTests.framework */,
+				28C6BB262E8BA39376A71C2F /* Pods_RainbowSwiftUITests.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		A2D7D9CD93D75FD63484A021 /* DesignSystem */ = {
+			isa = PBXGroup;
+			children = (
+				58663D86247D54FE313C54DF /* ButtonPressAnimation.swift */,
+				33B12B49E5979E7304FF9FB7 /* Colors.swift */,
+				256843E2537F6DCD618125D9 /* Components.swift */,
+				54BF322E4ED7D14146CF01E2 /* RainbowCoinIcon.swift */,
+				25300E42093FAC28DF031B6B /* RText.swift */,
+				66030DEDBAEDB3282E7873A9 /* Typography.swift */,
+			);
+			path = DesignSystem;
+			sourceTree = "<group>";
+		};
+		B82F40D2681BBBED972F2EED /* Discover */ = {
+			isa = PBXGroup;
+			children = (
+				8214B392C9E89A44BC2E63F5 /* DiscoverProfileViews.swift */,
+			);
+			path = Discover;
+			sourceTree = "<group>";
+		};
+		B98F662AF81BEF0B1ED6E679 /* UITests */ = {
+			isa = PBXGroup;
+			children = (
+				CFDCABF98D52E2365985088A /* ScreenWalkerUITest.swift */,
+			);
+			path = UITests;
+			sourceTree = "<group>";
+		};
+		DF08A59CE8C83A887A51C06D /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				2B76274A7D95A11C3E85076C /* EthereumRPC.swift */,
+				1AED759CE2C034978876BE9D /* MockData.swift */,
+				ACD4B495DA3866CFCAA9CB82 /* WalletService.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		F75CEA4782870FF2777F937A /* Target Support Files */ = {
+			isa = PBXGroup;
+			children = (
+				1E35D0F52E0C7044571574D9 /* Pods-RainbowSwift */,
+			);
+			path = "Target Support Files";
+			sourceTree = "<group>";
+		};
+		FC5223A4BE0B5711D9EBA3B5 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F917D896D46964396433D707 /* RainbowSwift.app */,
+				930EC2CAF3A7CB7FE07AB88F /* RainbowSwiftTests.xctest */,
+				70CBCFBF385D7F3BBD2ADFEF /* RainbowSwiftUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		FDF0977A3B2D672786EDBB5A /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				03F9A8BF44DBA1A068B7C734 /* SF-Mono-Bold.otf */,
+				501A7FDEBE62353DFE507111 /* SF-Mono-Semibold.otf */,
+				449CA6E51042523DD55A88EC /* SF-Pro-Rounded-Black.otf */,
+				628AD03FB11C10C68C6E6664 /* SF-Pro-Rounded-Bold.otf */,
+				7559F0E08EB06D5EC7E5D0FD /* SF-Pro-Rounded-Heavy.otf */,
+				1327BEB74865FAE6A3971180 /* SF-Pro-Rounded-Medium.otf */,
+				DCE5E44FEBEB92D906C7716D /* SF-Pro-Rounded-Regular.otf */,
+				96826B6E5855D249AA58B508 /* SF-Pro-Rounded-Semibold.otf */,
+			);
+			path = Fonts;
+			sourceTree = "<group>";
+		};
+		FE3375C8A708C677BEBA453D /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				90F27F3DAD7BD5B5006C47F8 /* AppModel.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		05EA7F53F292EAA6CDDF3050 /* RainbowSwift */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 70138C4C75E7CB605D9AD6CA /* Build configuration list for PBXNativeTarget "RainbowSwift" */;
+			buildPhases = (
+				B8FBBDEB1F812BC1BCA4B294 /* [CP] Check Pods Manifest.lock */,
+				B30419E43962A74E03393D39 /* Sources */,
+				2ACEE5A25E816D768D1D4802 /* Resources */,
+				D673215995AFFFFEE31D6F59 /* Frameworks */,
+				9CF68A951A377597C7658C1A /* [CP] Copy Pods Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = RainbowSwift;
+			productName = RainbowSwift;
+			productReference = F917D896D46964396433D707 /* RainbowSwift.app */;
+			productType = "com.apple.product-type.application";
+		};
+		57DB9C7B85B5108AEC451C88 /* RainbowSwiftUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B9C02EE73104E38BD1C305E3 /* Build configuration list for PBXNativeTarget "RainbowSwiftUITests" */;
+			buildPhases = (
+				C5B77946D87E5D59BECBB652 /* [CP] Check Pods Manifest.lock */,
+				95267D617578649CD4DE120E /* Sources */,
+				8FB678A377F224A7422AE4D7 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				C206B86CD28AC3B5279CDFDF /* PBXTargetDependency */,
+			);
+			name = RainbowSwiftUITests;
+			productName = RainbowSwiftUITests;
+			productReference = 70CBCFBF385D7F3BBD2ADFEF /* RainbowSwiftUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		EF367C5E1B7DCF3B5F899491 /* RainbowSwiftTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6CDAEECFB9F9F833BE22D537 /* Build configuration list for PBXNativeTarget "RainbowSwiftTests" */;
+			buildPhases = (
+				7FB5C207E7087FDC5AD33B5C /* [CP] Check Pods Manifest.lock */,
+				F30D44165CAA07DB4B9A7E4A /* Sources */,
+				0B649AABEF3AA8F11EA25FD6 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				15CE070544F773D997C3EBC1 /* PBXTargetDependency */,
+			);
+			name = RainbowSwiftTests;
+			productName = RainbowSwiftTests;
+			productReference = 930EC2CAF3A7CB7FE07AB88F /* RainbowSwiftTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		B699967FC02EFEE12C98AC58 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					05EA7F53F292EAA6CDDF3050 = {
+						ProvisioningStyle = Automatic;
+					};
+					57DB9C7B85B5108AEC451C88 = {
+						ProvisioningStyle = Automatic;
+						TestTargetID = 05EA7F53F292EAA6CDDF3050;
+					};
+					EF367C5E1B7DCF3B5F899491 = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = F9CD6BE9D82841E8E3A63EE7 /* Build configuration list for PBXProject "RainbowSwift" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 57C62AEF580F8B774D40DD3B;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = FC5223A4BE0B5711D9EBA3B5 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				05EA7F53F292EAA6CDDF3050 /* RainbowSwift */,
+				57DB9C7B85B5108AEC451C88 /* RainbowSwiftUITests */,
+				EF367C5E1B7DCF3B5F899491 /* RainbowSwiftTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		2ACEE5A25E816D768D1D4802 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				667889E15C9126519F39922A /* SF-Mono-Bold.otf in Resources */,
+				CCC9FDF1DFEB62F481E710A6 /* SF-Mono-Semibold.otf in Resources */,
+				50EB215C5033F28E30D12663 /* SF-Pro-Rounded-Black.otf in Resources */,
+				F0F160CDC0E696D27A283E51 /* SF-Pro-Rounded-Bold.otf in Resources */,
+				14BB635A79D64B9700A65D67 /* SF-Pro-Rounded-Heavy.otf in Resources */,
+				D60A9F16B46DA935B52D829F /* SF-Pro-Rounded-Medium.otf in Resources */,
+				BD1331DF7BC13AFBC75E5393 /* SF-Pro-Rounded-Regular.otf in Resources */,
+				144C6DDB7C8ECD22561D6378 /* SF-Pro-Rounded-Semibold.otf in Resources */,
+				E7649291DA4E02CC55DFB67D /* rainbowTextLogo.png in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		7FB5C207E7087FDC5AD33B5C /* [CP] Check Pods Manifest.lock */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"${PODS_PODFILE_DIR_PATH}/Podfile.lock",
+				"${PODS_ROOT}/Manifest.lock",
+			);
+			name = "[CP] Check Pods Manifest.lock";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/Pods-RainbowSwiftTests-checkManifestLockResult.txt",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
+			showEnvVarsInLog = 0;
+		};
+		9CF68A951A377597C7658C1A /* [CP] Copy Pods Resources */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-RainbowSwift/Pods-RainbowSwift-resources-${CONFIGURATION}-input-files.xcfilelist",
+			);
+			name = "[CP] Copy Pods Resources";
+			outputFileListPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-RainbowSwift/Pods-RainbowSwift-resources-${CONFIGURATION}-output-files.xcfilelist",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-RainbowSwift/Pods-RainbowSwift-resources.sh\"\n";
+			showEnvVarsInLog = 0;
+		};
+		B8FBBDEB1F812BC1BCA4B294 /* [CP] Check Pods Manifest.lock */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"${PODS_PODFILE_DIR_PATH}/Podfile.lock",
+				"${PODS_ROOT}/Manifest.lock",
+			);
+			name = "[CP] Check Pods Manifest.lock";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/Pods-RainbowSwift-checkManifestLockResult.txt",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
+			showEnvVarsInLog = 0;
+		};
+		C5B77946D87E5D59BECBB652 /* [CP] Check Pods Manifest.lock */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"${PODS_PODFILE_DIR_PATH}/Podfile.lock",
+				"${PODS_ROOT}/Manifest.lock",
+			);
+			name = "[CP] Check Pods Manifest.lock";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/Pods-RainbowSwiftUITests-checkManifestLockResult.txt",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		95267D617578649CD4DE120E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C759ADB4049361D4BBE9C047 /* ScreenWalkerUITest.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B30419E43962A74E03393D39 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6F2E4E86D1C753465D4531AF /* AppModel.swift in Sources */,
+				3907B574DC0A20398E51C7FF /* BalanceCoinRow.swift in Sources */,
+				8586D29400A79BEB5337E1BD /* ButtonPressAnimation.swift in Sources */,
+				2862EA72D1F95CB36217BC21 /* Colors.swift in Sources */,
+				4CE831D9AAEF24EA2C2408D9 /* Components.swift in Sources */,
+				BBBA46262558A3DCCAD1D65E /* DiscoverProfileViews.swift in Sources */,
+				35C85023FE30FB9D6D702CB2 /* EthereumRPC.swift in Sources */,
+				133B9DF2FF33CA5A4B732912 /* MockData.swift in Sources */,
+				3FB1345D87FCF2402DBDC52D /* OnboardingViews.swift in Sources */,
+				10F088F08A2F5E7E01040A84 /* RText.swift in Sources */,
+				00C1D9A4782D49C9C91464A9 /* RainbowCoinIcon.swift in Sources */,
+				48B93BCC7E8A0FE8AAF66F57 /* RainbowSwiftApp.swift in Sources */,
+				A2C04348860A59182B55E0AA /* SendReceiveViews.swift in Sources */,
+				4750CB991647E61B8327F221 /* Typography.swift in Sources */,
+				5F7936175C95F7DB1B1F8BD9 /* WalletService.swift in Sources */,
+				BA03230FD8C98E4EFC4795B6 /* WalletView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F30D44165CAA07DB4B9A7E4A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				83BB79EFB5C65DFC877E75C2 /* EncodingTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		15CE070544F773D997C3EBC1 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 05EA7F53F292EAA6CDDF3050 /* RainbowSwift */;
+			targetProxy = F23DC262CBCE7440461CBA95 /* PBXContainerItemProxy */;
+		};
+		C206B86CD28AC3B5279CDFDF /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 05EA7F53F292EAA6CDDF3050 /* RainbowSwift */;
+			targetProxy = CBF471AC8288D67F8F9EDB56 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		05435AEC1A1E405E209B4B9D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		099F9439E759786938DCF9A5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 85147B3D8839F6D7956F2257 /* Pods-RainbowSwiftUITests.release.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = me.rainbowswift.app.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = RainbowSwift;
+			};
+			name = Release;
+		};
+		56E80FB8C91C8021F58657E1 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C7F2E6D1F78B7919C5435582 /* Pods-RainbowSwift.debug.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = RainbowSwift/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = me.rainbowswift.app;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		7D34368364FA164D2A09E329 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		B3D6B6E439A8214C436B3ACA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 44AD64DB557B7BB60B915EBD /* Pods-RainbowSwiftTests.debug.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = me.rainbowswift.app.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/RainbowSwift.app/RainbowSwift";
+			};
+			name = Debug;
+		};
+		B916A322D237710EBDBC75A9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 521EA9B745F0B202366772AD /* Pods-RainbowSwiftTests.release.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = me.rainbowswift.app.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/RainbowSwift.app/RainbowSwift";
+			};
+			name = Release;
+		};
+		BB27CF14FC45759B0BD1BEC3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9FCAC0A2287DA795EF4D732C /* Pods-RainbowSwiftUITests.debug.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = me.rainbowswift.app.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = RainbowSwift;
+			};
+			name = Debug;
+		};
+		C11CFE9D8A36931EBD739DEF /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 395B2E4EA8BC0DFD2BD1BA3B /* Pods-RainbowSwift.release.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = RainbowSwift/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = me.rainbowswift.app;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		6CDAEECFB9F9F833BE22D537 /* Build configuration list for PBXNativeTarget "RainbowSwiftTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B3D6B6E439A8214C436B3ACA /* Debug */,
+				B916A322D237710EBDBC75A9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		70138C4C75E7CB605D9AD6CA /* Build configuration list for PBXNativeTarget "RainbowSwift" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				56E80FB8C91C8021F58657E1 /* Debug */,
+				C11CFE9D8A36931EBD739DEF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B9C02EE73104E38BD1C305E3 /* Build configuration list for PBXNativeTarget "RainbowSwiftUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BB27CF14FC45759B0BD1BEC3 /* Debug */,
+				099F9439E759786938DCF9A5 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		F9CD6BE9D82841E8E3A63EE7 /* Build configuration list for PBXProject "RainbowSwift" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				05435AEC1A1E405E209B4B9D /* Debug */,
+				7D34368364FA164D2A09E329 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = B699967FC02EFEE12C98AC58 /* Project object */;
+}

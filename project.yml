@@ -1,0 +1,71 @@
+name: RainbowSwift
+options:
+  bundleIdPrefix: me.rainbowswift
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  defaultConfig: Debug
+settings:
+  base:
+    SWIFT_VERSION: "5"
+    TARGETED_DEVICE_FAMILY: "1"
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGNING_ALLOWED: "NO"
+targets:
+  RainbowSwift:
+    type: application
+    platform: iOS
+    sources:
+      - path: RainbowSwift
+    info:
+      path: RainbowSwift/Info.plist
+      properties:
+        UIAppFonts:
+          - SF-Pro-Rounded-Regular.otf
+          - SF-Pro-Rounded-Medium.otf
+          - SF-Pro-Rounded-Semibold.otf
+          - SF-Pro-Rounded-Bold.otf
+          - SF-Pro-Rounded-Heavy.otf
+          - SF-Pro-Rounded-Black.otf
+          - SF-Mono-Semibold.otf
+          - SF-Mono-Bold.otf
+        UILaunchScreen:
+          UIColorName: ""
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        CFBundleDisplayName: Rainbow
+        CFBundleShortVersionString: "0.1.0"
+        ITSAppUsesNonExemptEncryption: false
+        NSFaceIDUsageDescription: "Rainbow uses Face ID to secure your wallet."
+        NSCameraUsageDescription: "Rainbow uses the camera to scan wallet addresses and QR codes."
+    configFiles:
+      Debug: Pods/Target Support Files/Pods-RainbowSwift/Pods-RainbowSwift.debug.xcconfig
+      Release: Pods/Target Support Files/Pods-RainbowSwift/Pods-RainbowSwift.release.xcconfig
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: me.rainbowswift.app
+  RainbowSwiftUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: RainbowSwift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: me.rainbowswift.app.uitests
+        TEST_TARGET_NAME: RainbowSwift
+
+  RainbowSwiftTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: UnitTests
+    dependencies:
+      - target: RainbowSwift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: me.rainbowswift.app.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/RainbowSwift.app/RainbowSwift"
+        BUNDLE_LOADER: "$(TEST_HOST)"
