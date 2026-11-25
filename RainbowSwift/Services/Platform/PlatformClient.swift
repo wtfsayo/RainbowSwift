@@ -57,7 +57,7 @@ struct PlatformClient {
   private func request(path: String, query: [URLQueryItem], timeout: TimeInterval?) throws -> URLRequest {
     guard !apiKey.isEmpty else { throw PlatformAPIError.missingKey }
     guard var components = URLComponents(string: baseURL + "/v1" + path) else { throw PlatformAPIError.badURL }
-    components.queryItems = query
+    if !query.isEmpty { components.queryItems = query }
     guard let url = components.url else { throw PlatformAPIError.badURL }
     var request = URLRequest(url: url)
     request.httpMethod = "GET"
@@ -67,6 +67,10 @@ struct PlatformClient {
   }
 
   // MARK: Fetching
+
+  func get<T: Decodable>(_ path: String, query: [URLQueryItem], timeout: TimeInterval? = nil) async throws -> T {
+    try await send(request(path: path, query: query, timeout: timeout))
+  }
 
   /// fetchUserAssets: nil result → nil (no data yet); otherwise non-zero assets sorted by value, highest first.
   func fetchUserAssets(address: String, currency: String, chainIds: [Int]) async throws -> [UserAsset]? {
@@ -93,4 +97,12 @@ struct PlatformClient {
     }
     return try JSONDecoder().decode(T.self, from: data)
   }
+}
+
+func decodeSuccessfulResponse<T: Decodable>(_ request: URLRequest) async throws -> T {
+  let (data, response) = try await URLSession.shared.data(for: request)
+  guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+    throw URLError(.badServerResponse)
+  }
+  return try JSONDecoder().decode(T.self, from: data)
 }

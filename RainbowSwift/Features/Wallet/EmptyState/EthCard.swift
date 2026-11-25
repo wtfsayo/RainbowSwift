@@ -77,7 +77,7 @@ struct EthCard: View {
           } else if noChartData {
             RText(loadedPrice ? "No Chart Data" : "No Price Data", .title20, weight: .semibold)
               .frame(maxWidth: .infinity, maxHeight: .infinity)
-          } else {
+          } else if !AppEnvironment.isTest {
             ProgressView().tint(.white).frame(width: 30, height: 30)
               .frame(maxWidth: .infinity, maxHeight: .infinity)
           }
@@ -184,8 +184,10 @@ private struct EthCardChart: View {
         EthBasisLine(points: positions)
           .stroke(.white, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
         if let last = positions.last {
-          Circle().fill(.white.opacity(pulse ? 0 : 0.5)).frame(width: 10, height: 10)
-            .scaleEffect(pulse ? 4 : 1).position(last)
+          if !AppEnvironment.isTest {
+            Circle().fill(.white.opacity(pulse ? 0 : 0.5)).frame(width: 10, height: 10)
+              .scaleEffect(pulse ? 4 : 1).position(last)
+          }
           Circle().fill(.white).frame(width: 10, height: 10)
             .shadow(color: .black.opacity(0.6), radius: 4.5, x: 0, y: 3).position(last)
         }
@@ -194,7 +196,7 @@ private struct EthCardChart: View {
       }
       .frame(width: width, height: 80, alignment: .topLeading)
       .onAppear {
-        guard !reduceMotion else { return }
+        guard !reduceMotion && !AppEnvironment.isTest else { return }
         withAnimation(.linear(duration: 1.25).delay(0.75).repeatForever(autoreverses: false)) { pulse = true }
       }
     }

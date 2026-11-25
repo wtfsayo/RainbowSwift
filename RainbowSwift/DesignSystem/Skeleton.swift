@@ -16,7 +16,7 @@ struct Skeleton<Mask: View>: View {
     GeometryReader { geo in
       ZStack {
         Color(hex: 0x191B21)
-        if animated {
+        if animated && !AppEnvironment.isTest {
           LinearGradient(
             colors: [Color(hex: 0x1F2229).opacity(0), Color(hex: 0x1F2229), Color(hex: 0x1F2229).opacity(0)],
             startPoint: .trailing, endPoint: .leading
@@ -28,7 +28,7 @@ struct Skeleton<Mask: View>: View {
       .mask(alignment: .topLeading) { mask() }
     }
     .onAppear {
-      guard animated else { return }
+      guard animated && !AppEnvironment.isTest else { return }
       withAnimation(.timingCurve(0.76, 0, 0.24, 1, duration: 2.5).repeatForever(autoreverses: false)) {
         phase = 1.5
       }

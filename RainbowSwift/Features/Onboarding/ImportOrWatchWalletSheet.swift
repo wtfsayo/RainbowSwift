@@ -1,0 +1,172 @@
+// Port of src/screens/ImportOrWatchWalletSheet.tsx
+// surfaceSecondary sheet
+// ├── header: top 38, horizontal 20, title 26 bold; import description 15/135% semibold, gap 20
+// ├── centered multiline input: width 232, 17/135% semibold, purple60 when valid
+// ├── bottom-right: inset 20, Paste / Continue pill 88x36, purple60 or white20
+// └── busy overlay; profile modal after address resolution / key derivation
+// useImportingWallet: sanitize, resolve ENS, validate checksum, derive key, then import profile.
+import SwiftUI
+import UIKit
+import WalletCore
+
+struct ImportOrWatchWalletSheet: View {
+  enum WalletType: Hashable { case `import`, watch }
+  let type: WalletType
+
+  @Environment(AppModel.self) private var app
+  @State private var input = ""
+  @State private var busy = false
+  @State private var profile: PendingProfile?
+  @State private var alertTitle = ""
+  @State private var alertMessage = ""
+  @State private var showingAlert = false
+  @FocusState private var inputFocused: Bool
+
+  private struct PendingProfile {
+    enum Source { case address(String), mnemonic(String), privateKey(String) }
+    let address: String
+    let name: String
+    let source: Source
+  }
+
+  private var valid: Bool { input != app.account?.address && AddressValidation.isValidWallet(input) }
+  private var title: String { type == .import ? "Restore a wallet" : "Watch an address" }
+  private var placeholder: String { type == .import ? "Enter a recovery phrase or private key" : "Enter an Ethereum address or ENS name" }
+
+  var body: some View {
+    ZStack {
+      RColor.surfaceSecondary.ignoresSafeArea()
+      VStack(spacing: 20) {
+        RText(title, .heading26, weight: .bold, align: .center)
+        if type == .import {
+          RText("Restore with a recovery phrase or private key from Rainbow or another crypto wallet", .sub15, weight: .semibold, color: RColor.labelTertiary, align: .center)
+        }
+        Spacer()
+      }
+      .padding(.top, 38).padding(.horizontal, 20)
+      TextField("", text: $input, prompt: Text(placeholder).foregroundColor(RColor.labelTertiary), axis: .vertical)
+        .font(.custom(RainbowWeight.semibold.rawValue, size: 17))
+        .tracking(RainbowType.body17Semibold.tracking)
+        .foregroundStyle(valid ? Color.purple60 : RColor.label)
+        .multilineTextAlignment(.center)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .tint(.purple60)
+        .lineLimit(3...10)
+        .frame(width: 232)
+        .focused($inputFocused)
+        .submitLabel(.done)
+        .onSubmit { if valid { begin() } }
+        .accessibilityIdentifier("import-sheet-input")
+      VStack {
+        Spacer()
+        HStack {
+          Spacer()
+          Button {
+            if input.isEmpty {
+              input = (UIPasteboard.general.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            } else {
+              begin()
+            }
+          } label: {
+            HStack(spacing: 3) {
+              if input.isEmpty { Image(systemName: "doc.on.clipboard") }
+              RText(input.isEmpty ? "Paste" : "Continue", .sub15, weight: .bold,
+                    color: !input.isEmpty && !valid ? RColor.labelSecondary : (input.isEmpty ? .purple60 : RColor.label))
+            }
+            .frame(width: 88, height: 36)
+            .background(input.isEmpty ? Color.purple60.opacity(0.1) : (valid ? Color.purple60 : Color.white20), in: Capsule())
+          }
+          .buttonStyle(.pressAnimation())
+          .disabled((!input.isEmpty && !valid) || busy)
+          .accessibilityIdentifier("import-sheet-button")
+        }
+        .padding(20)
+      }
+      if busy {
+        Color.black.opacity(0.4).ignoresSafeArea()
+        ProgressView().tint(.white)
+      }
+      if let profile {
+        WalletProfileModal(address: profile.address, initialName: profile.name) { name in
+          finish(profile, name: name)
+        } onCancel: {
+          self.profile = nil
+          inputFocused = true
+        }
+      }
+    }
+    .alert(alertTitle, isPresented: $showingAlert) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      if !alertMessage.isEmpty { Text(alertMessage) }
+    }
+    .onAppear { inputFocused = true }
+  }
+
+  private func begin() {
+    guard valid, !busy else { return }
+    let value = AddressValidation.sanitizeSeedPhrase(input)
+    busy = true
+    inputFocused = false
+    Task { @MainActor in
+      defer { busy = false }
+      if let service = AddressValidation.getNameService(value) {
+        switch service {
+        case .ens:
+          do {
+            guard let address = try await EnsResolver().address(forName: value) else {
+              showAlert("This is not a valid ENS name")
+              return
+            }
+            profile = PendingProfile(address: address, name: value, source: .address(address))
+          } catch {
+            showAlert("Sorry, we cannot add this ENS name at this time. Please try again later!")
+          }
+        case .unstoppable:
+          showAlert("Sorry, we cannot add this Unstoppable name at this time. Please try again later!")
+        }
+      } else if AddressValidation.isValidAddress(value) {
+        let name = (try? await EnsResolver().name(forAddress: value)) ?? ""
+        profile = PendingProfile(address: value, name: name, source: .address(value))
+      } else if AddressValidation.looksLikeAddress(value) {
+        showAlert("Invalid address", message: "Double-check the casing and try again.")
+      } else if AddressValidation.isValidSeedPhrase(value),
+                let wallet = HDWallet(mnemonic: value, passphrase: "", check: true) {
+        let key = wallet.getKey(coin: .ethereum, derivationPath: WalletService.evmDerivationPath)
+        let address = CoinType.ethereum.deriveAddress(privateKey: key)
+        let name = (try? await EnsResolver().name(forAddress: address)) ?? ""
+        profile = PendingProfile(address: address, name: name, source: .mnemonic(value))
+      } else if AddressValidation.isValidPrivateKey(value),
+                let data = Data(hexString: value.hasPrefix("0x") ? String(value.dropFirst(2)) : value),
+                let key = PrivateKey(data: data) {
+        let address = CoinType.ethereum.deriveAddress(privateKey: key)
+        let name = (try? await EnsResolver().name(forAddress: address)) ?? ""
+        profile = PendingProfile(address: address, name: name, source: .privateKey(value))
+      } else {
+        showAlert("Oops!", message: "Unable to import this wallet.")
+      }
+    }
+  }
+
+  private func finish(_ profile: PendingProfile, name: String) {
+    do {
+      switch profile.source {
+      case .address(let address): app.watch(address: address, name: name.isEmpty ? nil : name)
+      case .mnemonic(let phrase): try app.importWallet(mnemonic: phrase)
+      case .privateKey(let key): try app.importPrivateKey(key)
+      }
+      if !name.isEmpty { app.account?.label = name }
+      app.completeOnboarding()
+    } catch {
+      self.profile = nil
+      showAlert("Oops!", message: error.localizedDescription)
+    }
+  }
+
+  private func showAlert(_ title: String, message: String = "") {
+    alertTitle = title
+    alertMessage = message
+    showingAlert = true
+  }
+}

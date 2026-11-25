@@ -3,8 +3,6 @@ import SwiftUI
 // MARK: - Rainbow palette (ported from rainbow/src/design-system/color/palettes.ts)
 
 extension Color {
-  /// Full ramps, 10 (lightest) to 100 (darkest).
-  enum Ramps {}
 
   // green
   static let green10 = Color(hex: 0xEAFCE8)
@@ -70,8 +68,7 @@ extension Color {
   static let yellow70 = Color(hex: 0xEBAF09)
   // misc
   static let swapPurple = Color(hex: 0x575CFF)
-  static let appleBlue = Color(hex: 0x0E76FD)
-  static let appleBlueLight = Color(hex: 0x1F87FF)
+  static let white20 = Color(hex: 0xF5F8FF).opacity(0.12)
 }
 
 // MARK: - Semantic tokens (dark mode, Rainbow's default)
@@ -81,39 +78,24 @@ enum RColor {
   static let surfacePrimary = Color(hex: 0x12131A)          // darker
   static let surfacePrimaryElevated = Color(hex: 0x12131A)
   static let surfaceSecondary = Color.white.opacity(0.16)    // white30
-  static let background = Color(hex: 0x12131A)
-  static let surface = Color(hex: 0x1E2028)
-  static let surfaceElevated = Color.white.opacity(0.16)
-  static let surfaceMuted = Color.white.opacity(0.06)
+  static let surfaceSecondaryElevated = Color(hex: 0x1E2028)
 
   // Text: label ramp + deprecated secondary ramp (sky in dark)
   static let label = Color.white
   static let labelSecondary = Color.white.opacity(0.8)
   static let labelTertiary = Color.white.opacity(0.7)
+  static let labelQuaternary = Color(hex: 0xF5F8FF).opacity(0.4)
   static let secondary60 = Color(hex: 0xE0E8FF).opacity(0.6)
   static let secondary80 = Color(hex: 0xE0E8FF).opacity(0.8)
-  static let textPrimary = Color.white
-  static let textSecondary = Color.white.opacity(0.6)
-  static let textTertiary = Color.white.opacity(0.4)
 
   // Separators / fills
   static let separator = Color.white.opacity(0.2)
   static let separatorSecondary = Color(hex: 0xF5F8FF).opacity(0.06)
-  static let separatorStrong = Color.white.opacity(0.2)
   static let fill = Color.white.opacity(0.12)
-  static let fillSecondary = Color.white.opacity(0.12)
-  static let scrim = Color.black.opacity(0.4)
-
-  // Accents
-  static let accent = Color.blue50
-  static let accentPressed = Color.blue40
-  static let accentMuted = Color.blue60
 
   // Status
   static let positive = Color(hex: 0x1DB847)
-  static let positiveSoft = Color(hex: 0x1DB847).opacity(0.12)
   static let negative = Color(hex: 0xFA423C)
-  static let negativeSoft = Color(hex: 0xFA423C).opacity(0.12)
 
   /// Legacy theme colors — src/styles/colors.ts (dark mode overrides), used by
   /// pre-design-system components such as BalanceCoinRow and RainbowCoinIcon.
@@ -121,6 +103,7 @@ enum RColor {
     static let dark = Color(hex: 0xE0E8FF)           // colors.dark
     static let sky = Color(hex: 0xE0E8FF)            // 'primary (Deprecated)' dark → deprecatedColors.sky
     static let blueGreyDark50 = Color(hex: 0x797D8B) // colors.blueGreyDark50
+    static let appleBlue = Color(hex: 0x1F87FF)       // colors.appleBlue
     static let green = Color(hex: 0x3ECF5B)          // colors.green
     static let purpleUniswap = Color(hex: 0xFF007A)  // colors.purpleUniswap (fallback coin color)
   }

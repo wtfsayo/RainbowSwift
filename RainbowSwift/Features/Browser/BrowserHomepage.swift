@@ -1,0 +1,123 @@
+// Port of src/features/dapp-browser/components/Homepage.tsx
+// ScrollView: top 40, horizontal 24, bottom 20, section gap 44
+// |- Trending: heading 20 heavy, gap 20, horizontal cards (width (screen-60)/2, height 137, gap 12)
+// |- Favorites: heading 20 heavy, gap 20, four 64x64 logos, radius 16
+// `- Recents: heading 20 heavy, gap 20, up to six horizontal cards; empty: two outlines
+import SwiftUI
+
+struct BrowserHomepage: View {
+  let store: BrowserStore
+
+  var body: some View {
+    GeometryReader { geometry in
+      let width = max(1, (geometry.size.width - 60) / 2)
+      ScrollView {
+        VStack(alignment: .leading, spacing: 44) {
+          if !store.trending.isEmpty {
+            sectionTitle("Trending", icon: "flame.fill", color: .red50)
+            cards(store.trending, width: width, recent: false)
+              .padding(.top, -24)
+          }
+          VStack(alignment: .leading, spacing: 20) {
+            sectionTitle("Favorites", icon: "star.fill", color: .yellow50)
+            if store.favorites.isEmpty {
+              HStack {
+                ForEach(0..<4, id: \.self) { index in
+                  if index > 0 { Spacer(minLength: 0) }
+                  RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color(hex: 0xF5F8FF).opacity(0.048))
+                    .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.04), lineWidth: 1))
+                    .frame(width: 64, height: 64)
+                }
+              }
+            } else {
+              LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 4), spacing: 16) {
+                ForEach(store.favorites) { site in
+                  Button { store.open(site.url) } label: {
+                    VStack(spacing: 8) {
+                      siteIcon(site, size: 64)
+                      RText(site.name, .caption13, weight: .bold, numberOfLines: 1, align: .center)
+                    }
+                    .frame(maxWidth: .infinity)
+                  }
+                  .buttonStyle(.pressAnimation(scaleTo: 0.94))
+                  .contextMenu { Button("Remove", role: .destructive) { store.toggleFavorite(site) } }
+                }
+              }
+            }
+          }
+          VStack(alignment: .leading, spacing: 20) {
+            sectionTitle("Recents", icon: "clock.fill", color: .blue50)
+            if store.recents.isEmpty {
+              HStack(spacing: 12) {
+                ForEach(0..<2, id: \.self) { _ in
+                  RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(hex: 0xF5F8FF).opacity(0.00384), .clear], startPoint: .top, endPoint: .bottom))
+                    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.04), lineWidth: 1))
+                    .frame(width: width, height: 137)
+                }
+              }
+            } else {
+              cards(Array(store.recents.prefix(6)), width: width, recent: true)
+            }
+          }
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 40)
+        .padding(.bottom, 20)
+      }
+      .scrollIndicators(.hidden)
+    }
+    .background(Color.black)
+  }
+
+  private func sectionTitle(_ title: String, icon: String, color: Color) -> some View {
+    HStack(spacing: 6) {
+      Image(systemName: icon).font(.system(size: 15, weight: .heavy)).foregroundStyle(color)
+      RText(title, .title20, weight: .heavy)
+    }
+  }
+
+  private func cards(_ sites: [BrowserSite], width: CGFloat, recent: Bool) -> some View {
+    ScrollView(.horizontal) {
+      HStack(spacing: 12) {
+        ForEach(sites) { site in
+          Button { store.open(site.url) } label: {
+            VStack(alignment: .leading, spacing: 0) {
+              siteIcon(site, size: 48)
+              Spacer(minLength: 0)
+              RText(site.name, .body17, weight: .heavy, numberOfLines: 2)
+              RText(URL(string: site.url)?.host ?? site.url, .caption13, weight: .bold, color: RColor.labelTertiary, numberOfLines: 1)
+                .padding(.top, 10)
+            }
+            .padding(20)
+            .frame(width: width, height: 137, alignment: .leading)
+            .background(Color(hex: 0x191A1C))
+            .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.09), lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+          }
+          .buttonStyle(.pressAnimation(scaleTo: 0.94))
+          .contextMenu {
+            Button(store.favorites.contains(where: { $0.url == site.url }) ? "Undo Favorite" : "Favorite") { store.toggleFavorite(site) }
+            if recent { Button("Remove", role: .destructive) { store.recents.removeAll { $0.url == site.url } } }
+          }
+        }
+      }
+    }
+    .scrollIndicators(.hidden)
+  }
+
+  private func siteIcon(_ site: BrowserSite, size: CGFloat) -> some View {
+    ZStack {
+      RoundedRectangle(cornerRadius: size == 64 ? 16 : 12).fill(Color(hex: 0xF5F8FF).opacity(0.08))
+      if let image = site.image, let url = URL(string: image) {
+        AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
+          .frame(width: size, height: size).clipped()
+      } else {
+        Image(systemName: "globe").font(.system(size: size * 0.4, weight: .black)).foregroundStyle(.white.opacity(0.2))
+      }
+    }
+    .frame(width: size, height: size)
+    .clipShape(RoundedRectangle(cornerRadius: size == 64 ? 16 : 12))
+  }
+}

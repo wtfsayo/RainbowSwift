@@ -1,15 +1,19 @@
 import Foundation
 
-/// JSON-RPC client for an Ethereum node. Sepolia testnet by default.
+/// JSON-RPC client for public Ethereum nodes (the Rainbow RPC proxy is not used).
 ///
-/// Testnet policy: this app is a design recreation — all live sends go to
-/// Sepolia only. No mainnet RPC is wired anywhere.
+/// Mainnet is read-only here (ENS lookups, `eth_call`); transactions are only ever broadcast to Sepolia.
 struct EthereumRPC {
   let endpoint: URL
 
-  /// Public Sepolia endpoints (no key required, rate-limited).
+  /// Public Sepolia endpoint (no key required, rate-limited). The only network sends go to.
   static let sepolia = EthereumRPC(
     endpoint: URL(string: "https://ethereum-sepolia-rpc.publicnode.com")!
+  )
+
+  /// Public mainnet endpoint for reads only.
+  static let mainnetReadOnly = EthereumRPC(
+    endpoint: URL(string: "https://ethereum-rpc.publicnode.com")!
   )
 
   private var session: URLSession {
@@ -20,33 +24,49 @@ struct EthereumRPC {
 
   // MARK: - Requests
 
-  func ethBalance(address: String) async throws -> Double {
-    let hex: String = try await call("eth_getBalance", [address.lowercased(), "latest"])
-    guard let wei = Double(hexString: hex.stripHexPrefix()) else { throw RPCError.badResponse }
-    return wei / 1e18
+  /// Balance in wei.
+  func balance(address: String) async throws -> Decimal {
+    try await quantity("eth_getBalance", [address.lowercased(), "latest"])
   }
 
-  func ethNonce(address: String) async throws -> Int {
-    let hex: String = try await call("eth_getTransactionCount", [address.lowercased(), "pending"])
-    guard let n = Int(hex.stripHexPrefix(), radix: 16) else { throw RPCError.badResponse }
-    return n
+  func nonce(address: String) async throws -> Int {
+    try await intQuantity("eth_getTransactionCount", [address.lowercased(), "pending"])
   }
 
-  func gasPriceGwei() async throws -> Double {
-    let hex: String = try await call("eth_gasPrice", [String]())
-    guard let wei = Double(hexString: hex.stripHexPrefix()) else { throw RPCError.badResponse }
-    return wei / 1e9
+  /// Gas price in wei.
+  func gasPrice() async throws -> Decimal {
+    try await quantity("eth_gasPrice", [String]())
+  }
+
+  /// Estimates gas for a transaction; value is an integer amount in wei.
+  func estimateGas(from: String, to: String, value: Decimal?, data: Data?) async throws -> Decimal {
+    var transaction = ["from": from, "to": to]
+    if let value {
+      var input = value
+      var whole = Decimal()
+      NSDecimalRound(&whole, &input, 0, .down)
+      guard !value.isNaN, value >= 0, value == whole else { throw RPCError.badResponse }
+      let digits = Data.bigEndianDecimal(AmountFormatting.plainString(value)).hexString.drop { $0 == "0" }
+      transaction["value"] = digits.isEmpty ? "0x0" : "0x" + String(digits)
+    }
+    if let data {
+      transaction["data"] = "0x" + data.hexString
+    }
+    return try await quantity("eth_estimateGas", [transaction])
   }
 
   func chainID() async throws -> Int {
-    let hex: String = try await call("eth_chainId", [String]())
-    guard let id = Int(hex.stripHexPrefix(), radix: 16) else { throw RPCError.badResponse }
-    return id
+    try await intQuantity("eth_chainId", [String]())
   }
 
   /// Broadcasts a signed raw transaction. Returns the tx hash.
   func sendRawTransaction(signedHex: String) async throws -> String {
     try await call("eth_sendRawTransaction", ["0x" + signedHex])
+  }
+
+  /// `eth_call` at the latest block. `data` and the result are 0x-prefixed hex.
+  func ethCall(to: String, data: String) async throws -> String {
+    try await call("eth_call", [["to": to, "data": data], "latest"])
   }
 
   // MARK: - Transport
@@ -98,18 +118,28 @@ private struct NodeError: Decodable {
   let message: String
 }
 
-private extension String {
-  func stripHexPrefix() -> String {
-    hasPrefix("0x") ? String(dropFirst(2)) : self
+private extension EthereumRPC {
+  func quantity(_ method: String, _ params: [Any]) async throws -> Decimal {
+    let hex: String = try await call(method, params)
+    guard let value = Decimal(hexQuantity: hex) else { throw RPCError.badResponse }
+    return value
+  }
+
+  func intQuantity(_ method: String, _ params: [Any]) async throws -> Int {
+    NSDecimalNumber(decimal: try await quantity(method, params)).intValue
   }
 }
 
-/// Hex string → Double for huge wei values (precision loss acceptable for display).
-private func Double(hexString: String) -> Double? {
-  var result = 0.0
-  for ch in hexString {
-    guard let digit = ch.wholeNumberValue, digit < 16 else { return nil }
-    result = result * 16 + Double(digit)
+extension Decimal {
+  /// Exact value of a JSON-RPC hex quantity ("0x1bc16d674ec80000"); nil for malformed input.
+  init?(hexQuantity: String) {
+    let digits = hexQuantity.hasPrefix("0x") ? hexQuantity.dropFirst(2) : Substring(hexQuantity)
+    guard !digits.isEmpty else { return nil }
+    var value = Decimal(0)
+    for character in digits {
+      guard let digit = character.hexDigitValue else { return nil }
+      value = value * 16 + Decimal(digit)
+    }
+    self = value
   }
-  return result
 }

@@ -1,6 +1,4 @@
 // Port of src/components/asset-list/RecyclerAssetList2/FastComponents/FastBalanceCoinRow.tsx
-import SwiftUI
-
 // Port of BalanceCoinRow / MemoizedBalanceCoinRow, non-edit mode
 // (src/components/asset-list/RecyclerAssetList2/FastComponents/FastBalanceCoinRow.tsx).
 //
@@ -20,40 +18,33 @@ import SwiftUI
 //                     positive → colors.green, negative/neutral → blueGreyDark50
 //
 // Row height = CoinRowHeight 59 (icon 40 + 9 + 10).
+import SwiftUI
+
 struct BalanceCoinRow: View {
-  let name: String
-  let symbol: String
-  let icon: URL?
-  var color: Color?
-  var chainBadge: URL?
-  /// `item.native.balance.display` (top right)
-  let nativeBalanceDisplay: String
-  /// `item.balance.display` (bottom left)
-  let balanceDisplay: String
-  /// `item.native.change` as a percentage number, nil → "-"
-  let percentChange: Double?
+  let asset: WalletAsset
   var onPress: () -> Void = {}
 
   var body: some View {
     Button(action: onPress) {
       HStack(alignment: .center, spacing: 0) {
-        RainbowCoinIcon(icon: icon, symbol: symbol, color: color, size: 40, chainBadge: chainBadge)
+        RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: assetColor, size: 40,
+                        chainBadge: asset.chainId == 1 ? nil : asset.chainBadgeURL)
           .padding(.top, 9)
           .frame(height: 59, alignment: .top)
 
         VStack(alignment: .leading, spacing: 0) {
           HStack(alignment: .top, spacing: 0) {
-            RText(name, .deprecated16, weight: .semibold, color: RColor.Legacy.sky, numberOfLines: 1)
+            RText(asset.name, .deprecated16, weight: .semibold, color: RColor.Legacy.sky, numberOfLines: 1)
               .padding(.trailing, 19)
               .frame(maxWidth: .infinity, alignment: .leading)
-            RText(nativeBalanceDisplay, .deprecated16, weight: .bold, color: RColor.Legacy.dark, align: .trailing)
+            RText(asset.nativeDisplay, .deprecated16, weight: .bold, color: RColor.Legacy.dark, align: .trailing)
               .fixedSize()
           }
           HStack(alignment: .top, spacing: 0) {
-            RText(balanceDisplay, .deprecated14, weight: .bold, color: RColor.Legacy.blueGreyDark50, numberOfLines: 1)
+            RText(asset.balanceDisplay, .deprecated14, weight: .bold, color: RColor.Legacy.blueGreyDark50, numberOfLines: 1)
               .padding(.trailing, 19)
               .frame(maxWidth: .infinity, alignment: .leading)
-            RText(Self.formatPercentChange(percentChange), .deprecated14, weight: .bold, color: changeColor, align: .trailing)
+            RText(AmountFormatting.percentChange(asset.relativeChange24h), .deprecated14, weight: .bold, color: changeColor, align: .trailing)
               .fixedSize()
           }
           .padding(.top, 10)
@@ -68,20 +59,18 @@ struct BalanceCoinRow: View {
     .buttonStyle(.pressAnimation(scaleTo: 0.96))
     .padding(.leading, 10)
     .accessibilityElement(children: .combine)
-    .accessibilityIdentifier("balance-coin-row-\(name)")
+    .accessibilityIdentifier("balance-coin-row-\(asset.name)")
+  }
+
+  private var assetColor: Color? {
+    guard let value = asset.primaryColor else { return nil }
+    let hex = value.hasPrefix("#") ? String(value.dropFirst()) : value
+    guard hex.count == 6, let number = UInt32(hex, radix: 16) else { return nil }
+    return Color(hex: number)
   }
 
   private var changeColor: Color {
-    guard let percentChange, percentChange > 0 else { return RColor.Legacy.blueGreyDark50 }
+    guard let change = asset.relativeChange24h, change > 0 else { return RColor.Legacy.blueGreyDark50 }
     return RColor.Legacy.green
-  }
-
-  /// formatPercentChange → formatPercentageString(toSignificantDigits(min 2 dp, min 0.01)).
-  /// No "+" for gains; losses render as "- 1.82%" (the source splits on "-" and rejoins with "- ").
-  static func formatPercentChange(_ value: Double?) -> String {
-    guard let value else { return "-" }
-    let magnitude = abs(value)
-    let digits = magnitude != 0 && magnitude < 0.01 ? "0.01" : String(format: "%.2f", magnitude)
-    return value < 0 ? "- \(digits)%" : "\(digits)%"
   }
 }

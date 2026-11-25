@@ -25,12 +25,14 @@ import UIKit
 // BaseTabIcon: Box full height, paddingTop 4 → ButtonPressAnimation scaleTo 0.75, haptic
 //              → Box height 44 centered → TabBarIcon 28
 //
-// Tabs: remote config discover_enabled = true, dapp_browser = false (sports/rnbw off):
-//   numberOfTabs = 2 + 1 → Wallet (tabHome), Discover (tabDiscover), Profile (tabActivity).
+// Tabs: remote config code defaults (src/features/config/stores/remoteConfig.ts) — discover_enabled,
+//   dapp_browser and polymarket_enabled true; rnbw_rewards/membership false. tabRoutes:
+//   [Wallet (tabHome), Discover (tabDiscover), Browser (tabDappBrowser), Sports (tabSports)].
+//   With the sports tab shown, Activity (ProfileScreen) moves to the wallet navbar.
 // Tab presses set position without animation (scenes: swipeEnabled false, animationEnabled false).
 
 enum RainbowTab: Int, CaseIterable, Identifiable {
-  case wallet, discover, profile
+  case wallet, discover, browser, sports
 
   var id: Int { rawValue }
 
@@ -39,18 +41,24 @@ enum RainbowTab: Int, CaseIterable, Identifiable {
     switch self {
     case .wallet: "TabHome"
     case .discover: "TabDiscover"
-    case .profile: "TabActivity"
+    case .browser: "TabDappBrowser"
+    case .sports: "TabSports"
     }
   }
 
   /// hasTransparentInnerFill = tabDiscover | tabPoints | tabDappBrowser
-  var hasTransparentInnerFill: Bool { self == .discover }
+  var hasTransparentInnerFill: Bool { self == .discover || self == .browser }
+
+  /// Icon.js registers `<icon>InnerFill` / `<icon>Inner` for these; tabSports has neither, so its
+  /// masked fill layers render nothing (Icon falls back to an empty Flex).
+  var hasInnerLayers: Bool { self != .sports }
 
   /// getTabBackgroundColor (dark)
   var backgroundColor: Color {
     switch self {
-    case .wallet, .profile: Color(hex: 0x12131A) // darkModeThemeColors.white
-    case .discover: .black                        // BROWSER_BACKGROUND_COLOR_DARK = grey100
+    case .wallet: Color(hex: 0x12131A)              // darkModeThemeColors.white
+    case .discover, .browser: .black                // BROWSER_BACKGROUND_COLOR_DARK = grey100
+    case .sports: Color(hex: 0x0B0B0B)              // SPORTS_BACKGROUND_COLOR_DARK
     }
   }
 
@@ -58,7 +66,8 @@ enum RainbowTab: Int, CaseIterable, Identifiable {
     switch self {
     case .wallet: "Wallet"
     case .discover: "Discover"
-    case .profile: "Profile"
+    case .browser: "Browser"
+    case .sports: "Sports"
     }
   }
 }
@@ -155,7 +164,8 @@ private struct BaseTabIcon: View {
   var body: some View {
     VStack(spacing: 0) {
       Button(action: onPress) {
-        TabBarIcon(icon: tab.icon, hasTransparentInnerFill: tab.hasTransparentInnerFill, isFocused: isFocused, accent: accent)
+        TabBarIcon(icon: tab.icon, hasTransparentInnerFill: tab.hasTransparentInnerFill,
+                   hasInnerLayers: tab.hasInnerLayers, isFocused: isFocused, accent: accent)
           .frame(height: TabBarMetrics.pillHeight)
           .frame(maxWidth: .infinity)
           .contentShape(Rectangle())
@@ -182,6 +192,7 @@ private struct BaseTabIcon: View {
 struct TabBarIcon: View {
   let icon: String
   let hasTransparentInnerFill: Bool
+  var hasInnerLayers = true
   let isFocused: Bool
   let accent: Color
 
@@ -192,20 +203,22 @@ struct TabBarIcon: View {
     let iconColor = isFocused ? accent : outline
     ZStack {
       // InnerFill
-      ZStack {
-        (isFocused ? (hasTransparentInnerFill ? Color(hex: 0x1F2020) : accent) : outline)
-        if hasTransparentInnerFill {
-          accent.opacity(isFocused ? 0.25 : 0)
+      if hasInnerLayers {
+        ZStack {
+          (isFocused ? (hasTransparentInnerFill ? Color(hex: 0x1F2020) : accent) : outline)
+          if hasTransparentInnerFill {
+            accent.opacity(isFocused ? 0.25 : 0)
+          }
         }
+        .mask(asset(icon + "InnerFill"))
+        .opacity(isFocused ? 1 : 0)
       }
-      .mask(asset(icon + "InnerFill"))
-      .opacity(isFocused ? 1 : 0)
 
       // Outline
       iconColor.mask(asset(icon))
 
       // Inner
-      if !hasTransparentInnerFill {
+      if hasInnerLayers && !hasTransparentInnerFill {
         ZStack {
           isFocused ? Color(hex: 0x171819) : outline
           iconColor.opacity(0.25)

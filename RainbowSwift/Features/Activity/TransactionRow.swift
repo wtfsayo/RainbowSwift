@@ -1,0 +1,90 @@
+// Port of src/components/coin-row/FastTransactionCoinRow.tsx
+// wholeRow: height 59, horizontal padding 19
+// ├── ActivityIcon: 40, top inset 9, optional chain badge
+// └── column: marginLeft 10, centered
+//     ├── topRow: status icon + 14/19 semibold title, 14/19 value right
+//     └── bottomRow: marginTop 10, 16/22 description and amount, tag inset 5
+import SwiftUI
+
+struct TransactionRow: View {
+  let row: ActivityRowModel
+
+  var body: some View {
+    HStack(spacing: 10) {
+      activityIcon
+        .frame(width: 40, height: 59, alignment: .top)
+      VStack(spacing: 10) {
+        HStack(spacing: 2) {
+          if row.transaction.status == "pending" {
+            ProgressView().controlSize(.mini).tint(statusColor).frame(width: 12, height: 12)
+          } else {
+            Image(systemName: row.transaction.status == "failed" ? "xmark.circle.fill" : statusIcon)
+              .font(.system(size: 12, weight: .semibold)).foregroundStyle(statusColor)
+          }
+          RText(row.title, .deprecated14, weight: .semibold, color: statusColor, numberOfLines: 1)
+          Spacer(minLength: 8)
+          RText(row.values.0, .deprecated14, weight: .regular, color: RColor.labelTertiary, numberOfLines: 1, align: .trailing)
+        }
+        HStack(alignment: .bottom, spacing: 6) {
+          RText(row.description, .deprecated16, weight: .regular, color: RColor.label, numberOfLines: 1)
+            .layoutPriority(1)
+          if let tag = row.tag, !tag.isEmpty {
+            RText(tag, .caption13, weight: .regular, color: RColor.labelTertiary, numberOfLines: 1)
+              .padding(5)
+              .overlay(RoundedRectangle(cornerRadius: 8).stroke(RColor.separatorSecondary.opacity(0.2), lineWidth: 1.5))
+          }
+          Spacer(minLength: 16)
+          RText(row.values.1, .deprecated16, weight: .regular, color: row.values.1.contains("+") ? RColor.Legacy.green : RColor.labelSecondary, numberOfLines: 1, align: .trailing)
+            .fixedSize(horizontal: true, vertical: false)
+        }
+      }
+      .frame(maxWidth: .infinity)
+    }
+    .padding(.horizontal, 19)
+    .frame(height: 59)
+    .accessibilityElement(children: .combine)
+  }
+
+  @ViewBuilder private var activityIcon: some View {
+    let asset = row.asset
+    let icon = (row.type == "approve" ? nil : row.transaction.meta?.contractIconUrl) ?? asset?.iconUrl
+    let badge = row.transaction.chainId.value == 1 ? nil : row.network?.icons?.badgeURL.flatMap(URL.init(string:))
+    if row.type == "contract_interaction" && icon == nil {
+      RoundedRectangle(cornerRadius: 10).fill(Color.white20.opacity(0.5))
+        .overlay(Image(systemName: "doc.text").foregroundStyle(RColor.labelQuaternary))
+        .frame(width: 40, height: 40).padding(.top, 9)
+    } else if asset?.type == "nft", let icon, let url = URL(string: icon) {
+      AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.white20 }
+        .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10)).padding(.top, 9)
+    } else {
+      RainbowCoinIcon(icon: icon.flatMap(URL.init(string:)), symbol: asset?.symbol ?? "", color: assetColor, size: 40, chainBadge: badge)
+        .padding(.top, 9)
+    }
+  }
+  private var assetColor: Color? {
+    guard let hex = row.asset?.colors?.primary ?? row.asset?.colors?.fallback,
+          let value = UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) else { return nil }
+    return Color(hex: value)
+  }
+  private var statusColor: Color {
+    row.transaction.status == "pending" ? RColor.Legacy.appleBlue : row.transaction.status == "failed" ? RColor.negative : RColor.labelTertiary
+  }
+  private var statusIcon: String {
+    switch row.type {
+    case "send": return "arrow.up.right"
+    case "receive", "claim", "borrow", "airdrop": return "arrow.down.left"
+    case "swap": return "arrow.left.arrow.right"
+    case "wrap", "unwrap": return "arrow.triangle.2.circlepath"
+    case "approve", "delegate": return "checkmark.circle"
+    case "revoke", "revoke_delegation": return "xmark.circle"
+    case "mint": return "sparkles"
+    case "burn": return "flame"
+    case "bridge", "repay": return "arrow.right"
+    case "stake", "deposit": return "arrow.down"
+    case "unstake", "withdraw": return "arrow.up"
+    case "purchase": return "cart"
+    case "sale": return "tag"
+    default: return "circle.grid.2x2"
+    }
+  }
+}

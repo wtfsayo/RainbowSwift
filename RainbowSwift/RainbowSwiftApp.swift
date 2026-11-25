@@ -9,7 +9,7 @@ struct RainbowSwiftApp: App {
       RootView()
         .environment(app)
         .preferredColorScheme(.dark)
-        .tint(RColor.accent)
+        .tint(Color.blue50)
     }
   }
 }
@@ -18,14 +18,20 @@ struct RootView: View {
   @Environment(AppModel.self) private var app
 
   var body: some View {
-      Group {
-        if app.onboardingComplete {
-          MainTabView()
-        } else {
-          WelcomeView()
-        }
+    Group {
+      if app.onboardingComplete {
+        MainTabView()
+      } else {
+        OnboardingFlow()
       }
-      .animation(.easeInOut(duration: 0.3), value: app.hasWallet)
+    }
+    .animation(.easeInOut(duration: 0.3), value: app.onboardingComplete)
+    .task {
+      // UI tests: `-UITestWatchAddress 0x…` lands in the wallet watching that address.
+      if app.account == nil, let address = UserDefaults.standard.string(forKey: "UITestWatchAddress") {
+        app.watch(address: address)
+      }
+    }
   }
 }
 
@@ -61,11 +67,15 @@ struct MainTabView: View {
     .ignoresSafeArea(.keyboard)
     .background(selectedTab.backgroundColor.ignoresSafeArea())
     .sheet(isPresented: $showSend) {
-      SendFlowView()
+      SendSheet()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("send-sheet")
         .environment(app)
     }
     .sheet(isPresented: $showReceive) {
-      ReceiveView()
+      ReceiveModal()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("receive-modal")
         .environment(app)
     }
   }

@@ -1,7 +1,4 @@
 // Port of src/screens/WalletScreen/WalletScreen.tsx
-import SwiftUI
-import UIKit
-
 // Port of WalletScreen → RecyclerAssetList2 (src/components/asset-list/RecyclerAssetList2/index.tsx),
 // laid out from the cell sequence in src/helpers/buildWalletSections.tsx (withBriefBalanceSection)
 // and heights in core/ViewDimensions.tsx.
@@ -24,15 +21,19 @@ import UIKit
 //   shadow black, radius 20, y 4, opacity 0 → 0.2 over [yOffset, yOffset + 19]
 //   ProfileNameRow "header" title: opacity 0 → 1 over [yOffset, yOffset + 38]
 // ProfileAvatarRow scroll: opacity 1 → 0, translateY 0 → 12, scale 1 → 0.5 over [1, navbarHeight + insets.top].
+import SwiftUI
+import UIKit
+
 struct WalletView: View {
   var onSend: () -> Void
   var onReceive: () -> Void
-  var onOpenSettings: () -> Void
+  var onOpenActivity: () -> Void
 
   @Environment(AppModel.self) private var app
   @State private var scrollY: CGFloat = 0
   @State private var toastVisible = false
   @State private var ethCard = EthCardLoader()
+  @State private var smallBalancesOpen = false
   @Environment(\.openURL) private var openURL
 
   private let navbarHeight: CGFloat = 60
@@ -51,7 +52,7 @@ struct WalletView: View {
         .modifier(ScrollOffsetReader(offset: $scrollY))
         .scrollIndicators(.hidden)
         .refreshable {
-          await app.refreshNetworkState()
+          await app.refreshUserAssets()
           await ethCard.load()
         }
 
@@ -62,8 +63,8 @@ struct WalletView: View {
           yOffset: safeTop,
           safeTop: safeTop,
           onPressQR: onReceive,
-          onSelectSettings: onOpenSettings,
-          onSelectQRCode: onReceive
+          onSelectQRCode: onReceive,
+          onPressActivity: onOpenActivity
         )
 
         Toast(text: "\u{100063} Address Copied", isVisible: toastVisible)
@@ -71,6 +72,10 @@ struct WalletView: View {
       .background(RColor.surfacePrimary.ignoresSafeArea())
     }
     .task { await ethCard.load() }
+    .task(id: app.account?.address) {
+      smallBalancesOpen = false
+      await app.refreshUserAssets()
+    }
   }
 
   // MARK: - Profile header
@@ -90,7 +95,9 @@ struct WalletView: View {
         .frame(height: 16)
       Color.clear.frame(height: 19)
       if showsBalanceRow {
-        ProfileBalanceRow(balance: hasLoadedBalance ? Format.usd(app.portfolioValue) : nil)
+        ProfileBalanceRow(balance: app.userAssets.map { assets in
+          AmountFormatting.nativeDisplayUSD(assets.reduce(Decimal.zero) { $0 + $1.nativeValue })
+        })
           .frame(height: 24)
         Color.clear.frame(height: 24)
       }
@@ -111,16 +118,21 @@ struct WalletView: View {
   @ViewBuilder
   private var content: some View {
     if hasTokens {
-      ForEach(ownedAssets) { asset in
-        BalanceCoinRow(
-          name: asset.name,
-          symbol: asset.symbol,
-          icon: asset.iconURL,
-          nativeBalanceDisplay: Format.usd(asset.value),
-          balanceDisplay: Format.token(asset.balance, symbol: asset.symbol),
-          percentChange: asset.id == "eth" ? app.ethChange24h : asset.priceChange24h
-        )
-        .recyclerCell(height: 59)
+      ForEach(assetsAboveDivider) { asset in
+        BalanceCoinRow(asset: asset)
+          .recyclerCell(height: 59)
+      }
+      CoinDivider(
+        balance: assetsBelowDivider.reduce(Decimal.zero) { $0 + $1.nativeValue },
+        hasSmallBalances: !assetsBelowDivider.isEmpty,
+        isOpen: $smallBalancesOpen
+      )
+      if smallBalancesOpen && !assetsBelowDivider.isEmpty {
+        Color.clear.frame(height: 13)
+        ForEach(assetsBelowDivider) { asset in
+          BalanceCoinRow(asset: asset)
+            .recyclerCell(height: 59)
+        }
       }
     } else if isLoadingUserAssets {
       ForEach(0..<5, id: \.self) { _ in AssetListItemSkeleton() }
@@ -158,14 +170,24 @@ struct WalletView: View {
 
   private var accent: Color { app.account?.accentColor ?? .blue50 }
 
-  /// briefAssets: assets with a non-zero balance (ETH first).
-  private var ownedAssets: [TokenAsset] {
-    ([app.ethAsset] + app.tokens).filter { $0.balance > 0 }
+  private var ownedAssets: [WalletAsset] { app.userAssets ?? [] }
+
+  // USD smallThreshold is $1: only values strictly above it are standard.
+  // Show up to five standard assets; only if there are none, show the first five
+  // small assets. Remaining standard assets precede small assets below the divider.
+  private var assetsAboveDivider: [WalletAsset] {
+    let standard = ownedAssets.filter { $0.nativeValue > 1 }
+    return Array((standard.isEmpty ? ownedAssets : standard).prefix(5))
+  }
+
+  private var assetsBelowDivider: [WalletAsset] {
+    let standard = ownedAssets.filter { $0.nativeValue > 1 }
+    if standard.isEmpty { return Array(ownedAssets.dropFirst(5)) }
+    return Array(standard.dropFirst(5)) + ownedAssets.filter { $0.nativeValue <= 1 }
   }
 
   private var hasTokens: Bool { !ownedAssets.isEmpty }
-  private var hasLoadedBalance: Bool { app.networkBalance != nil }
-  private var isLoadingUserAssets: Bool { app.networkBalance == nil && app.networkError == nil }
+  private var isLoadingUserAssets: Bool { app.userAssets == nil }
   /// shouldHideBalanceRow = !isLoadingUserAssets && !isLoadingBalance && !hasTokens
   private var showsBalanceRow: Bool { hasTokens || isLoadingUserAssets }
 
@@ -354,8 +376,9 @@ private struct NavbarOverlay: View {
   let yOffset: CGFloat
   let safeTop: CGFloat
   let onPressQR: () -> Void
-  let onSelectSettings: () -> Void
   let onSelectQRCode: () -> Void
+  /// handleNavigateToActivity → Routes.PROFILE_SCREEN (shown while the sports tab replaces Activity)
+  let onPressActivity: () -> Void
 
   var body: some View {
     let past = scrollY >= yOffset
@@ -376,15 +399,27 @@ private struct NavbarOverlay: View {
             .buttonStyle(.pressAnimation())
             .accessibilityLabel("QR Scanner")
           Spacer()
-          Menu {
-            Button("Settings", systemImage: "gear", action: onSelectSettings)
-            Button("My QR Code", systemImage: "qrcode", action: onSelectQRCode)
-            Button("Connected Apps", systemImage: "app.badge.checkmark") {}
-              .disabled(true)
-          } label: {
-            NavbarTextIcon(icon: "\u{100360}", color: accent)
+          // showSportsTab: Box flexDirection row, gap 12 → [settings DropdownMenu, ActivityIcon]
+          HStack(spacing: 12) {
+            // buildMenuItems: Settings (gear), My QR Code (qrcode), Connected Apps (app.badge.checkmark).
+            // Settings sheet and Connected Apps are not ported yet, so those entries are disabled.
+            Menu {
+              Button("Settings", systemImage: "gear") {}
+                .disabled(true)
+              Button("My QR Code", systemImage: "qrcode", action: onSelectQRCode)
+              Button("Connected Apps", systemImage: "app.badge.checkmark") {}
+                .disabled(true)
+            } label: {
+              NavbarTextIcon(icon: "\u{100360}", color: accent)
+            }
+            .accessibilityIdentifier("settings-menu")
+
+            // ActivityIcon with no pending transactions: Navbar.TextIcon U+10042B
+            Button(action: onPressActivity) { NavbarTextIcon(icon: "\u{10042B}", color: accent) }
+              .buttonStyle(.pressAnimation())
+              .accessibilityLabel("Activity")
+              .accessibilityIdentifier("activity-button")
           }
-          .accessibilityIdentifier("settings-menu")
         }
         .padding(.horizontal, 20)
 

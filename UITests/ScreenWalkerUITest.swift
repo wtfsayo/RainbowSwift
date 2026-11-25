@@ -1,91 +1,50 @@
 import XCTest
 
-/// Drives the running app through every screen and screenshots each one.
 final class ScreenWalkerUITest: XCTestCase {
-  var app: XCUIApplication!
+  func testWatchedWalletWalk() {
+    let app = XCUIApplication.watching(UITestAddresses.balances)
+    let coinRow = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "identifier BEGINSWITH %@", "balance-coin-row-")).firstMatch
+    XCTAssertTrue(coinRow.waitForExistence(timeout: 30), "Expected at least one wallet asset")
+    app.snap("05-wallet-home", in: self)
 
-  override func setUp() {
-    continueAfterFailure = true
-    app = XCUIApplication()
-    app.launch()
-  }
+    let settings = app.buttons["settings-menu"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 10), "Settings menu should be available")
+    settings.tap()
+    let qrCode = app.buttons["My QR Code"]
+    XCTAssertTrue(qrCode.waitForExistence(timeout: 10), "My QR Code should be in the settings menu")
+    qrCode.tap()
+    let receive = app.descendants(matching: .any)["receive-modal"].firstMatch
+    XCTAssertTrue(receive.waitForExistence(timeout: 10), "Receive sheet should appear")
+    app.snap("06-receive", in: self)
+    app.dismissSheet()
+    XCTAssertTrue(receive.waitForNonExistence(timeout: 10), "Receive sheet should dismiss")
 
-  func testWalkAllScreens() {
-    // 1. Welcome
-    snap("01-welcome")
+    let send = app.buttons["send-button"]
+    XCTAssertTrue(send.waitForExistence(timeout: 10), "Send button should be available")
+    send.tap()
+    let watching = app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Watching")).firstMatch
+    XCTAssertTrue(watching.waitForExistence(timeout: 10), "Watching-mode alert should appear")
+    let sendSheet = app.descendants(matching: .any)["send-sheet"].firstMatch
+    XCTAssertTrue(sendSheet.exists, "Send sheet should exist behind the watching alert")
+    app.snap("08-send-watching", in: self)
+    app.alerts.buttons["Nevermind"].tap()
 
-    // 2. Create wallet sheet
-    app.buttons["Create a new wallet"].firstMatch.tap()
-    snap("02-create-intro")
+    let activity = app.buttons["activity-button"]
+    XCTAssertTrue(activity.waitForExistence(timeout: 10), "Activity button should be available after dismissing Send")
+    activity.tap()
+    let transaction = app.descendants(matching: .any)["transaction-row"].firstMatch
+    XCTAssertTrue(transaction.waitForExistence(timeout: 30), "Expected at least one activity transaction")
+    app.snap("15-activity", in: self)
+    app.buttons["Back"].tap()
 
-    // Continue → backup reveal
-    app.buttons["Continue"].firstMatch.tap()
-    snap("03-backup-hidden")
-
-    app.buttons["Reveal backup phrase"].firstMatch.tap()
-    snap("04-backup-revealed")
-
-    app.buttons["I wrote it down"].firstMatch.tap()
-
-    // Sheet dismisses straight into the wallet (empty-wallet state for a fresh address)
-    _ = app.buttons["copy-button"].firstMatch.waitForExistence(timeout: 8)
-    usleep(2_000_000) // let price/chart load into the ETH card
-    snap("05-wallet-home")
-
-    // Copy → toast
-    app.buttons["copy-button"].firstMatch.tap()
-    snap("05b-address-copied")
-
-    // Scroll to the lower empty-wallet cards
-    app.swipeUp()
-    usleep(1_500_000) // let deceleration and the copied toast finish
-    snap("05c-wallet-home-scrolled")
-    app.swipeDown()
-
-    // Receive card QR orb → receive sheet
-    app.buttons["My QR Code"].firstMatch.tap()
-    snap("06-receive")
-    app.buttons["Close"].firstMatch.tap()
-
-    // Send flow
-    app.buttons["send-button"].firstMatch.tap()
-    snap("08-send-token-picker")
-
-    // Pick first token (ETH row)
-    let ethInPicker = app.images["send-asset-ETH"].firstMatch
-    if ethInPicker.waitForExistence(timeout: 3) {
-      ethInPicker.tap()
-      snap("09-send-amount")
-
-      // Type amount
-      let amountField = app.textFields.firstMatch
-      if amountField.waitForExistence(timeout: 3) {
-        amountField.tap()
-        amountField.typeText("0.5")
-      }
-      snap("10-send-amount-filled")
-
-      // Fresh wallet holds 0 ETH: Rainbow-style guard blocks the send before review.
-      let blocked = app.buttons["Insufficient ETH"].firstMatch
-      XCTAssertTrue(blocked.waitForExistence(timeout: 3), "zero-balance send was not blocked")
-      XCTAssertFalse(blocked.isEnabled)
-      app.buttons["Cancel"].firstMatch.tap()
+    for (tab, screenshot) in [("Discover", "14-discover"), ("Browser", "16-browser"), ("Sports", "17-sports")] {
+      let button = app.buttons["tab-bar-icon-\(tab)"]
+      XCTAssertTrue(button.waitForExistence(timeout: 10), "\(tab) tab should be available")
+      button.tap()
+      XCTAssertTrue(app.descendants(matching: .any)["scene-\(tab.lowercased())"].firstMatch.waitForExistence(timeout: 10),
+                    "\(tab) scene should be shown")
+      app.snap(screenshot, in: self)
     }
-
-    // Discover tab
-    app.buttons["tab-bar-icon-Discover"].firstMatch.tap()
-    snap("14-discover")
-
-    // Profile tab
-    app.buttons["tab-bar-icon-Profile"].firstMatch.tap()
-    snap("15-profile")
-  }
-
-  private func snap(_ name: String) {
-    let attachment = XCTAttachment(screenshot: app.screenshot())
-    attachment.name = name
-    attachment.lifetime = .keepAlways
-    add(attachment)
-    usleep(600_000) // settle animations between steps
   }
 }
