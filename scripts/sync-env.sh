@@ -23,6 +23,7 @@ KEYS=(
   tokenSearchURL:TOKEN_SEARCH_URL
   arcGraphQLURL:ARC_GRAPHQL_URL
   arcGraphQLAPIKey:ARC_GRAPHQL_API_KEY
+  swapBaseURL:SWAP_BASE_URL
 )
 
 value_of() {

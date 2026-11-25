@@ -1,0 +1,270 @@
+import Foundation
+import WebKit
+
+final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
+  static let shared = DappProvider()
+  let queue = DappRequestQueue()
+  var account: Account?
+  private let defaults = UserDefaults.standard
+  private let connectionsKey = "dappOriginConnections"
+
+  func updateAccount(_ selected: Account?) {
+    account = selected
+    for view in views.allObjects {
+      guard let origin = view.url else { continue }
+      let address = connectedAddress(for: origin)
+      let accounts = address.flatMap { selected?.address.caseInsensitiveCompare($0) == .orderedSame ? $0 : nil }.map { [$0] } ?? []
+      emit("accountsChanged", value: accounts, origin: origin)
+    }
+  }
+  private var views = NSHashTable<WKWebView>.weakObjects()
+
+  enum Route: Equatable {
+    case connect, accounts, chainID, networkVersion, switchChain, personalSign, typedData, sendTransaction, read, unsupported
+  }
+
+  static func route(_ method: String) -> Route {
+    switch method {
+    case "eth_requestAccounts": return .connect
+    case "eth_accounts": return .accounts
+    case "eth_chainId": return .chainID
+    case "net_version": return .networkVersion
+    case "wallet_switchEthereumChain": return .switchChain
+    case "personal_sign", "eth_sign": return .personalSign
+    case "eth_signTypedData_v4": return .typedData
+    case "eth_sendTransaction": return .sendTransaction
+    case "eth_call", "eth_getBalance", "eth_blockNumber", "eth_estimateGas", "eth_getTransactionReceipt",
+         "eth_getTransactionByHash", "eth_getTransactionCount", "eth_getCode", "eth_getStorageAt",
+         "eth_getBlockByNumber", "eth_getBlockByHash", "eth_gasPrice", "eth_maxPriorityFeePerGas",
+         "eth_feeHistory", "eth_getLogs", "eth_getBlockTransactionCountByHash", "eth_getBlockTransactionCountByNumber": return .read
+    default: return .unsupported
+    }
+  }
+
+  private struct ProviderError: LocalizedError {
+    let code: Int
+    let message: String
+    var errorDescription: String? { message }
+  }
+
+  private func error(_ code: Int, _ message: String) -> ProviderError { ProviderError(code: code, message: message) }
+
+  private func originKey(_ url: URL) -> String? {
+    guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme), let host = url.host?.lowercased() else { return nil }
+    let port = url.port.flatMap { (scheme == "https" && $0 == 443) || (scheme == "http" && $0 == 80) ? nil : $0 }
+    return "\(scheme)://\(host)" + (port.map { ":\($0)" } ?? "")
+  }
+
+  func connectedAddress(for origin: URL) -> String? {
+    guard let key = originKey(origin) else { return nil }
+    return defaults.dictionary(forKey: connectionsKey)?[key] as? String
+  }
+
+  func connect(_ origin: URL, address: String) {
+    guard let key = originKey(origin) else { return }
+    var connections = defaults.dictionary(forKey: connectionsKey) as? [String: String] ?? [:]
+    connections[key] = address
+    defaults.set(connections, forKey: connectionsKey)
+    emit("accountsChanged", value: [address], origin: origin)
+  }
+
+  func disconnect(_ origin: URL) {
+    guard let key = originKey(origin) else { return }
+    var connections = defaults.dictionary(forKey: connectionsKey) as? [String: String] ?? [:]
+    connections.removeValue(forKey: key)
+    defaults.set(connections, forKey: connectionsKey)
+    emit("accountsChanged", value: [String](), origin: origin)
+  }
+
+  func install(on configuration: WKWebViewConfiguration) {
+    guard let url = Bundle.main.url(forResource: "provider", withExtension: "js"),
+          let script = try? String(contentsOf: url, encoding: .utf8),
+          let bridgeURL = Bundle.main.url(forResource: "bridge", withExtension: "js"),
+          let bridge = try? String(contentsOf: bridgeURL, encoding: .utf8) else { preconditionFailure("Missing bundled dapp provider script") }
+    configuration.userContentController.addUserScript(WKUserScript(source: bridge + "\n" + script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "rainbowProvider")
+  }
+
+  func register(_ view: WKWebView) { views.add(view) }
+
+  private func emit(_ event: String, value: Any, origin: URL) {
+    guard let host = origin.host else { return }
+    let sourceHost = (host.hasPrefix("www.") ? String(host.dropFirst(4)) : host) + (origin.port.map { ":\($0)" } ?? "")
+    let payload: Any
+    if event == "accountsChanged", let accounts = value as? [String] {
+      if accounts.isEmpty {
+        for view in views.allObjects where view.url.flatMap(originKey) == originKey(origin) {
+          view.evaluateJavaScript("window.rainbow && window.rainbow.emit('accountsChanged', [])", completionHandler: nil)
+        }
+        return
+      }
+      payload = accounts[0]
+    } else if event == "chainChanged" { payload = TransferNetwork.active.chainID }
+    else { payload = value }
+    guard let data = try? JSONSerialization.data(withJSONObject: ["topic": "> \(event):\(sourceHost)", "payload": payload]),
+          let json = String(data: data, encoding: .utf8) else { return }
+    for view in views.allObjects where view.url.flatMap(originKey) == originKey(origin) {
+      view.evaluateJavaScript("window.postMessage(\(json), '*')", completionHandler: nil)
+    }
+  }
+
+  func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
+                             replyHandler: @escaping (Any?, String?) -> Void) {
+    guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url, originKey(url) != nil,
+          let body = message.body as? [String: Any], let method = body["method"] as? String else {
+      replyHandler(["error": ["code": -32600, "message": "Invalid request"]], nil); return
+    }
+    let params = body["params"] ?? []
+    Task {
+      do {
+        let result = try await handle(method: method, params: params, origin: url)
+        replyHandler(["result": result], nil)
+      } catch {
+        let failure = error as? ProviderError
+        replyHandler(["error": ["code": failure?.code ?? -32603, "message": failure?.message ?? error.localizedDescription]], nil)
+      }
+    }
+  }
+
+  private func requireAccount(_ origin: URL, requested: String? = nil) throws -> String {
+    guard let connected = connectedAddress(for: origin), let account, !account.isReadOnly,
+          account.address.caseInsensitiveCompare(connected) == .orderedSame,
+          requested == nil || requested?.caseInsensitiveCompare(connected) == .orderedSame,
+          (try? WalletService.shared.ethereumAddress().caseInsensitiveCompare(connected)) == .orderedSame else {
+      throw error(4100, "The requested account is not authorized.")
+    }
+    return connected
+  }
+
+  private func requestApproval(origin: URL, kind: DappRequest.Kind, action: @escaping (TransferSigner.Fee?) async throws -> Any) async throws -> Any {
+    try await withCheckedThrowingContinuation { continuation in
+      queue.enqueue(DappRequest(origin: origin, kind: kind, approve: { fee in
+        do {
+          let result = try await action(fee)
+          continuation.resume(returning: result)
+          return result
+        } catch {
+          continuation.resume(throwing: error)
+          throw error
+        }
+      }, reject: { continuation.resume(throwing: self.error(4001, "User rejected the request.")) }))
+    }
+  }
+
+  func handle(method: String, params: Any, origin: URL) async throws -> Any {
+    let args = params as? [Any] ?? []
+    switch Self.route(method) {
+    case .connect:
+      guard let account, !account.isReadOnly else { throw error(4100, "No signing account available.") }
+      if connectedAddress(for: origin)?.caseInsensitiveCompare(account.address) == .orderedSame { return [account.address] }
+      return try await requestApproval(origin: origin, kind: .connect) { _ in
+        guard let selected = self.account, !selected.isReadOnly,
+              (try? WalletService.shared.ethereumAddress().caseInsensitiveCompare(selected.address)) == .orderedSame else { throw self.error(4100, "No signing account available.") }
+        self.connect(origin, address: selected.address)
+        return [selected.address]
+      }
+    case .accounts:
+      guard let account, let connected = connectedAddress(for: origin), account.address.caseInsensitiveCompare(connected) == .orderedSame else { return [String]() }
+      return [connected]
+    case .chainID: return "0x" + String(TransferNetwork.active.chainID, radix: 16)
+    case .networkVersion: return String(TransferNetwork.active.chainID)
+    case .switchChain:
+      guard let chain = (args.first as? [String: Any])?["chainId"] as? String,
+            let id = Int(chain.hasPrefix("0x") ? String(chain.dropFirst(2)) : chain, radix: chain.hasPrefix("0x") ? 16 : 10) else { throw error(-32602, "Invalid chain ID.") }
+      guard id == TransferNetwork.active.chainID else { throw error(4902, "Unrecognized chain ID.") }
+      emit("chainChanged", value: "0x" + String(id, radix: 16), origin: origin)
+      return NSNull()
+    case .personalSign:
+      guard args.count >= 2, let first = args[0] as? String, let second = args[1] as? String else { throw error(-32602, "Invalid signing parameters.") }
+      let firstIsAddress = AddressValidation.looksLikeAddress(first)
+      let address = firstIsAddress ? first : second
+      let message = firstIsAddress ? second : first
+      let authorized = try requireAccount(origin, requested: address)
+      let bytes: Data
+      if message.hasPrefix("0x") {
+        guard let decoded = Data(hexString: String(message.dropFirst(2))) else { throw error(-32602, "Invalid message.") }
+        bytes = decoded
+      } else { bytes = Data(message.utf8) }
+      return try await requestApproval(origin: origin, kind: .personalSign(message: bytes, address: authorized)) { _ in
+        _ = try self.requireAccount(origin, requested: authorized)
+        return try DappMessageSigner.personal(bytes, key: WalletService.shared.signingKey())
+      }
+    case .typedData:
+      guard args.count >= 2 else { throw error(-32602, "Invalid typed data parameters.") }
+      let firstIsAddress = (args[0] as? String).map(AddressValidation.looksLikeAddress) ?? false
+      guard let address = args[firstIsAddress ? 0 : 1] as? String else { throw error(-32602, "Invalid typed data parameters.") }
+      let payload = args[firstIsAddress ? 1 : 0]
+      let authorized = try requireAccount(origin, requested: address)
+      let json: String
+      if let string = payload as? String { json = string }
+      else if JSONSerialization.isValidJSONObject(payload), let text = String(data: try JSONSerialization.data(withJSONObject: payload), encoding: .utf8) { json = text }
+      else { throw error(-32602, "Invalid typed data.") }
+      return try await requestApproval(origin: origin, kind: .signTypedData(json: json, address: authorized)) { _ in
+        _ = try self.requireAccount(origin, requested: authorized)
+        return try DappMessageSigner.typedData(json, key: WalletService.shared.signingKey())
+      }
+    case .sendTransaction:
+      guard let tx = args.first as? [String: Any], let from = tx["from"] as? String else { throw error(-32602, "Invalid transaction.") }
+      _ = try requireAccount(origin, requested: from)
+      let transaction = DappTransaction(from: from, to: tx["to"] as? String, value: tx["value"] as? String, data: tx["data"] as? String, gas: tx["gas"] as? String)
+      return try await requestApproval(origin: origin, kind: .sendTransaction(transaction)) { fee in
+        _ = try self.requireAccount(origin, requested: from)
+        return try await self.send(transaction, origin: origin, selectedFee: fee)
+      }
+    case .read: return try await rpc(method: method, params: params)
+    case .unsupported: throw error(4200, "Unsupported method.")
+    }
+  }
+
+  private func rpc(method: String, params: Any) async throws -> Any {
+    var request = URLRequest(url: TransferNetwork.active.rpc.endpoint)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "method": method, "params": params])
+    let (data, _) = try await URLSession.shared.data(for: request)
+    guard let response = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw RPCError.badResponse }
+    if let rpcError = response["error"] as? [String: Any] { throw error(rpcError["code"] as? Int ?? -32603, rpcError["message"] as? String ?? "RPC error") }
+    guard let result = response["result"] else { throw RPCError.badResponse }
+    return result
+  }
+
+  private func send(_ transaction: DappTransaction, origin: URL, selectedFee: TransferSigner.Fee?) async throws -> String {
+    let network = TransferNetwork.active
+    guard try await network.rpc.chainID() == network.chainID else { throw error(4901, "RPC chain mismatch.") }
+    let to = transaction.to ?? ""
+    guard to.isEmpty || AddressValidation.isValidAddress(to) else { throw error(-32602, "Invalid destination.") }
+    let value: Decimal
+    if let quantity = transaction.value {
+      guard quantity.hasPrefix("0x"), quantity.dropFirst(2).drop(while: { $0 == "0" }).count <= 31,
+            let parsed = Decimal(hexQuantity: quantity), parsed >= 0 else { throw error(-32602, "Invalid value.") }
+      value = parsed
+    } else { value = 0 }
+    let data: Data
+    if let hex = transaction.data {
+      guard hex.hasPrefix("0x"), let parsed = Data(hexString: String(hex.dropFirst(2))) else { throw error(-32602, "Invalid calldata.") }
+      data = parsed
+    } else { data = Data() }
+    guard !to.isEmpty || !data.isEmpty else { throw error(-32602, "Contract creation requires deployment data.") }
+    var estimateTransaction: [String: String] = ["from": transaction.from, "data": "0x" + data.hexString]
+    if !to.isEmpty { estimateTransaction["to"] = to }
+    if let value = transaction.value { estimateTransaction["value"] = value }
+    async let estimate = rpc(method: "eth_estimateGas", params: [estimateTransaction])
+    async let nonce = network.rpc.nonce(address: transaction.from)
+    async let fees = network.rpc.transferFeeHistory()
+    let (gasResult, transactionNonce, feeHistory) = try await (estimate, nonce, fees)
+    guard let gasHex = gasResult as? String, let estimatedGas = Decimal(hexQuantity: gasHex) else { throw RPCError.badResponse }
+    _ = try requireAccount(origin, requested: transaction.from)
+    let gas: Decimal
+    if let supplied = transaction.gas {
+      guard let parsed = Decimal(hexQuantity: supplied), parsed >= estimatedGas else { throw error(-32602, "Invalid gas limit.") }
+      gas = parsed
+    } else { gas = estimatedGas }
+    guard gas > 0, gas <= Decimal(Int.max) else { throw error(-32602, "Invalid gas limit.") }
+    let priority = feeHistory.priorities[1]
+    let fee = selectedFee ?? TransferSigner.Fee.eip1559(maxFee: AmountFormatting.plainString(feeHistory.baseFee * 2 + priority), priorityFee: AmountFormatting.plainString(priority))
+    let input = try TransferSigner.contractCallInput(to: to, valueWei: AmountFormatting.plainString(value), data: data, fee: fee, gasLimit: NSDecimalNumber(decimal: gas).intValue, nonce: transactionNonce, chainId: network.chainID)
+    let signed = try TransferSigner.sign(input)
+    guard try await network.rpc.chainID() == network.chainID else { throw error(4901, "RPC chain mismatch.") }
+    return try await network.rpc.sendRawTransaction(signedHex: signed)
+  }
+}

@@ -39,7 +39,7 @@ struct CoinDivider: View {
       }
       Spacer()
       if isOpen && hasSmallBalances {
-        Text(AmountFormatting.nativeDisplayUSD(balance))
+        Text(AmountFormatting.nativeDisplay(balance))
           .font(.custom(RainbowWeight.medium.rawValue, size: 15))
           .tracking(0.6)
           .foregroundStyle(RColor.secondary60)

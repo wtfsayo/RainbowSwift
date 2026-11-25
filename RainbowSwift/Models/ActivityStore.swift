@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-struct ActivityRowModel: Identifiable {
+struct PlatformActivityRowModel: Identifiable {
   let transaction: PlatformTransaction
   let network: BackendNetwork?
   var id: String { "\(transaction.chainId.value)-\(transaction.hash)" }
@@ -38,15 +38,20 @@ struct ActivityRowModel: Identifiable {
        let outgoing = changes.first(where: { $0.direction == "out" })?.asset {
       return "\(outgoing.symbol ?? "") 􀄫 \(incoming.symbol ?? "")"
     }
-    if asset?.type == "nft" { return asset?.symbol ?? asset?.name ?? "" }
-    return asset?.name ?? transaction.meta?.action ?? ""
+    if asset?.type == "nft" {
+      if let symbol = asset?.symbol, !symbol.isEmpty { return symbol }
+      return asset?.name ?? ""
+    }
+    if let name = asset?.name, !name.isEmpty { return name }
+    return transaction.meta?.action ?? ""
   }
   var tag: String? {
+    let count = changes.filter { $0.asset?.type == "nft" && $0.asset?.address == asset?.address }.count
+    if count > 0 { return String(count) }
     if type == "contract_interaction", transaction.addressTo != nil {
       return asset?.name ?? transaction.meta?.action
     }
-    let count = changes.filter { $0.asset?.type == "nft" && $0.asset?.address == asset?.address }.count
-    return count > 0 ? String(count) : nil
+    return nil
   }
   var values: (String, String) {
     if ["approve", "revoke"].contains(type), let quantity = transaction.meta?.quantity, let asset {
@@ -73,7 +78,7 @@ struct ActivityRowModel: Identifiable {
     let price = asset.price.map { Decimal($0.value?.value ?? 0) } ?? 0
     let native = amount * price
     let sign = type == "send" ? "-" : type == "receive" ? "+" : direction == "out" ? "-" : "+"
-    return native > 0 ? (balance, sign + AmountFormatting.nativeDisplayUSD(native)) : ("No value", sign + balance)
+    return native > 0 ? (balance, sign + AmountFormatting.nativeDisplay(native)) : ("No value", sign + balance)
   }
   private func display(_ raw: String, asset: PlatformTransaction.ChangeAsset) -> String {
     let decimals = asset.decimals ?? 18
@@ -97,6 +102,45 @@ struct ActivityRowModel: Identifiable {
   ]
 }
 
+struct ActivityRowModel: Identifiable {
+  enum Source {
+    case platform(PlatformActivityRowModel)
+    case pending(PendingSend)
+  }
+  let source: Source
+
+  var id: String {
+    switch source {
+    case .platform(let row): return row.id
+    case .pending(let pending): return pending.id
+    }
+  }
+  var date: Date? {
+    switch source {
+    case .platform(let row): return row.date
+    case .pending(let pending): return pending.createdAt
+    }
+  }
+  var isPending: Bool {
+    switch source {
+    case .platform(let row): return row.transaction.status == "pending"
+    case .pending: return true
+    }
+  }
+}
+
+enum PendingTransactionMerge {
+  static func unresolved(_ pending: [PendingSend], platform: [PlatformTransaction], receiptIDs: Set<String>) -> [PendingSend] {
+    pending.filter { item in
+      !receiptIDs.contains(item.id) && !platform.contains { transaction in
+        transaction.chainId.value == item.chainID &&
+          (transaction.hash.caseInsensitiveCompare(item.hash) == .orderedSame ||
+           (transaction.nonce?.value == item.nonce && transaction.addressFrom?.caseInsensitiveCompare(item.from) == .orderedSame))
+      }
+    }
+  }
+}
+
 struct ActivitySection: Identifiable {
   let title: String
   var rows: [ActivityRowModel]
@@ -112,6 +156,7 @@ struct ActivitySection: Identifiable {
   private var address: String?
   private var networks: [BackendNetwork] = []
   private var generation = 0
+  private var minedPendingIDs: Set<String> = []
 
   var sections: [ActivitySection] {
     let calendar = Calendar.current
@@ -127,7 +172,7 @@ struct ActivitySection: Identifiable {
     var order: [String] = []
     for row in rows.sorted(by: { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }) {
       let title: String
-      if row.transaction.status == "pending" { title = "Pending" }
+      if row.isPending { title = "Pending" }
       else if let date = row.date {
         if date > today { title = "Today" }
         else if date > yesterday { title = "Yesterday" }
@@ -149,19 +194,22 @@ struct ActivitySection: Identifiable {
     cursor = nil
     isLoading = true
     error = nil
-    if changedAccount { rows = []; hasLoaded = false }
+    if changedAccount { rows = []; hasLoaded = false; minedPendingIDs = [] }
+    mergePending(platform: platformTransactions)
     do {
       let fetchedNetworks = try await BackendNetworksClient().fetchNetworks()
-      let response = try await PlatformClient().fetchTransactions(address: address, currency: "USD", chainIds: fetchedNetworks.map(\.id), cursor: nil)
+      let response = try await PlatformClient().fetchTransactions(address: address, currency: NativeCurrency.selected.code, chainIds: fetchedNetworks.map(\.id), cursor: nil)
       guard generation == requestGeneration else { return }
       networks = fetchedNetworks
-      rows = makeRows(response.result ?? [])
+      mergePending(platform: response.result ?? [])
       cursor = response.pagination?.cursor
       hasLoaded = true
       isLoading = false
     } catch {
       guard generation == requestGeneration else { return }
       self.error = error.localizedDescription
+      mergePending(platform: platformTransactions)
+      hasLoaded = true
       isLoading = false
     }
   }
@@ -172,10 +220,12 @@ struct ActivitySection: Identifiable {
     isLoading = true
     error = nil
     do {
-      let response = try await PlatformClient().fetchTransactions(address: address, currency: "USD", chainIds: networks.map(\.id), cursor: cursor)
+      let response = try await PlatformClient().fetchTransactions(address: address, currency: NativeCurrency.selected.code, chainIds: networks.map(\.id), cursor: cursor)
       guard generation == requestGeneration else { return }
-      var seen = Set(rows.map(\.id))
-      rows.append(contentsOf: makeRows(response.result ?? []).filter { seen.insert($0.id).inserted })
+      let existing = platformTransactions
+      var seen = Set(existing.map { "\($0.chainId.value)-\($0.hash.lowercased())" })
+      let added = (response.result ?? []).filter { seen.insert("\($0.chainId.value)-\($0.hash.lowercased())").inserted }
+      mergePending(platform: existing + added)
       self.cursor = response.pagination?.cursor == cursor ? nil : response.pagination?.cursor
       isLoading = false
     } catch {
@@ -184,8 +234,48 @@ struct ActivitySection: Identifiable {
       isLoading = false
     }
   }
+  private var platformTransactions: [PlatformTransaction] {
+    rows.compactMap {
+      if case .platform(let item) = $0.source { return item.transaction }
+      return nil
+    }
+  }
+
+  func pollPending(address: String) async {
+    guard self.address?.caseInsensitiveCompare(address) == .orderedSame else { return }
+    let requestGeneration = generation
+    let active = TransferNetwork.active
+    var receipts = Set<String>()
+    for pending in PendingSendStore.forAddress(address) where pending.chainID == active.chainID {
+      do {
+        if try await active.rpc.transactionReceipt(hash: pending.hash) != nil { receipts.insert(pending.id) }
+      } catch {
+        continue
+      }
+    }
+    guard generation == requestGeneration else { return }
+    minedPendingIDs.formUnion(receipts)
+    mergePending(platform: platformTransactions, receiptIDs: receipts)
+  }
+
+  private func mergePending(platform: [PlatformTransaction], receiptIDs: Set<String> = []) {
+    guard let address else { return }
+    let all = PendingSendStore.forAddress(address)
+    let visiblePlatform = platform.filter { transaction in
+      transaction.status != "pending" || !minedPendingIDs.contains("\(transaction.chainId.value)-\(transaction.hash.lowercased())")
+    }
+    let unresolved = PendingTransactionMerge.unresolved(all, platform: visiblePlatform, receiptIDs: minedPendingIDs.union(receiptIDs))
+    let unresolvedIDs = Set(unresolved.map(\.id))
+    for pending in all where !unresolvedIDs.contains(pending.id) {
+      let matchingPending = visiblePlatform.contains {
+        $0.chainId.value == pending.chainID && $0.hash.caseInsensitiveCompare(pending.hash) == .orderedSame && $0.status == "pending"
+      }
+      if minedPendingIDs.contains(pending.id) || receiptIDs.contains(pending.id) || !matchingPending { PendingSendStore.remove(pending) }
+    }
+    rows = unresolved.sorted { $0.createdAt > $1.createdAt }.map { ActivityRowModel(source: .pending($0)) } + makeRows(visiblePlatform)
+  }
   private func makeRows(_ transactions: [PlatformTransaction]) -> [ActivityRowModel] {
     let byID = Dictionary(networks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-    return transactions.map { ActivityRowModel(transaction: $0, network: byID[$0.chainId.value]) }
+    return transactions.map { ActivityRowModel(source: .platform(PlatformActivityRowModel(transaction: $0, network: byID[$0.chainId.value]))) }
   }
 }

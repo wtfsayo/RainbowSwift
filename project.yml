@@ -11,6 +11,9 @@ settings:
     TARGETED_DEVICE_FAMILY: "1"
     CODE_SIGN_STYLE: Automatic
     CODE_SIGNING_ALLOWED: "NO"
+    # Simulator builds are ad-hoc signed so the Keychain (wallet secrets) is available.
+    "CODE_SIGNING_ALLOWED[sdk=iphonesimulator*]": "YES"
+    "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
 targets:
   RainbowSwift:
     type: application
@@ -39,6 +42,31 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSFaceIDUsageDescription: "Rainbow uses Face ID to secure your wallet."
         NSCameraUsageDescription: "Rainbow uses the camera to scan wallet addresses and QR codes."
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        CFBundleIcons:
+          CFBundlePrimaryIcon:
+            CFBundleIconFiles: [og]
+            UIPrerenderedIcon: false
+          CFBundleAlternateIcons:
+            adworld: { CFBundleIconFiles: [adworld], UIPrerenderedIcon: false }
+            baggy: { CFBundleIconFiles: [baggy], UIPrerenderedIcon: false }
+            chonks: { CFBundleIconFiles: [chonks], UIPrerenderedIcon: false }
+            farcaster: { CFBundleIconFiles: [farcaster], UIPrerenderedIcon: false }
+            finiliar: { CFBundleIconFiles: [finiliar], UIPrerenderedIcon: false }
+            golddoge: { CFBundleIconFiles: [golddoge], UIPrerenderedIcon: false }
+            mog: { CFBundleIconFiles: [mog], UIPrerenderedIcon: false }
+            og: { CFBundleIconFiles: [og], UIPrerenderedIcon: false }
+            optimism: { CFBundleIconFiles: [optimism], UIPrerenderedIcon: false }
+            pixel: { CFBundleIconFiles: [pixel], UIPrerenderedIcon: false }
+            poolboy: { CFBundleIconFiles: [poolboy], UIPrerenderedIcon: false }
+            pooly: { CFBundleIconFiles: [pooly], UIPrerenderedIcon: false }
+            raindoge: { CFBundleIconFiles: [raindoge], UIPrerenderedIcon: false }
+            redacted: { CFBundleIconFiles: [redacted], UIPrerenderedIcon: false }
+            rnbw: { CFBundleIconFiles: [rnbw], UIPrerenderedIcon: false }
+            smol: { CFBundleIconFiles: [smol], UIPrerenderedIcon: false }
+            zora: { CFBundleIconFiles: [zora], UIPrerenderedIcon: false }
+            zorb: { CFBundleIconFiles: [zorb], UIPrerenderedIcon: false }
     preBuildScripts:
       - name: Sync backend env
         script: "\"$SRCROOT/scripts/sync-env.sh\""
@@ -62,6 +90,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: me.rainbowswift.app.uitests
         TEST_TARGET_NAME: RainbowSwift
+        GENERATE_INFOPLIST_FILE: "YES"
 
   RainbowSwiftTests:
     type: bundle.unit-test
@@ -70,8 +99,12 @@ targets:
       - path: UnitTests
     dependencies:
       - target: RainbowSwift
+    configFiles:
+      Debug: Pods/Target Support Files/Pods-RainbowSwiftTests/Pods-RainbowSwiftTests.debug.xcconfig
+      Release: Pods/Target Support Files/Pods-RainbowSwiftTests/Pods-RainbowSwiftTests.release.xcconfig
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: me.rainbowswift.app.tests
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/RainbowSwift.app/RainbowSwift"
         BUNDLE_LOADER: "$(TEST_HOST)"
+        GENERATE_INFOPLIST_FILE: "YES"

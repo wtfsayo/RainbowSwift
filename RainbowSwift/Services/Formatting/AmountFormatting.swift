@@ -35,9 +35,15 @@ enum AmountFormatting {
     "\(significantDecimals(amount, decimals: decimals)) \(symbol)"
   }
 
-  /// convertAmountToNativeDisplayWorklet(value, 'USD'): en-US grouping, exactly 2 fraction digits, "$" prefix.
-  static func nativeDisplayUSD(_ value: Decimal) -> String {
-    "$" + grouped(round(value, places: 2), fractionDigits: 2)
+  /// convertAmountToNativeDisplayWorklet(value, nativeCurrency): grouped, currency decimals (ETH trims zeros), symbol prefix (RUB suffix).
+  static func nativeDisplay(_ value: Decimal, currency: NativeCurrency = .selected) -> String {
+    let decimals = min(currency.decimals, 6)
+    var number = grouped(round(value, places: decimals), fractionDigits: decimals)
+    if currency.code == "ETH", number.contains(".") {
+      while number.last == "0" { number.removeLast() }
+      if number.last == "." { number.removeLast() }
+    }
+    return currency.code == "RUB" ? number + currency.symbol : currency.symbol + number
   }
 
   /// toSignificantDigits({ value, significantDigits: 3, minDecimalPlaces, minRepresentable })

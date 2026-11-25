@@ -5,10 +5,15 @@
 import SwiftUI
 
 struct AddWalletSheet: View {
+  var isFirstWallet = true
   var onSelect: (ImportOrWatchWalletSheet.WalletType) -> Void
 
   var body: some View {
     VStack(spacing: 24) {
+      if !isFirstWallet {
+        row(image: "CreateNewWallet", title: "Create a new wallet", description: "Create a new wallet on one of your seed phrases", type: .create)
+        RColor.separator.frame(height: 1 / UIScreen.main.scale)
+      }
       row(image: "ImportSecretPhraseOrPrivateKey", title: "Import a Secret Phrase or Private Key", description: "Use your Secret Phrase from Rainbow, MetaMask, or another wallet", type: .import)
       RColor.separator.frame(height: 1 / UIScreen.main.scale)
       row(image: "WatchWallet", title: "Watch a wallet", description: "Watch an ENS name or a public address", type: .watch)

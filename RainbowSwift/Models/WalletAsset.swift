@@ -52,7 +52,7 @@ struct WalletAsset: Identifiable, Hashable {
     self.amount = amount
     balanceDisplay = AmountFormatting.balanceDisplay(amount, decimals: asset.decimals, symbol: asset.symbol)
     nativeValue = value
-    nativeDisplay = AmountFormatting.nativeDisplayUSD(value)
+    nativeDisplay = AmountFormatting.nativeDisplay(value)
     smallBalance = userAsset.smallBalance ?? false
   }
 }

@@ -9,6 +9,7 @@ struct DappBrowserScreen: View {
   @State private var store = BrowserStore()
   @State private var address = ""
   @State private var showingTabs = false
+  @State private var showingControlPanel = false
   @FocusState private var addressFocused: Bool
 
   var body: some View {
@@ -41,6 +42,8 @@ struct DappBrowserScreen: View {
       toolbar
     }
     .background(Color.black.ignoresSafeArea())
+    .onAppear { DappProvider.shared.updateAccount(app.account) }
+    .onChange(of: app.account) { _, account in DappProvider.shared.updateAccount(account) }
     .task { await store.fetchTrending() }
     .onChange(of: store.activeID) { _, _ in syncAddress() }
     .onChange(of: store.active.url) { _, _ in if !addressFocused { syncAddress() } }
@@ -49,6 +52,14 @@ struct DappBrowserScreen: View {
       else if !focused { syncAddress() }
     }
     .sheet(isPresented: $showingTabs) { tabPicker }
+    .sheet(isPresented: $showingControlPanel) {
+      if let origin = store.active.url { DappControlPanel(origin: origin) }
+    }
+    .sheet(item: Binding(get: { store.requestQueue.current }, set: { _ in })) { request in
+      DappRequestSheet(request: request, queue: store.requestQueue)
+        .id(request.id)
+        .interactiveDismissDisabled()
+    }
   }
 
   private var toolbar: some View {
@@ -87,6 +98,7 @@ struct DappBrowserScreen: View {
         }
         Spacer()
         if !store.active.isHome, let url = store.active.url {
+          iconButton("Site controls", image: "slider.horizontal.3") { showingControlPanel = true }
           iconButton("Favorite", image: store.favorites.contains(where: { $0.url == url.absoluteString }) ? "star.fill" : "star") {
             store.toggleFavorite(BrowserSite(name: store.active.title.isEmpty ? (url.host ?? url.absoluteString) : store.active.title, url: url.absoluteString, image: nil))
           }

@@ -46,7 +46,7 @@ final class AmountFormattingTests: XCTestCase {
       ("1000000", "$1,000,000.00"), ("0.005", "$0.01"),
     ]
     for (value, expected) in cases {
-      XCTAssertEqual(AmountFormatting.nativeDisplayUSD(Decimal(string: value)!), expected, value)
+      XCTAssertEqual(AmountFormatting.nativeDisplay(Decimal(string: value)!, currency: .usd), expected, value)
     }
   }
 

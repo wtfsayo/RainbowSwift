@@ -82,9 +82,18 @@ private func odds(_ value: String?) -> String {
 private struct SportsOdds: View {
   let price: String?
   var body: some View {
-    RText(odds(price), .caption13, weight: .bold, color: RColor.label)
+    if let price, let value = Double(price), value.isFinite, value >= 0, value <= 1 {
+      VStack(spacing: 2) {
+        RText(odds(price), .caption13, weight: .bold, color: RColor.label)
+        if value > 0 {
+          RText(String(format: "%.1fx", 1 / value), .mini11, weight: .bold, color: RColor.labelSecondary)
+        }
+      }
       .frame(width: 60, height: 40)
       .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    } else {
+      RText("—", .body17, weight: .heavy, color: RColor.labelSecondary).frame(width: 60, height: 40)
+    }
   }
 }
 
@@ -97,5 +106,31 @@ struct SportsImage: View {
     } placeholder: { Color.clear }
       .frame(width: size, height: size)
       .accessibilityHidden(true)
+  }
+}
+
+struct SportsGameSkeleton: View {
+  var body: some View {
+    Skeleton {
+      VStack(spacing: 2) {
+        HStack(spacing: 10) {
+          RoundedRectangle(cornerRadius: 10).frame(width: 28, height: 28)
+          FakeText(width: 48, height: 12)
+          Spacer()
+          FakeText(width: 64, height: 9)
+        }.padding(.horizontal, 12).frame(height: 48)
+        ForEach(0..<2, id: \.self) { _ in
+          HStack(spacing: 12) {
+            RoundedRectangle(cornerRadius: 8).frame(width: 36, height: 36).padding(.horizontal, 3)
+            VStack(alignment: .leading, spacing: 8) {
+              FakeText(width: 70, height: 9)
+              FakeText(width: 90, height: 12)
+            }
+            Spacer()
+            RoundedRectangle(cornerRadius: 14).frame(width: 60, height: 40)
+          }.padding(.horizontal, 12).frame(height: 52)
+        }
+      }
+    }.frame(height: 158)
   }
 }

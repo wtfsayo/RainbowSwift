@@ -23,6 +23,19 @@ struct EnsResolver {
     return AddressValidation.checksumAddress(address)
   }
 
+  /// Reads a text record from the name's configured resolver.
+  func text(forName name: String, key: String) async throws -> String? {
+    guard let node = Self.namehash(name), let resolver = try await resolver(for: node) else { return nil }
+    let bytes = Data(key.utf8)
+    let length = String(bytes.count, radix: 16)
+    guard length.count <= 64 else { return nil }
+    let padded = bytes.hexString + String(repeating: "0", count: (32 - bytes.count % 32) % 32 * 2)
+    let data = "0x59d1d43c" + node.dropFirst(2)
+      + String(repeating: "0", count: 62) + "40"
+      + String(repeating: "0", count: 64 - length.count) + length + padded
+    return Self.decodeString(try await rpc.ethCall(to: resolver, data: data))
+  }
+
   func name(forAddress address: String) async throws -> String? {
     guard AddressValidation.isValidAddress(address) else { return nil }
     let reverse = String(address.dropFirst(2)).lowercased() + ".addr.reverse"

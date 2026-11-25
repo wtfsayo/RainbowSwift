@@ -1,0 +1,99 @@
+import Foundation
+
+// Request contract: @rainbow-me/swaps 0.41.0 buildRainbowQuoteUrl and
+// buildRainbowCrosschainQuoteUrl, called by buildQuoteParams in swaps.ts.
+struct SwapQuoteRequest {
+  let chainId: Int
+  let toChainId: Int
+  let fromAddress: String
+  let sellTokenAddress: String
+  let buyTokenAddress: String
+  let sellAmount: String?
+  let buyAmount: String?
+  let slippage: String
+  var currency = "USD"
+  var source: String?
+  var destReceiver: String?
+  var feePercentageBasisPoints: Int?
+  var refuel = false
+
+  func url(baseURL: String) throws -> URL {
+    guard var components = URLComponents(string: baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/v1/quote") else {
+      throw URLError(.badURL)
+    }
+    let crosschain = chainId != toChainId
+    guard chainId > 0, toChainId > 0,
+          AddressValidation.isValidAddress(fromAddress),
+          AddressValidation.isValidAddress(sellTokenAddress),
+          AddressValidation.isValidAddress(buyTokenAddress),
+          destReceiver.map(AddressValidation.isValidAddress) ?? true,
+          let amount = sellAmount ?? (crosschain ? nil : buyAmount),
+          !amount.isEmpty, amount.allSatisfy({ $0 >= "0" && $0 <= "9" }),
+          let slip = Decimal(string: slippage, locale: Locale(identifier: "en_US_POSIX")), slip >= 0 else {
+      throw URLError(.badURL)
+    }
+    var items: [URLQueryItem] = []
+    func add(_ name: String, _ value: String) { items.append(URLQueryItem(name: name, value: value)) }
+    if crosschain { add("bridgeVersion", "4") } else { add("allowFallback", "true") }
+    add("buyToken", buyTokenAddress)
+    add("chainId", String(chainId))
+    add("currency", crosschain ? currency.lowercased() : currency)
+    if !crosschain { add("enableNewChainSwaps", "true") }
+    add("fromAddress", fromAddress)
+    if crosschain { add("refuel", refuel ? "true" : "false") }
+    if crosschain { add("sellAmount", amount) }
+    add("sellToken", sellTokenAddress)
+    add("slippage", slippage)
+    if crosschain { add("toChainId", String(toChainId)) }
+    if !crosschain {
+      if let source, !source.isEmpty { add("source", source) }
+      add(sellAmount == nil ? "buyAmount" : "sellAmount", amount)
+    }
+    if let feePercentageBasisPoints { add("feePercentageBasisPoints", String(feePercentageBasisPoints)) }
+    if let destReceiver { add("destReceiver", destReceiver) }
+    components.queryItems = items
+    guard let url = components.url else { throw URLError(.badURL) }
+    return url
+  }
+}
+
+struct SwapQuote: Decodable {
+  let from: String
+  let to: String?
+  let data: String?
+  let value: String?
+  let sellAmount: String
+  let buyAmount: String
+  let buyAmountDisplayMinimum: String?
+  let buyAmountMinusFees: String?
+  let sellTokenAddress: String
+  let buyTokenAddress: String
+  let fee: String?
+  let feePercentageBasisPoints: String?
+  let chainId: Int
+  let allowanceTarget: String?
+  let allowanceNeeded: Bool?
+  let fallback: Bool?
+  let swapType: String?
+  let defaultGasLimit: String?
+}
+
+struct SwapQuoteClient {
+  func quote(_ parameters: SwapQuoteRequest) async throws -> SwapQuote {
+    let url = try parameters.url(baseURL: Env.swapBaseURL)
+    let (data, response) = try await URLSession.shared.data(from: url)
+    guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
+      throw URLError(.badServerResponse)
+    }
+    if let failure = try? JSONDecoder().decode(QuoteFailure.self, from: data), failure.error {
+      throw failure
+    }
+    return try JSONDecoder().decode(SwapQuote.self, from: data)
+  }
+
+  private struct QuoteFailure: Decodable, LocalizedError {
+    let error: Bool
+    let message: String
+    var errorDescription: String? { message }
+  }
+}

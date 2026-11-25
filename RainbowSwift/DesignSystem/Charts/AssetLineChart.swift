@@ -1,0 +1,443 @@
+import SwiftUI
+import UIKit
+
+private struct ChartExtremeLabel: View {
+  let text: String
+  let color: Color
+  let x: CGFloat
+  let y: CGFloat
+  let width: CGFloat
+  @State private var labelWidth: CGFloat = 0
+
+  var body: some View {
+    RText(text, .deprecated14, weight: .bold, color: color)
+      .fixedSize()
+      .background(GeometryReader { geometry in
+        Color.clear
+          .onAppear { labelWidth = geometry.size.width }
+          .onChange(of: geometry.size.width) { _, value in labelWidth = value }
+      })
+      .opacity(labelWidth == 0 ? 0 : 1)
+      .position(x: min(max(x, 12 + labelWidth / 2), width - 12 - labelWidth / 2), y: y)
+  }
+}
+
+struct AssetChart: View {
+  let asset: WalletAsset
+  let accent: Color
+  var background: Color { accent.interpolated(to: .black, t: 0.8) }
+  @State private var period: AssetChartPeriod = .day
+  @State private var points: [AssetChartPoint] = []
+  @State private var chartFailed = false
+  @State private var chartLoading = true
+  @State private var selectedPoint: AssetChartPoint?
+  @State private var scrubPosition: CGFloat?
+  @State private var pulse = false
+  @State private var showCandles = false
+  @State private var candlePrice: Double?
+  @State private var candleChange: Double?
+  @State private var candleInspecting = false
+  @State private var candleTimeframe = "1H"
+
+  var body: some View {
+    chart
+    .task(id: period) {
+      selectedPoint = nil
+      chartLoading = points.isEmpty
+      while !Task.isCancelled {
+        do {
+          let result = try await AssetChartAPI.chart(asset: asset, period: period)
+          guard !Task.isCancelled else { return }
+          points = result
+          chartFailed = false
+        } catch {
+          guard !Task.isCancelled else { return }
+          chartFailed = true
+          points = []
+        }
+        chartLoading = false
+        try? await Task.sleep(for: .seconds(30))
+      }
+    }
+  }
+
+  private var chart: some View {
+    VStack(alignment: .leading, spacing: 28) {
+      VStack(alignment: .leading, spacing: 20) {
+        if let price = showCandles ? (candlePrice ?? asset.priceUSD) : (selectedPoint?.price ?? asset.priceUSD) {
+          RText(priceDisplay(price), .heading34, weight: .heavy)
+        } else {
+          RText("No Price Data", .heading34, weight: .heavy)
+        }
+        HStack(spacing: 8) {
+          HStack(spacing: 2) {
+            let color: Color = (change ?? 0) > 0 ? RColor.Legacy.green : (change ?? 0) < 0 ? .red50 : RColor.labelSecondary
+            RText("↑", .title20, weight: .heavy, color: color)
+              .rotationEffect(.degrees((change ?? 0) > 0 ? 0 : 180))
+              .opacity(change == nil ? 0 : 1)
+            RText(change.map { String(format: "%.2f%%", abs($0)) } ?? " ", .title20, weight: .heavy, color: color)
+          }
+          RText(showCandles ? candleTimeframe : (selectedPoint.map { chartTimestamp($0.timestamp) } ?? period.description),
+                .title20, weight: .bold, color: RColor.labelQuaternary, numberOfLines: 1)
+        }
+      }
+      if showCandles {
+        CandlestickChart(asset: asset, accent: accent, background: background,
+                         displayedPrice: $candlePrice, displayedChange: $candleChange, isInspecting: $candleInspecting,
+                         timeframeLabel: $candleTimeframe)
+          .padding(.horizontal, -24)
+          .overlay(alignment: .bottomTrailing) { chartTypeToggle.padding(.trailing, 24) }
+      } else {
+      VStack(spacing: 20) {
+        GeometryReader { geometry in
+          if points.count > 1 {
+            let line = AssetChartLine(points: points)
+            let chartRect = CGRect(x: 0, y: 6, width: max(geometry.size.width - 32, 1), height: geometry.size.height - 12)
+            let positions = line.positions(in: chartRect)
+            ZStack(alignment: .topLeading) {
+              line.path(positions: positions)
+                .stroke(selectedPoint == nil ? accent : accent.interpolated(to: background, t: 0.3),
+                        style: StrokeStyle(lineWidth: selectedPoint == nil ? 3.5 : 3, lineCap: .round, lineJoin: .round))
+              if let end = positions.last {
+                if !AppEnvironment.isTest {
+                  Circle().fill(accent.opacity(selectedPoint != nil || pulse ? 0 : 0.5))
+                    .frame(width: 10, height: 10).scaleEffect(pulse ? 4 : 1)
+                    .position(end)
+                }
+                Circle().fill(accent).frame(width: 10, height: 10)
+                  .shadow(color: .black.opacity(0.6), radius: 4.5, y: 3).position(end)
+              }
+              if let low = points.filter({ $0.price != 0 }).min(by: { $0.price < $1.price }),
+                 let high = points.filter({ $0.price != 0 }).max(by: { $0.price < $1.price }),
+                 let first = points.first, let last = points.last, last.timestamp > first.timestamp {
+                ChartExtremeLabel(text: priceDisplay(high.price), color: accent.opacity(0.8),
+                                  x: chartRect.width * CGFloat((high.timestamp - first.timestamp) / (last.timestamp - first.timestamp)),
+                                  y: -19, width: geometry.size.width)
+                ChartExtremeLabel(text: priceDisplay(low.price), color: accent.opacity(0.8),
+                                  x: chartRect.width * CGFloat((low.timestamp - first.timestamp) / (last.timestamp - first.timestamp)),
+                                  y: geometry.size.height + 19, width: geometry.size.width)
+              }
+              if let x = scrubPosition, let y = line.y(at: x, positions: positions) {
+                Circle().fill(accent.opacity(0.06)).frame(width: 40, height: 40).position(x: x, y: y)
+                Circle().fill(accent).frame(width: 10, height: 10).position(x: x, y: y)
+              }
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+              let width = chartRect.width
+              let raw = value.location.x
+              let x = raw < 30 ? max(3 * raw - 60, 0) : width - raw < 30 ? min(30 + 2 * raw - width, width) : raw
+              if scrubPosition == nil { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
+              scrubPosition = min(max(x, 0), width)
+              guard let first = points.first, let last = points.last else { return }
+              let time = first.timestamp + (last.timestamp - first.timestamp) * Double(scrubPosition! / width)
+              selectedPoint = points.min { abs($0.timestamp - time) < abs($1.timestamp - time) }
+            }.onEnded { _ in
+              selectedPoint = nil
+              scrubPosition = nil
+              UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+            })
+            .onAppear {
+              withAnimation(.easeInOut(duration: 1.25).repeatForever(autoreverses: false).delay(0.75)) { pulse = true }
+            }
+          } else if chartLoading {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+          } else {
+            RText("􀋪  No Chart Data", .body17, weight: .heavy, color: RColor.labelQuaternary)
+              .frame(maxWidth: .infinity, maxHeight: .infinity)
+          }
+        }
+        .frame(height: 234)
+        .padding(.top, 20)
+        .padding(.bottom, 32)
+        .padding(.horizontal, -24)
+        HStack(spacing: 12) {
+          GeometryReader { geometry in
+            let width = (geometry.size.width - 12) / 5
+            ZStack(alignment: .leading) {
+              Capsule().fill(accent.opacity(0.06))
+                .overlay(Capsule().stroke(accent.opacity(0.06), lineWidth: 1))
+                .frame(width: width, height: 34)
+                .offset(x: CGFloat(AssetChartPeriod.allCases.firstIndex(of: period) ?? 0) * (width + 3))
+                .animation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70), value: period)
+              HStack(spacing: 3) {
+                ForEach(AssetChartPeriod.allCases) { item in
+                  Button {
+                    UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+                    period = item
+                  } label: {
+                    RText(item.label, .sub15, weight: item == period ? .heavy : .bold,
+                          color: item == period ? accent : RColor.labelQuaternary)
+                      .frame(width: width, height: 34)
+                  }
+                  .buttonStyle(.plain)
+                }
+              }
+            }
+          }
+          .frame(height: 34)
+          chartTypeToggle
+        }
+      }
+      }
+    }
+  }
+
+  private var chartTypeToggle: some View {
+    Button {
+      UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+      showCandles.toggle()
+    } label: {
+      Image(systemName: showCandles ? "chart.xyaxis.line" : "chart.bar.xaxis")
+        .font(.system(size: 15, weight: .bold))
+        .foregroundStyle(accent)
+        .frame(width: 34, height: 34)
+        .background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(showCandles ? "Show line chart" : "Show candlestick chart")
+  }
+
+  private func chartTimestamp(_ timestamp: Double) -> String {
+    let date = Date(timeIntervalSince1970: timestamp)
+    let calendar = Calendar.current
+    let timeFormatter = DateFormatter()
+    timeFormatter.locale = Locale(identifier: "en_US")
+    timeFormatter.dateFormat = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") == true ? "hh:mm a" : "HH:mm"
+    let day: String
+    if calendar.isDateInToday(date) {
+      day = "Today"
+    } else if calendar.isDateInYesterday(date) {
+      day = "Yesterday"
+    } else {
+      let formatter = DateFormatter()
+      formatter.locale = Locale(identifier: "en_US")
+      formatter.dateFormat = calendar.component(.year, from: date) == calendar.component(.year, from: Date()) ? "MMM dd" : "MMM dd, yyyy"
+      day = formatter.string(from: date)
+    }
+    return "\(timeFormatter.string(from: date)) \(day)"
+  }
+
+  private func priceDisplay(_ price: Double) -> String {
+    let magnitude = abs(price)
+    let sign = price < 0 ? "-" : ""
+    if magnitude >= 1_000_000 {
+      let exponent = Int(floor(log10(magnitude)))
+      let superscripts = Array("⁰¹²³⁴⁵⁶⁷⁸⁹")
+      let digits = String(exponent).compactMap(\.wholeNumberValue).map { String(superscripts[$0]) }.joined()
+      return "$\(sign)\(String(format: "%.2f", magnitude / pow(10, Double(exponent))))×10\(digits)"
+    }
+    if magnitude >= 10 { return AmountFormatting.nativeDisplay(Decimal(price)) }
+    if magnitude >= 1 {
+      return "$\(sign)" + AmountFormatting.grouped(AmountFormatting.round(Decimal(magnitude), places: 4), fractionDigits: 4)
+    }
+    if magnitude == 0 { return "$0.00" }
+    if magnitude >= 0.0001 {
+      let places = max(4, Int(ceil(-log10(magnitude))) + 3)
+      return "$\(sign)" + String(format: "%.*f", places, magnitude)
+    }
+    let exponent = Int(floor(-log10(magnitude)))
+    let fraction = String(format: "%.*f", min(exponent + 6, 340), magnitude).dropFirst(2)
+    let zeros = fraction.prefix { $0 == "0" }.count
+    let significant = fraction.dropFirst(zeros).prefix(4)
+    let subscriptDigits = Array("₀₁₂₃₄₅₆₇₈₉")
+    let zeroCount = String(zeros).compactMap(\.wholeNumberValue).map { String(subscriptDigits[$0]) }.joined()
+    return "$\(sign)0.0\(zeroCount)\(significant)"
+  }
+
+  private var change: Double? {
+    if showCandles { return candleChange ?? asset.relativeChange24h }
+    if period == .day && selectedPoint == nil { return asset.relativeChange24h }
+    guard let first = points.first?.price, first != 0, let last = selectedPoint?.price ?? points.last?.price else { return nil }
+    return (last - first) / first * 100
+  }
+}
+
+private struct AssetChartLine {
+  let points: [AssetChartPoint]
+
+  private var interpolated: [AssetChartPoint] {
+    let data = points.filter { $0.price != 0 }
+    guard data.count > 1, let first = data.first, let last = data.last,
+          last.timestamp > first.timestamp else { return data }
+    let n = data.count
+    var slopes = [Double](repeating: 0, count: n - 1)
+    var tangents = [Double](repeating: 0, count: n)
+    for i in 0..<(n - 1) {
+      let dx = data[i + 1].timestamp - data[i].timestamp
+      guard dx > 0 else { return data }
+      slopes[i] = (data[i + 1].price - data[i].price) / dx
+      if i > 0 { tangents[i] = (slopes[i - 1] + slopes[i]) / 2 }
+    }
+    tangents[0] = slopes[0]
+    tangents[n - 1] = slopes[n - 2]
+    for i in 0..<(n - 1) where slopes[i] == 0 {
+      tangents[i] = 0
+      tangents[i + 1] = 0
+    }
+    let adjustments: [(Int, Double, Double, Double)] = (0..<(n - 1)).compactMap { i in
+      guard slopes[i] != 0 else { return nil }
+      let a = tangents[i] / slopes[i], b = tangents[i + 1] / slopes[i]
+      let distance = a * a + b * b
+      return distance > 9 ? (i, a, b, 3 / sqrt(distance)) : nil
+    }
+    for (i, a, b, tau) in adjustments {
+      tangents[i] = tau * a * slopes[i]
+      tangents[i + 1] = tau * b * slopes[i]
+    }
+    var result: [AssetChartPoint] = []
+    var index = 0
+    for j in 0..<100 {
+      let x = first.timestamp + (last.timestamp - first.timestamp) * Double(j) / 99
+      while index < n - 2 && data[index + 1].timestamp <= x { index += 1 }
+      let h = data[index + 1].timestamp - data[index].timestamp
+      let t = (x - data[index].timestamp) / h
+      let t2 = t * t, t3 = t2 * t
+      let y = (2 * t3 - 3 * t2 + 1) * data[index].price
+        + (t3 - 2 * t2 + t) * h * tangents[index]
+        + (-2 * t3 + 3 * t2) * data[index + 1].price
+        + (t3 - t2) * h * tangents[index + 1]
+      result.append(AssetChartPoint(timestamp: x, price: y))
+    }
+    let extremes = [data.max { $0.price < $1.price }!, data.min { $0.price < $1.price }!]
+      .sorted { $0.timestamp > $1.timestamp }
+    var output: [AssetChartPoint] = []
+    var added = [false, false]
+    for (i, point) in result.enumerated() {
+      var justAdded = [false, false]
+      for j in 0..<2 {
+        let extreme = extremes[j]
+        if !added[j] && (output.last?.timestamp ?? -.infinity) <= extreme.timestamp && extreme.timestamp <= point.timestamp {
+          added[j] = true
+          justAdded[j] = true
+          if extreme.timestamp != point.timestamp {
+            if j == 0 || !justAdded[0] { if !output.isEmpty { output.removeLast() } }
+            output.append(extreme)
+          }
+        }
+      }
+      if (!justAdded[0] && !justAdded[1]) || i == result.count - 1 { output.append(point) }
+    }
+    for j in 0..<2 where !added[j] { output.append(extremes[j]) }
+    return output.sorted { $0.timestamp < $1.timestamp }
+  }
+
+  func positions(in rect: CGRect) -> [CGPoint] {
+    let data = interpolated
+    guard let low = data.map(\.price).min(), let high = data.map(\.price).max(),
+          let first = data.first, let last = data.last, last.timestamp > first.timestamp else { return [] }
+    let stable = Double(data.filter { abs($0.price - 1) < 0.01 }.count) / Double(data.count) > 0.95
+    let padding = max((high - low) * 0.005, low * 0.005)
+    let lower = stable ? low.rounded() : low - padding
+    let upper = stable ? high.rounded() : high + padding
+    return data.map { point in
+      let x = rect.minX + rect.width * CGFloat((point.timestamp - first.timestamp) / (last.timestamp - first.timestamp))
+      let y = upper == lower ? rect.midY : rect.maxY - rect.height * CGFloat((point.price - lower) / (upper - lower))
+      return CGPoint(x: x, y: y)
+    }
+  }
+
+  func y(at x: CGFloat, positions: [CGPoint]) -> CGFloat? {
+    var current = CGPoint.zero
+    var result: CGFloat?
+    path(positions: positions).cgPath.applyWithBlock { element in
+      guard result == nil else { return }
+      let points = element.pointee.points
+      switch element.pointee.type {
+      case .moveToPoint:
+        current = points[0]
+      case .addLineToPoint:
+        let end = points[0]
+        if x >= min(current.x, end.x) && x <= max(current.x, end.x) {
+          let t = end.x == current.x ? 0 : (x - current.x) / (end.x - current.x)
+          result = current.y + t * (end.y - current.y)
+        }
+        current = end
+      case .addCurveToPoint:
+        let start = current, c1 = points[0], c2 = points[1], end = points[2]
+        if x >= start.x && x <= end.x {
+          func coordinate(_ a: CGFloat, _ b: CGFloat, _ c: CGFloat, _ d: CGFloat, _ t: CGFloat) -> CGFloat {
+            let u = 1 - t
+            return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d
+          }
+          var low: CGFloat = 0, high: CGFloat = 1
+          for _ in 0..<24 {
+            let mid = (low + high) / 2
+            if coordinate(start.x, c1.x, c2.x, end.x, mid) < x { low = mid } else { high = mid }
+          }
+          result = coordinate(start.y, c1.y, c2.y, end.y, (low + high) / 2)
+        }
+        current = end
+      default:
+        break
+      }
+    }
+    return result
+  }
+
+  func path(positions p: [CGPoint]) -> Path {
+    guard let first = p.first else { return Path() }
+    var path = Path()
+    path.move(to: first)
+    guard p.count > 1 else { return path }
+    path.addLine(to: CGPoint(x: (5 * p[0].x + p[1].x) / 6, y: (5 * p[0].y + p[1].y) / 6))
+    if p.count > 2 {
+      for i in 2..<p.count {
+        let a = p[i - 2], b = p[i - 1], c = p[i]
+        path.addCurve(to: CGPoint(x: (a.x + 4 * b.x + c.x) / 6, y: (a.y + 4 * b.y + c.y) / 6),
+                      control1: CGPoint(x: (2 * a.x + b.x) / 3, y: (2 * a.y + b.y) / 3),
+                      control2: CGPoint(x: (a.x + 2 * b.x) / 3, y: (a.y + 2 * b.y) / 3))
+      }
+    }
+    let a = p[p.count - 2], b = p[p.count - 1]
+    path.addCurve(to: CGPoint(x: (a.x + 5 * b.x) / 6, y: (a.y + 5 * b.y) / 6),
+                  control1: CGPoint(x: (2 * a.x + b.x) / 3, y: (2 * a.y + b.y) / 3),
+                  control2: CGPoint(x: (a.x + 2 * b.x) / 3, y: (a.y + 2 * b.y) / 3))
+    path.addLine(to: b)
+    return path
+  }
+}
+
+private enum AssetChartPeriod: String, CaseIterable, Identifiable {
+  case hour, day, week, month, year
+  var id: String { rawValue }
+  var label: String {
+    switch self { case .hour: return "1H"; case .day: return "1D"; case .week: return "1W"; case .month: return "1M"; case .year: return "1Y" }
+  }
+  var description: String {
+    switch self { case .hour: return "Past Hour"; case .day: return "Past Day"; case .week: return "Past Week"; case .month: return "Past Month"; case .year: return "Past Year" }
+  }
+}
+
+private struct AssetChartPoint {
+  let timestamp: Double
+  let price: Double
+}
+
+private enum AssetChartAPI {
+  private struct Envelope<T: Decodable>: Decodable { let data: Payload<T>?; struct Payload<U: Decodable>: Decodable { let token: U? } }
+  private struct ChartToken: Decodable { let priceCharts: [String: ChartSeries?]? }
+  private struct ChartSeries: Decodable { let points: [[Double]]? }
+
+  static func chart(asset: WalletAsset, period: AssetChartPeriod) async throws -> [AssetChartPoint] {
+    let query = "query priceChart($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { priceCharts { \(period.rawValue) { points } } } }"
+    let response: Envelope<ChartToken> = try await request(query: query, operation: "priceChart", asset: asset)
+    let series = response.data?.token?.priceCharts?[period.rawValue] ?? nil
+    return (series?.points ?? []).compactMap { pair in
+      guard pair.count >= 2, pair[0].isFinite, pair[1].isFinite else { return nil }
+      return AssetChartPoint(timestamp: pair[0], price: pair[1])
+    }
+  }
+  private static func request<T: Decodable>(query: String, operation: String, asset: WalletAsset) async throws -> T {
+    guard let url = URL(string: Env.metadataGraphQLURL) else { throw URLError(.badURL) }
+    var request = URLRequest(url: url)
+    request.httpMethod = "POST"
+    request.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try JSONSerialization.data(withJSONObject: [
+      "query": query, "operationName": operation,
+      "variables": ["address": asset.address, "chainId": asset.chainId, "currency": "USD"]
+    ])
+    return try await decodeSuccessfulResponse(request)
+  }
+}

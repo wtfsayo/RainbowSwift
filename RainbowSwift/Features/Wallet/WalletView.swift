@@ -25,8 +25,7 @@ import SwiftUI
 import UIKit
 
 struct WalletView: View {
-  var onSend: () -> Void
-  var onReceive: () -> Void
+  @Environment(AppRouter.self) private var router
   var onOpenActivity: () -> Void
 
   @Environment(AppModel.self) private var app
@@ -34,7 +33,10 @@ struct WalletView: View {
   @State private var toastVisible = false
   @State private var ethCard = EthCardLoader()
   @State private var smallBalancesOpen = false
+  @State private var selectedAsset: WalletAsset?
+  @State private var sendAfterAssetDismissal = false
   @Environment(\.openURL) private var openURL
+  @AppStorage("nativeCurrency") private var currencyCode = NativeCurrency.usd.code
 
   private let navbarHeight: CGFloat = 60
 
@@ -62,17 +64,32 @@ struct WalletView: View {
           scrollY: scrollY,
           yOffset: safeTop,
           safeTop: safeTop,
-          onPressQR: onReceive,
-          onSelectQRCode: onReceive,
-          onPressActivity: onOpenActivity
+          onPressQR: { router.present(.receive) },
+          onSelectQRCode: { router.present(.receive) },
+          onPressActivity: onOpenActivity,
+          onPressSettings: { router.present(.settings) },
+          onPressProfile: { router.present(.changeWallet) }
         )
 
         Toast(text: "\u{100063} Address Copied", isVisible: toastVisible)
       }
       .background(RColor.surfacePrimary.ignoresSafeArea())
     }
+    .sheet(item: $selectedAsset, onDismiss: {
+      if sendAfterAssetDismissal {
+        sendAfterAssetDismissal = false
+        router.present(.send)
+      }
+    }) { asset in
+      ExpandedAssetSheet(asset: asset) {
+        sendAfterAssetDismissal = true
+        selectedAsset = nil
+      }
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("expanded-asset-sheet")
+    }
     .task { await ethCard.load() }
-    .task(id: app.account?.address) {
+    .task(id: "\(app.account?.address ?? "")|\(currencyCode)") {
       smallBalancesOpen = false
       await app.refreshUserAssets()
     }
@@ -85,18 +102,21 @@ struct WalletView: View {
     let collapse = min(max((scrollY - 1) / (navbarHeight + safeTop - 1), 0), 1)
     VStack(spacing: 0) {
       Color.clear.frame(height: 24)
-      ProfileAvatarRow(accent: accent, emoji: app.account?.emoji ?? "")
+      Button { router.present(.changeWallet) } label: {
+        ProfileAvatarRow(accent: accent, emoji: app.account?.emoji ?? "")
+      }
+        .buttonStyle(.pressAnimation())
         .opacity(1 - collapse)
         .scaleEffect(1 - 0.5 * collapse)
         .offset(y: 12 * collapse)
         .frame(height: 80)
       Color.clear.frame(height: 15)
-      ProfileNameRow(name: app.account?.displayName ?? "", onLongPress: copyAddress)
+      ProfileNameRow(name: app.account?.displayName ?? "", onPress: { router.present(.changeWallet) }, onLongPress: copyAddress)
         .frame(height: 16)
       Color.clear.frame(height: 19)
       if showsBalanceRow {
         ProfileBalanceRow(balance: app.userAssets.map { assets in
-          AmountFormatting.nativeDisplayUSD(assets.reduce(Decimal.zero) { $0 + $1.nativeValue })
+          AmountFormatting.nativeDisplay(assets.reduce(Decimal.zero) { $0 + $1.nativeValue })
         })
           .frame(height: 24)
         Color.clear.frame(height: 24)
@@ -105,7 +125,7 @@ struct WalletView: View {
         accent: accent,
         onBuy: nil,
         onSwap: nil,
-        onSend: onSend,
+        onSend: { router.present(.send) },
         onCopy: copyAddress
       )
       .frame(height: 80)
@@ -119,7 +139,7 @@ struct WalletView: View {
   private var content: some View {
     if hasTokens {
       ForEach(assetsAboveDivider) { asset in
-        BalanceCoinRow(asset: asset)
+        BalanceCoinRow(asset: asset) { selectedAsset = asset }
           .recyclerCell(height: 59)
       }
       CoinDivider(
@@ -130,7 +150,7 @@ struct WalletView: View {
       if smallBalancesOpen && !assetsBelowDivider.isEmpty {
         Color.clear.frame(height: 13)
         ForEach(assetsBelowDivider) { asset in
-          BalanceCoinRow(asset: asset)
+          BalanceCoinRow(asset: asset) { selectedAsset = asset }
             .recyclerCell(height: 59)
         }
       }
@@ -138,7 +158,7 @@ struct WalletView: View {
       ForEach(0..<5, id: \.self) { _ in AssetListItemSkeleton() }
     } else {
       CardRowWrapper {
-        ReceiveAssetsCard(accent: accent, onPressQRCode: onReceive, onPressCopy: copyAddress)
+        ReceiveAssetsCard(accent: accent, onPressQRCode: { router.present(.receive) }, onPressCopy: copyAddress)
       }
       .recyclerCell(height: 174)
       Color.clear.frame(height: 20)
@@ -262,22 +282,26 @@ struct ProfileAvatarRow: View {
 
 struct ProfileNameRow: View {
   let name: String
+  var onPress: () -> Void = {}
   var onLongPress: () -> Void = {}
 
   var body: some View {
-    HStack(spacing: 4) {
-      Text(name)
-        .font(.custom(RainbowWeight.bold.rawValue, size: 22))
-        .tracking(0.34)
-        .foregroundColor(RColor.label)
-        .lineLimit(1)
-        .truncationMode(.middle)
-        .modifier(CapsizeTrim(size: 22, lineHeight: 28))
-      Image(systemName: "chevron.down")
-        .font(.system(size: 9, weight: .heavy))
-        .foregroundColor(RColor.secondary60)
-        .frame(width: 22, height: 9)
+    Button(action: onPress) {
+      HStack(spacing: 4) {
+        Text(name)
+          .font(.custom(RainbowWeight.bold.rawValue, size: 22))
+          .tracking(0.34)
+          .foregroundColor(RColor.label)
+          .lineLimit(1)
+          .truncationMode(.middle)
+          .modifier(CapsizeTrim(size: 22, lineHeight: 28))
+        Image(systemName: "chevron.down")
+          .font(.system(size: 9, weight: .heavy))
+          .foregroundColor(RColor.secondary60)
+          .frame(width: 22, height: 9)
+      }
     }
+    .buttonStyle(.pressAnimation(scaleTo: 0.84))
     .padding(16) // Bleed/Inset HIT_SLOP 16
     .contentShape(Rectangle())
     .onLongPressGesture(perform: onLongPress)
@@ -379,6 +403,8 @@ private struct NavbarOverlay: View {
   let onSelectQRCode: () -> Void
   /// handleNavigateToActivity → Routes.PROFILE_SCREEN (shown while the sports tab replaces Activity)
   let onPressActivity: () -> Void
+  let onPressSettings: () -> Void
+  let onPressProfile: () -> Void
 
   var body: some View {
     let past = scrollY >= yOffset
@@ -401,11 +427,9 @@ private struct NavbarOverlay: View {
           Spacer()
           // showSportsTab: Box flexDirection row, gap 12 → [settings DropdownMenu, ActivityIcon]
           HStack(spacing: 12) {
-            // buildMenuItems: Settings (gear), My QR Code (qrcode), Connected Apps (app.badge.checkmark).
-            // Settings sheet and Connected Apps are not ported yet, so those entries are disabled.
+            // Connected Apps is unavailable until its subsystem is ported.
             Menu {
-              Button("Settings", systemImage: "gear") {}
-                .disabled(true)
+              Button("Settings", systemImage: "gear", action: onPressSettings)
               Button("My QR Code", systemImage: "qrcode", action: onSelectQRCode)
               Button("Connected Apps", systemImage: "app.badge.checkmark") {}
                 .disabled(true)
@@ -423,7 +447,7 @@ private struct NavbarOverlay: View {
         }
         .padding(.horizontal, 20)
 
-        ProfileNameRow(name: name)
+        ProfileNameRow(name: name, onPress: onPressProfile)
           .opacity(titleProgress)
           .allowsHitTesting(titleProgress >= 1)
           .offset(y: -2)

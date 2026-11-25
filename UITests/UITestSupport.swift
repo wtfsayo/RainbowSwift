@@ -9,17 +9,15 @@ enum UITestAddresses {
 }
 
 extension XCUIApplication {
-  /// Launches straight into the wallet, watching `address` (RootView's `UITestWatchAddress` hook).
+  /// Launches a fresh install straight into the wallet, watching `address`.
   static func watching(_ address: String) -> XCUIApplication {
-    let app = XCUIApplication()
-    app.launchArguments += ["-IS_TEST", "YES", "-UITestWatchAddress", address]
-    app.launch()
-    return app
+    launchedForTest(extra: ["-UITestWatchAddress", address])
   }
 
-  static func launchedForTest() -> XCUIApplication {
+  /// Launches as a fresh install in test mode (IS_TEST gates continuous animations like the RN app).
+  static func launchedForTest(extra: [String] = []) -> XCUIApplication {
     let app = XCUIApplication()
-    app.launchArguments += ["-IS_TEST", "YES"]
+    app.launchArguments += ["-IS_TEST", "YES", "-UITestFreshInstall", "YES"] + extra
     app.launch()
     return app
   }
@@ -32,9 +30,9 @@ extension XCUIApplication {
     testCase.add(attachment)
   }
 
-  /// Drags the presented sheet down from its grabber, the way a user dismisses it.
-  func dismissSheet() {
-    coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08))
+  /// Drags `sheet` down from its top edge (the grabber), the way a user dismisses it; works for any detent.
+  func dismissSheet(_ sheet: XCUIElement) {
+    sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.01))
       .press(forDuration: 0.1, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
   }
 }

@@ -1,0 +1,26 @@
+{
+  "result": {
+    "positions": [{
+      "id": "1inch2:1", "protocolName": "1inch", "canonicalProtocolName": "1inch", "chainId": 1,
+      "tvl": "54609429.835858114", "portfolioItems": [{
+        "stats": {"assetValue": "9.078468088943822", "debtValue": "0", "netValue": "9.078468088943822"},
+        "name": "POSITION_NAME_LIQUIDITY_POOL", "detailTypes": ["DETAIL_TYPE_COMMON"],
+        "pool": {"id": "0x812b40c2ca7fabbac756475593fc8b1c313434fa", "chainId": 1},
+        "detail": {"supplyTokenList": [
+          {"asset": {"address": "eth", "chainId": 1, "name": "Ethereum", "symbol": "ETH", "decimals": 18}, "amount": "0.0011438710170892272", "assetValue": "4.531062188164857341928628608"},
+          {"asset": {"address": "0x111111111117dc0aa78b770fa6a738034120c302", "chainId": 1, "name": "1inch", "symbol": "1INCH", "decimals": 18}, "amount": "25.746632766619143", "assetValue": "4.506020016497917224195901791"}
+        ], "description": "", "unlockTime": "1970-01-01T00:00:00Z", "healthRate": 0, "debtRatio": "0"}
+      }, {
+        "stats": {"assetValue": "0.1766824856445649", "debtValue": "0", "netValue": "0.1766824856445649"},
+        "name": "POSITION_NAME_LOCKED", "detailTypes": ["DETAIL_TYPE_LOCKED"],
+        "pool": {"id": "0x9a0c8ff858d273f57072d714bca7411d717501d7", "chainId": 1},
+        "detail": {"supplyTokenList": [{"asset": {"address": "0x111111111117dc0aa78b770fa6a738034120c302", "chainId": 1, "name": "1inch", "symbol": "1INCH", "decimals": 18}, "amount": "1", "assetValue": "0.175013954537"}], "description": "", "unlockTime": "2025-06-18T12:15:23Z", "healthRate": 0, "debtRatio": "0"}
+      }],
+      "dapp": {"name": "1inch", "url": "https://app.1inch.io", "iconUrl": "https://static.debank.com/image/project/logo_url/avax_1inch/ca1218c87620bbfe9c1e5e9b9d5a36de.png", "colors": {"primary": "#5A6C85", "fallback": "#5A6C85"}}
+    }],
+    "stats": {
+      "totals": {"netTotal": "618.966970151424285843889447247232732", "totalLocked": "1.847182370068727915", "totalDeposits": "608.425120392383981542468260859350532", "totalBorrows": "0.552858858126232122481790714508", "totalRewards": "12.9418909872352643389029771023902", "overallTotal": "620.814152521493013758889447247232732"},
+      "canonicalProtocol": {"1inch": {"canonicalProtocolName": "1inch", "protocolIds": ["1inch2:1"], "totals": {"netTotal": "9.037082204662774566124530399", "totalLocked": "0.175013954537", "totalDeposits": "9.212096159199774566124530399", "totalBorrows": "0", "totalRewards": "0", "overallTotal": "9.212096159199774566124530399"}}}
+    }
+  }
+}

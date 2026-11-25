@@ -1,0 +1,320 @@
+{
+  "sellTokenAddress": "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE",
+  "sellTokenAsset": {
+    "assetCode": "eth",
+    "decimals": 18,
+    "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1668565116/assets/ethereum/eth.png",
+    "name": "Ethereum",
+    "network": "mainnet",
+    "symbol": "ETH",
+    "networks": {
+      "1": {
+        "address": "eth",
+        "decimals": 18
+      },
+      "10": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "130": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "2741": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "324": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "42161": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "4326": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "4663": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "480": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "534352": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "56": {
+        "address": "0x2170ed0880ac9a755fd29b2688956bd959f933f8",
+        "decimals": 18
+      },
+      "57073": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "59144": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "747474": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "7777777": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "81457": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "8453": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      }
+    },
+    "chainId": 1,
+    "price": {
+      "value": 1682.82205303,
+      "available": true,
+      "updatedAt": 1795633508
+    },
+    "totalPrice": {
+      "value": 16.8282205303,
+      "available": true,
+      "updatedAt": 1795633508
+    }
+  },
+  "buyTokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+  "buyTokenAsset": {
+    "assetCode": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    "decimals": 6,
+    "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1668633498/assets/ethereum/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.png",
+    "name": "USD Coin",
+    "network": "mainnet",
+    "symbol": "USDC",
+    "networks": {
+      "1": {
+        "address": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+        "decimals": 6
+      },
+      "10": {
+        "address": "0x0b2c639c533813f4aa9d7837caf62653d097ff85",
+        "decimals": 6
+      },
+      "100": {
+        "address": "0xddafbb505ad214d7b80b1f830fccc89b60fb7a83",
+        "decimals": 6
+      },
+      "130": {
+        "address": "0x078d782b760474a361dda0af3839290b0ef57ad6",
+        "decimals": 6
+      },
+      "137": {
+        "address": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359",
+        "decimals": 6
+      },
+      "143": {
+        "address": "0x754704bc059f8c67012fed69bc8a327a5aafb603",
+        "decimals": 6
+      },
+      "146": {
+        "address": "0x29219dd400f2bf60e5a23d13be72b486d4038894",
+        "decimals": 6
+      },
+      "324": {
+        "address": "0x1d17cbcf0d6d143135ae902365d2e5e2a16538d4",
+        "decimals": 6
+      },
+      "42161": {
+        "address": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+        "decimals": 6
+      },
+      "43114": {
+        "address": "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e",
+        "decimals": 6
+      },
+      "480": {
+        "address": "0x79a02482a880bce3f13e09da970dc34db4cd24d1",
+        "decimals": 6
+      },
+      "534352": {
+        "address": "0x06efdbff2a14a7c8e15944d1f4a48f9f95f663a4",
+        "decimals": 6
+      },
+      "56": {
+        "address": "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d",
+        "decimals": 18
+      },
+      "57073": {
+        "address": "0x2d270e6886d130d724215a266106e6832161eaed",
+        "decimals": 6
+      },
+      "59144": {
+        "address": "0x176211869ca2b568f2a7d4ee941e073a821ee1ff",
+        "decimals": 6
+      },
+      "8453": {
+        "address": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+        "decimals": 6
+      },
+      "9745": {
+        "address": "0x2d661c89d812261039af9764eceaaee884f5f67f",
+        "decimals": 6
+      },
+      "98866": {
+        "address": "0x222365ef19f7947e5484218551b56bb3965aa7af",
+        "decimals": 6
+      },
+      "999": {
+        "address": "0xb88339cb7199b77e23db6e890353e22632ba630f",
+        "decimals": 6
+      },
+      "99901": {
+        "address": "0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65",
+        "decimals": 6
+      }
+    },
+    "chainId": 1,
+    "price": {
+      "value": 0.999897521602,
+      "available": true,
+      "updatedAt": 1795633508
+    },
+    "totalPrice": {
+      "value": 16.700020433260814,
+      "available": true,
+      "updatedAt": 1795633508
+    }
+  },
+  "allowanceTarget": "0x00000000009726632680fb29d3f7a9734e3010e2",
+  "allowanceNeeded": false,
+  "to": "0xbbbbbBB520d69a9775E85b458C58c648259FAD5F",
+  "data": "0x4dcebcba000000000000000000000000000000000000000000000000000000006b0731a100000000000000000000000000000000009726632680fb29d3f7a9734e3010e2000000000000000000000000b5378cf59f35e6e8bf5679ec6c22d1c5ff91243300000000000000000000000000000000000000000000000029924d52fee51c63000000000000000000000000c02aaa39b223fe8d0a0e5c4f27ead9083c756cc2000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48000000000000000000000000000000000000000000000000002339a3d4f2b0000000000000000000000000000000000000000000000000000000000000fed92400000000000000000000000000000000009726632680fb29d3f7a9734e3010e20000000000000000000000000000000000000000000000000000000000000001f7917fc58e93b76284d5ec2e3a1f82440000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001a000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000001c000000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000140d5d0a3e2248baafaaffff2a88b78890b6e5367c284c17c1ad9dedeaea4e074620000000000000000000000000000000000000000000000000000000000000080000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000006b0731a10000000000000000000000000000000000000000000000000000000000000001000000000000000000000000c02aaa39b223fe8d0a0e5c4f27ead9083c756cc2000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb480000000000000000000000000000000000005f2cf4576841882146a82c21aafa0000000000000000000000000000000000000000000000000000000000000041ecaecfee0fa7d54fec4c21729677915547ce263e9c4116e684e01740142757f211278be15cfa9414d2a5fb14a72b2328fdde39f0a9d4abe8da5324d0672878fe1c00000000000000000000000000000000000000000000000000000000000000",
+  "sellAmount": "10000000000000000",
+  "sellAmountMinusFees": "9915000000000000",
+  "sellAmountDisplay": "10000000000000000",
+  "sellAmountInEth": "10000000000000000",
+  "buyAmount": "16701732",
+  "buyAmountMinusFees": "16701732",
+  "buyAmountDisplay": "16701732",
+  "buyAmountDisplayMinimum": "-66806928",
+  "buyAmountInEth": "9923818387803775",
+  "tradeAmountUSD": 16.8282205303,
+  "tradeFeeAmountUSD": 0.14303987450755,
+  "value": "10000000000000000",
+  "gasPrice": "329916435",
+  "source": "bebop",
+  "protocols": [
+    {
+      "name": "bebop",
+      "part": 100
+    }
+  ],
+  "feeTokenAsset": {
+    "assetCode": "eth",
+    "decimals": 18,
+    "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1668565116/assets/ethereum/eth.png",
+    "name": "Ethereum",
+    "network": "mainnet",
+    "symbol": "ETH",
+    "networks": {
+      "1": {
+        "address": "eth",
+        "decimals": 18
+      },
+      "10": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "130": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "2741": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "324": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "42161": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "4326": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "4663": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "480": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "534352": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "56": {
+        "address": "0x2170ed0880ac9a755fd29b2688956bd959f933f8",
+        "decimals": 18
+      },
+      "57073": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "59144": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "747474": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "7777777": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "81457": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      },
+      "8453": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "decimals": 18
+      }
+    },
+    "chainId": 1,
+    "price": {
+      "value": 1682.82205303,
+      "available": true,
+      "updatedAt": 1795633508
+    },
+    "totalPrice": {
+      "value": 0.14303987450755,
+      "available": true,
+      "updatedAt": 1795633508
+    }
+  },
+  "fee": "85000000000000",
+  "feeInEth": "85000000000000",
+  "feePercentageBasisPoints": "8500000000000000",
+  "tradeType": "exact_input",
+  "from": "0xb8c2C29ee19D8307cb7255e1Cd9CbDE883A267d5",
+  "defaultGasLimit": "400000",
+  "swapType": "normal",
+  "txTarget": "0x00000000009726632680fb29d3f7a9734e3010e2",
+  "chainId": 1,
+  "fallback": false,
+  "depositAddress": "",
+  "useDepositAddress": false,
+  "routerVersion": "v1"
+}

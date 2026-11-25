@@ -1,0 +1,81 @@
+// Port of src/components/asset-list/RecyclerAssetList2/ClaimablesListHeader.tsx
+// Header: 48 high, horizontal inset 19, 22pt heavy title, 20pt collapsed total.
+// Claimable rows: horizontal inset 20, 40pt icon, title 17 semibold, amount 13 semibold,
+// value pill 28 high radius 12. Press scale 0.96 opens ClaimClaimablePanel.
+import SwiftUI
+
+struct ClaimablesSection: View {
+  let address: String
+  @State private var store = ClaimablesStore()
+  @State private var isOpen = false
+  @State private var selected: AddysClaimable?
+
+  var body: some View {
+    Group {
+      if let claimables = store.claimables, !claimables.isEmpty {
+        VStack(spacing: 0) {
+          Button {
+            withAnimation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.2)) {
+              isOpen.toggle()
+              UserDefaults.standard.set(isOpen, forKey: "claimables-open-" + address)
+            }
+          } label: {
+            HStack(spacing: 8) {
+              RText("Claimables", .heading22, weight: .heavy)
+              Spacer()
+              if !isOpen { RText(AmountFormatting.nativeDisplay(claimables.reduce(0) { $0 + $1.totalValue }), .title20, weight: .regular) }
+              Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold))
+                .rotationEffect(.degrees(isOpen ? 90 : 0)).foregroundStyle(RColor.Legacy.dark)
+            }.padding(.horizontal, 19).frame(height: 48).contentShape(Rectangle())
+          }.buttonStyle(.pressAnimation(scaleTo: 1.05))
+          if isOpen {
+            ForEach(claimables) { claimable in
+              Button { selected = claimable } label: { claimableRow(claimable) }
+                .buttonStyle(.pressAnimation(scaleTo: 0.96))
+            }
+          }
+        }
+      }
+    }
+    .task(id: address) {
+      isOpen = UserDefaults.standard.bool(forKey: "claimables-open-" + address)
+      do {
+        let networks = try await BackendNetworksClient().fetchNetworks()
+        await store.load(address: address, currency: NativeCurrency.selected.code, chainIds: networks.map(\.id))
+      } catch { }
+    }
+    .sheet(item: $selected) { claimable in ClaimClaimablePanel(claimable: claimable, address: address) }
+  }
+
+  private func claimableRow(_ claimable: AddysClaimable) -> some View {
+    HStack(spacing: 12) {
+      AsyncImage(url: URL(string: claimable.dapp.iconURL)) { image in image.resizable().scaledToFill() }
+        placeholder: { RColor.fill }
+        .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 11))
+      VStack(alignment: .leading, spacing: 11) {
+        RText(claimable.displayName, .body17, weight: .semibold, numberOfLines: 1)
+        RText(claimable.amountDisplay, .caption13, weight: .semibold, color: RColor.labelTertiary, numberOfLines: 1)
+      }
+      Spacer(minLength: 0)
+      RText(AmountFormatting.nativeDisplay(claimable.totalValue), .body17, weight: .semibold)
+        .padding(.horizontal, 8).frame(height: 28).background(RColor.fill, in: RoundedRectangle(cornerRadius: 12))
+    }
+    .padding(.horizontal, 20).padding(.vertical, 10).contentShape(Rectangle())
+  }
+}
+
+private extension AddysClaimable {
+  var displayName: String {
+    switch type.replacingOccurrences(of: "_", with: "-") {
+    case "rainbow-super-token-creator-fees": return "Creator LP Fees"
+    case "merkl-claimable": return "\(dapp.name) Vault"
+    default: return name
+    }
+  }
+  var amountDisplay: String {
+    if assets.count == 1, let amount = assets.first {
+      return AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: amount.amount, decimals: amount.asset.decimals), decimals: amount.asset.decimals, symbol: amount.asset.symbol)
+    }
+    return assets.map(\.asset.symbol).joined(separator: ", ")
+  }
+}

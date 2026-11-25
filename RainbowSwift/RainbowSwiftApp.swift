@@ -2,12 +2,26 @@ import SwiftUI
 
 @main
 struct RainbowSwiftApp: App {
-  @State private var app = AppModel()
+  @State private var app: AppModel
+  @State private var router = AppRouter()
+
+  init() {
+    let model = AppModel()
+    // UI tests: `-UITestFreshInstall YES` starts from a clean install (RN e2e reinstalls the app per test);
+    // `-UITestWatchAddress 0x…` then lands in the wallet watching that address.
+    let defaults = UserDefaults.standard
+    if defaults.bool(forKey: "UITestFreshInstall") {
+      for wallet in model.wallets { try? model.remove(wallet) }
+      if let address = defaults.string(forKey: "UITestWatchAddress") { model.watch(address: address) }
+    }
+    _app = State(initialValue: model)
+  }
 
   var body: some Scene {
     WindowGroup {
       RootView()
         .environment(app)
+        .environment(router)
         .preferredColorScheme(.dark)
         .tint(Color.blue50)
     }
@@ -26,12 +40,6 @@ struct RootView: View {
       }
     }
     .animation(.easeInOut(duration: 0.3), value: app.onboardingComplete)
-    .task {
-      // UI tests: `-UITestWatchAddress 0x…` lands in the wallet watching that address.
-      if app.account == nil, let address = UserDefaults.standard.string(forKey: "UITestWatchAddress") {
-        app.watch(address: address)
-      }
-    }
   }
 }
 
@@ -39,9 +47,8 @@ struct RootView: View {
 
 struct MainTabView: View {
   @Environment(AppModel.self) private var app
+  @Environment(AppRouter.self) private var router
   @State private var selectedTab: RainbowTab = .wallet
-  @State private var showSend = false
-  @State private var showReceive = false
   @State private var showActivity = false
 
   var body: some View {
@@ -51,11 +58,7 @@ struct MainTabView: View {
         switch selectedTab {
         case .wallet:
           NavigationStack {
-            WalletView(
-              onSend: { showSend = true },
-              onReceive: { showReceive = true },
-              onOpenActivity: { showActivity = true }
-            )
+            WalletView(onOpenActivity: { showActivity = true })
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $showActivity) {
               ActivityScreen()
@@ -86,17 +89,20 @@ struct MainTabView: View {
     }
     .ignoresSafeArea(.keyboard)
     .background(selectedTab.backgroundColor.ignoresSafeArea())
-    .sheet(isPresented: $showSend) {
-      SendSheet()
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("send-sheet")
-        .environment(app)
-    }
-    .sheet(isPresented: $showReceive) {
-      ReceiveModal()
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("receive-modal")
-        .environment(app)
+    .sheet(item: Binding(get: { router.sheet }, set: { router.sheet = $0 })) { sheet in
+      Group {
+        switch sheet {
+        case .send: SendSheet()
+        case .receive: ReceiveModal()
+        case .changeWallet: ChangeWalletSheet()
+        case .settings: SettingsSheet()
+        case .swap: SwapScreen()
+        }
+      }
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier(sheet.accessibilityIdentifier)
+      .environment(app)
+      .environment(router)
     }
   }
 }

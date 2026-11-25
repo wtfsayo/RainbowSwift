@@ -15,8 +15,14 @@ struct SendSheet: View {
   @State private var amount = ""
   @State private var usd = ""
   @State private var gasPrice: Decimal?
+  @State private var gasSuggestions: SendGasSuggestions?
+  @State private var gasSpeed: SendGasSpeed = .normal
+  @State private var customFee: (base: Decimal, priority: Decimal)?
+  @State private var editingGas = false
+  @State private var confirmedPriority: Decimal?
   @State private var gasLimit: Int?
   @State private var confirmation = false
+  @State private var explanation: ExplainType?
   @State private var sending = false
   @State private var error: String?
   @State private var watching = false
@@ -29,7 +35,7 @@ struct SendSheet: View {
       RText("Send", .heading22, weight: .heavy, color: RColor.label).padding(.top, 17)
       HStack(spacing: 4) {
         RText("To:", .deprecated16, weight: .bold, color: RColor.secondary60)
-        TextField("Address or ENS name", text: $recipient)
+        TextField("Name, ENS, or address", text: $recipient)
           .font(.custom(RainbowWeight.semibold.rawValue, size: 17))
           .textInputAutocapitalization(.never).autocorrectionDisabled()
           .accessibilityLabel("Recipient address or ENS name")
@@ -47,8 +53,9 @@ struct SendSheet: View {
             amountField(title: asset.symbol, value: $amount, changed: updateUSD)
             amountField(title: "USD", value: $usd, changed: updateAmount)
             Spacer(minLength: 35)
-            if let gasPrice, let gasLimit {
-              RText("Network fee: \(AmountFormatting.plainString(gasPrice * Decimal(gasLimit) / pow(10, 18))) ETH", .deprecated14, weight: .bold, color: RColor.secondary60)
+            SendGasButton(suggestions: gasSuggestions, speed: $gasSpeed, gasLimit: gasLimit, customFee: customFee,
+                          ethPrice: app.nativeAssetPrice(chainId: asset.chainId)) {
+              editingGas = true
             }
             Button("Review") { Task { await prepare() } }
               .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
@@ -69,6 +76,33 @@ struct SendSheet: View {
     }
     .background(RColor.surfacePrimary)
     .task(id: recipient) { await resolveRecipient() }
+    .task(id: selected?.id) {
+      gasSuggestions = nil
+      guard selected?.chainId == TransferNetwork.active.chainID else { return }
+      while !Task.isCancelled {
+        do {
+          let suggestions = try await SendGasSuggestions.fetch()
+          if !Task.isCancelled { gasSuggestions = suggestions }
+        } catch {
+          if !Task.isCancelled { gasSuggestions = nil }
+        }
+        try? await Task.sleep(for: .seconds(15))
+      }
+    }
+    .task(id: "\(selected?.id ?? "")|\(resolved ?? "")|\(amount)") {
+      gasLimit = nil
+      guard let asset = selected, asset.chainId == TransferNetwork.active.chainID, let to = resolved, let account = app.account,
+            let value = Decimal(string: amount), value > 0, asset.decimals >= 0, asset.decimals <= 38 else { return }
+      do {
+        try await Task.sleep(for: .milliseconds(300))
+        let units = Units.baseUnits(value, decimals: asset.decimals)
+        guard let amountUnits = Decimal(string: units) else { return }
+        let data = asset.isNativeAsset ? Data() : try TransferSigner.erc20TransferData(to: to, amountUnits: units)
+        let limit = try await estimateGas(from: account.address, to: asset.isNativeAsset ? to : asset.address,
+                                          value: asset.isNativeAsset ? amountUnits : 0, data: data)
+        if !Task.isCancelled { gasLimit = limit }
+      } catch {}
+    }
     .onAppear { if app.account?.isReadOnly == true { watching = true } }
     .alert("This wallet is currently in \"Watching\" mode!", isPresented: $watching) {
       Button("Nevermind", role: .cancel) { dismiss() }
@@ -78,10 +112,20 @@ struct SendSheet: View {
     .alert("Unable to send", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
       Button("OK", role: .cancel) { error = nil }
     } message: { Text(error ?? "") }
+    .explainSheet(item: $explanation)
+    .sheet(isPresented: $editingGas) {
+      if let suggestions = gasSuggestions {
+        CustomGasSheet(suggestions: suggestions, gasLimit: gasLimit, initial: customFee,
+                       ethPrice: app.nativeAssetPrice()) { fee in
+          customFee = fee
+          gasSpeed = .custom
+        }
+      }
+    }
     .sheet(isPresented: $confirmation) {
       if let asset = selected, let gasPrice, let gasLimit {
-        SendConfirmation(asset: asset, amount: amount, recipient: recipient,
-                         fee: AmountFormatting.plainString(gasPrice * Decimal(gasLimit) / pow(10, 18)), sending: sending) {
+        SendConfirmation(asset: asset, amount: amount, recipient: recipient, recipientAddress: resolved ?? recipient,
+                         from: app.account?.displayName ?? "", fee: AmountFormatting.plainString(gasPrice * Decimal(gasLimit) / pow(10, 18)), sending: sending) {
           Task { await broadcast() }
         }
         .presentationDetents([.medium, .large])
@@ -131,7 +175,7 @@ struct SendSheet: View {
 
   @MainActor private func setMax() async {
     guard let asset = selected else { return }
-    guard asset.chainId == 11155111 else { error = "Sending is only available on Sepolia."; return }
+    guard asset.chainId == TransferNetwork.active.chainID else { error = "Sending is only available on \(TransferNetwork.active.name)."; return }
     if !asset.isNativeAsset {
       amount = AmountFormatting.plainString(asset.amount)
       updateUSD(amount)
@@ -139,8 +183,9 @@ struct SendSheet: View {
     }
     guard let address = resolved, let account = app.account else { error = "Enter a valid recipient first."; return }
     do {
-      let price = try await EthereumRPC.sepolia.gasPrice()
-      let balance = try await EthereumRPC.sepolia.balance(address: account.address)
+      guard let suggestions = gasSuggestions else { throw RPCError.badResponse }
+      let price = gasSpeed == .custom ? (customFee.map { $0.base + $0.priority } ?? suggestions.maxFee(for: .normal)) : suggestions.maxFee(for: gasSpeed)
+      let balance = try await TransferNetwork.active.rpc.balance(address: account.address)
       let estimate = try await estimateGas(from: account.address, to: address, value: 0, data: Data())
       gasPrice = price; gasLimit = estimate
       amount = AmountFormatting.plainString(max(0, balance - price * Decimal(estimate)) / pow(10, 18))
@@ -151,7 +196,11 @@ struct SendSheet: View {
   @MainActor private func prepare() async {
     guard let account = app.account, !account.isReadOnly else { watching = true; return }
     guard let asset = selected, let to = resolved else { error = "Enter a valid recipient and select an asset."; return }
-    guard asset.chainId == 11155111 else { error = "Sending is only available on Sepolia."; return }
+    if !asset.isNativeAsset && to.lowercased() == asset.address.lowercased() {
+      explanation = .sendingToContract
+      return
+    }
+    guard asset.chainId == TransferNetwork.active.chainID else { error = "Sending is only available on \(TransferNetwork.active.name)."; return }
     guard !amount.isEmpty, amount.allSatisfy({ ($0 >= "0" && $0 <= "9") || $0 == "." }),
           amount.filter({ $0 == "." }).count <= 1,
           let value = Decimal(string: amount), value > 0, value <= asset.amount,
@@ -161,36 +210,46 @@ struct SendSheet: View {
     do {
       let data = asset.isNativeAsset ? Data() : try TransferSigner.erc20TransferData(to: to, amountUnits: units)
       guard let amountUnits = Decimal(string: units) else { throw RPCError.badResponse }
-      async let price = EthereumRPC.sepolia.gasPrice()
+      let suggestions = try await SendGasSuggestions.fetch()
+      let speed = gasSpeed
       async let limit = estimateGas(from: account.address, to: asset.isNativeAsset ? to : asset.address, value: asset.isNativeAsset ? amountUnits : 0, data: data)
-      async let balance = EthereumRPC.sepolia.balance(address: account.address)
-      let (p, l, b) = try await (price, limit, balance)
-      guard app.account?.address == account.address, selected?.id == asset.id, resolved == to, Decimal(string: amount) == value else { return }
+      async let balance = TransferNetwork.active.rpc.balance(address: account.address)
+      let (l, b) = try await (limit, balance)
+      let p = speed == .custom ? (customFee.map { $0.base + $0.priority } ?? suggestions.maxFee(for: .normal)) : suggestions.maxFee(for: speed)
+      let priority = speed == .custom ? (customFee?.priority ?? suggestions.priority(for: .normal)) : suggestions.priority(for: speed)
+      guard app.account?.address == account.address, selected?.id == asset.id, resolved == to, Decimal(string: amount) == value, gasSpeed == speed else { return }
       let cost = p * Decimal(l) + (asset.isNativeAsset ? amountUnits : 0)
       guard b >= cost else { error = "Insufficient ETH for the amount and network fee."; return }
-      gasPrice = p; gasLimit = l; confirmation = true
+      gasSuggestions = suggestions; gasPrice = p; gasLimit = l
+      confirmedPriority = priority; confirmation = true
     } catch { self.error = error.localizedDescription }
   }
 
   @MainActor private func broadcast() async {
     guard !sending, let account = app.account, !account.isReadOnly, let asset = selected,
-          asset.chainId == 11155111, let to = resolved, let value = Decimal(string: amount), value > 0,
-          let price = gasPrice, let limit = gasLimit else { return }
+          asset.chainId == TransferNetwork.active.chainID, let to = resolved, let value = Decimal(string: amount), value > 0,
+          let price = gasPrice, let priority = confirmedPriority, let limit = gasLimit else { return }
     sending = true
     defer { sending = false }
     do {
-      let rpc = EthereumRPC.sepolia
+      let rpc = TransferNetwork.active.rpc
       async let nonce = rpc.nonce(address: account.address)
       async let chain = rpc.chainID()
       let (n, c) = try await (nonce, chain)
-      guard c == 11155111, app.account?.address == account.address,
+      guard c == TransferNetwork.active.chainID, app.account?.address == account.address,
             try WalletService.shared.ethereumAddress().lowercased() == account.address.lowercased() else { throw WalletError.noWallet }
       let units = Units.baseUnits(value, decimals: asset.decimals)
+      let fee = TransferSigner.Fee.eip1559(maxFee: AmountFormatting.plainString(price), priorityFee: AmountFormatting.plainString(priority))
       let input = try asset.isNativeAsset
-        ? TransferSigner.nativeInput(to: to, amountUnits: units, gasPriceWei: AmountFormatting.plainString(price), gasLimit: limit, nonce: n, chainId: c)
-        : TransferSigner.tokenInput(contract: asset.address, to: to, amountUnits: units, gasPriceWei: AmountFormatting.plainString(price), gasLimit: limit, nonce: n, chainId: c)
+        ? TransferSigner.nativeInput(to: to, amountUnits: units, fee: fee, gasLimit: limit, nonce: n, chainId: c)
+        : TransferSigner.tokenInput(contract: asset.address, to: to, amountUnits: units, fee: fee, gasLimit: limit, nonce: n, chainId: c)
       let signed = try TransferSigner.sign(input)
-      _ = try await rpc.sendRawTransaction(signedHex: signed)
+      let hash = try await rpc.sendRawTransaction(signedHex: signed)
+      PendingSendStore.save(PendingSend(hash: hash, from: account.address, to: to, contract: asset.isNativeAsset ? nil : asset.address,
+                                        amountUnits: units, gasLimit: limit, nonce: n, chainID: c,
+                                        symbol: asset.symbol, assetName: asset.name, iconURL: asset.iconURL, decimals: asset.decimals,
+                                        createdAt: Date(), action: "send",
+                                        maxFee: AmountFormatting.plainString(price), priorityFee: AmountFormatting.plainString(priority)))
       confirmation = false
       dismiss()
       await app.refreshUserAssets()
@@ -198,7 +257,7 @@ struct SendSheet: View {
   }
 
   private func estimateGas(from: String, to: String, value: Decimal, data: Data) async throws -> Int {
-    let estimate = try await EthereumRPC.sepolia.estimateGas(from: from, to: to, value: value, data: data)
+    let estimate = try await TransferNetwork.active.rpc.estimateGas(from: from, to: to, value: value, data: data)
     guard estimate > 0, estimate < Decimal(Int.max / 2) else { throw RPCError.badResponse }
     var buffered = estimate * Decimal(11) / Decimal(10)
     var rounded = Decimal()

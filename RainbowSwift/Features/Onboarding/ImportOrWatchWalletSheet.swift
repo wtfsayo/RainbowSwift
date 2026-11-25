@@ -10,13 +10,15 @@ import UIKit
 import WalletCore
 
 struct ImportOrWatchWalletSheet: View {
-  enum WalletType: Hashable { case `import`, watch }
+  enum WalletType: Hashable { case `import`, watch, create }
   let type: WalletType
+  var onComplete: () -> Void = {}
 
   @Environment(AppModel.self) private var app
   @State private var input = ""
   @State private var busy = false
   @State private var profile: PendingProfile?
+  @State private var pendingAvatar: (emoji: String, colorIndex: Int)?
   @State private var alertTitle = ""
   @State private var alertMessage = ""
   @State private var showingAlert = false
@@ -88,10 +90,13 @@ struct ImportOrWatchWalletSheet: View {
         ProgressView().tint(.white)
       }
       if let profile {
-        WalletProfileModal(address: profile.address, initialName: profile.name) { name in
+        WalletProfileModal(address: profile.address, initialName: profile.name, onAvatarChange: { emoji, color in
+          pendingAvatar = (emoji, color)
+        }) { name in
           finish(profile, name: name)
         } onCancel: {
           self.profile = nil
+          pendingAvatar = nil
           inputFocused = true
         }
       }
@@ -157,7 +162,12 @@ struct ImportOrWatchWalletSheet: View {
       case .privateKey(let key): try app.importPrivateKey(key)
       }
       if !name.isEmpty { app.account?.label = name }
+      if let pendingAvatar {
+        app.account?.emoji = pendingAvatar.emoji
+        app.account?.colorIndex = pendingAvatar.colorIndex
+      }
       app.completeOnboarding()
+      onComplete()
     } catch {
       self.profile = nil
       showAlert("Oops!", message: error.localizedDescription)

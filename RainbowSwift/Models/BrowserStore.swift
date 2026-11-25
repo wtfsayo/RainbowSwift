@@ -12,7 +12,7 @@ struct BrowserSite: Codable, Identifiable, Hashable {
 @Observable
 final class BrowserTab: Identifiable {
   let id = UUID()
-  let webView = WKWebView()
+  let webView: WKWebView
   var isHome = true
   var title = ""
   var url: URL?
@@ -21,6 +21,13 @@ final class BrowserTab: Identifiable {
   var isLoading = false
   var progress: Double = 0
   var error: String?
+
+  init() {
+    let configuration = WKWebViewConfiguration()
+    DappProvider.shared.install(on: configuration)
+    webView = WKWebView(frame: .zero, configuration: configuration)
+    DappProvider.shared.register(webView)
+  }
 }
 
 @Observable
@@ -30,6 +37,7 @@ final class BrowserStore {
   var favorites: [BrowserSite] { didSet { save(favorites, key: "browserFavorites") } }
   var recents: [BrowserSite] { didSet { save(recents, key: "browserRecents") } }
   var trending: [BrowserSite] = []
+  let requestQueue = DappProvider.shared.queue
 
   init() {
     let tab = BrowserTab()

@@ -10,6 +10,32 @@ struct TransactionRow: View {
   let row: ActivityRowModel
 
   var body: some View {
+    switch row.source {
+    case .platform(let platform):
+      PlatformTransactionRow(row: platform)
+    case .pending(let pending):
+      HStack(spacing: 10) {
+        RainbowCoinIcon(icon: pending.iconURL, symbol: pending.symbol, size: 40)
+        VStack(alignment: .leading, spacing: 10) {
+          HStack(spacing: 2) {
+            ProgressView().controlSize(.mini).tint(RColor.Legacy.appleBlue).frame(width: 12, height: 12)
+            RText(pending.action == "cancel" ? "Cancelling" : pending.action == "speed_up" ? "Speeding Up" : "Sending", .deprecated14, weight: .semibold, color: RColor.Legacy.appleBlue)
+          }
+          RText(pending.assetName, .deprecated16, weight: .regular, color: RColor.label, numberOfLines: 1)
+        }
+        Spacer()
+      }
+      .padding(.horizontal, 19)
+      .frame(height: 59)
+      .accessibilityElement(children: .combine)
+    }
+  }
+}
+
+private struct PlatformTransactionRow: View {
+  let row: PlatformActivityRowModel
+
+  var body: some View {
     HStack(spacing: 10) {
       activityIcon
         .frame(width: 40, height: 59, alignment: .top)
@@ -18,8 +44,10 @@ struct TransactionRow: View {
           if row.transaction.status == "pending" {
             ProgressView().controlSize(.mini).tint(statusColor).frame(width: 12, height: 12)
           } else {
-            Image(systemName: row.transaction.status == "failed" ? "xmark.circle.fill" : statusIcon)
-              .font(.system(size: 12, weight: .semibold)).foregroundStyle(statusColor)
+            RText(row.transaction.status == "failed" ? "􀀲" : statusIcon,
+                  RainbowType(size: 12, lineHeight: 16, tracking: 0, weight: .semibold),
+                  color: statusColor)
+              .offset(y: row.type == "swap" ? 1 : row.type == "mint" ? -1 : 0)
           }
           RText(row.title, .deprecated14, weight: .semibold, color: statusColor, numberOfLines: 1)
           Spacer(minLength: 8)
@@ -49,7 +77,18 @@ struct TransactionRow: View {
     let asset = row.asset
     let icon = (row.type == "approve" ? nil : row.transaction.meta?.contractIconUrl) ?? asset?.iconUrl
     let badge = row.transaction.chainId.value == 1 ? nil : row.network?.icons?.badgeURL.flatMap(URL.init(string:))
-    if row.type == "contract_interaction" && icon == nil {
+    if ["swap", "wrap", "unwrap"].contains(row.type),
+       let incoming = row.changes.first(where: { $0.direction == "in" })?.asset,
+       let outgoing = row.changes.first(where: { $0.direction == "out" })?.asset,
+       let inIcon = incoming.iconUrl.flatMap(URL.init(string:)),
+       let outIcon = outgoing.iconUrl.flatMap(URL.init(string:)) {
+      ZStack(alignment: .topLeading) {
+        RainbowCoinIcon(icon: outIcon, symbol: outgoing.symbol ?? "", size: 30)
+        RainbowCoinIcon(icon: inIcon, symbol: incoming.symbol ?? "", size: 34, chainBadge: badge)
+          .padding(2).background(RColor.surfacePrimary, in: Circle())
+          .offset(x: 4, y: 4)
+      }.frame(width: 40, height: 40).padding(.top, 9)
+    } else if row.type == "contract_interaction" && icon == nil {
       RoundedRectangle(cornerRadius: 10).fill(Color.white20.opacity(0.5))
         .overlay(Image(systemName: "doc.text").foregroundStyle(RColor.labelQuaternary))
         .frame(width: 40, height: 40).padding(.top, 9)
@@ -71,20 +110,25 @@ struct TransactionRow: View {
   }
   private var statusIcon: String {
     switch row.type {
-    case "send": return "arrow.up.right"
-    case "receive", "claim", "borrow", "airdrop": return "arrow.down.left"
-    case "swap": return "arrow.left.arrow.right"
-    case "wrap", "unwrap": return "arrow.triangle.2.circlepath"
-    case "approve", "delegate": return "checkmark.circle"
-    case "revoke", "revoke_delegation": return "xmark.circle"
-    case "mint": return "sparkles"
-    case "burn": return "flame"
-    case "bridge", "repay": return "arrow.right"
-    case "stake", "deposit": return "arrow.down"
-    case "unstake", "withdraw": return "arrow.up"
-    case "purchase": return "cart"
-    case "sale": return "tag"
-    default: return "circle.grid.2x2"
+    case "airdrop": return "􀐚"
+    case "approve", "delegate": return "􀁢"
+    case "contract_interaction": return "􀉆"
+    case "receive", "claim", "borrow", "deployment": return "􀄩"
+    case "send": return "􀈟"
+    case "swap": return "􀖅"
+    case "bid": return "􀑍"
+    case "burn": return "􀙬"
+    case "mint": return "􀫸"
+    case "purchase": return "􀍣"
+    case "sale": return "􀋡"
+    case "wrap", "unwrap": return "􀑉"
+    case "cancel": return "􀁠"
+    case "bridge", "repay": return "􀄹"
+    case "stake", "deposit": return "􀄷"
+    case "unstake", "withdraw": return "􀄲"
+    case "revoke", "revoke_delegation": return "􀁎"
+    case "speed_up", "launch": return "􀓎"
+    default: return ""
     }
   }
 }

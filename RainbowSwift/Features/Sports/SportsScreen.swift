@@ -11,6 +11,7 @@ struct SportsScreen: View {
   @State private var expanded: Set<String> = []
   @State private var category = "live"
   @State private var path: [String] = []
+  @State private var selectedGame: SportsGame?
 
   private var currentScope: SportsScope? { store.catalog?.scope(store.destination) }
   private var directory: [SportsScope] {
@@ -42,11 +43,23 @@ struct SportsScreen: View {
                 RText(section.name, .heading22, weight: .heavy)
                 RText(String(section.games.count), .mini11, weight: .bold, color: RColor.labelSecondary)
               }.padding(.horizontal, 20).padding(.top, 16)
-              ForEach(Array((expanded.contains(section.name) ? section.games : Array(section.games.prefix(2))))) { game in
-                SportsGameCard(game: game, competition: game.competitionIds.first.flatMap { store.catalog?.scope($0) })
-                  .padding(.horizontal, 12)
+              if store.destination == "live" {
+                GeometryReader { geometry in
+                  ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                      ForEach(section.games) { game in
+                        gameButton(game)
+                          .frame(width: geometry.size.width - (section.games.count == 1 ? 24 : 30))
+                      }
+                    }.padding(.horizontal, 12).scrollTargetLayout()
+                  }.scrollTargetBehavior(.viewAligned)
+                }.frame(height: section.games.contains(where: { $0.moneyline?.kind == "MONEYLINE_KIND_THREE_WAY" }) ? 195 : 166)
+              } else {
+                ForEach(Array(expanded.contains(section.name) ? section.games : Array(section.games.prefix(2)))) { game in
+                  gameButton(game).padding(.horizontal, 12)
+                }
               }
-              if section.games.count > 2 {
+              if store.destination != "live" && section.games.count > 2 {
                 Button(expanded.contains(section.name) ? "Show less" : "Show \(section.games.count - 2) more") {
                   if expanded.contains(section.name) { expanded.remove(section.name) } else { expanded.insert(section.name) }
                 }
@@ -58,7 +71,7 @@ struct SportsScreen: View {
             }
           }
           if store.isLoading {
-            ProgressView().tint(RColor.labelSecondary).frame(maxWidth: .infinity).padding(.top, 36)
+            ForEach(0..<3, id: \.self) { _ in SportsGameSkeleton().padding(.horizontal, 12) }
           } else if let error = store.error {
             VStack(spacing: 12) {
               RText(error, .sub15, color: RColor.labelSecondary, align: .center)
@@ -74,6 +87,9 @@ struct SportsScreen: View {
       .overlay(alignment: .bottom) { categories.padding(.bottom, 20) }
     }
     .background(Color(hex: 0x0B0B0B).ignoresSafeArea())
+    .sheet(item: $selectedGame) { game in
+      PolymarketEventScreen(eventId: game.id, game: game, competition: game.competitionIds.first.flatMap { store.catalog?.scope($0) })
+    }
     .task {
       await store.load("live")
       while !Task.isCancelled {
@@ -130,6 +146,12 @@ struct SportsScreen: View {
       RText(title, .caption13, weight: .bold, color: category == id ? RColor.label : RColor.labelSecondary)
         .padding(.horizontal, 14).frame(height: 38)
         .background(category == id ? Color.white.opacity(0.12) : Color.clear, in: Capsule())
+    }.buttonStyle(.pressAnimation(scaleTo: 0.98))
+  }
+
+  private func gameButton(_ game: SportsGame) -> some View {
+    Button { selectedGame = game } label: {
+      SportsGameCard(game: game, competition: game.competitionIds.first.flatMap { store.catalog?.scope($0) })
     }.buttonStyle(.pressAnimation(scaleTo: 0.98))
   }
 

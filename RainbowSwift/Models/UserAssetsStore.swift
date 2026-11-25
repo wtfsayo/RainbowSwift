@@ -38,7 +38,7 @@ final class UserAssetsStore {
         }
       }
       let assets = try await PlatformClient().fetchUserAssets(
-        address: address, currency: "USD", chainIds: availableNetworks.map(\.id)
+        address: address, currency: NativeCurrency.selected.code, chainIds: availableNetworks.map(\.id)
       )
       guard !Task.isCancelled, requestID == currentRequest, app.account?.address == address else { return }
       guard let assets else { return }

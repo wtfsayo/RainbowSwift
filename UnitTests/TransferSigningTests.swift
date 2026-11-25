@@ -40,6 +40,42 @@ final class TransferSigningTests: XCTestCase {
     XCTAssertTrue([35, 36].contains(integer(fields[6]) - 11155111 * 2))
   }
 
+  func testNativeEIP1559Transaction() throws {
+    let input = try TransferSigner.nativeInput(to: recipient, amountUnits: "1000000000000000000",
+      fee: .eip1559(maxFee: "20000000000", priorityFee: "2000000000"), gasLimit: 21000, nonce: 7, chainId: 11155111)
+    let signed = try TransferSigner.sign(input)
+    XCTAssertTrue(signed.hasPrefix("02"))
+    let fields = try decode(String(signed.dropFirst(2)))
+    XCTAssertEqual(fields.count, 12)
+    XCTAssertEqual(fields[0], Data.bigEndianInt(11155111))
+    XCTAssertEqual(fields[1], Data.bigEndianInt(7))
+    XCTAssertEqual(fields[2], Data.bigEndianDecimal("2000000000"))
+    XCTAssertEqual(fields[3], Data.bigEndianDecimal("20000000000"))
+    XCTAssertEqual(fields[4], Data.bigEndianInt(21000))
+    XCTAssertEqual(fields[5].hexString, String(recipient.dropFirst(2)))
+    XCTAssertEqual(fields[6], Data.bigEndianDecimal("1000000000000000000"))
+    XCTAssertTrue(fields[7].isEmpty)
+    XCTAssertTrue(fields[8].isEmpty)
+  }
+
+  func testERC20EIP1559Transaction() throws {
+    let input = try TransferSigner.tokenInput(contract: contract, to: recipient, amountUnits: "42",
+      fee: .eip1559(maxFee: "3000000000", priorityFee: "1000000000"), gasLimit: 65000, nonce: 2, chainId: 11155111)
+    let signed = try TransferSigner.sign(input)
+    XCTAssertTrue(signed.hasPrefix("02"))
+    let fields = try decode(String(signed.dropFirst(2)))
+    XCTAssertEqual(fields.count, 12)
+    XCTAssertEqual(fields[0], Data.bigEndianInt(11155111))
+    XCTAssertEqual(fields[1], Data.bigEndianInt(2))
+    XCTAssertEqual(fields[2], Data.bigEndianDecimal("1000000000"))
+    XCTAssertEqual(fields[3], Data.bigEndianDecimal("3000000000"))
+    XCTAssertEqual(fields[4], Data.bigEndianInt(65000))
+    XCTAssertEqual(fields[5].hexString, String(contract.dropFirst(2)))
+    XCTAssertTrue(fields[6].isEmpty)
+    XCTAssertEqual(fields[7], try TransferSigner.erc20TransferData(to: recipient, amountUnits: "42"))
+    XCTAssertTrue(fields[8].isEmpty)
+  }
+
   private func integer(_ bytes: Data) -> Int { bytes.reduce(0) { $0 * 256 + Int($1) } }
 
   private func decode(_ hex: String) throws -> [Data] {
@@ -62,6 +98,7 @@ final class TransferSigningTests: XCTestCase {
     while index < bytes.count {
       let first = bytes[index]; index += 1
       if first < 0x80 { result.append(Data([first])); continue }
+      if first == 0xc0 { result.append(Data()); continue }
       guard first < 0xc0 else { throw DecodeError.invalid }
       let count = first <= 0xb7 ? Int(first - 0x80) : try length(Int(first - 0xb7))
       guard index + count <= bytes.count else { throw DecodeError.invalid }

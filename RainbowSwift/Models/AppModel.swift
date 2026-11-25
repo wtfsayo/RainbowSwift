@@ -3,7 +3,7 @@ import SwiftUI
 import WalletCore
 
 /// Rainbow account profile: label/ens/colorIndex/emoji as stored by initializeWalletProfilePreference.
-struct Account: Identifiable, Hashable {
+struct Account: Identifiable, Hashable, Codable {
   let id: UUID
   var label: String?
   var ens: String?
@@ -12,6 +12,9 @@ struct Account: Identifiable, Hashable {
   var emoji: String
   /// Watched address with no keys (EthereumWalletType.readOnly).
   var isReadOnly: Bool
+  var groupID: UUID?
+  var derivationIndex: Int?
+  var groupName: String?
 
   init(address: String, label: String? = nil, ens: String? = nil, isReadOnly: Bool = false) {
     self.id = UUID()
@@ -37,17 +40,97 @@ struct Account: Identifiable, Hashable {
 final class AppModel {
   var account: Account? {
     didSet {
-      if oldValue?.address != account?.address { userAssets = nil }
+      if oldValue?.id != account?.id { userAssets = nil }
+      if let account, let index = wallets.firstIndex(where: { $0.id == account.id }) {
+        wallets[index] = account
+        persist()
+      }
     }
   }
-  /// Wallet assets from the platform API, sorted by value. nil = not loaded yet (owned by UserAssetsStore).
+  private(set) var wallets: [Account] = []
+  private(set) var selectedAccountID: UUID?
   var userAssets: [WalletAsset]?
 
-  private let assetStore = UserAssetsStore()
-  private let walletService = WalletService.shared
+  /// Native-asset price on `chainId` from the loaded wallet assets (gas fee fiat estimates); nil when not held/loaded.
+  func nativeAssetPrice(chainId: Int = TransferNetwork.active.chainID) -> Double? {
+    userAssets?.first { $0.chainId == chainId && $0.isNativeAsset }?.priceUSD
+  }
 
-  /// True once onboarding finishes; RootView switches to the wallet UI.
+  private let assetStore = UserAssetsStore()
+  private let walletService: WalletService
+  private let defaults: UserDefaults
+
   var onboardingComplete = false
+
+  init(defaults: UserDefaults = .standard, walletService: WalletService = .shared) {
+    self.defaults = defaults
+    self.walletService = walletService
+    if let data = defaults.data(forKey: "wallets"),
+       let saved = try? JSONDecoder().decode([Account].self, from: data) {
+      wallets = saved
+    }
+    for index in wallets.indices where !wallets[index].isReadOnly && wallets[index].groupID == nil {
+      walletService.selectSecret(for: wallets[index].id)
+      if !walletService.mnemonic.isEmpty {
+        wallets[index].groupID = wallets[index].id
+        wallets[index].derivationIndex = 0
+      }
+    }
+    let savedID = defaults.string(forKey: "selectedAccountID").flatMap(UUID.init(uuidString:))
+    let selected = wallets.first(where: { $0.id == savedID }) ?? wallets.first
+    selectedAccountID = selected?.id
+    account = selected
+    walletService.selectSecret(for: selected?.isReadOnly == false ? selected?.id : nil, index: selected?.derivationIndex ?? 0)
+    onboardingComplete = selected != nil
+  }
+
+  private func persist() {
+    if let data = try? JSONEncoder().encode(wallets) { defaults.set(data, forKey: "wallets") }
+    defaults.set(selectedAccountID?.uuidString, forKey: "selectedAccountID")
+  }
+
+  func select(_ wallet: Account) {
+    guard let stored = wallets.first(where: { $0.id == wallet.id }) else { return }
+    selectedAccountID = stored.id
+    walletService.selectSecret(for: stored.isReadOnly ? nil : stored.id, index: stored.derivationIndex ?? 0)
+    account = stored
+    persist()
+  }
+
+  func remove(_ wallet: Account) throws {
+    guard wallets.contains(where: { $0.id == wallet.id }) else { return }
+    if !wallet.isReadOnly && wallet.groupID != wallet.id { try walletService.removeSecret(for: wallet.id) }
+    if let groupID = wallet.groupID, !wallets.contains(where: { $0.id != wallet.id && $0.groupID == groupID }) {
+      try walletService.removeSecret(for: groupID)
+    } else if !wallet.isReadOnly && wallet.groupID == nil {
+      try walletService.removeSecret(for: wallet.id)
+    }
+    wallets.removeAll { $0.id == wallet.id }
+    if selectedAccountID == wallet.id {
+      if let next = wallets.first {
+        select(next)
+      } else {
+        selectedAccountID = nil
+        walletService.clear()
+        account = nil
+        onboardingComplete = false
+      }
+    }
+    persist()
+  }
+
+  func rename(_ wallet: Account, label: String) {
+    guard let index = wallets.firstIndex(where: { $0.id == wallet.id }) else { return }
+    let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+    wallets[index].label = trimmed.isEmpty ? nil : trimmed
+    if selectedAccountID == wallet.id { account = wallets[index] }
+    persist()
+  }
+
+  private func appendAndSelect(_ wallet: Account) {
+    wallets.append(wallet)
+    select(wallet)
+  }
 
   var hasWallet: Bool { account != nil }
 
@@ -56,6 +139,22 @@ final class AppModel {
   func createWallet() throws {
     try walletService.createWallet()
     try adoptSigningAccount()
+  }
+
+  func createAccount(inGroup groupID: UUID) throws {
+    let index = (wallets.filter { $0.groupID == groupID }.compactMap(\.derivationIndex).max() ?? -1) + 1
+    do {
+      let address = try walletService.deriveAccount(groupID: groupID, index: index)
+      var wallet = Account(address: address)
+      wallet.groupID = groupID
+      wallet.derivationIndex = index
+      wallet.groupName = wallets.first(where: { $0.groupID == groupID })?.groupName
+      try walletService.saveSelectedSecret(for: wallet.id)
+      appendAndSelect(wallet)
+    } catch {
+      walletService.selectSecret(for: account?.isReadOnly == false ? account?.id : nil, index: account?.derivationIndex ?? 0)
+      throw error
+    }
   }
 
   func importWallet(mnemonic: String) throws {
@@ -69,7 +168,26 @@ final class AppModel {
   }
 
   private func adoptSigningAccount() throws {
-    account = Account(address: try walletService.ethereumAddress())
+    let address = try walletService.ethereumAddress()
+    let existing = wallets.first { $0.address.caseInsensitiveCompare(address) == .orderedSame }
+    var wallet = existing ?? Account(address: address)
+    wallet.isReadOnly = false
+    if !walletService.mnemonic.isEmpty {
+      wallet.groupID = wallet.groupID ?? wallet.id
+      wallet.derivationIndex = wallet.derivationIndex ?? 0
+    }
+    do {
+      try walletService.saveSelectedSecret(for: wallet.id)
+    } catch {
+      walletService.selectSecret(for: account?.isReadOnly == false ? account?.id : nil, index: account?.derivationIndex ?? 0)
+      throw error
+    }
+    if let index = wallets.firstIndex(where: { $0.id == wallet.id }) {
+      wallets[index] = wallet
+      select(wallet)
+    } else {
+      appendAndSelect(wallet)
+    }
   }
 
   func completeOnboarding() {
@@ -78,8 +196,11 @@ final class AppModel {
 
   /// Watch an address (Rainbow EthereumWalletType.readOnly): no keys are held and sends are blocked.
   func watch(address: String, name: String? = nil) {
-    walletService.clear()
-    account = Account(address: address, label: name, isReadOnly: true)
+    if let existing = wallets.first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame }) {
+      select(existing)
+    } else {
+      appendAndSelect(Account(address: address, label: name, isReadOnly: true))
+    }
     onboardingComplete = true
   }
 
