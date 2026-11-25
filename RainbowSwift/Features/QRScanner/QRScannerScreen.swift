@@ -40,7 +40,7 @@ struct QRScannerScreen: View {
               .ignoresSafeArea()
               .allowsHitTesting(false)
           } else {
-            Text("Error mounting camera")
+            Text(L.t("wallet.qr.error_mounting_camera"))
               .font(.custom(RainbowWeight.semibold.rawValue, size: 16))
               .foregroundStyle(Color.red)
           }
@@ -53,9 +53,9 @@ struct QRScannerScreen: View {
               Image(systemName: "xmark").font(.system(size: 20, weight: .semibold))
                 .frame(width: 44, height: 44)
             }
-            .accessibilityLabel("Close")
+            .accessibilityLabel(L.t("button.close"))
             Spacer()
-            RText("Scan to Connect", .body17Semibold)
+            RText(L.t("wallet.qr.scan_to_connect"), .body17Semibold)
             Spacer()
             Button { torch.toggle() } label: {
               Image(systemName: torch ? "bolt.fill" : "bolt.slash.fill")
@@ -81,9 +81,9 @@ struct QRScannerScreen: View {
     .alert(item: $alert) { value in
       switch value {
       case .invalid:
-        return Alert(title: Text("Unrecognized QR Code"), message: Text("Sorry, this QR code could not be recognized."), dismissButton: .default(Text("Okay"), action: { scanning = true }))
+        return Alert(title: Text(L.t("wallet.qr.unrecognized_qr_code_title")), message: Text(L.t("wallet.qr.sorry_could_not_be_recognized")), dismissButton: .default(Text(L.t("button.okay")), action: { scanning = true }))
       case .walletConnect:
-        return Alert(title: Text("WalletConnect unavailable"), message: Text("WalletConnect is not available."), dismissButton: .default(Text("Okay"), action: { scanning = true }))
+        return Alert(title: Text("WalletConnect unavailable"), message: Text("WalletConnect is not available."), dismissButton: .default(Text(L.t("button.okay")), action: { scanning = true }))
       }
     }
   }
@@ -94,13 +94,13 @@ struct QRScannerScreen: View {
         .font(.system(size: 43))
         .foregroundStyle(Color(hex: 0x00E0A9).opacity(0.5))
         .frame(width: 43, height: 43)
-      Text("Camera access needed")
+      Text(L.t("wallet.qr.scan_to_pay_or_connect"))
         .font(.custom(RainbowWeight.bold.rawValue, size: 20))
         .tracking(0.6)
         .foregroundStyle(RColor.label)
         .padding(.top, 20.5)
         .padding(.bottom, 8)
-      Text("Enabling this allows you to scan QR codes so you can connect to dApps and discover wallets.")
+      Text(L.t("wallet.qr.camera_access_needed"))
         .font(.custom(RainbowWeight.semibold.rawValue, size: 15))
         .tracking(0.6)
         .foregroundStyle(RColor.secondary60)
@@ -108,7 +108,7 @@ struct QRScannerScreen: View {
       Button {
         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
       } label: {
-        Text("Enable camera access")
+        Text(L.t("wallet.qr.enable_camera_access"))
           .font(.custom(RainbowWeight.semibold.rawValue, size: 17))
           .tracking(0.6)
           .foregroundStyle(Color(hex: 0x00E0A9))

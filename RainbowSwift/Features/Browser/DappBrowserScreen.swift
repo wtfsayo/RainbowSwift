@@ -24,7 +24,7 @@ struct DappBrowserScreen: View {
             .id(store.active.id)
           if let error = store.active.error {
             VStack(spacing: 12) {
-              RText("Something went wrong", .title20, weight: .heavy)
+              RText(L.t("dapp_browser.error.title"), .title20, weight: .heavy)
               RText(error, .sub15, color: RColor.labelSecondary, align: .center)
               Button("Reload") { store.active.webView.reload() }
             }
@@ -84,13 +84,13 @@ struct DappBrowserScreen: View {
           .accessibilityLabel("Account and site controls")
           .buttonStyle(.pressAnimation(scaleTo: 0.8))
         }
-        iconButton("Back", image: "chevron.left", disabled: !store.active.canGoBack || store.active.isHome) {
+        iconButton(L.t("dapp_browser.menus.back"), image: "chevron.left", disabled: !store.active.canGoBack || store.active.isHome) {
           store.active.webView.goBack()
         }
-        iconButton("Forward", image: "chevron.right", disabled: !store.active.canGoForward || store.active.isHome) {
+        iconButton(L.t("dapp_browser.menus.forward"), image: "chevron.right", disabled: !store.active.canGoForward || store.active.isHome) {
           store.active.webView.goForward()
         }
-        TextField("Search or enter website", text: $address)
+        TextField(L.t("dapp_browser.address_bar.input_placeholder"), text: $address)
           .font(.custom(RainbowWeight.semibold.rawValue, size: 20))
           .tracking(0.36)
           .textInputAutocapitalization(.never)
@@ -104,7 +104,7 @@ struct DappBrowserScreen: View {
           .padding(.horizontal, 16)
           .frame(height: 48)
           .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(RColor.fillSecondary))
-          .accessibilityLabel("Search or enter website")
+          .accessibilityLabel(L.t("dapp_browser.address_bar.input_placeholder"))
         iconButton("Tabs", image: "square.on.square") {
           if !store.active.isHome {
             let tab = store.active
@@ -114,7 +114,7 @@ struct DappBrowserScreen: View {
         }
       }
       HStack(spacing: 0) {
-        iconButton("Home", image: "house") {
+        iconButton(L.t("dapp_browser.menus.home"), image: "house") {
           store.active.isHome = true
           store.active.webView.stopLoading()
           address = ""
@@ -123,7 +123,7 @@ struct DappBrowserScreen: View {
         Spacer()
         if !store.active.isHome, let url = store.active.url {
           iconButton("Site controls", image: "slider.horizontal.3") { showingControlPanel = true }
-          iconButton("Favorite", image: store.favorites.contains(where: { $0.url == url.absoluteString }) ? "star.fill" : "star") {
+          iconButton(L.t("dapp_browser.menus.favorite"), image: store.favorites.contains(where: { $0.url == url.absoluteString }) ? "star.fill" : "star") {
             store.toggleFavorite(BrowserSite(name: store.active.title.isEmpty ? (url.host ?? url.absoluteString) : store.active.title, url: url.absoluteString, image: store.active.favicon))
           }
         }
@@ -131,7 +131,7 @@ struct DappBrowserScreen: View {
           if store.active.isLoading { store.active.webView.stopLoading() }
           else { store.active.webView.reload() }
         }
-        iconButton("New Tab", image: "plus") { store.newTab() }
+        iconButton(L.t("dapp_browser.menus.new_tab"), image: "plus") { store.newTab() }
       }
       .frame(height: 36)
     }
@@ -170,7 +170,7 @@ struct DappBrowserScreen: View {
       if query.isEmpty {
         VStack(spacing: 24) {
           Image(systemName: "magnifyingglass").font(.system(size: 34, weight: .heavy))
-          RText("Find apps and more", .body17, weight: .heavy, color: RColor.labelQuaternary)
+          RText(L.t("dapp_browser.search.find_apps_and_more"), .body17, weight: .heavy, color: RColor.labelQuaternary)
         }
         .foregroundStyle(RColor.labelQuaternary)
         .frame(maxWidth: .infinity, minHeight: 300)
@@ -179,14 +179,14 @@ struct DappBrowserScreen: View {
         VStack(alignment: .leading, spacing: 12) {
           if let first = results.first { searchRow(first, highlighted: true) }
           if !results.isEmpty {
-            RText("More Results", .title20, weight: .heavy).padding(.top, 20)
+            RText(L.t("dapp_browser.search.more_results"), .title20, weight: .heavy).padding(.top, 20)
           }
           Button {
             var components = URLComponents(string: "https://www.google.com/search")!
             components.queryItems = [URLQueryItem(name: "q", value: query)]
             if let url = components.url { store.open(url.absoluteString); addressFocused = false }
           } label: {
-            searchRowContent(name: "Search \"\(query)\"", detail: "Google", image: nil)
+            searchRowContent(name: "\(L.t("dapp_browser.search.search")) \"\(query)\"", detail: "Google", image: nil)
           }
           .buttonStyle(.pressAnimation(scaleTo: 0.95))
           ForEach(Array(results.dropFirst())) { site in searchRow(site, highlighted: false) }
@@ -238,11 +238,11 @@ struct DappBrowserScreen: View {
                   AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color.clear }
                     .frame(width: 20, height: 20).clipShape(RoundedRectangle(cornerRadius: 5))
                 }
-                RText(tab.isHome ? "Home" : (tab.title.isEmpty ? tab.url?.host ?? "" : tab.title), .caption13, weight: .bold, numberOfLines: 1)
+                RText(tab.isHome ? L.t("dapp_browser.menus.home") : (tab.title.isEmpty ? tab.url?.host ?? "" : tab.title), .caption13, weight: .bold, numberOfLines: 1)
                 Spacer(minLength: 0)
                 Button { store.closeTab(tab.id) } label: {
                   Image(systemName: "xmark.circle.fill").frame(width: 32, height: 32)
-                }.accessibilityLabel("Close Tab")
+                }.accessibilityLabel(L.t("dapp_browser.menus.close_tab"))
               }
               Button {
                 store.activeID = tab.id
@@ -271,9 +271,9 @@ struct DappBrowserScreen: View {
         }.padding(16)
       }
       HStack {
-        iconButton("New Tab", image: "plus") { store.newTab(); showingTabs = false }
+        iconButton(L.t("dapp_browser.menus.new_tab"), image: "plus") { store.newTab(); showingTabs = false }
         Spacer()
-        Button("Done") { showingTabs = false }
+        Button(L.t("button.done")) { showingTabs = false }
           .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
           .padding(.horizontal, 20).frame(height: 44)
           .background(RColor.fillSecondary, in: Capsule())

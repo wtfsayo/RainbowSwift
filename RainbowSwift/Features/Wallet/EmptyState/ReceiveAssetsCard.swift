@@ -22,8 +22,8 @@ struct ReceiveAssetsCard: View {
       VStack(alignment: .leading, spacing: 36) {
         HStack(alignment: .top) {
           VStack(alignment: .leading, spacing: 16) {
-            RText("Receive assets", .heading22, weight: .heavy, color: RColor.label)
-            RText("You can also long press your\naddress above to copy it.", .sub15, weight: .semibold,
+            RText(L.t("cards.receive.receive_assets"), .heading22, weight: .heavy, color: RColor.label)
+            RText(L.t("cards.receive.description"), .sub15, weight: .semibold,
                   color: RColor.labelSecondary, numberOfLines: 2)
               .frame(maxWidth: 210, alignment: .leading)
           }
@@ -32,9 +32,9 @@ struct ReceiveAssetsCard: View {
             IconOrb(color: accent, icon: "\u{100582}", hasShadow: true)
           }
           .buttonStyle(.pressAnimation(scaleTo: 0.8))
-          .accessibilityLabel("My QR Code")
+          .accessibilityLabel(L.t("button.my_qr_code"))
         }
-        TintButton(title: "\u{100405} Copy Address", accent: accent, height: 36, onPress: onPressCopy)
+        TintButton(title: "\u{100405} \(L.t("cards.receive.copy_address"))", accent: accent, height: 36, onPress: onPressCopy)
           .accessibilityIdentifier("copy-address-button")
       }
     }

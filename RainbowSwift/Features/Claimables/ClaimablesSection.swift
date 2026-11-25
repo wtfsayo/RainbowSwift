@@ -21,7 +21,7 @@ struct ClaimablesSection: View {
             }
           } label: {
             HStack(spacing: 8) {
-              RText("Claimables", .heading22, weight: .heavy)
+              RText(L.t("account.tab_claimables"), .heading22, weight: .heavy)
               Spacer()
               if !isOpen { RText(AmountFormatting.nativeDisplay(claimables.reduce(0) { $0 + $1.totalValue }), .title20, weight: .regular) }
               Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold))
@@ -67,8 +67,8 @@ struct ClaimablesSection: View {
 private extension AddysClaimable {
   var displayName: String {
     switch type.replacingOccurrences(of: "_", with: "-") {
-    case "rainbow-super-token-creator-fees": return "Creator LP Fees"
-    case "merkl-claimable": return "\(dapp.name) Vault"
+    case "rainbow-super-token-creator-fees": return L.t("claimables.panel.creator_lp_fees")
+    case "merkl-claimable": return L.t("claimables.panel.merkl_claimable", ["dappName": dapp.name])
     default: return name
     }
   }

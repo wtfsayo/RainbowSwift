@@ -18,17 +18,17 @@ struct MembershipTiersSheet: View {
           VStack(spacing: 32) {
             MembershipBadge(tier: tier, height: 42)
             VStack(spacing: 20) {
-              RText("\(tier.name) Tier", .heading34, weight: .heavy, align: .center)
+              RText(L.t("rnbw_membership.shared.tier_label", ["tierName": tier.name]), .heading34, weight: .heavy, align: .center)
               HStack(spacing: 4) {
                 RText("\(tier.cashbackBps / 100)%", .body17, weight: .heavy)
-                RText("Fee Cashback", .body17, weight: .semibold, color: RColor.labelTertiary)
+                RText(L.t("rnbw_membership.shared.fee_cashback"), .body17, weight: .semibold, color: RColor.labelTertiary)
               }
             }
             MembershipProgress(tier: tier, index: index, count: store.tiers.count, progress: 0)
             VStack(spacing: 16) {
-              membershipRow("Fee Cashback", "\(tier.cashbackBps / 100)%")
+              membershipRow(L.t("rnbw_membership.shared.fee_cashback"), "\(tier.cashbackBps / 100)%")
               Divider()
-              membershipRow("Stake to unlock", "\(membershipNumber(AmountFormatting.decimalAmount(raw: tier.minStakeAmount, decimals: 18))) RNBW")
+              membershipRow(L.t("rnbw_membership.membership_tiers_sheet.stake_to_unlock"), "\(membershipNumber(AmountFormatting.decimalAmount(raw: tier.minStakeAmount, decimals: 18))) RNBW")
             }.padding(.horizontal, 8)
             Spacer(minLength: 0)
           }.padding(.horizontal, 32).padding(.bottom, 42).tag(index)

@@ -26,7 +26,7 @@ struct TransactionRow: View {
                 .foregroundStyle(pending.resolution == "failed" ? RColor.negative : RColor.labelTertiary)
                 .frame(width: 12, height: 12)
             }
-            RText(pending.resolution == "failed" ? "Failed" : pending.resolution == "confirmed" ? (pending.action == "cancel" ? "Cancelled" : pending.action == "speed_up" ? "Sped Up" : "Sent") : (pending.action == "cancel" ? "Cancelling" : pending.action == "speed_up" ? "Speeding Up" : "Sending"), .deprecated14, weight: .semibold, color: pending.resolution == "failed" ? RColor.negative : pending.resolution == nil ? RColor.Legacy.appleBlue : RColor.labelTertiary)
+            RText(L.t("transactions.type.\(pending.action == "speed_up" ? "speed_up" : pending.action == "cancel" ? "cancel" : "send").\(pending.resolution == "confirmed" ? "confirmed" : pending.resolution == "failed" ? "failed" : "pending")"), .deprecated14, weight: .semibold, color: pending.resolution == "failed" ? RColor.negative : pending.resolution == nil ? RColor.Legacy.appleBlue : RColor.labelTertiary)
           }
           RText(pending.assetName, .deprecated16, weight: .regular, color: RColor.label, numberOfLines: 1)
         }

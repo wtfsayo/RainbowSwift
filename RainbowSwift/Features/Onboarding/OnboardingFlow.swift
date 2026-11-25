@@ -34,8 +34,8 @@ struct OnboardingFlow: View {
       .presentationDragIndicator(.visible)
       .presentationDetents([.large])
     }
-    .alert("Oops!", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-      Button("OK", role: .cancel) { errorMessage = nil }
+    .alert(L.t("wallet.new.alert.oops"), isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+      Button(L.t("button.ok"), role: .cancel) { errorMessage = nil }
     } message: {
       Text(errorMessage ?? "")
     }

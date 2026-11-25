@@ -53,7 +53,7 @@ struct SportsGameCard: View {
         HStack {
           HStack(spacing: 6) {
             SportsOdds(price: game.moneyline?.draw?.priceUsd)
-            RText("Chance of Draw", .caption13, weight: .bold, color: RColor.labelTertiary)
+            RText(L.t("sports.chance_of_draw"), .caption13, weight: .bold, color: RColor.labelTertiary)
           }
           Spacer()
           Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(RColor.labelTertiary)
@@ -68,13 +68,13 @@ struct SportsGameCard: View {
   }
 
   private var timeLabel: String {
-    if game.interruption == "GAME_INTERRUPTION_DELAYED" { return "Delayed" }
-    if game.interruption == "GAME_INTERRUPTION_SUSPENDED" { return "Suspended" }
+    if game.interruption == "GAME_INTERRUPTION_DELAYED" { return L.t("sports.delayed") }
+    if game.interruption == "GAME_INTERRUPTION_SUSPENDED" { return L.t("sports.suspended") }
     switch game.status {
-    case "GAME_STATUS_LIVE": return ["LIVE", game.period, game.clock].compactMap { $0 }.joined(separator: " · ")
-    case "GAME_STATUS_ENDED": return "Final"
-    case "GAME_STATUS_CANCELLED": return "Cancelled"
-    case "GAME_STATUS_POSTPONED": return "Postponed"
+    case "GAME_STATUS_LIVE": return [L.t("sports.live").uppercased(), game.period, game.clock].compactMap { $0 }.joined(separator: " · ")
+    case "GAME_STATUS_ENDED": return L.t("sports.final")
+    case "GAME_STATUS_CANCELLED": return L.t("sports.cancelled")
+    case "GAME_STATUS_POSTPONED": return L.t("sports.postponed")
     default:
       guard let raw = game.startTime else { return "" }
       let date = ISO8601DateFormatter().date(from: raw) ?? ISO8601DateFormatter.fractionalSports.date(from: raw)

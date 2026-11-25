@@ -13,7 +13,7 @@ struct CollectiblesSection: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       Color.clear.frame(height: 24)
-      RText("Collectibles", .heading22, weight: .heavy)
+      RText(L.t("account.tab_collectibles"), .heading22, weight: .heavy)
         .frame(maxWidth: .infinity, minHeight: 48, alignment: .bottomLeading)
         .padding(.horizontal, 19)
         .padding(.bottom, 2)

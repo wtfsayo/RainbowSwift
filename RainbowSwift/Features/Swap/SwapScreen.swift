@@ -148,7 +148,7 @@ struct SwapScreen: View {
         Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 36, height: 36) }
           .buttonStyle(.pressAnimation())
         Spacer()
-        RText("Swap", .body17, weight: .heavy)
+        RText(L.t("swap.modal_types.swap"), .body17, weight: .heavy)
         Spacer()
         Color.clear.frame(width: 36, height: 36)
       }.padding(.horizontal, 20)
@@ -214,7 +214,7 @@ struct SwapScreen: View {
         RText(transactionHash, .caption13, color: RColor.labelSecondary, numberOfLines: 1).padding(.horizontal, 20)
       } else {
         Button { reviewing = true } label: {
-          RText(sell == nil || buy == nil ? "Select Token" : (sellAmount ?? 0) <= 0 ? "Enter Amount" : !hasEnoughBalance ? "Insufficient Funds" : error != nil ? "Quote Error" : quote == nil ? "Fetching" : "Review", .body17, weight: .heavy).frame(maxWidth: .infinity).frame(height: 54)
+          RText(sell == nil || buy == nil ? L.t("swap.actions.select_token") : (sellAmount ?? 0) <= 0 ? L.t("swap.actions.enter_amount") : !hasEnoughBalance ? L.t("swap.actions.insufficient_funds") : error != nil ? L.t("swap.actions.quote_error") : quote == nil ? L.t("swap.actions.fetching_prices") : L.t("swap.actions.review"), .body17, weight: .heavy).frame(maxWidth: .infinity).frame(height: 54)
             .background(Color.swapPurple, in: RoundedRectangle(cornerRadius: 18))
         }
         .buttonStyle(.pressAnimation())
@@ -291,12 +291,12 @@ struct SwapScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }.buttonStyle(.plain)
         .contextMenu {
-          Button("Copy") { UIPasteboard.general.string = displayedAmount(isSell: isSell) }
-          Button("Paste") { pasteAmount(UIPasteboard.general.string, isSell: isSell) }
+          Button(L.t("copy")) { UIPasteboard.general.string = displayedAmount(isSell: isSell) }
+          Button(L.t("paste")) { pasteAmount(UIPasteboard.general.string, isSell: isSell) }
         }
         Button { withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) { searchingSell = isSell } } label: {
           HStack(spacing: 5) {
-            RText(asset?.symbol ?? "Select", .sub15, weight: .heavy)
+            RText(asset?.symbol ?? L.t("swap.select"), .sub15, weight: .heavy)
             Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
           }.padding(.horizontal, 12).frame(height: 36).background(RColor.fill, in: Capsule())
         }.buttonStyle(.pressAnimation())
@@ -314,7 +314,7 @@ struct SwapScreen: View {
         .buttonStyle(.plain)
         .disabled((asset?.priceUSD ?? 0) <= 0)
         Spacer()
-        let balanceLabel = asset.map { ($0.balance ?? 0) > 0 ? AmountFormatting.balanceDisplay($0.balance ?? 0, decimals: $0.decimals, symbol: $0.symbol) : "No Balance" } ?? (isSell ? "Token to Swap" : "Token to Get")
+        let balanceLabel = asset.map { ($0.balance ?? 0) > 0 ? AmountFormatting.balanceDisplay($0.balance ?? 0, decimals: $0.decimals, symbol: $0.symbol) : L.t("swap.no_balance") } ?? (isSell ? L.t("swap.token_to_swap") : L.t("swap.token_to_get"))
         Button {
           guard isSell, let maximum = maxSwappable else { return }
           amount = AmountFormatting.plainString(maximum)
@@ -339,7 +339,7 @@ struct SwapScreen: View {
         let minimum = quote.buyAmountDisplayMinimum ?? quote.buyAmountMinusFees
         let maximum = quote.sellAmountDisplay ?? quote.sellAmountMinusFees
         let value = outputDriven
-          ? maximum.map { AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: $0, decimals: sell.decimals), decimals: sell.decimals, symbol: sell.symbol) } ?? "Unknown"
+          ? maximum.map { AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: $0, decimals: sell.decimals), decimals: sell.decimals, symbol: sell.symbol) } ?? L.t("swap.unknown")
           : minimum.map { AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: $0, decimals: buy.decimals), decimals: buy.decimals, symbol: buy.symbol) } ?? "–"
         let percent = quote.feePercentageBasisPoints.flatMap { Decimal(string: $0) }.map {
           AmountFormatting.plainString($0 / Decimal(string: "10000000000000000")!) + "%"
@@ -413,7 +413,7 @@ struct SwapScreen: View {
                 deleteTask = nil
               }
             })
-            .accessibilityLabel(key == "delete" ? "Delete" : key)
+            .accessibilityLabel(key == "delete" ? L.t("button.delete") : key)
           }
         }
       }
@@ -499,7 +499,7 @@ struct SwapScreen: View {
           let value, value > 0,
           AmountFormatting.decimalPlaces(value) <= (outputDriven ? buy.decimals : sell.decimals) else { quote = nil; return }
     guard sell.walletAsset?.chainId == 1, buy.walletAsset?.chainId == 1 else {
-      error = "The network specified in this request is not supported by Rainbow."
+      error = L.t("walletconnect.errors.request_unsupported_network")
       return
     }
     do {

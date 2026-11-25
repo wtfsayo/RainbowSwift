@@ -133,7 +133,7 @@ struct SendGasButton: View {
               Text(AmountFormatting.nativeDisplay((price * Decimal(gasLimit) + l1Fee) / pow(10, 18) * Decimal(ethPrice)))
                 .font(.custom(RainbowWeight.heavy.rawValue, size: 16)).foregroundStyle(RColor.label)
             } else {
-              Text("Loading...").font(.custom(RainbowWeight.heavy.rawValue, size: 16)).foregroundStyle(RColor.label)
+              Text(L.t("button.confirm_exchange.loading")).font(.custom(RainbowWeight.heavy.rawValue, size: 16)).foregroundStyle(RColor.label)
             }
             if let time = suggestions.estimatedTime(for: speed, custom: customFee) {
               Text(time).font(.custom(RainbowWeight.bold.rawValue, size: 14)).foregroundStyle(RColor.secondary60)
@@ -145,7 +145,7 @@ struct SendGasButton: View {
         Button {
           explanation = .gas(network: networkName, symbol: "ETH", icon: nil)
         } label: {
-          Text("Estimated fee").font(.custom(RainbowWeight.bold.rawValue, size: 14)).foregroundStyle(RColor.secondary60)
+          Text(L.t("swap.gas.estimated_fee")).font(.custom(RainbowWeight.bold.rawValue, size: 14)).foregroundStyle(RColor.secondary60)
         }
       }
       Spacer()
@@ -162,12 +162,12 @@ struct SendGasButton: View {
               let high = AmountFormatting.plainString(AmountFormatting.round(maximum / pow(10, 9), places: 0))
               return estimate > maximum ? "\(high) Gwei" : "\(low)–\(high) Gwei"
             }()
-            Label("\(option.rawValue.capitalized)  \(range)", systemImage: option.icon)
+            Label("\(L.t("gas.speeds.\(option.rawValue)"))  \(range)", systemImage: option.icon)
           }
         }
       } label: {
         HStack(spacing: 6) {
-          Text(speed.rawValue.capitalized).font(.custom(RainbowWeight.bold.rawValue, size: 14))
+          Text(L.t("gas.speeds.\(speed.rawValue)")).font(.custom(RainbowWeight.bold.rawValue, size: 14))
           Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
         }
         .foregroundStyle(Color.blue50)
@@ -231,15 +231,15 @@ struct CustomGasSheet: View {
   private var current: Decimal { Decimal(string: suggestions.data.currentBaseFee)! }
   private var comparisonBase: Decimal { AppEnvironment.isTest ? 100 * pow(10, 9) : current }
   private var baseWarning: String? {
-    guard let baseWei, baseWei > 0, baseWei >= comparisonBase / 10 else { return "Low · likely to fail" }
-    return baseWei < comparisonBase ? "Low · may get stuck" : nil
+    guard let baseWei, baseWei > 0, baseWei >= comparisonBase / 10 else { return L.t("gas.max_base_fee_too_low_error") }
+    return baseWei < comparisonBase ? L.t("gas.lower_than_suggested") : nil
   }
   private var priorityWarning: String? {
-    guard let priorityWei, priorityWei >= pow(10, 9) else { return "Low · likely to fail" }
+    guard let priorityWei, priorityWei >= pow(10, 9) else { return L.t("gas.tip_too_low_error") }
     let normal = AppEnvironment.isTest ? pow(10, 9) : suggestions.priority(for: .normal)
     let urgent = AppEnvironment.isTest ? pow(10, 9) : suggestions.priority(for: .urgent)
-    if priorityWei < normal { return "Low · may get stuck" }
-    if priorityWei > urgent * 2 { return "High · overpaying" }
+    if priorityWei < normal { return L.t("gas.lower_than_suggested") }
+    if priorityWei > urgent * 2 { return L.t("gas.higher_than_suggested") }
     return nil
   }
   private var trend: ExplainType.BaseFeeTrend {
@@ -254,17 +254,17 @@ struct CustomGasSheet: View {
 
   private var trendDisplay: (String, String, Color)? {
     switch suggestions.data.baseFeeTrend {
-    case -1: return ("arrow.down", "Falling", RColor.Legacy.green)
-    case 0: return ("equal", "Stable", .yellow50)
-    case 1: return ("arrow.up", "Rising", .orange50)
-    case 2: return ("exclamationmark.triangle", "Surging", .red50)
+    case -1: return ("arrow.down", L.t("gas.card.falling"), RColor.Legacy.green)
+    case 0: return ("equal", L.t("gas.card.stable"), .yellow50)
+    case 1: return ("arrow.up", L.t("gas.card.rising"), .orange50)
+    case 2: return ("exclamationmark.triangle", L.t("gas.card.surging"), .red50)
     default: return nil
     }
   }
 
   var body: some View {
     VStack(spacing: 0) {
-      RText("Custom", .heading22, weight: .heavy, color: RColor.label).padding(.top, 17)
+      RText(L.t("gas.speeds.custom"), .heading22, weight: .heavy, color: RColor.label).padding(.top, 17)
       VStack(spacing: 16) {
         if let (icon, text, color) = trendDisplay {
           Button {
@@ -280,15 +280,15 @@ struct CustomGasSheet: View {
           Button {
             explanation = .currentBaseFee(trend: trend, value: AmountFormatting.plainString(AmountFormatting.round(current / pow(10, 9), places: 0)))
           } label: {
-            RText("Current base fee", .deprecated16, weight: .heavy, color: RColor.label)
+            RText(L.t("gas.current_base_fee"), .deprecated16, weight: .heavy, color: RColor.label)
           }
           Spacer()
           RText(current < pow(10, 9) ? "< 1 Gwei" : "\(AmountFormatting.plainString(AmountFormatting.round(current / pow(10, 9), places: 0))) Gwei", .deprecated16, weight: .heavy, color: RColor.label)
         }.padding(.bottom, 14)
-        feeRow("Max base fee", value: $base, warning: baseWarning)
-        feeRow("Miner tip", value: $priority, warning: priorityWarning)
+        feeRow(L.t("gas.max_base_fee"), value: $base, warning: baseWarning, isTip: false)
+        feeRow(L.t("gas.miner_tip"), value: $priority, warning: priorityWarning, isTip: true)
         HStack {
-          RText("Max transaction fee", .deprecated16, weight: .heavy, color: RColor.label)
+          RText(L.t("gas.max_transaction_fee"), .deprecated16, weight: .heavy, color: RColor.label)
           Spacer()
           if let baseWei, let priorityWei, let gasLimit, let ethPrice, let l1Fee {
             RText(AmountFormatting.nativeDisplay(((baseWei + priorityWei) * Decimal(gasLimit) + l1Fee) / pow(10, 18) * Decimal(ethPrice)), .deprecated16, weight: .heavy, color: RColor.label)
@@ -301,7 +301,7 @@ struct CustomGasSheet: View {
           Button {
             selectSpeed(option)
           } label: {
-            RText(option.rawValue.capitalized, .deprecated16, weight: .heavy,
+            RText(L.t("gas.speeds.\(option.rawValue)"), .deprecated16, weight: .heavy,
                   color: option == selectedSpeed ? RColor.label : Color.blue50.opacity(0.9))
               .padding(.horizontal, 10).frame(height: 30)
               .background(option == selectedSpeed ? Color.blue50 : Color.blue50.opacity(0.06), in: Capsule())
@@ -310,7 +310,7 @@ struct CustomGasSheet: View {
         }
       }.padding(.top, 19).padding(.bottom, 24)
       Spacer(minLength: 0)
-      Button("Done") {
+      Button(L.t("button.done")) {
         if selectedSpeed == .custom && (baseWarning != nil || priorityWarning != nil) { showingWarning = true } else { apply() }
       }
       .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
@@ -323,37 +323,37 @@ struct CustomGasSheet: View {
     .background(RColor.surfacePrimary)
     .presentationDetents([.height(500)])
     .explainSheet(item: $explanation)
-    .alert(baseWarning != nil ? "Low max base fee–transaction may get stuck!" : (priorityWarning?.hasPrefix("High") == true ? "High miner tip!" : "Low miner tip–transaction may get stuck!"), isPresented: $showingWarning) {
-      Button("Proceed Anyway") { apply() }
-      Button(baseWarning != nil ? "Edit Max Base Fee" : "Edit Miner Tip", role: .cancel) {
+    .alert(L.t(baseWarning != nil ? "gas.alert_title_higher_max_base_fee_needed" : (priorityWarning == L.t("gas.higher_than_suggested") ? "gas.alert_title_lower_miner_tip_needed" : "gas.alert_title_higher_miner_tip_needed")), isPresented: $showingWarning) {
+      Button(L.t("gas.proceed_anyway")) { apply() }
+      Button(L.t(baseWarning != nil ? "gas.edit_max_bass_fee" : "gas.edit_miner_tip"), role: .cancel) {
         focusedFee = baseWarning != nil ? .base : .priority
       }
     } message: {
-      Text(baseWarning != nil ? "Setting a higher max base fee is recommended to avoid issues." : (priorityWarning?.hasPrefix("High") == true ? "Double check that you entered the correct amount—you’re likely paying more than you need to!" : "Setting a higher miner tip is recommended to avoid issues."))
+      Text(L.t(baseWarning != nil ? "gas.alert_message_higher_max_base_fee_needed" : (priorityWarning == L.t("gas.higher_than_suggested") ? "gas.alert_message_lower" : "gas.alert_message_higher_miner_tip_needed")))
     }
   }
 
-  private func feeRow(_ label: String, value: Binding<String>, warning: String?) -> some View {
+  private func feeRow(_ label: String, value: Binding<String>, warning: String?, isTip: Bool) -> some View {
     HStack {
       VStack(alignment: .leading, spacing: 8) {
-        Button { explanation = label == "Max base fee" ? .maxBaseFee : .minerTip } label: {
+        Button { explanation = isTip ? .minerTip : .maxBaseFee } label: {
           RText(label, .deprecated16, weight: .heavy, color: RColor.label)
         }
-        if let warning { RText(warning, .deprecated16, weight: .heavy, color: warning.contains("likely") ? .red50 : .yellow50) }
+        if let warning { RText(warning, .deprecated16, weight: .heavy, color: warning == L.t(isTip ? "gas.tip_too_low_error" : "gas.max_base_fee_too_low_error") ? .red50 : .yellow50) }
       }
       Spacer()
       GasStepButton(symbol: "minus", label: "Decrease \(label)") {
-        adjust(value, up: false, isTip: label == "Miner tip")
+        adjust(value, up: false, isTip: isTip)
       }
       HStack(spacing: 4) {
         TextField("0", text: value).keyboardType(.decimalPad)
-          .focused($focusedFee, equals: label == "Miner tip" ? .priority : .base)
+          .focused($focusedFee, equals: isTip ? .priority : .base)
           .font(.custom(RainbowWeight.heavy.rawValue, size: 16))
           .frame(minWidth: 12, maxWidth: 80)
           .fixedSize(horizontal: true, vertical: false)
           .accessibilityLabel(label + " in Gwei")
           .onChange(of: value.wrappedValue) { _, _ in
-            if focusedFee == (label == "Miner tip" ? .priority : .base) { selectedSpeed = .custom }
+            if focusedFee == (isTip ? .priority : .base) { selectedSpeed = .custom }
           }
         if !AppEnvironment.isTest {
           RText("Gwei", .deprecated16, weight: .heavy, color: RColor.Legacy.sky)
@@ -362,7 +362,7 @@ struct CustomGasSheet: View {
       .padding(.horizontal, 12).frame(height: 40)
       .background(RColor.fill, in: RoundedRectangle(cornerRadius: 15))
       GasStepButton(symbol: "plus", label: "Increase \(label)") {
-        adjust(value, up: true, isTip: label == "Miner tip")
+        adjust(value, up: true, isTip: isTip)
       }
     }
   }
@@ -527,7 +527,7 @@ struct SendConfirmation: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      RText("Sending", .heading22, weight: .heavy, color: RColor.label)
+      RText(L.t("wallet.transaction.sending_title"), .heading22, weight: .heavy, color: RColor.label)
         .frame(maxWidth: .infinity).padding(.top, 17)
       HStack {
         VStack(alignment: .leading, spacing: 12) {
@@ -540,7 +540,7 @@ struct SendConfirmation: View {
         RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: nil, size: 50, chainBadge: asset.chainBadgeURL)
       }.padding(.top, 24)
       HStack {
-        RText("to", .deprecated16, weight: .heavy, color: RColor.secondary60)
+        RText(L.t("account.tx_to_lowercase"), .deprecated16, weight: .heavy, color: RColor.secondary60)
           .padding(.horizontal, 10).frame(height: 30).background(RColor.fill, in: Capsule())
         Spacer()
         Image(systemName: "chevron.down").foregroundStyle(RColor.secondary60)
@@ -553,11 +553,11 @@ struct SendConfirmation: View {
           .background(RColor.avatarPalette[AccountProfile.addressHashedColorIndex(recipientAddress)], in: Circle())
       }
       if isOwnWallet {
-        RText("You own this wallet", .deprecated16, weight: .bold, color: RColor.secondary60).padding(.top, 12)
+        RText(L.t("wallet.transaction.you_own_this_wallet"), .deprecated16, weight: .bold, color: RColor.secondary60).padding(.top, 12)
       } else if historyLoading {
         Skeleton { FakeText(width: 140, height: 18) }.frame(width: 140, height: 18).padding(.top, 12)
       } else if let counts = interactionCounts {
-        RText(counts.total == 0 ? "First time send" : "\(counts.total) previous \(counts.total == 1 ? "send" : "sends")",
+        RText(counts.total == 0 ? L.t("wallet.transaction.first_time_send") : L.t(counts.total == 1 ? "wallet.transaction.previous_send" : "wallet.transaction.previous_sends", ["number": counts.total]),
               .deprecated16, weight: .bold, color: RColor.secondary60).padding(.top, 12)
       }
       RText("From: \(from) · \(networkName)", .deprecated14, weight: .bold, color: RColor.secondary60).padding(.top, 12)
@@ -570,7 +570,7 @@ struct SendConfirmation: View {
           HStack(spacing: 8) {
             AsyncImage(url: asset.chainBadgeURL) { image in image.resizable().scaledToFit() } placeholder: { Circle().fill(RColor.fill) }
               .frame(width: 20, height: 20)
-            Text("Sending on the \(asset.chainName ?? "Base") network")
+            Text(L.t("expanded_state.asset.l2_disclaimer_send", ["network": asset.chainName ?? "Base"]))
               .font(.custom(RainbowWeight.heavy.rawValue, size: 14))
               .foregroundStyle(RColor.secondary80)
               .frame(maxWidth: .infinity, alignment: .leading)
@@ -589,7 +589,7 @@ struct SendConfirmation: View {
               .frame(width: 20, height: 20)
               .overlay(RoundedRectangle(cornerRadius: 7).stroke(supportsNetwork ? assetColor : RColor.secondary60, lineWidth: 2))
               .overlay { if supportsNetwork { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.white) } }
-            RText("The address I’m sending to supports \(networkName)", .sub15, weight: .bold,
+            RText(L.t("wallet.transaction.checkboxes.has_a_wallet_that_supports", ["networkName": networkName]), .sub15, weight: .bold,
                   color: supportsNetwork ? assetColor : RColor.secondary80)
             Spacer()
           }.contentShape(Rectangle()).frame(minHeight: 44)
@@ -612,7 +612,7 @@ struct SendConfirmation: View {
             .frame(width: 31, height: 31).padding(.leading, 15)
             .opacity(1 - Double(min(1, progress * 4)))
         }
-        Text(sending ? "Sending…" : "Hold to Send")
+        Text(sending ? L.t("wallet.transaction.sending_title") + "…" : L.t("button.hold_to_send"))
           .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
           .foregroundStyle(RColor.label).frame(maxWidth: .infinity)
         if !AppEnvironment.isTest && !reduceMotion {
@@ -653,7 +653,7 @@ struct SendConfirmation: View {
         send()
       })
       .accessibilityAddTraits(.isButton)
-      .accessibilityLabel("Hold to Send")
+      .accessibilityLabel(L.t("button.hold_to_send"))
       .accessibilityAction { if canSend { send() } }
       Spacer(minLength: 24)
     }

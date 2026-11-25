@@ -13,7 +13,7 @@ struct LearnWebViewScreen: View {
   var body: some View {
     VStack(spacing: 0) {
       ZStack {
-        RText("Learn", .title20, weight: .heavy)
+        RText(L.t("cards.learn.learn"), .title20, weight: .heavy)
         HStack {
           Spacer()
           ShareLink(item: url) {

@@ -23,9 +23,9 @@ struct SwapReviewPanel: View {
 
   var body: some View {
     VStack(spacing: 24) {
-      RText("Review", .title20, weight: .heavy).padding(.bottom, 4)
+      RText(L.t("expanded_state.swap_details.review"), .title20, weight: .heavy).padding(.bottom, 4)
       VStack(spacing: 24) {
-        row("Network", icon: "network") {
+        row(L.t("settings.network"), icon: "network") {
           HStack(spacing: 6) {
             if let networkIcon {
               AsyncImage(url: networkIcon) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
@@ -34,20 +34,20 @@ struct SwapReviewPanel: View {
             value(networkName.capitalized)
           }
         }
-        row(isInputBased ? "Minimum received" : "Maximum sold", icon: "arrow.down") {
+        row(isInputBased ? L.t("expanded_state.swap_details_v2.minimum_received") : L.t("expanded_state.swap_details_v2.maximum_sold"), icon: "arrow.down") {
           value(minimumOrMaximum)
         }
-        row("Included Rainbow fee", icon: "sparkles") {
+        row(L.t("expanded_state.swap_details_v2.rainbow_fee"), icon: "sparkles") {
           Button {
             showFeePercent.toggle()
           } label: {
-            value((showFeePercent ? rainbowFeePercent : rainbowFeeAmount) ?? "Unknown")
+            value((showFeePercent ? rainbowFeePercent : rainbowFeeAmount) ?? L.t("swap.unknown"))
               .padding(12).contentShape(Rectangle())
           }.padding(-12)
         }
         separator
         HStack(spacing: 10) {
-          label("Slippage tolerance", icon: "slider.horizontal.3")
+          label(L.t("exchange.slippage_tolerance"), icon: "slider.horizontal.3")
           Button { explanation = .slippage } label: {
             Image(systemName: "questionmark.circle.fill").font(.system(size: 13, weight: .semibold))
               .foregroundStyle(RColor.labelTertiary.opacity(0.24))
@@ -111,9 +111,9 @@ struct SwapPriceImpactWarning: View {
       HStack(alignment: .top, spacing: 8) {
         Image(systemName: "exclamationmark.triangle.fill")
         VStack(alignment: .leading, spacing: 4) {
-          RText("You're losing \(AmountFormatting.nativeDisplay(loss))", .sub15, weight: .bold,
+          RText("\(L.t("exchange.price_impact.you_are_losing_prefix")) \(AmountFormatting.nativeDisplay(loss))", .sub15, weight: .bold,
                 color: impact >= Decimal(string: "0.1")! ? RColor.Legacy.red : RColor.Legacy.orange)
-          RText("Small market — try a smaller amount", .caption13, weight: .medium, color: RColor.labelTertiary)
+          RText(L.t("exchange.price_impact.small_market_try_smaller_amount"), .caption13, weight: .medium, color: RColor.labelTertiary)
         }
       }
       .foregroundStyle(impact >= Decimal(string: "0.1")! ? RColor.Legacy.red : RColor.Legacy.orange)
@@ -143,26 +143,26 @@ struct SwapGasPanel: View {
     return max(100_000, pow(10, max(0, count - 2)))
   }
   private var warning: String? {
-    if base < current * Decimal(string: "0.2")! { return "Low · likely to fail" }
-    if base > suggestions.maxBaseFee(for: .urgent) * Decimal(string: "1.1")! { return "High · overpaying" }
-    if base < suggestions.maxBaseFee(for: .normal) * Decimal(string: "0.9")! { return "Low · may get stuck" }
+    if base < current * Decimal(string: "0.2")! { return L.t("gas.likely_to_fail") }
+    if base > suggestions.maxBaseFee(for: .urgent) * Decimal(string: "1.1")! { return L.t("gas.higher_than_suggested") }
+    if base < suggestions.maxBaseFee(for: .normal) * Decimal(string: "0.9")! { return L.t("gas.lower_than_suggested") }
     return nil
   }
   private var maxFee: Decimal { isEIP1559 ? base + priority : (legacyGasPrice ?? 0) }
 
   var body: some View {
     VStack(spacing: 28) {
-      RText("Gas Settings", .title20, weight: .heavy)
+      RText(L.t("gas.gas_settings"), .title20, weight: .heavy)
       VStack(spacing: 24) {
         if isEIP1559 {
           HStack {
-            explainLabel("Current base fee", type: .currentBaseFee(trend: .none, value: AmountFormatting.plainString(current / pow(10, 9))))
+            explainLabel(L.t("gas.current_base_fee"), type: .currentBaseFee(trend: .none, value: AmountFormatting.plainString(current / pow(10, 9))))
             Spacer()
             value("\(AmountFormatting.plainString(current / pow(10, 9))) Gwei")
           }
           HStack {
             VStack(alignment: .leading, spacing: 8) {
-              explainLabel("Max base fee", type: .maxBaseFee)
+              explainLabel(L.t("gas.max_base_fee"), type: .maxBaseFee)
               if let warning { RText(warning, .caption13, weight: .medium, color: RColor.Legacy.orange) }
             }
             Spacer()
@@ -170,21 +170,21 @@ struct SwapGasPanel: View {
           }
           if supportsPriorityFee {
             HStack {
-              explainLabel("Miner tip", type: .minerTip)
+              explainLabel(L.t("gas.miner_tip"), type: .minerTip)
               Spacer()
               input(priority) { updated in customFee = (base, updated); speed = .custom }
             }
           }
         } else {
           HStack {
-            explainLabel("Gas price", type: .maxBaseFee)
+            explainLabel(L.t("gas.gas_price"), type: .maxBaseFee)
             Spacer()
             input(legacyGasPrice ?? 0) { legacyGasPrice = $0; speed = .custom }
           }
         }
         Rectangle().fill(RColor.separator.opacity(0.03)).frame(height: 1)
         HStack {
-          RText("Max transaction fee", .sub15, weight: .semibold, color: RColor.labelTertiary)
+          RText(L.t("gas.max_transaction_fee"), .sub15, weight: .semibold, color: RColor.labelTertiary)
           Spacer()
           if let gasLimit, let ethPrice {
             value(AmountFormatting.nativeDisplay(maxFee * Decimal(gasLimit) / pow(10, 18) * Decimal(ethPrice)))
@@ -257,7 +257,7 @@ struct SwapHoldButton: View {
           .opacity(progress > 0.04 && progress < 1 ? 1 : 0)
         HStack {
           Spacer()
-          RText(isBridge ? "Hold to Bridge" : "Hold to Swap", .title20, weight: .heavy, color: textColor)
+          RText(isBridge ? L.t("swap.actions.hold_to_bridge") : L.t("swap.actions.hold_to_swap"), .title20, weight: .heavy, color: textColor)
           Spacer()
         }
       }
@@ -280,7 +280,7 @@ struct SwapHoldButton: View {
         action()
       })
       .accessibilityElement()
-      .accessibilityLabel(isBridge ? "Hold to Bridge" : "Hold to Swap")
+      .accessibilityLabel(isBridge ? L.t("swap.actions.hold_to_bridge") : L.t("swap.actions.hold_to_swap"))
       .accessibilityAddTraits(.isButton)
       .accessibilityAction { if !disabled { action() } }
     }

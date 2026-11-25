@@ -101,8 +101,8 @@ struct ChooseWalletGroup: View {
     .overlay {
       if showingName {
         WalletProfileModal(address: "", initialName: "",
-                           submitTitle: creatingNew ? "Create Group" : L.t("wallet.new.create_wallet"),
-                           placeholder: creatingNew ? "Wallet Group \(groups.count + 1)" : L.t("wallet.new.name_wallet"),
+                           submitTitle: creatingNew ? L.t("wallet.action.create_wallet_group") : L.t("wallet.new.create_wallet"),
+                           placeholder: creatingNew ? L.t("wallet.action.create_wallet_group_placeholder", ["numWalletGroups": groups.count + 1]) : L.t("wallet.new.name_wallet"),
                            showsAvatar: false) { name in
           showingName = false
           Task { await create(name: name) }
@@ -115,7 +115,7 @@ struct ChooseWalletGroup: View {
       if let backupGroup {
         NavigationStack {
           VStack(spacing: 0) {
-            RText("How would you like to back up your wallet?", .heading26, weight: .bold, align: .center)
+            RText(L.t("back_up.cloud.how_would_you_like_to_backup"), .heading26, weight: .bold, align: .center)
               .padding(.horizontal, 24).padding(.bottom, 44)
             RColor.separatorSecondary.frame(height: 1)
             NavigationLink {
@@ -124,8 +124,8 @@ struct ChooseWalletGroup: View {
               HStack(alignment: .center, spacing: 16) {
                 Image("ManuallyBackedUp").resizable().frame(width: 48, height: 48)
                 VStack(alignment: .leading, spacing: 8) {
-                  RText("Manual backup", .body17, weight: .heavy)
-                  RText("Back up your wallet manually by saving your secret phrase in a secure location.", .caption14, weight: .semibold, color: RColor.labelTertiary)
+                  RText(L.t("back_up.cloud.manual_backup"), .body17, weight: .heavy)
+                  RText(L.t("back_up.cloud.choose_backup_manual_description"), .caption14, weight: .semibold, color: RColor.labelTertiary)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").foregroundStyle(RColor.labelTertiary)
@@ -147,7 +147,7 @@ struct ChooseWalletGroup: View {
   private func create(name: String) async {
     do {
       if creatingNew {
-        let defaultName = "Wallet Group \(groups.count + 1)"
+        let defaultName = L.t("wallet.action.create_wallet_group_placeholder", ["numWalletGroups": groups.count + 1])
         try app.createWallet()
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         app.account?.groupName = trimmed.isEmpty ? defaultName : trimmed

@@ -59,14 +59,14 @@ struct DiscoverSearchResults: View {
         if store.isLoading && store.tokens.isEmpty && favoriteTokens.isEmpty {
           ForEach(0..<6) { index in AssetListItemSkeleton(index: index) }
         } else {
-          section("􀋃 Favorites", tokens: favoriteTokens)
-          section("􀇻 Verified", tokens: Array(results.filter(\.isVerified).prefix(24)))
+          section(L.t("exchange.token_sections.favoriteTokenSection"), tokens: favoriteTokens)
+          section(L.t("exchange.token_sections.verifiedTokenSection"), tokens: Array(results.filter(\.isVerified).prefix(24)))
           if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            section("􀇿 Unverified", tokens: Array(results.filter { !$0.isVerified && $0.highLiquidity }.prefix(6)))
-            section("􀇿 Low Liquidity", tokens: Array(results.filter { !$0.isVerified && !$0.highLiquidity }.prefix(6)))
+            section(L.t("exchange.token_sections.unverifiedTokenSection"), tokens: Array(results.filter { !$0.isVerified && $0.highLiquidity }.prefix(6)))
+            section(L.t("exchange.token_sections.lowLiquidityTokenSection"), tokens: Array(results.filter { !$0.isVerified && !$0.highLiquidity }.prefix(6)))
           }
           if results.isEmpty && favoriteTokens.isEmpty && !store.isLoading && !query.isEmpty {
-            RText("Nothing found", .body17Semibold, color: RColor.labelSecondary)
+            RText(L.t("token_search.nothing_found"), .body17Semibold, color: RColor.labelSecondary)
               .frame(maxWidth: .infinity).padding(.top, 40)
           }
         }

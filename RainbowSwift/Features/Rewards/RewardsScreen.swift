@@ -30,7 +30,7 @@ struct RewardsScreen: View {
                       color: balance.hasClaimableRewards ? RColor.label : RColor.labelSecondary, align: .center)
               }
               if balance.hasClaimableRewards {
-                Button("Hold to Claim") { showClaim = true }
+                Button(L.t("button.hold_to_authorize.hold_to_claim")) { showClaim = true }
                   .font(RainbowType.body17Semibold.font)
                   .foregroundStyle(.black)
                   .frame(maxWidth: .infinity, minHeight: 56)
@@ -40,8 +40,8 @@ struct RewardsScreen: View {
             }
             Spacer(minLength: 80)
             VStack(spacing: 20) {
-              RText("Earn Rewards", .heading26, weight: .heavy, align: .center)
-              RText("Earn $RNBW by swapping tokens. More ways to earn coming soon.",
+              RText(L.t("rnbw_rewards.how_to_earn.earn_rewards"), .heading26, weight: .heavy, align: .center)
+              RText(L.t("rnbw_rewards.how_to_earn.description"),
                     RainbowType(size: 17, lineHeight: 23, tracking: 0.37, weight: .semibold),
                     color: RColor.labelSecondary, align: .center)
             }
@@ -134,7 +134,7 @@ struct RewardsClaimSheet: View {
 
   var body: some View {
     VStack(spacing: 36) {
-      RText("Claim $RNBW", .title20, weight: .heavy, align: .center)
+      RText(L.t("rnbw_rewards.claim.claim_title"), .title20, weight: .heavy, align: .center)
       VStack(spacing: 16) {
         Image("RnbwCoin").resizable().frame(width: 80, height: 80)
         VStack(spacing: 12) {
@@ -142,7 +142,7 @@ struct RewardsClaimSheet: View {
           RText("\(balance.tokenAmount) RNBW", .body17, weight: .bold, color: RColor.labelTertiary, align: .center)
         }
       }
-      Button("Hold to Claim") { showUnavailable = true }
+      Button(L.t("button.hold_to_authorize.hold_to_claim")) { showUnavailable = true }
         .font(RainbowType.body17Semibold.font)
         .frame(maxWidth: .infinity, minHeight: 56)
         .background(RColor.fill, in: Capsule())
@@ -151,7 +151,7 @@ struct RewardsClaimSheet: View {
     .padding(.top, 36)
     .padding(.bottom, 20)
     .padding(.horizontal, 24)
-    .alert("Error Claiming Rewards", isPresented: $showUnavailable) {
+    .alert(L.t("rnbw_rewards.claim.claim_failed_title"), isPresented: $showUnavailable) {
       Button("OK", role: .cancel) { }
     } message: {
       Text("Claiming on Base is unavailable.")

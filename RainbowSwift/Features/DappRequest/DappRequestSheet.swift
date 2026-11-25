@@ -69,7 +69,7 @@ struct DappRequestSheet: View {
     .background(Color.black.opacity(0.7))
     .interactiveDismissDisabled()
     .alert("Oops!", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-      Button("OK", role: .cancel) { error = nil }
+      Button(L.t("button.ok"), role: .cancel) { error = nil }
     } message: { Text(error ?? "") }
     .task(id: request.id) { await loadGas() }
     .sheet(isPresented: $showingCustomGas) {
@@ -89,7 +89,7 @@ struct DappRequestSheet: View {
           siteIcon(size: 44)
           VStack(alignment: .leading, spacing: 12) {
             RText(host, .title20, weight: .heavy, numberOfLines: 1)
-            RText(isMessage ? "Message Request" : "Transaction Request", .sub15, weight: .bold, color: RColor.labelTertiary)
+            RText(L.t(isMessage ? "walletconnect.simulation.titles.message_request" : "walletconnect.simulation.titles.transaction_request"), .sub15, weight: .bold, color: RColor.labelTertiary)
           }
           Spacer(minLength: 0)
         }.padding(.horizontal, 12)
@@ -101,14 +101,14 @@ struct DappRequestSheet: View {
           if let account = signingAccount { avatar(account, size: 44) }
           VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 3) {
-              RText("Signing with", .sub15, weight: .semibold, color: RColor.labelTertiary)
+              RText(L.t("walletconnect.simulation.profile_section.signing_with"), .sub15, weight: .semibold, color: RColor.labelTertiary)
               RText(signingAccount?.displayName ?? signingAddress ?? "", .sub15, weight: .bold, numberOfLines: 1)
             }
-            RText(isMessage ? "Free to sign" : "\(nativeAsset.map { $0.balanceDisplay + " " } ?? "")on \(TransferNetwork.active.name)", .caption13, weight: .semibold, color: RColor.labelQuaternary)
+            RText(isMessage ? L.t("walletconnect.simulation.profile_section.free_to_sign") : "\(nativeAsset.map { $0.balanceDisplay + " " } ?? "")\(L.t("walletconnect.simulation.profile_section.on_network", ["network": TransferNetwork.active.name]))", .caption13, weight: .semibold, color: RColor.labelQuaternary)
           }
           Spacer(minLength: 0)
         }.padding(.horizontal, 12)
-        actionRow(confirmLabel: "Confirm")
+        actionRow(confirmLabel: L.t("walletconnect.simulation.buttons.confirm"))
       }
       .padding(.top, 32).padding(.horizontal, 20).padding(.bottom, 24)
       .background(colorScheme == .dark ? Color(hex: 0x191A1C) : RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 39, style: .continuous))
@@ -130,12 +130,11 @@ struct DappRequestSheet: View {
     VStack(alignment: .leading, spacing: 20) {
       HStack(spacing: 12) {
         Image(systemName: "sparkles").frame(width: 24, height: 24)
-        RText("Simulation Unavailable", .body17, weight: .bold, color: RColor.labelQuaternary)
+        RText(L.t("walletconnect.simulation.simulation_card.titles.simulation_unavailable"), .body17, weight: .bold, color: RColor.labelQuaternary)
         Spacer()
       }
-      if !isPersonalSign {
-        RText("We are unable to determine whether or not your transaction will succeed or fail. Proceed with caution.", .caption13, weight: .semibold, color: RColor.labelQuaternary)
-      }
+      RText(L.t(isPersonalSign ? "walletconnect.simulation.simulation_card.messages.unavailable_personal_sign" : "walletconnect.simulation.simulation_card.messages.tx_api_error"), .caption13, weight: .semibold, color: RColor.labelQuaternary)
+        .opacity(isPersonalSign ? 0.6 : 1)
     }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
       .frame(minHeight: 56).background(RColor.fill.opacity(0.5), in: RoundedRectangle(cornerRadius: 20))
   }
@@ -145,9 +144,9 @@ struct DappRequestSheet: View {
     VStack(alignment: .leading, spacing: 16) {
       HStack(spacing: 12) {
         Image(systemName: "doc.text").frame(width: 24, height: 24)
-        RText("Message", .body17, weight: .bold)
+        RText(L.t("walletconnect.simulation.message_card.title"), .body17, weight: .bold)
         Spacer()
-        Button(copied ? "✓ Copy" : "Copy") {
+        Button((copied ? "✓ " : "") + L.t("walletconnect.simulation.message_card.copy")) {
           UIPasteboard.general.string = rawMessage
           copied = true
           Task { try? await Task.sleep(for: .seconds(2)); copied = false }
@@ -166,14 +165,14 @@ struct DappRequestSheet: View {
         Button { detailsExpanded.toggle() } label: {
           HStack(spacing: 12) {
             Image(systemName: "list.bullet.rectangle").frame(width: 24, height: 24)
-            RText("Details", .body17, weight: .bold, color: detailsExpanded ? RColor.label : .blue50)
+            RText(L.t("walletconnect.simulation.details_card.title"), .body17, weight: .bold, color: detailsExpanded ? RColor.label : .blue50)
             Spacer()
             Image(systemName: detailsExpanded ? "chevron.up" : "chevron.down").foregroundStyle(Color.blue50)
           }
         }.buttonStyle(.pressAnimation(scaleTo: 0.96))
         if detailsExpanded {
-          detail("Network", TransferNetwork.active.name)
-          if let to = transaction.to { detail("To", to) }
+          detail(L.t("walletconnect.simulation.details_card.types.chain"), TransferNetwork.active.name)
+          if let to = transaction.to { detail(L.t("walletconnect.simulation.details_card.types.to"), to) }
           if let value = transaction.value { detail("Value", value) }
           if let data = transaction.data, data != "0x" { detail("Data", data) }
           if let gas = transaction.gas { detail("Gas", gas) }
@@ -194,15 +193,15 @@ struct DappRequestSheet: View {
     VStack(spacing: 0) {
       siteIcon(size: 72).padding(.bottom, 24)
       RText(host, RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .heavy), numberOfLines: 1)
-      RText("wants to connect to your wallet", RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .semibold), color: RColor.secondary60, align: .center)
+      RText(L.t("walletconnect.wants_to_connect"), RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .semibold), color: RColor.secondary60, align: .center)
         .padding(.top, 12)
       RText(host, RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .heavy), color: app.account?.accentColor ?? .blue50)
         .padding(.vertical, 30)
       Rectangle().fill(RColor.separatorSecondary).frame(height: 1).padding(.horizontal, 84)
-      actionRow(confirmLabel: "Connect").padding(.top, 24).padding(.bottom, 30)
+      actionRow(confirmLabel: L.t("button.connect")).padding(.top, 24).padding(.bottom, 30)
       HStack(alignment: .top) {
         VStack(alignment: .leading, spacing: 8) {
-          RText("Wallet", .caption13, weight: .bold, color: RColor.labelTertiary)
+          RText(L.t("wallet.wallet_title"), .caption13, weight: .bold, color: RColor.labelTertiary)
           Menu {
             ForEach(app.wallets) { wallet in Button(wallet.displayName) { app.select(wallet) } }
           } label: {
@@ -214,7 +213,7 @@ struct DappRequestSheet: View {
         }
         Spacer()
         VStack(alignment: .trailing, spacing: 8) {
-          RText("Network", .caption13, weight: .bold, color: RColor.labelTertiary)
+          RText(L.t("walletconnect.approval_sheet_network"), .caption13, weight: .bold, color: RColor.labelTertiary)
           RText(TransferNetwork.active.name, .sub15, weight: .bold).frame(height: 38)
         }
       }.padding(.bottom, 21)
@@ -225,7 +224,7 @@ struct DappRequestSheet: View {
 
   private func actionRow(confirmLabel: String) -> some View {
     HStack(spacing: 16) {
-      Button("Cancel") { reject() }.foregroundStyle(RColor.label)
+      Button(L.t(isConnect ? "button.cancel" : "walletconnect.simulation.buttons.cancel")) { reject() }.foregroundStyle(RColor.label)
         .frame(maxWidth: .infinity).frame(height: 52)
         .background(RColor.fill, in: RoundedRectangle(cornerRadius: 26))
         .disabled(submitting)

@@ -21,7 +21,7 @@ struct PositionsSection: View {
             }
           } label: {
             HStack(spacing: 8) {
-              RText("Positions", .heading22, weight: .heavy)
+              RText(L.t("account.tab_positions"), .heading22, weight: .heavy)
               Spacer()
               if !isOpen { RText(result.totals.total.display, .title20, weight: .regular) }
               Image(systemName: "chevron.right")

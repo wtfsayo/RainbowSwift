@@ -12,41 +12,41 @@ struct ENSRecordField: Identifiable {
   let limit: Int
   var id: String { key }
 
-  static let all: [ENSRecordField] = [
-    .init(key: "name", label: "Name", placeholder: "Add a display name", limit: 50),
-    .init(key: "description", label: "Bio", placeholder: "Add a bio to your profile", limit: 160),
-    .init(key: "url", label: "Website", placeholder: "Add your website", limit: 100),
-    .init(key: "com.twitter", label: "X (Twitter)", placeholder: "username", limit: 16),
-    .init(key: "email", label: "Email", placeholder: "Add your email", limit: 50),
-    .init(key: "com.instagram", label: "Instagram", placeholder: "username", limit: 30),
-    .init(key: "com.discord", label: "Discord", placeholder: "username", limit: 50),
-    .init(key: "com.github", label: "GitHub", placeholder: "username", limit: 20),
-    .init(key: "BTC", label: "Bitcoin", placeholder: "Add a Bitcoin address", limit: 42),
-    .init(key: "com.snapchat", label: "Snapchat", placeholder: "username", limit: 16),
-    .init(key: "org.telegram", label: "Telegram", placeholder: "username", limit: 30),
-    .init(key: "com.reddit", label: "Reddit", placeholder: "username", limit: 30),
-    .init(key: "notice", label: "Notice", placeholder: "Add a notice", limit: 100),
-    .init(key: "keywords", label: "Keywords", placeholder: "Add keywords", limit: 100),
-    .init(key: "LTC", label: "Litecoin", placeholder: "Add a Litecoin address", limit: 64),
-    .init(key: "DOGE", label: "Dogecoin", placeholder: "Add a Dogecoin address", limit: 34),
-    .init(key: "contenthash", label: "Content", placeholder: "Add a content hash", limit: 256)
-  ]
+  static var all: [ENSRecordField] { [
+    .init(key: "name", label: L.t("profiles.create.name"), placeholder: L.t("profiles.create.name_placeholder"), limit: 50),
+    .init(key: "description", label: L.t("profiles.create.bio"), placeholder: L.t("profiles.create.bio_placeholder"), limit: 160),
+    .init(key: "url", label: L.t("profiles.create.website"), placeholder: L.t("profiles.create.website_placeholder"), limit: 100),
+    .init(key: "com.twitter", label: L.t("profiles.create.twitter"), placeholder: L.t("profiles.create.username_placeholder"), limit: 16),
+    .init(key: "email", label: L.t("profiles.create.email"), placeholder: L.t("profiles.create.email_placeholder"), limit: 50),
+    .init(key: "com.instagram", label: L.t("profiles.create.instagram"), placeholder: L.t("profiles.create.username_placeholder"), limit: 30),
+    .init(key: "com.discord", label: L.t("profiles.create.discord"), placeholder: L.t("profiles.create.username_placeholder"), limit: 50),
+    .init(key: "com.github", label: L.t("profiles.create.github"), placeholder: L.t("profiles.create.username_placeholder"), limit: 20),
+    .init(key: "BTC", label: L.t("profiles.create.btc"), placeholder: L.t("profiles.create.wallet_placeholder", ["coin": L.t("profiles.create.btc")]), limit: 42),
+    .init(key: "com.snapchat", label: L.t("profiles.create.snapchat"), placeholder: L.t("profiles.create.username_placeholder"), limit: 16),
+    .init(key: "org.telegram", label: L.t("profiles.create.telegram"), placeholder: L.t("profiles.create.username_placeholder"), limit: 30),
+    .init(key: "com.reddit", label: L.t("profiles.create.reddit"), placeholder: L.t("profiles.create.username_placeholder"), limit: 30),
+    .init(key: "notice", label: L.t("profiles.create.notice"), placeholder: L.t("profiles.create.notice_placeholder"), limit: 100),
+    .init(key: "keywords", label: L.t("profiles.create.keywords"), placeholder: L.t("profiles.create.keywords_placeholder"), limit: 100),
+    .init(key: "LTC", label: L.t("profiles.create.ltc"), placeholder: L.t("profiles.create.wallet_placeholder", ["coin": L.t("profiles.create.ltc")]), limit: 64),
+    .init(key: "DOGE", label: L.t("profiles.create.doge"), placeholder: L.t("profiles.create.wallet_placeholder", ["coin": L.t("profiles.create.doge")]), limit: 34),
+    .init(key: "contenthash", label: L.t("profiles.create.content"), placeholder: L.t("profiles.create.content_placeholder"), limit: 256)
+  ] }
 
   func validationError(_ value: String) -> String? {
     guard !value.isEmpty else { return nil }
     switch key {
     case "BTC", "LTC", "DOGE":
-      return (try? ENSRegistration.coinRecord(key: key, value: value)) == nil ? "Invalid \(key) address" : nil
+      return (try? ENSRegistration.coinRecord(key: key, value: value)) == nil ? L.t("profiles.create.invalid_asset", ["coin": key]) : nil
     case "contenthash":
-      return (try? ENSRegistration.contenthash(value)) == nil ? "Invalid content hash" : nil
+      return (try? ENSRegistration.contenthash(value)) == nil ? L.t("profiles.create.invalid_content_hash") : nil
     case "email":
-      return value.range(of: #"^\S+@\S+\.\S+$"#, options: .regularExpression) == nil ? "Invalid email" : nil
+      return value.range(of: #"^\S+@\S+\.\S+$"#, options: .regularExpression) == nil ? L.t("profiles.create.invalid_email") : nil
     case "url":
-      return value.range(of: #"[-a-zA-Z0-9@:%._+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b([-a-zA-Z0-9()@:%_+.~#?&//=]*)"#, options: .regularExpression) == nil ? "Invalid URL" : nil
+      return value.range(of: #"[-a-zA-Z0-9@:%._+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b([-a-zA-Z0-9()@:%_+.~#?&//=]*)"#, options: .regularExpression) == nil ? L.t("profiles.create.invalid_website") : nil
     case "com.twitter", "com.instagram", "com.discord", "com.github", "com.snapchat", "org.telegram", "com.reddit":
       let patterns = ["com.twitter": #"^\w*$"#, "com.instagram": #"^[\w.]*$"#, "com.discord": #"^\w+#[0-9]{4}$"#,
                       "com.github": #"^[\w.-]*$"#, "com.snapchat": #"^[\w.]*$"#, "org.telegram": #"^[\w#.]*$"#, "com.reddit": #"^[\w#.]*$"#]
-      return value.range(of: patterns[key]!, options: .regularExpression) == nil ? "Invalid \(label) username" : nil
+      return value.range(of: patterns[key]!, options: .regularExpression) == nil ? L.t("profiles.create.invalid_username", ["app": label]) : nil
     default: return nil
     }
   }
@@ -229,7 +229,7 @@ struct SelectENSSheet: View {
   }
   var body: some View {
     VStack(spacing: 24) {
-      RText("My ENS Names", RainbowType(size: 18, lineHeight: 21, tracking: 0.6, weight: .heavy), color: RColor.Legacy.sky)
+      RText(L.t("profiles.select_ens_name"), RainbowType(size: 18, lineHeight: 21, tracking: 0.6, weight: .heavy), color: RColor.Legacy.sky)
         .padding(.top, 6)
       ScrollView {
         LazyVStack(spacing: 19) {

@@ -25,7 +25,7 @@ struct ClaimClaimablePanel: View {
         AsyncImage(url: URL(string: claimable.dapp.iconURL)) { image in image.resizable().scaledToFill() }
           placeholder: { RColor.fill }
           .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 11))
-        RText("Claim", .title20, weight: .heavy)
+        RText(L.t("claimables.panel.claim"), .title20, weight: .heavy)
         Spacer()
       }.padding(.horizontal, 24).padding(.top, 24)
       VStack(spacing: 42) {
@@ -39,9 +39,9 @@ struct ClaimClaimablePanel: View {
           if busy { ProgressView() }
           if let error { RText(error, .caption13, color: RColor.negative) }
           if submitted {
-            Button("Done") { dismiss() }
+            Button(L.t("button.done")) { dismiss() }
           } else if canClaim && !hasBroadcast {
-            RText("Hold to Claim", .title20, weight: .heavy)
+            RText(L.t("claimables.panel.hold_to_claim"), .title20, weight: .heavy)
               .frame(maxWidth: .infinity).frame(height: 48)
               .background(Color.blue50, in: Capsule())
               .contentShape(Capsule())

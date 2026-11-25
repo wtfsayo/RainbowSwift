@@ -16,9 +16,9 @@ struct CoinDivider: View {
     HStack {
       if preferences.isEditing {
         HStack(spacing: 8) {
-          editButton(preferences.action == .unpin ? "Unpin" : "Pin",
+          editButton(preferences.action == .unpin ? L.t("button.unpin") : L.t("button.pin"),
                      active: preferences.action != .none, action: preferences.applyPin)
-          editButton(preferences.action == .unhide ? "Unhide" : "Hide",
+          editButton(preferences.action == .unhide ? L.t("button.unhide") : L.t("button.hide"),
                      active: preferences.action != .none, action: preferences.applyHidden)
         }
         .padding(.leading, 17)
@@ -27,7 +27,7 @@ struct CoinDivider: View {
           withAnimation(.interpolatingSpring(stiffness: 320, damping: 24)) { isOpen.toggle() }
         } label: {
           HStack(spacing: 6) {
-            Text(isOpen ? "Less" : "All")
+            Text(isOpen ? L.t("button.less") : L.t("button.all"))
               .font(.custom(RainbowWeight.bold.rawValue, size: 15))
               .tracking(0.3)
             Image("CoinDividerArrow")
@@ -55,7 +55,7 @@ struct CoinDivider: View {
           .padding(.bottom, 1)
       }
       if preferences.isEditing || isOpen || !hasSmallBalances {
-        editButton(preferences.isEditing ? "Done" : "Edit",
+        editButton(preferences.isEditing ? L.t("button.done") : L.t("button.edit"),
                    active: preferences.isEditing, action: preferences.toggleEditing, alwaysVisible: true)
       }
     }

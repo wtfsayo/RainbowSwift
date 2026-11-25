@@ -23,10 +23,10 @@ struct ChangeWalletSheet: View {
       RColor.surfaceSecondaryElevated.ignoresSafeArea()
       VStack(spacing: 0) {
         ZStack(alignment: .trailing) {
-          RText("Wallets", .title20, weight: .heavy)
+          RText(L.t("wallet.change_wallet.wallets"), .title20, weight: .heavy)
             .frame(maxWidth: .infinity)
           Button { editMode.toggle() } label: {
-            RText(editMode ? "Done" : "Edit", .body17, color: .blue50)
+            RText(L.t(editMode ? "button.done" : "button.edit"), .body17, color: .blue50)
               .frame(minWidth: 44, minHeight: 44)
           }
           .buttonStyle(.pressAnimation())
@@ -48,7 +48,7 @@ struct ChangeWalletSheet: View {
             } label: {
               HStack(spacing: 5) {
                 Image(systemName: "plus").font(.system(size: 17, weight: .heavy))
-                RText("Add", .body17, weight: .heavy)
+                RText(L.t("button.add"), .body17, weight: .heavy)
               }
               .foregroundStyle(RColor.label)
               .padding(.horizontal, 16).frame(height: 44)
@@ -62,7 +62,7 @@ struct ChangeWalletSheet: View {
       }
       .padding(.horizontal, 20)
       if let wallet = editing {
-        WalletProfileModal(address: wallet.address, initialName: wallet.label ?? "", submitTitle: "Done",
+        WalletProfileModal(address: wallet.address, initialName: wallet.label ?? "", submitTitle: L.t("button.done"),
                            initialEmoji: wallet.emoji, initialColorIndex: wallet.colorIndex,
                            onAvatarChange: { emoji, color in
           app.account?.emoji = emoji
@@ -96,20 +96,20 @@ struct ChangeWalletSheet: View {
       .presentationDragIndicator(.visible)
       .presentationDetents([.large])
     }
-    .confirmationDialog("Are you sure you want to remove this wallet?", isPresented: Binding(
+    .confirmationDialog(L.t("wallet.action.remove_confirm"), isPresented: Binding(
       get: { removing != nil }, set: { if !$0 { removing = nil } }
     ), titleVisibility: .visible) {
-      Button("Remove Wallet", role: .destructive) {
+      Button(L.t("wallet.action.remove"), role: .destructive) {
         if let wallet = removing {
           do { try app.remove(wallet); if app.account == nil { dismiss() } }
           catch { self.error = error.localizedDescription }
         }
         removing = nil
       }
-      Button("Cancel", role: .cancel) { removing = nil }
+      Button(L.t("button.cancel"), role: .cancel) { removing = nil }
     }
-    .alert("Oops!", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-      Button("OK", role: .cancel) { error = nil }
+    .alert(L.t("wallet.new.alert.oops"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+      Button(L.t("button.ok"), role: .cancel) { error = nil }
     } message: { Text(error ?? "") }
     .task(id: app.wallets.map(\.id)) { await loadBalances() }
   }
@@ -143,7 +143,7 @@ struct ChangeWalletSheet: View {
       VStack(alignment: .leading, spacing: 10) {
         RText(wallet.label?.isEmpty == false ? wallet.label! : AccountProfile.abbreviateAddress(wallet.address, truncationLength: 4, firstSectionLength: 6), .body17,
               color: wallet.id == app.selectedAccountID ? .blue50 : RColor.label, numberOfLines: 1)
-        RText(balances[wallet.id] ?? "Loading Balance...", .caption13, color: RColor.labelSecondary, numberOfLines: 1)
+        RText(balances[wallet.id] ?? L.t("wallet.change_wallet.loading_balance"), .caption13, color: RColor.labelSecondary, numberOfLines: 1)
       }
       .padding(.leading, 10).padding(.trailing, 8)
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -152,7 +152,7 @@ struct ChangeWalletSheet: View {
           if editMode {
             Image(systemName: "eye.fill").font(.system(size: 11, weight: .bold)).foregroundStyle(RColor.labelTertiary)
           } else {
-            RText("Watching", .caption13, weight: .bold, color: RColor.labelTertiary)
+            RText(L.t("wallet.change_wallet.watching"), .caption13, weight: .bold, color: RColor.labelTertiary)
               .padding(.horizontal, 8).padding(.vertical, 6)
               .background(RColor.fill, in: Capsule())
           }
@@ -178,9 +178,9 @@ struct ChangeWalletSheet: View {
   }
 
   @ViewBuilder private func menuContents(_ wallet: Account) -> some View {
-    Button("Edit Wallet", systemImage: "pencil") { app.select(wallet); editing = wallet }
-    Button("Copy Address", systemImage: "doc.fill") { UIPasteboard.general.string = wallet.address }
-    Button("Remove Wallet", systemImage: "trash.fill", role: .destructive) { removing = wallet }
+    Button(L.t("wallet.change_wallet.address_menu.edit"), systemImage: "pencil") { app.select(wallet); editing = wallet }
+    Button(L.t("wallet.change_wallet.address_menu.copy"), systemImage: "doc.fill") { UIPasteboard.general.string = wallet.address }
+    Button(L.t("wallet.change_wallet.address_menu.remove"), systemImage: "trash.fill", role: .destructive) { removing = wallet }
   }
 
   private func loadBalances() async {

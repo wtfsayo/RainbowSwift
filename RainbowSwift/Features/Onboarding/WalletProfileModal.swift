@@ -13,7 +13,7 @@ struct WalletProfileModal: View {
   let initialName: String
   var onSubmit: (String) -> Void
   var onCancel: () -> Void
-  var submitTitle = "Import Wallet"
+  var submitTitle: String
   var onAvatarChange: (String, Int) -> Void
   var placeholder: String
   var showsAvatar: Bool
@@ -25,7 +25,7 @@ struct WalletProfileModal: View {
   @State private var name: String
   @FocusState private var nameFocused: Bool
 
-  init(address: String, initialName: String, submitTitle: String = "Import Wallet", placeholder: String = "Name your wallet", showsAvatar: Bool = true, initialEmoji: String? = nil, initialColorIndex: Int? = nil, additionalKeyboardPadding: Bool = false, onAvatarChange: @escaping (String, Int) -> Void = { _, _ in }, onSubmit: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
+  init(address: String, initialName: String, submitTitle: String = L.t("wallet.new.import_wallet"), placeholder: String = L.t("wallet.new.name_wallet"), showsAvatar: Bool = true, initialEmoji: String? = nil, initialColorIndex: Int? = nil, additionalKeyboardPadding: Bool = false, onAvatarChange: @escaping (String, Int) -> Void = { _, _ in }, onSubmit: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
     self.address = address
     self.initialName = initialName
     self.submitTitle = submitTitle
@@ -74,7 +74,7 @@ struct WalletProfileModal: View {
               }
             if !address.isEmpty {
             Menu {
-              Button("Copy") {
+              Button(L.t("wallet.settings.copy_address_capitalized")) {
                 UIPasteboard.general.string = address
                 nameFocused = true
               }
@@ -85,7 +85,7 @@ struct WalletProfileModal: View {
                 .foregroundStyle(RColor.Legacy.dark.opacity(0.6))
                 .padding(.top, 6).padding(.bottom, 5)
             }
-            .accessibilityLabel("Copy address")
+            .accessibilityLabel(L.t("wallet.settings.copy_address_capitalized"))
             .simultaneousGesture(TapGesture().onEnded { nameFocused = false })
             }
           }
@@ -98,7 +98,7 @@ struct WalletProfileModal: View {
           }.buttonStyle(.pressAnimation())
           RColor.separatorSecondary.frame(height: 1 / UIScreen.main.scale)
           Button(action: onCancel) {
-            Text("Cancel").font(.custom(RainbowWeight.medium.rawValue, size: 17))
+            Text(L.t("button.cancel")).font(.custom(RainbowWeight.medium.rawValue, size: 17))
               .tracking(0.4).foregroundStyle(RColor.Legacy.dark.opacity(0.6))
               .frame(maxWidth: .infinity).frame(height: 58)
           }.buttonStyle(.pressAnimation())

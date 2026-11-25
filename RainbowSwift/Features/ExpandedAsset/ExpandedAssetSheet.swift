@@ -56,7 +56,7 @@ struct ExpandedAssetSheet: View {
               .background(accent, in: RoundedRectangle(cornerRadius: 16))
           }
           .buttonStyle(.pressAnimation())
-          .accessibilityLabel("Send")
+          .accessibilityLabel(L.t("button.send"))
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 12)
@@ -71,9 +71,9 @@ struct ExpandedAssetSheet: View {
   private var balance: some View {
     VStack(spacing: 12) {
       HStack {
-        RText("Balance", .sub15, weight: .bold, color: RColor.labelTertiary)
+        RText(L.t("expanded_state.asset.balance"), .sub15, weight: .bold, color: RColor.labelTertiary)
         Spacer()
-        RText("Value", .sub15, weight: .bold, color: RColor.labelTertiary)
+        RText(L.t("expanded_state.asset.value"), .sub15, weight: .bold, color: RColor.labelTertiary)
       }
       HStack(spacing: 8) {
         RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: accent, size: 20)
@@ -89,13 +89,13 @@ struct ExpandedAssetSheet: View {
 
   private var marketSection: some View {
     VStack(alignment: .leading, spacing: 24) {
-      sectionHeader("Market Stats", isOpen: $marketOpen)
+      sectionHeader(L.t("expanded_state.sections.market_stats.title"), isOpen: $marketOpen)
       if marketOpen, let metadata {
         VStack(spacing: 16) {
-          if let value = metadata.marketCap?.value { stat("Market Cap", value: value, currency: true) }
-          if let value = metadata.volume1d?.value { stat("Volume (24h)", value: value, currency: true) }
-          if let value = metadata.fullyDilutedValuation?.value { stat("Fully Diluted Valuation", value: value, currency: true) }
-          if let value = metadata.circulatingSupply?.value { stat("Circulating Supply", value: value, currency: false) }
+          if let value = metadata.marketCap?.value { stat(L.t("expanded_state.sections.market_stats.market_cap"), value: value, currency: true) }
+          if let value = metadata.volume1d?.value { stat(L.t("expanded_state.sections.market_stats.volume_24_hours"), value: value, currency: true) }
+          if let value = metadata.fullyDilutedValuation?.value { stat(L.t("expanded_state.sections.market_stats.fully_diluted_valuation"), value: value, currency: true) }
+          if let value = metadata.circulatingSupply?.value { stat(L.t("expanded_state.sections.market_stats.circulating_supply"), value: value, currency: false) }
           if let value = metadata.totalSupply?.value { stat("Total Supply", value: value, currency: false) }
         }
       }
@@ -104,14 +104,14 @@ struct ExpandedAssetSheet: View {
 
   private var detailsSection: some View {
     VStack(alignment: .leading, spacing: 24) {
-      sectionHeader("Details", isOpen: $detailsOpen)
+      sectionHeader(L.t("expanded_state.sections.details.title"), isOpen: $detailsOpen)
       if detailsOpen {
         if let description = metadata?.description, !description.isEmpty {
           RText(description, .body17, color: RColor.labelTertiary)
         }
         if let network = asset.chainName, !network.isEmpty {
           HStack {
-            RText("Network", .body17Semibold, color: accent)
+            RText(L.t("network_selector.network"), .body17Semibold, color: accent)
             Spacer()
             RText(network, .body17Semibold, color: RColor.labelTertiary)
           }

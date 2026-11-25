@@ -32,8 +32,8 @@ struct ImportOrWatchWalletSheet: View {
   }
 
   private var valid: Bool { input != app.account?.address && AddressValidation.isValidWallet(input) }
-  private var title: String { type == .import ? "Restore a wallet" : "Watch an address" }
-  private var placeholder: String { type == .import ? "Enter a recovery phrase or private key" : "Enter an Ethereum address or ENS name" }
+  private var title: String { L.t(type == .import ? "wallet.new.import_or_watch_wallet_sheet.import.title" : "wallet.new.import_or_watch_wallet_sheet.watch.title") }
+  private var placeholder: String { L.t(type == .import ? "wallet.new.import_or_watch_wallet_sheet.import.placeholder" : "wallet.new.import_or_watch_wallet_sheet.watch.placeholder") }
 
   var body: some View {
     ZStack {
@@ -41,7 +41,7 @@ struct ImportOrWatchWalletSheet: View {
       VStack(spacing: 20) {
         RText(title, .heading26, weight: .bold, align: .center)
         if type == .import {
-          RText("Restore with a recovery phrase or private key from Rainbow or another crypto wallet", .sub15, weight: .semibold, color: RColor.labelTertiary, align: .center)
+          RText(L.t("wallet.new.import_or_watch_wallet_sheet.import.description"), .sub15, weight: .semibold, color: RColor.labelTertiary, align: .center)
         }
         Spacer()
       }
@@ -74,7 +74,7 @@ struct ImportOrWatchWalletSheet: View {
           } label: {
             HStack(spacing: 3) {
               if input.isEmpty { Image(systemName: "doc.on.clipboard") }
-              RText(input.isEmpty ? "Paste" : "Continue", .sub15, weight: .bold,
+              RText(L.t(input.isEmpty ? "wallet.new.import_or_watch_wallet_sheet.paste" : "wallet.new.import_or_watch_wallet_sheet.continue"), .sub15, weight: .bold,
                     color: !input.isEmpty && !valid ? RColor.labelSecondary : (input.isEmpty ? .purple60 : RColor.label))
             }
             .frame(width: 88, height: 36)
@@ -106,7 +106,7 @@ struct ImportOrWatchWalletSheet: View {
       }
     }
     .alert(alertTitle, isPresented: $showingAlert) {
-      Button("OK", role: .cancel) {}
+      Button(L.t("button.ok"), role: .cancel) {}
     } message: {
       if !alertMessage.isEmpty { Text(alertMessage) }
     }
@@ -125,21 +125,21 @@ struct ImportOrWatchWalletSheet: View {
         case .ens:
           do {
             guard let address = try await EnsResolver().address(forName: value) else {
-              showAlert("This is not a valid ENS name")
+              showAlert(L.t("wallet.invalid_ens_name"))
               return
             }
             profile = PendingProfile(address: address, name: value, source: .address(address))
           } catch {
-            showAlert("Sorry, we cannot add this ENS name at this time. Please try again later!")
+            showAlert(L.t("wallet.sorry_cannot_add_ens"))
           }
         case .unstoppable:
-          showAlert("Sorry, we cannot add this Unstoppable name at this time. Please try again later!")
+          showAlert(L.t("wallet.sorry_cannot_add_unstoppable"))
         }
       } else if AddressValidation.isValidAddress(value) {
         let name = (try? await EnsResolver().name(forAddress: value)) ?? ""
         profile = PendingProfile(address: value, name: name, source: .address(value))
       } else if AddressValidation.looksLikeAddress(value) {
-        showAlert("Invalid address", message: "Double-check the casing and try again.")
+        showAlert(L.t("wallet.invalid_address_title"), message: L.t("wallet.invalid_address_message"))
       } else if AddressValidation.isValidSeedPhrase(value),
                 let wallet = HDWallet(mnemonic: value, passphrase: "", check: true) {
         let key = wallet.getKey(coin: .ethereum, derivationPath: WalletService.evmDerivationPath)
@@ -153,7 +153,7 @@ struct ImportOrWatchWalletSheet: View {
         let name = (try? await EnsResolver().name(forAddress: address)) ?? ""
         profile = PendingProfile(address: address, name: name, source: .privateKey(value))
       } else {
-        showAlert("Oops!", message: "Unable to import this wallet.")
+        showAlert(L.t("wallet.new.alert.oops"), message: "Unable to import this wallet.")
       }
     }
   }
@@ -174,7 +174,7 @@ struct ImportOrWatchWalletSheet: View {
       onComplete()
     } catch {
       self.profile = nil
-      showAlert("Oops!", message: error.localizedDescription)
+      showAlert(L.t("wallet.new.alert.oops"), message: error.localizedDescription)
     }
   }
 

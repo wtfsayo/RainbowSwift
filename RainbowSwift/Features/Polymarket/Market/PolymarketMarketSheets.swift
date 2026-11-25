@@ -76,7 +76,7 @@ struct PolymarketHistoryChart: View {
       } else if loading {
         ProgressView().frame(maxWidth: .infinity).frame(height: 272)
       } else {
-        RText(chartError ?? "􀋪  No Chart Data", .body17, weight: .heavy, color: RColor.labelQuaternary)
+        RText(chartError ?? "􀋪  " + L.t("expanded_state.chart.no_chart_data"), .body17, weight: .heavy, color: RColor.labelQuaternary)
           .frame(maxWidth: .infinity).frame(height: 272)
       }
       HStack {
@@ -135,7 +135,7 @@ struct PolymarketMarketSheet: View {
           let color: Color = index == 0 ? RColor.positive : RColor.negative
           Button { selectedOutcome = index } label: {
             HStack {
-              RText("Buy \(outcome)", .heading22, weight: .heavy, color: color)
+              RText(L.t("predictions.market.buy_outcome", ["outcome": outcome]), .heading22, weight: .heavy, color: color)
               Spacer()
               if index < market.prices.count, let price = Double(market.prices[index]), price.isFinite {
                 RText("\(Int((price * 100).rounded()))%", .heading22, weight: .heavy, color: color)
@@ -162,23 +162,23 @@ struct PolymarketTradeSheet: View {
   @State private var book: PolymarketOrderBook?
   var body: some View {
     VStack(alignment: .leading, spacing: 28) {
-      RText("Place Bet", .heading26, weight: .heavy)
+      RText(L.t("predictions.new_position.title"), .heading26, weight: .heavy)
       VStack(alignment: .leading, spacing: 12) {
         VStack(alignment: .leading, spacing: 12) {
           RText(event.title, .sub15, color: RColor.labelSecondary)
           RText(market.outcomeNames[outcomeIndex], .body17, weight: .bold)
         }.frame(maxWidth: .infinity, alignment: .leading).padding(20).background(RColor.fill, in: RoundedRectangle(cornerRadius: 26))
         VStack(alignment: .leading, spacing: 20) {
-          RText("Amount", .sub15, weight: .bold, color: RColor.labelSecondary)
+          RText(L.t("predictions.new_position.amount"), .sub15, weight: .bold, color: RColor.labelSecondary)
           TextField("$0", text: $amount).keyboardType(.decimalPad).font(.custom(RainbowWeight.heavy.rawValue, size: 34)).accessibilityLabel("Amount in dollars")
         }.frame(maxWidth: .infinity, alignment: .leading).padding(20).background(RColor.fill, in: RoundedRectangle(cornerRadius: 28))
       }
       VStack(spacing: 24) {
-        summary("Spread", spread)
-        summary("Average Price", "—")
-        summary("To Win", "—")
+        summary(L.t("predictions.new_position.spread"), spread)
+        summary(L.t("predictions.new_position.average_price"), "—")
+        summary(L.t("predictions.new_position.to_win"), "—")
       }.padding(.horizontal, 16)
-      RText("Hold to Place Bet", .title20, weight: .black, color: RColor.labelTertiary)
+      RText(L.t("predictions.new_position.hold_to_place_bet"), .title20, weight: .black, color: RColor.labelTertiary)
         .frame(maxWidth: .infinity).frame(height: 48).background(RColor.fill, in: Capsule())
         .accessibilityAddTraits(.isButton)
     }.padding(.horizontal, 32).padding(.top, 43).padding(.bottom, 24)
@@ -198,7 +198,7 @@ struct PolymarketMarketDescriptionSheet: View {
   let description: String
   var body: some View {
     VStack(alignment: .leading, spacing: 28) {
-      RText("Rules", .heading26, weight: .heavy)
+      RText(L.t("predictions.event.rules"), .heading26, weight: .heavy)
       ScrollView {
         Text((try? AttributedString(markdown: description)) ?? AttributedString(description))
           .font(.custom(RainbowWeight.medium.rawValue, size: 20)).foregroundStyle(RColor.labelSecondary)
@@ -213,17 +213,21 @@ struct PolymarketMarketDescriptionSheet: View {
 struct PolymarketExplainSheet: View {
   @Environment(\.dismiss) private var dismiss
   @State private var step = 0
-  private let titles = ["Predictions", "Bet on Almost Anything", "Choose Your Outcome"]
-  private let subtitles = ["Try a new way to follow what's happening in the markets. Powered by Polymarket", "Pick a market you like, place your position, and see where it goes.", "Each market has clear options. Pick the one you believe in and track how it performs."]
+  private var titles: [String] {
+    (1...3).map { L.t("predictions.explain_sheet.steps.step_\($0).title") }
+  }
+  private var subtitles: [String] {
+    (1...3).map { L.t("predictions.explain_sheet.steps.step_\($0).subtitle_parts.0") }
+  }
   var body: some View {
     VStack(spacing: 24) {
-      RText("Predictions", .title20, weight: .black)
+      RText(L.t("predictions.explain_sheet.title"), .title20, weight: .black)
       Spacer()
       RText(titles[step], .heading34, weight: .heavy, align: .center)
       RText(subtitles[step], .body17, color: RColor.labelTertiary, align: .center)
       Spacer()
       HStack(spacing: 6) { ForEach(0..<3) { index in Circle().fill(index == step ? RColor.label : RColor.labelTertiary).frame(width: 6, height: 6) } }
-      Button(step == 2 ? "Get started" : "Next") { if step == 2 { dismiss() } else { step += 1 } }
+      Button(L.t(step == 2 ? "predictions.explain_sheet.get_started" : "predictions.explain_sheet.next")) { if step == 2 { dismiss() } else { step += 1 } }
         .font(.custom(RainbowWeight.heavy.rawValue, size: 20)).frame(maxWidth: .infinity).frame(height: 56)
         .background(RColor.fill, in: Capsule()).buttonStyle(.pressAnimation())
     }.padding(24).frame(height: 625).frame(maxWidth: .infinity)

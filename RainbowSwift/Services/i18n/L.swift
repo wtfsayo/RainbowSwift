@@ -46,7 +46,8 @@ import Observation
     let locale = language
     func lookup(_ locale: String) -> Any? {
       key.split(separator: ".").reduce(translations[locale] as Any?) { value, part in
-        (value as? [String: Any])?[String(part)]
+        if let array = value as? [Any] { return Int(part).flatMap { array.indices.contains($0) ? array[$0] : nil } }
+        return (value as? [String: Any])?[String(part)]
       }
     }
     let value = lookup(locale) ?? lookup("en_US")

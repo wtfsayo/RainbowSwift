@@ -31,7 +31,7 @@ struct PositionSheet: View {
           Spacer(minLength: 0)
           if let string = position.dapp?.url, let url = URL(string: string), !string.isEmpty {
             Button { openURL(url) } label: {
-              RText("Open 􀮶", .body17, weight: .heavy, color: color)
+              RText(L.t("positions.open_dapp") + " 􀮶", .body17, weight: .heavy, color: color)
                 .padding(.horizontal, 12).frame(height: 40)
                 .background(color.opacity(0.08), in: RoundedRectangle(cornerRadius: 20))
             }.buttonStyle(.pressAnimation())
@@ -39,11 +39,11 @@ struct PositionSheet: View {
         }
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
         VStack(alignment: .leading, spacing: 20) {
-          section("Deposits", items: position.deposits)
-          section("Pools", items: position.pools)
-          section("Staked", items: position.stakes)
-          section("Borrows", items: position.borrows)
-          section("Rewards", items: position.rewards)
+          section(L.t("positions.deposits"), items: position.deposits)
+          section(L.t("positions.pools"), items: position.pools)
+          section(L.t("positions.stakes"), items: position.stakes)
+          section(L.t("positions.borrows"), items: position.borrows)
+          section(L.t("positions.rewards"), items: position.rewards)
         }
       }
       .padding(20)

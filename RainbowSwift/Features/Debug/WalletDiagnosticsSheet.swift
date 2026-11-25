@@ -35,8 +35,8 @@ struct WalletDiagnosticsSheet: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 0) {
-        RText("Diagnostics", .heading30, weight: .heavy).padding(.vertical, 24)
-        heading("Your UUID", description: "This identifier allows us to find your application error and crash reports.")
+        RText(L.t("wallet.diagnostics.sheet_title"), .heading30, weight: .heavy).padding(.vertical, 24)
+        heading(L.t("wallet.diagnostics.uuid"), description: L.t("wallet.diagnostics.uuid_description"))
         Button {
           guard let deviceID else { return }
           UIPasteboard.general.string = deviceID
@@ -50,7 +50,7 @@ struct WalletDiagnosticsSheet: View {
         .buttonStyle(.pressAnimation())
         .disabled(deviceID == nil)
 
-        heading("App State", description: "Allows you to take a snapshot of the application state so that you can share it with our support team.")
+        heading(L.t("wallet.diagnostics.app_state_diagnostics_title"), description: L.t("wallet.diagnostics.app_state_diagnostics_description"))
         Button {
           do {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("app_state_dump_\(UUID().uuidString).json")
@@ -60,9 +60,9 @@ struct WalletDiagnosticsSheet: View {
             shareError = error.localizedDescription
           }
         } label: {
-          actionLabel("Share application state dump", filled: true)
+          actionLabel(L.t("wallet.diagnostics.share_application_state"), filled: true)
         }.buttonStyle(.pressAnimation()).padding(.bottom, 36)
-        RText("Wallet details", .title20, weight: .heavy).padding(.bottom, 16)
+        RText(L.t("wallet.diagnostics.wallet_details_title"), .title20, weight: .heavy).padding(.bottom, 16)
         RText("App \(appVersion) · iOS \(UIDevice.current.systemVersion)", .caption13, color: RColor.labelQuaternary)
           .padding(.bottom, 16)
         ForEach(app.wallets) { wallet in
@@ -74,12 +74,12 @@ struct WalletDiagnosticsSheet: View {
             RColor.separator.frame(height: 1 / UIScreen.main.scale).padding(.vertical, 8)
           }
         }
-        Button { dismiss() } label: { actionLabel("Got it", filled: false) }
+        Button { dismiss() } label: { actionLabel(L.t("button.got_it"), filled: false) }
           .buttonStyle(.pressAnimation()).padding(.bottom, 16)
       }.padding(20)
     }
     .background(RColor.surfacePrimaryElevated)
-    .overlay { Toast(text: "UUID copied", isVisible: copied) }
+    .overlay { Toast(text: L.t("wallet.diagnostics.uuid_copied"), isVisible: copied) }
     .onAppear(perform: loadStatuses)
     .presentationDragIndicator(.visible)
     .sheet(item: $shareFile) { file in
@@ -88,7 +88,7 @@ struct WalletDiagnosticsSheet: View {
     .alert("Unable to share application state", isPresented: Binding(
       get: { shareError != nil }, set: { if !$0 { shareError = nil } }
     )) {
-      Button("OK", role: .cancel) { shareError = nil }
+      Button(L.t("button.ok"), role: .cancel) { shareError = nil }
     } message: { Text(shareError ?? "") }
   }
 

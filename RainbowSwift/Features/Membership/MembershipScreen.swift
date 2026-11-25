@@ -50,7 +50,7 @@ struct MembershipScreen: View {
 
   private func stakingCard(_ position: MembershipPosition) -> some View {
     VStack(alignment: .leading, spacing: 16) {
-      RText("Stake", .heading22, weight: .heavy)
+      RText(L.t("rnbw_membership.staking_card.stake"), .heading22, weight: .heavy)
       VStack(spacing: 20) {
         Image("RnbwCoin").resizable().frame(width: 80, height: 80)
         VStack(spacing: 16) {
@@ -83,25 +83,25 @@ struct MembershipScreen: View {
     let cashback = AmountFormatting.decimalAmount(raw: position.pnl.totalCashbackReceived, decimals: position.decimals)
     let exit = AmountFormatting.decimalAmount(raw: position.pnl.exchangeRateGain, decimals: position.decimals)
     return VStack(alignment: .leading, spacing: 16) {
-      RText("Lifetime Earnings", .body17, weight: .bold, color: RColor.labelTertiary)
+      RText(L.t("rnbw_membership.staking_earnings_card.lifetime_earnings"), .body17, weight: .bold, color: RColor.labelTertiary)
       HStack(spacing: 8) {
         Image("RnbwCoin").resizable().frame(width: 40, height: 40)
         RText(membershipNumber(cashback + exit), .heading34, weight: .bold)
       }
       Divider()
-      membershipRow("Fee Cashback", "\(membershipNumber(cashback)) RNBW")
+      membershipRow(L.t("rnbw_membership.shared.fee_cashback"), "\(membershipNumber(cashback)) RNBW")
       Divider()
-      membershipRow("Exit Fee Rewards", "\(membershipNumber(exit)) RNBW")
+      membershipRow(L.t("rnbw_membership.staking_earnings_card.exit_fee_rewards"), "\(membershipNumber(exit)) RNBW")
     }.membershipCard(horizontal: 24, vertical: 24)
   }
 
   private var tierCard: some View {
     VStack(alignment: .leading, spacing: 16) {
-      HStack { RText("\(store.tier.name) Tier", .heading22, weight: .heavy); Spacer(); Image(systemName: "chevron.right").foregroundStyle(RColor.labelTertiary) }
+      HStack { RText(L.t("rnbw_membership.shared.tier_label", ["tierName": store.tier.name]), .heading22, weight: .heavy); Spacer(); Image(systemName: "chevron.right").foregroundStyle(RColor.labelTertiary) }
       MembershipProgress(tier: store.tier, index: store.tierIndex, count: store.tiers.count, progress: store.progress)
-      membershipRow("Fee Cashback", "\(store.tier.cashbackBps / 100)%")
+      membershipRow(L.t("rnbw_membership.shared.fee_cashback"), "\(store.tier.cashbackBps / 100)%")
       Divider()
-      membershipRow("Stake to next tier", "\(membershipNumber(store.nextStake)) RNBW")
+      membershipRow(L.t("rnbw_membership.membership_tier_card.stake_to_next_tier"), "\(membershipNumber(store.nextStake)) RNBW")
     }.membershipCard(horizontal: 20, vertical: 24)
   }
 }

@@ -12,10 +12,10 @@ struct ExternalLinkWarningSheet: View {
   var body: some View {
     VStack(spacing: 15) {
       Text("🧭").font(.system(size: 40))
-      Text("Visit external link?")
+      Text(L.t("modal.external_link_warning.visit_external_link"))
         .font(.custom(RainbowWeight.heavy.rawValue, size: 22))
         .foregroundStyle(RColor.label).lineLimit(1)
-      Text("You are attempting to visit a link that is not affiliated with Rainbow.")
+      Text(L.t("modal.external_link_warning.you_are_attempting_to_visit"))
         .font(.custom(RainbowWeight.medium.rawValue, size: 17)).tracking(0.6)
         .foregroundStyle(RColor.secondary60).multilineTextAlignment(.center)
         .padding(.horizontal, 23).padding(.bottom, 15).frame(maxWidth: 376)
@@ -27,7 +27,7 @@ struct ExternalLinkWarningSheet: View {
       .background(RColor.Legacy.appleBlue.opacity(0.04), in: RoundedRectangle(cornerRadius: 18))
       .buttonStyle(.pressAnimation())
       Button { dismiss() } label: {
-        Text("Go back").frame(maxWidth: .infinity).frame(height: 60)
+        Text(L.t("modal.external_link_warning.go_back")).frame(maxWidth: .infinity).frame(height: 60)
       }
       .font(.custom(RainbowWeight.heavy.rawValue, size: 17))
       .foregroundStyle(RColor.secondary60)

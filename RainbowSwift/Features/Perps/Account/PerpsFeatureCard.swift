@@ -10,8 +10,8 @@ struct PerpsFeatureCard: View {
   @State private var showingPerps = false
   var brightenDarkModeBackground = false
   var isDismissable = true
-  var title = "Perps"
-  var subtitle = "High risk, high reward trading"
+  var title: String? = nil
+  var subtitle: String? = nil
 
   private var accent: Color { app.account?.accentColor ?? RColor.label }
 
@@ -27,13 +27,13 @@ struct PerpsFeatureCard: View {
               Image(systemName: "infinity").font(.system(size: 28, weight: .heavy)).foregroundStyle(accent)
             }.frame(width: 60, height: 60)
             VStack(alignment: .leading, spacing: 10) {
-              RText("NEW", RainbowType(size: 12, lineHeight: 16, tracking: 0.54, weight: .black), color: accent)
+              RText(L.t("new").uppercased(), RainbowType(size: 12, lineHeight: 16, tracking: 0.54, weight: .black), color: accent)
               VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 6) {
-                  RText(title, .title20, weight: .heavy)
+                  RText(title ?? L.t("perps.feature_card.title"), .title20, weight: .heavy)
                   Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .heavy)).foregroundStyle(RColor.label.opacity(0.3))
                 }
-                RText(subtitle, .sub15, weight: .bold, color: RColor.labelTertiary, numberOfLines: 1)
+                RText(subtitle ?? L.t("perps.feature_card.subtitle"), .sub15, weight: .bold, color: RColor.labelTertiary, numberOfLines: 1)
               }
             }
             Spacer(minLength: 0)

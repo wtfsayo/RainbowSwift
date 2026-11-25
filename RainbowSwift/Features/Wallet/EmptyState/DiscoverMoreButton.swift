@@ -13,7 +13,7 @@ struct DiscoverMoreButton: View {
   let onPress: () -> Void
 
   var body: some View {
-    TintButton(title: "\u{1003AC} Discover Web3", accent: accent, height: 40, width: 163) {
+    TintButton(title: "\u{1003AC} \(L.t("homepage.discover_web3"))", accent: accent, height: 40, width: 163) {
       if discoverEnabled { onPress() }
     }
   }

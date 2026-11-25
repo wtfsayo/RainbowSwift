@@ -19,7 +19,7 @@ struct AirdropsSheet: View {
         VStack(spacing: 24) {
           Capsule().fill(RColor.labelQuaternary).frame(width: 36, height: 5)
             .padding(.top, 10).padding(.bottom, -17)
-          RText("Claim Rainbow Coins", .title20, weight: .heavy)
+          RText(L.t("token_launcher.airdrops_sheet.title"), .title20, weight: .heavy)
           RColor.separator.opacity(0.025).frame(height: 1).padding(.horizontal, 26)
         }.padding(.top, 22)
         Button { dismiss() } label: {
@@ -37,7 +37,7 @@ struct AirdropsSheet: View {
           Image(systemName: "gift.fill").font(.system(size: 44, weight: .heavy))
             .foregroundStyle(RColor.surfaceSecondaryElevated).frame(width: 76, height: 76)
             .background(RColor.fill, in: Circle())
-          RText("No Airdrops Yet", .heading22, weight: .heavy, color: RColor.labelQuaternary.opacity(0.2))
+          RText(L.t("token_launcher.airdrops_sheet.empty_state_title"), .heading22, weight: .heavy, color: RColor.labelQuaternary.opacity(0.2))
           if let error = store.error { RText(error.localizedDescription, .caption13, color: RColor.negative, align: .center) }
           if let networkError { RText(networkError, .caption13, color: RColor.negative, align: .center) }
         }

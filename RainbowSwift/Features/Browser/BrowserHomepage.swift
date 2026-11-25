@@ -17,12 +17,12 @@ struct BrowserHomepage: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 44) {
           if !store.trending.isEmpty {
-            sectionTitle("Trending", icon: "flame.fill", color: .red50)
+            sectionTitle(L.t("dapp_browser.homepage.trending"), icon: "flame.fill", color: .red50)
             cards(store.trending, width: width, recent: false)
               .padding(.top, -24)
           }
           VStack(alignment: .leading, spacing: 20) {
-            sectionTitle("Favorites", icon: "star.fill", color: .yellow50)
+            sectionTitle(L.t("dapp_browser.homepage.favorites"), icon: "star.fill", color: .yellow50)
             if store.favorites.isEmpty {
               HStack {
                 ForEach(0..<4, id: \.self) { index in
@@ -49,13 +49,13 @@ struct BrowserHomepage: View {
                     return NSItemProvider(object: site.url as NSString)
                   }
                   .onDrop(of: [.text], delegate: FavoriteDropDelegate(site: site, store: store, draggedSite: $draggedSite))
-                  .contextMenu { Button("Remove", role: .destructive) { store.toggleFavorite(site) } }
+                  .contextMenu { Button(L.t("dapp_browser.menus.remove"), role: .destructive) { store.toggleFavorite(site) } }
                 }
               }
             }
           }
           VStack(alignment: .leading, spacing: 20) {
-            sectionTitle("Recents", icon: "clock.fill", color: .blue50)
+            sectionTitle(L.t("dapp_browser.homepage.recents"), icon: "clock.fill", color: .blue50)
             if store.recents.isEmpty {
               HStack(spacing: 12) {
                 ForEach(0..<2, id: \.self) { _ in
@@ -125,8 +125,8 @@ struct BrowserHomepage: View {
           }
           .buttonStyle(.pressAnimation(scaleTo: 0.94))
           .contextMenu {
-            Button(store.favorites.contains(where: { $0.url == site.url }) ? "Undo Favorite" : "Favorite") { store.toggleFavorite(site) }
-            if recent { Button("Remove", role: .destructive) { store.recents.removeAll { $0.url == site.url } } }
+            Button(L.t(store.favorites.contains(where: { $0.url == site.url }) ? "dapp_browser.menus.undo_favorite" : "dapp_browser.menus.favorite")) { store.toggleFavorite(site) }
+            if recent { Button(L.t("dapp_browser.menus.remove"), role: .destructive) { store.recents.removeAll { $0.url == site.url } } }
           }
         }
       }

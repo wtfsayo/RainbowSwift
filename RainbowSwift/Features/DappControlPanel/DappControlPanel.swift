@@ -56,24 +56,24 @@ struct DappControlPanel: View {
         }.padding(.horizontal, 8)
       }
       HStack(alignment: .top) {
-        action("Swap", icon: "arrow.left.arrow.right", color: accent) { openSwap() }
+        action(L.t("dapp_browser.control_panel.swap"), icon: "arrow.left.arrow.right", color: accent) { openSwap() }
         Spacer(minLength: 0)
-        action("Bridge", icon: "arrow.up.arrow.down", color: accent) { openSwap() }
+        action(L.t("dapp_browser.control_panel.bridge"), icon: "arrow.up.arrow.down", color: accent) { openSwap() }
         Spacer(minLength: 0)
-        action(connectedAddress == nil ? "Connect" : "Disconnect", icon: connectedAddress == nil ? "link" : "link.badge.plus", color: connectedAddress == nil ? RColor.positive : RColor.negative, tinted: true) { toggleConnection() }
+        action(L.t(connectedAddress == nil ? "dapp_browser.control_panel.connect" : "dapp_browser.control_panel.disconnect"), icon: connectedAddress == nil ? "link" : "link.badge.plus", color: connectedAddress == nil ? RColor.positive : RColor.negative, tinted: true) { toggleConnection() }
           .disabled(origin == nil).opacity(origin == nil ? 0.35 : 1)
         Spacer(minLength: 0)
-        action(favorite ? "Undo" : "Favorite", icon: favorite ? "star.fill" : "star", color: accent) { browser.toggleFavorite(site) }
+        action(L.t(favorite ? "dapp_browser.control_panel.undo_favorite" : "dapp_browser.control_panel.favorite"), icon: favorite ? "star.fill" : "star", color: accent) { browser.toggleFavorite(site) }
           .disabled(origin == nil).opacity(origin == nil ? 0.35 : 1)
       }.padding(.horizontal, 8)
       VStack(spacing: 12) {
         Button { showingWallets = true } label: {
-          row(title: selected?.displayName ?? "", subtitle: selected?.isReadOnly == true ? "Watching" : nil) {
+          row(title: selected?.displayName ?? "", subtitle: selected?.isReadOnly == true ? L.t("wallet.change_wallet.watching") : nil) {
             if let selected { avatar(selected, size: 36) }
           }
         }.buttonStyle(.pressAnimation(scaleTo: 0.94))
         Button { showingNetwork = true } label: {
-          row(title: TransferNetwork.active.name, subtitle: connectedAddress == nil ? "Not Connected" : "Connected") {
+          row(title: TransferNetwork.active.name, subtitle: L.t(connectedAddress == nil ? "dapp_browser.control_panel.not_connected" : "dapp_browser.control_panel.connected")) {
             Image(systemName: "network").font(.system(size: 20, weight: .bold)).foregroundStyle(accent).frame(width: 36, height: 36)
           }
         }.buttonStyle(.pressAnimation(scaleTo: 0.94))
@@ -82,7 +82,7 @@ struct DappControlPanel: View {
   }
   private var walletPanel: some View {
     VStack(spacing: 0) {
-      panelHeader("Switch Wallet") { showingWallets = false }
+      panelHeader(L.t("dapp_browser.control_panel.switch_wallet")) { showingWallets = false }
       ScrollView {
         VStack(spacing: 0) {
           ForEach(app.wallets) { wallet in
@@ -98,7 +98,7 @@ struct DappControlPanel: View {
                 avatar(wallet, size: 36)
                 VStack(alignment: .leading, spacing: 8) {
                   RText(wallet.displayName, .body17, weight: .semibold, color: wallet.id == selected?.id ? accent : RColor.label, numberOfLines: 1)
-                  if wallet.isReadOnly { RText("Watching", .caption13, weight: .bold, color: RColor.labelQuaternary) }
+                  if wallet.isReadOnly { RText(L.t("wallet.change_wallet.watching"), .caption13, weight: .bold, color: RColor.labelQuaternary) }
                 }
                 Spacer()
                 if wallet.id == selected?.id { Image(systemName: "checkmark").foregroundStyle(accent) }
@@ -112,12 +112,12 @@ struct DappControlPanel: View {
   }
   private var networkPanel: some View {
     VStack(spacing: 0) {
-      panelHeader("Switch Network") { showingNetwork = false }
+      panelHeader(L.t("dapp_browser.control_panel.switch_network")) { showingNetwork = false }
       HStack(spacing: 12) {
         Image(systemName: "network").font(.system(size: 20, weight: .bold)).frame(width: 36, height: 36)
         VStack(alignment: .leading, spacing: 8) {
           RText(TransferNetwork.active.name, .body17, weight: .bold, color: accent)
-          RText(connectedAddress == nil ? "Not Connected" : "Connected", .caption13, weight: .bold, color: RColor.labelQuaternary)
+          RText(L.t(connectedAddress == nil ? "dapp_browser.control_panel.not_connected" : "dapp_browser.control_panel.connected"), .caption13, weight: .bold, color: RColor.labelQuaternary)
         }
         Spacer()
         Image(systemName: "checkmark").foregroundStyle(accent)

@@ -12,11 +12,11 @@ struct PerpsNavigator: View {
   var body: some View {
     NavigationStack {
       PerpsAccountScreen()
-        .navigationTitle("Perps")
+        .navigationTitle(L.t("perps.common.title"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .topBarTrailing) {
-            Button("Close", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
+            Button(L.t("perps.common.close"), systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
           }
         }
     }
@@ -70,7 +70,7 @@ struct PerpsAccountScreen: View {
         NavigationLink {
           PerpsSearchScreen(choosePosition: true)
         } label: {
-          RText("New Position", .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(maxWidth: .infinity).frame(height: 48).background(accent, in: Capsule())
+          RText(L.t("perps.actions.new_position"), .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(maxWidth: .infinity).frame(height: 48).background(accent, in: Capsule())
         }.buttonStyle(.pressAnimation()).padding(.horizontal, 20).padding(.bottom, 12)
       }
     }.background(colorScheme == .dark ? Color(hex: 0x15171A) : Color(hex: 0xFAFAFA))
@@ -80,7 +80,7 @@ struct PerpsAccountScreen: View {
     HStack(spacing: 12) {
       RainbowCoinIcon(icon: URL(string: "https://rainbowme-res.cloudinary.com/image/upload/v1668633498/assets/ethereum/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.png"), symbol: "USDC", size: 40)
       VStack(alignment: .leading, spacing: 10) {
-        RText("AVAILABLE BALANCE", .mini11, weight: .heavy, color: RColor.labelSecondary)
+        RText(L.t("perps.account.available_balance").uppercased(), .mini11, weight: .heavy, color: RColor.labelSecondary)
         if let balance = store.availableBalance {
           RText(AmountFormatting.nativeDisplay(balance), .body17, weight: .heavy, color: accent.opacity(balance == 0 ? 0.4 : 1))
         } else {
@@ -98,7 +98,7 @@ struct PerpsAccountScreen: View {
     VStack(spacing: 24) {
       VStack(spacing: 16) {
         HStack {
-          RText("Open Positions", .body17, weight: .heavy, color: positions.isEmpty ? RColor.labelQuaternary : RColor.labelTertiary)
+          RText(L.t("perps.positions.open_positions"), .body17, weight: .heavy, color: positions.isEmpty ? RColor.labelQuaternary : RColor.labelTertiary)
           Spacer()
           if !positions.isEmpty {
             let margin = positions.reduce(Decimal.zero) { $0 + (Decimal(string: $1.marginUsed) ?? 0) }
@@ -117,7 +117,7 @@ struct PerpsAccountScreen: View {
       if positions.isEmpty {
         VStack(spacing: 20) {
           Image(systemName: "infinity").font(.system(size: 28, weight: .heavy)).foregroundStyle(accent)
-          RText("No Open Positions", .title20, weight: .heavy, color: RColor.labelSecondary)
+          RText(L.t("perps.positions.no_open_positions"), .title20, weight: .heavy, color: RColor.labelSecondary)
         }.frame(height: 124).padding(.bottom, 24)
       } else {
         VStack(spacing: 20) {
@@ -126,7 +126,7 @@ struct PerpsAccountScreen: View {
               HStack {
                 VStack(alignment: .leading, spacing: 12) {
                   RText(position.coin, .body17, weight: .heavy)
-                  RText("\(position.leverage.value)x \((Double(position.szi) ?? 0) >= 0 ? "Long" : "Short")", .sub15, weight: .bold, color: RColor.labelSecondary)
+                  RText("\(position.leverage.value)x \(L.t((Double(position.szi) ?? 0) >= 0 ? "perps.position_side.long" : "perps.position_side.short"))", .sub15, weight: .bold, color: RColor.labelSecondary)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 12) {
@@ -145,16 +145,16 @@ struct PerpsAccountScreen: View {
     VStack(spacing: 14) {
       HStack {
         NavigationLink { PerpsSearchScreen() } label: {
-          HStack(spacing: 8) { RText("Markets", .heading22, weight: .heavy); Image(systemName: "chevron.right").foregroundStyle(RColor.labelQuaternary) }
+          HStack(spacing: 8) { RText(L.t("perps.markets.title"), .heading22, weight: .heavy); Image(systemName: "chevron.right").foregroundStyle(RColor.labelQuaternary) }
         }.buttonStyle(.pressAnimation())
         Spacer()
         NavigationLink { PerpsSearchScreen() } label: {
           Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .heavy)).foregroundStyle(RColor.labelTertiary).frame(width: 28, height: 28).background(RColor.fill, in: Circle())
         }.buttonStyle(.pressAnimation())
         Menu {
-          Button("By Volume") { sort = 0 }; Button("By Change") { sort = 1 }; Button("By Price") { sort = 2 }
+          Button(L.t("perps.sort.by_volume")) { sort = 0 }; Button(L.t("perps.sort.by_change")) { sort = 1 }; Button(L.t("perps.sort.by_price")) { sort = 2 }
         } label: {
-          HStack(spacing: 5) { RText(["By Volume", "By Change", "By Price"][sort], .sub15, weight: .heavy, color: RColor.labelTertiary); Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)).foregroundStyle(RColor.labelQuaternary) }
+          HStack(spacing: 5) { RText(L.t(["perps.sort.by_volume", "perps.sort.by_change", "perps.sort.by_price"][sort]), .sub15, weight: .heavy, color: RColor.labelTertiary); Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)).foregroundStyle(RColor.labelQuaternary) }
             .padding(.horizontal, 11).frame(height: 28).overlay(Capsule().strokeBorder(RColor.separatorSecondary, lineWidth: 2))
         }
       }.padding(.leading, 4)
@@ -165,7 +165,7 @@ struct PerpsAccountScreen: View {
           }.buttonStyle(.pressAnimation(scaleTo: 0.975))
         }
         NavigationLink { PerpsSearchScreen() } label: {
-          RText("View All", .body17, weight: .bold, color: accent).frame(maxWidth: .infinity).padding(12).background(accent.opacity(0.03), in: RoundedRectangle(cornerRadius: 18)).overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(accent.opacity(0.06), lineWidth: 1))
+          RText(L.t("perps.markets.view_all"), .body17, weight: .bold, color: accent).frame(maxWidth: .infinity).padding(12).background(accent.opacity(0.03), in: RoundedRectangle(cornerRadius: 18)).overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(accent.opacity(0.06), lineWidth: 1))
         }.buttonStyle(.pressAnimation()).padding(.top, 12)
       }.padding(.bottom, 20)
     }

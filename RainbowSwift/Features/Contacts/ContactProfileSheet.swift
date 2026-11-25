@@ -29,7 +29,7 @@ struct ContactProfileSheet: View {
         .frame(width: 80, height: 80)
         .background(RColor.avatarPalette[colorIndex], in: Circle())
         .padding(.top, 24)
-      TextField("Name", text: $nickname)
+      TextField(L.t("contacts.input_placeholder"), text: $nickname)
         .font(.custom(RainbowWeight.heavy.rawValue, size: 26))
         .multilineTextAlignment(.center)
         .textInputAutocapitalization(.words)
@@ -41,7 +41,7 @@ struct ContactProfileSheet: View {
       } label: {
         RText(AccountProfile.abbreviateAddress(address, truncationLength: 4, firstSectionLength: 4), .deprecated16, weight: .bold, color: RColor.secondary60)
       }
-      .accessibilityLabel("Copy address")
+      .accessibilityLabel(L.t("wallet.settings.copy_address"))
       .padding(.top, 6)
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 10) {
@@ -57,13 +57,13 @@ struct ContactProfileSheet: View {
         }
       }.padding(.top, 12)
       Rectangle().fill(RColor.separator).frame(height: 1).padding(.top, 30)
-      Button("Add Contact", action: save)
+      Button(L.t("contacts.options.add"), action: save)
         .font(.custom(RainbowWeight.heavy.rawValue, size: 20)).foregroundStyle(RColor.label)
         .frame(maxWidth: .infinity).frame(height: 58)
         .buttonStyle(.pressAnimation())
         .disabled(nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
       Rectangle().fill(RColor.separator).frame(height: 1)
-      Button("Cancel") { dismiss() }
+      Button(L.t("contacts.options.cancel")) { dismiss() }
         .font(.custom(RainbowWeight.medium.rawValue, size: 20)).foregroundStyle(RColor.secondary60)
         .frame(maxWidth: .infinity).frame(height: 58)
         .buttonStyle(.pressAnimation())

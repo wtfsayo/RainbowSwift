@@ -45,46 +45,46 @@ struct PerpsDetailScreen: View {
               marketIcon(market, size: 44)
               HStack(spacing: 8) {
                 RText(market.metadata?.name ?? symbol, .heading22, weight: .heavy, color: RColor.labelSecondary)
-                pill("Perp")
-                if let position { pill("\(position.leverage.value)x"); pill((Double(position.szi) ?? 0) >= 0 ? "Long" : "Short") }
+                pill(L.t("perps.about.perp"))
+                if let position { pill("\(position.leverage.value)x"); pill(L.t((Double(position.szi) ?? 0) >= 0 ? "perps.position_side.long" : "perps.position_side.short")) }
               }
             }
             PerpsPriceChart(symbol: symbol, price: market.price)
               .padding(.horizontal, -24)
             if let position {
               VStack(alignment: .leading, spacing: 12) {
-                RText("Open Position", .title20, weight: .heavy)
-                stat("Position Value", usd(position.positionValue), highlighted: true)
-                if let entry = position.entryPx { stat("Entry Price", usd(entry)) }
-                stat("Mark Price", usd(market.price), highlighted: true)
-                if let liquidation = position.liquidationPx { stat("Liquidation Price", usd(liquidation)) }
-                stat("Funding", usd(position.cumFunding.sinceOpen), highlighted: true)
+                RText(L.t("perps.actions.open_position"), .title20, weight: .heavy)
+                stat(L.t("perps.positions.position_value"), usd(position.positionValue), highlighted: true)
+                if let entry = position.entryPx { stat(L.t("perps.positions.entry_price"), usd(entry)) }
+                stat(L.t("perps.positions.mark_price_full"), usd(market.price), highlighted: true)
+                if let liquidation = position.liquidationPx { stat(L.t("perps.positions.liquidation_price"), usd(liquidation)) }
+                stat(L.t("perps.positions.funding"), usd(position.cumFunding.sinceOpen), highlighted: true)
               }
               separator
               VStack(alignment: .leading, spacing: 12) {
-                RText("Trigger Orders", .title20, weight: .heavy)
+                RText(L.t("perps.trigger_orders.title"), .title20, weight: .heavy)
                 ForEach(store.openOrders.filter { $0.coin == symbol }) { order in
                   stat(order.orderType, usd(order.triggerPx), highlighted: true)
                 }
               }
             }
             separator
-            sectionHeader("About", expanded: $aboutExpanded)
+            sectionHeader(L.t("perps.about.title"), expanded: $aboutExpanded)
             if aboutExpanded {
               VStack(spacing: 4) {
-                stat("Asset Type", "Perp", highlighted: true)
-                stat("Platform", "Hyperliquid")
-                stat("Market Deployer", market.dex.isEmpty ? "Hyperliquid" : market.dex, highlighted: true)
-                stat("24h Volume", usd(market.context.dayNtlVlm))
-                stat("Open Interest", usdProduct(market.context.openInterest, market.price), highlighted: true)
-                stat("Funding", percent(market.context.funding))
+                stat(L.t("perps.about.asset_type"), L.t("perps.about.perp"), highlighted: true)
+                stat(L.t("perps.about.platform"), "Hyperliquid")
+                stat(L.t("perps.about.market_deployer"), market.dex.isEmpty ? "Hyperliquid" : market.dex, highlighted: true)
+                stat(L.t("perps.about.volume_24h"), usd(market.context.dayNtlVlm))
+                stat(L.t("perps.about.open_interest"), usdProduct(market.context.openInterest, market.price), highlighted: true)
+                stat(L.t("perps.about.funding"), percent(market.context.funding))
               }
             }
             separator
-            sectionHeader("History", expanded: $historyExpanded)
+            sectionHeader(L.t("perps.history.title"), expanded: $historyExpanded)
             if historyExpanded {
               if let historyError { RText(historyError, .caption13, color: RColor.negative) }
-              else if trades.isEmpty { RText("No trades", .body17, weight: .heavy, color: RColor.labelQuaternary).frame(maxWidth: .infinity).padding(.vertical, 28) }
+              else if trades.isEmpty { RText(L.t("perps.history.no_trades"), .body17, weight: .heavy, color: RColor.labelQuaternary).frame(maxWidth: .infinity).padding(.vertical, 28) }
               else {
                 VStack(spacing: 0) {
                   ForEach(Array((showAll ? trades : Array(trades.prefix(10))).enumerated()), id: \.element.id) { index, fill in
@@ -93,7 +93,7 @@ struct PerpsDetailScreen: View {
                       .buttonStyle(.pressAnimation(scaleTo: 0.94))
                   }
                   if trades.count > 10 && !showAll {
-                    Button { showAll = true } label: { RText("More", .body17, weight: .bold, color: perpsGreen).frame(maxWidth: .infinity).padding(12).background(perpsGreen.opacity(0.03), in: RoundedRectangle(cornerRadius: 18)) }
+                    Button { showAll = true } label: { RText(L.t("perps.common.more"), .body17, weight: .bold, color: perpsGreen).frame(maxWidth: .infinity).padding(12).background(perpsGreen.opacity(0.03), in: RoundedRectangle(cornerRadius: 18)) }
                       .buttonStyle(.pressAnimation(scaleTo: 0.98)).padding(.top, 12)
                   }
                 }
@@ -103,7 +103,7 @@ struct PerpsDetailScreen: View {
           .padding(.horizontal, 24).padding(.top, 96).padding(.bottom, 112)
         }
         Button { showNewPosition = true } label: {
-          RText(position == nil ? "Open Position" : "Add to Position", .title20, weight: .black, color: colorScheme == .dark ? .black : .white)
+          RText(L.t(position == nil ? "perps.actions.open_position" : "perps.add_to_position.title"), .title20, weight: .black, color: colorScheme == .dark ? .black : .white)
             .frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16))
         }.buttonStyle(.pressAnimation(scaleTo: 0.96)).padding(.horizontal, 24).padding(.bottom, 12).background(perpsBackground)
       } else if store.isLoading { ProgressView().tint(RColor.label) }
@@ -160,7 +160,7 @@ private struct PerpsPriceChart: View {
       Group {
         if loading { ProgressView().tint(RColor.label).frame(maxWidth: .infinity, maxHeight: .infinity) }
         else if let error { RText(error, .caption13, color: RColor.labelTertiary).frame(maxWidth: .infinity, maxHeight: .infinity) }
-        else if candles.isEmpty { RText("No chart data", .caption13, color: RColor.labelTertiary).frame(maxWidth: .infinity, maxHeight: .infinity) }
+        else if candles.isEmpty { RText(L.t("expanded_state.chart.no_chart_data"), .caption13, color: RColor.labelTertiary).frame(maxWidth: .infinity, maxHeight: .infinity) }
         else {
           CandlestickChart(
             candles: candles.compactMap { candle in
@@ -200,12 +200,12 @@ struct PerpsTradeHistoryScreen: View {
   var body: some View {
     ZStack { perpsBackground.ignoresSafeArea()
       VStack(spacing: 12) {
-        RText("Perps Activity", .title20, weight: .heavy)
-        RText("\(matchedTrades(store).count) TRADES", .mini11, weight: .heavy, color: RColor.labelQuaternary)
+        RText(L.t("perps.common.title") + " " + L.t("perps.activity.title"), .title20, weight: .heavy)
+        RText(L.t("perps.activity.trades_count", ["count": matchedTrades(store).count]), .mini11, weight: .heavy, color: RColor.labelQuaternary)
         separator.padding(.top, 8)
         if loading { ProgressView().tint(RColor.label).padding(.vertical, 40) }
         else if let error { RText(error, .body17, color: RColor.negative).padding(.vertical, 40) }
-        else if matchedTrades(store).isEmpty { RText("No Previous Trades", .title20, weight: .heavy, color: RColor.labelSecondary).padding(.vertical, 60) }
+        else if matchedTrades(store).isEmpty { RText(L.t("perps.activity.no_previous_trades"), .title20, weight: .heavy, color: RColor.labelSecondary).padding(.vertical, 60) }
         else { ScrollView { LazyVStack(spacing: 0) {
           ForEach(matchedTrades(store)) { fill in
             Button { selectedFill = fill } label: { PerpsTradeRow(fill: fill, order: order(for: fill), market: store.markets.first { $0.symbol == fill.coin }, showIcon: true) }.buttonStyle(.pressAnimation(scaleTo: 0.94))
@@ -242,14 +242,14 @@ struct PerpsTradeDetailsSheet: View {
         RText(tradeDescription(fill, order), .heading26, weight: .heavy)
         if !opening { RText(AmountFormatting.nativeDisplay(net), .heading44, weight: .heavy, color: net < 0 ? RColor.negative : RColor.positive) }
         VStack(spacing: 4) {
-          stat("Market", fill.coin, highlighted: true)
-          if opening { stat("Entry price", usd(fill.px)) }
+          stat(L.t("perps.trade_details_sheet.market"), fill.coin, highlighted: true)
+          if opening { stat(L.t("perps.trade_details_sheet.entry_price"), usd(fill.px)) }
           else {
-            if let entry { stat("Entry price", AmountFormatting.nativeDisplay(entry)) }
-            stat("Close price", usd(fill.px), highlighted: true)
-            Button { hidden.toggle() } label: { stat(net < 0 ? "Loss" : "Profit", hidden ? "•••••" : AmountFormatting.nativeDisplay(net)) }.buttonStyle(.pressAnimation(scaleTo: 0.975))
+            if let entry { stat(L.t("perps.trade_details_sheet.entry_price"), AmountFormatting.nativeDisplay(entry)) }
+            stat(L.t("perps.trade_details_sheet.close_price"), usd(fill.px), highlighted: true)
+            Button { hidden.toggle() } label: { stat(L.t(net < 0 ? "perps.trade_details_sheet.loss" : "perps.trade_details_sheet.profit"), hidden ? "•••••" : AmountFormatting.nativeDisplay(net)) }.buttonStyle(.pressAnimation(scaleTo: 0.975))
           }
-          stat("Date", tradeDate(fill.time), highlighted: true)
+          stat(L.t("perps.trade_details_sheet.date"), tradeDate(fill.time), highlighted: true)
         }
       }.padding(.horizontal, 24).padding(.vertical, 36)
     }.presentationDetents([.medium, .large])
@@ -276,18 +276,24 @@ struct PerpsExplainSheet: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
   @State private var step = 0
-  private let titles = ["Perpetual Futures", "Go Long or Short", "Trade with Leverage"]
-  private let subtitles = ["Bet on price movements. Open and close positions whenever you want, with no expiration.\nPowered by Hyperliquid.", "Long when you think the price will rise. Short when you think it'll fall. Profit when you call the direction right.", "Leverage amplifies your risk. Bigger gains when you're right. Faster losses, and liquidation, when you're wrong."]
+  private var titles: [String] {
+    [L.t("perps.explain_sheet.steps.step_1.title_parts.0"),
+     (0..<4).map { L.t("perps.explain_sheet.steps.step_2.title_parts.\($0)") }.joined(separator: " "),
+     L.t("perps.explain_sheet.steps.step_3.title_parts.0")]
+  }
+  private var subtitles: [String] {
+    (1...3).map { L.t("perps.explain_sheet.steps.step_\($0).subtitle_parts.0") }
+  }
   var body: some View {
     ZStack { (colorScheme == .dark ? Color(hex: 0x171E20) : Color.white).ignoresSafeArea()
       VStack(spacing: 24) {
-        RText("Perps", .title20, weight: .black)
+        RText(L.t("perps.common.title"), .title20, weight: .black)
         Spacer()
         RText(titles[step], .heading44, weight: .heavy, align: .center)
         RText(subtitles[step], RainbowType(size: 17, lineHeight: 23, tracking: 0.37, weight: .semibold), color: RColor.labelTertiary, align: .center)
         Spacer()
         HStack(spacing: 6) { ForEach(0..<3) { index in Circle().fill(index == step ? perpsGreen : RColor.labelQuaternary).frame(width: 6, height: 6) } }
-        Button { if step < 2 { step += 1 } else { dismiss() } } label: { RText(step == 2 ? "Got it" : "Next", .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16)) }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+        Button { if step < 2 { step += 1 } else { dismiss() } } label: { RText(L.t(step == 2 ? "perps.explain_sheet.got_it" : "perps.explain_sheet.next"), .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16)) }.buttonStyle(.pressAnimation(scaleTo: 0.96))
       }.padding(24).frame(maxHeight: 675)
     }
   }
@@ -315,12 +321,12 @@ private struct PerpsTradeRow: View {
 }
 private func tradeDescription(_ fill: PerpsFill, _ order: PerpsHistoricalOrder.Order?) -> String {
   if let order, order.isPositionTpsl {
-    if order.orderType.contains("Take Profit") { return "Take Profit Executed" }
-    if order.orderType.contains("Stop") { return "Stop Loss Executed" }
+    if order.orderType.contains("Take Profit") { return L.t("perps.history.trade_execution.take_profit_executed") }
+    if order.orderType.contains("Stop") { return L.t("perps.history.trade_execution.stop_loss_executed") }
   }
   let buy = order?.side == "B", start = Double(fill.startPosition) ?? 0
-  if (buy && start >= 0) || (!buy && start <= 0) { return buy ? "Long Opened" : "Short Opened" }
-  return buy ? "Short Closed" : "Long Closed"
+  if (buy && start >= 0) || (!buy && start <= 0) { return L.t(buy ? "perps.history.trade_execution.long_opened" : "perps.history.trade_execution.short_opened") }
+  return L.t(buy ? "perps.history.trade_execution.short_closed" : "perps.history.trade_execution.long_closed")
 }
 private func marketIcon(_ market: PerpsMarket, size: CGFloat) -> some View { RainbowCoinIcon(icon: market.metadata?.iconUrl.flatMap(URL.init(string:)), symbol: market.symbol, size: size) }
 private var separator: some View { Rectangle().fill(RColor.separatorSecondary).frame(height: 1) }

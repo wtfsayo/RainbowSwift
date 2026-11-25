@@ -18,7 +18,7 @@ struct RnbwAirdropScreen: View {
         Capsule().fill(Color(hex: 0xF5F8FF).opacity(0.3)).frame(width: 36, height: 5).padding(.top, 6)
         Image("RnbwCoin").resizable().scaledToFit().frame(width: 160, height: 160).padding(.top, 75)
         VStack(spacing: 16) {
-          RText("YOUR AIRDROP", .heading22, weight: .heavy, color: RColor.labelQuaternary, align: .center)
+          RText(L.t("rnbw_rewards.claim.your_airdrop").uppercased(), .heading22, weight: .heavy, color: RColor.labelQuaternary, align: .center)
           if let balance {
             RText(AmountFormatting.nativeDisplay(Decimal(string: balance.available.value) ?? 0), .heading64, weight: .heavy, align: .center)
             RText("\(tokenAmount(balance.available.amountInDecimal)) RNBW", .title20, weight: .bold,
@@ -29,7 +29,7 @@ struct RnbwAirdropScreen: View {
         }.frame(maxWidth: .infinity).padding(.top, 267)
         VStack(spacing: 24) {
           Spacer()
-          RText("Thanks for using Rainbow. Your airdrop is calculated based on your previous activity.",
+          RText(L.t("rnbw_rewards.claim.your_airdrop_description"),
                 RainbowType(size: 17, lineHeight: 25.5, tracking: 0.37, weight: .semibold),
                 color: Color(hex: 0x989A9E), align: .center)
           RText("Claim unavailable", .heading22, weight: .black, color: .black)

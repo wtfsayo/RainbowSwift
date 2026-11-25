@@ -27,7 +27,7 @@ struct ClaimAirdropSheet: View {
     VStack(spacing: 20) {
       VStack(spacing: 24) {
         Capsule().fill(RColor.labelQuaternary).frame(width: 36, height: 5)
-        RText("Claim $\(airdrop.asset.symbol)", .title20, weight: .heavy, numberOfLines: 1)
+        RText(L.t("token_launcher.claim_airdrop_sheet.title", ["symbol": airdrop.asset.symbol]), .title20, weight: .heavy, numberOfLines: 1)
         RColor.separatorSecondary.frame(height: 1)
       }.padding(.horizontal, 30).padding(.top, 10)
       RainbowCoinIcon(icon: airdrop.asset.iconURL.flatMap(URL.init(string:)), symbol: airdrop.asset.symbol, size: 96)
@@ -37,14 +37,14 @@ struct ClaimAirdropSheet: View {
           .padding(.horizontal, 16).frame(height: 44).background(RColor.fill, in: Capsule())
       }
       if let creator = airdrop.claimable.creatorAddress {
-        RText("Gifted to You by \(AccountProfile.abbreviateAddress(creator))", .caption13, weight: .semibold, color: RColor.labelQuaternary)
+        RText("\(L.t("token_launcher.claim_airdrop_sheet.gifted_to")) \(L.t("token_launcher.claim_airdrop_sheet.you")) \(L.t("token_launcher.claim_airdrop_sheet.by")) \(AccountProfile.abbreviateAddress(creator))", .caption13, weight: .semibold, color: RColor.labelQuaternary)
       }
       RColor.separatorSecondary.frame(height: 1).padding(.horizontal, 30)
       if submitted {
-        Button("Done") { dismiss() }.buttonStyle(.pressAnimation(scaleTo: 0.925))
-        RText("Successfully Claimed", .caption13, weight: .heavy)
+        Button(L.t("button.done")) { dismiss() }.buttonStyle(.pressAnimation(scaleTo: 0.925))
+        RText(L.t("token_launcher.claim_airdrop_sheet.successfully_claimed"), .caption13, weight: .heavy)
       } else if canClaim && !broadcastStarted {
-        RText(isClaiming ? "Claiming" : (!enoughGas && gas != nil ? "Insufficient funds" : "Hold to Claim"), .title20, weight: .heavy, color: .black)
+        RText(L.t(isClaiming ? "token_launcher.claim_airdrop_sheet.claiming" : (!enoughGas && gas != nil ? "claimables.panel.insufficient_funds" : "token_launcher.claim_airdrop_sheet.hold_to_claim")), .title20, weight: .heavy, color: .black)
           .frame(maxWidth: .infinity).frame(height: 48).background(Color.white, in: Capsule())
           .opacity(enoughGas && !isClaiming ? 1 : 0.5)
           .contentShape(Capsule())
@@ -54,7 +54,7 @@ struct ClaimAirdropSheet: View {
         RText("Claim unavailable", .body17, weight: .semibold, color: RColor.labelTertiary)
       }
       if let gas, let price, !submitted {
-        RText("\(AmountFormatting.significantDecimals(gas * price / Decimal(string: "1000000000000000000")!, decimals: 18)) ETH to claim on \(network?.label ?? "Ethereum")", .caption13, weight: .bold, color: enoughGas ? RColor.labelTertiary : RColor.negative)
+        RText("\(AmountFormatting.significantDecimals(gas * price / Decimal(string: "1000000000000000000")!, decimals: 18)) ETH \(L.t("token_launcher.claim_airdrop_sheet.to_claim_on", ["network": network?.label ?? "Ethereum"]))", .caption13, weight: .bold, color: enoughGas ? RColor.labelTertiary : RColor.negative)
       }
       if let error { RText(error, .caption13, color: RColor.negative, align: .center) }
       Spacer(minLength: 0)

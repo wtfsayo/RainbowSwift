@@ -7,7 +7,7 @@ struct PlatformActivityRowModel: Identifiable {
   var id: String { "\(transaction.chainId.value)-\(transaction.hash)" }
   var type: String {
     let value = transaction.meta?.type ?? ""
-    return Self.titles[value] == nil ? "contract_interaction" : value
+    return Self.types.contains(value) ? value : "contract_interaction"
   }
   var date: Date? {
     guard let value = transaction.minedAt else { return nil }
@@ -17,8 +17,8 @@ struct PlatformActivityRowModel: Identifiable {
     return formatter.date(from: value)
   }
   var title: String {
-    let labels = Self.titles[type]!
-    return labels[transaction.status == "pending" ? 0 : transaction.status == "failed" ? 2 : 1]
+    let status = transaction.status == "pending" ? "pending" : transaction.status == "failed" ? "failed" : "confirmed"
+    return L.t("transactions.type.\(type).\(status)")
   }
   var changes: [PlatformTransaction.Change] { (transaction.changes ?? []).filter { $0.asset != nil } }
   var asset: PlatformTransaction.ChangeAsset? {
@@ -28,7 +28,7 @@ struct PlatformActivityRowModel: Identifiable {
     return changes.first?.asset ?? (type == "approve" ? transaction.meta?.asset : nil)
   }
   var description: String {
-    if type == "delegate" || type == "revoke_delegation" { return "Wallet Delegation" }
+    if type == "delegate" || type == "revoke_delegation" { return L.t("transactions.\(type)_description") }
     if type == "contract_interaction", let to = transaction.addressTo {
       return transaction.meta?.contractName ?? AccountProfile.abbreviateAddress(to, truncationLength: 6, firstSectionLength: 4)
     }
@@ -55,8 +55,8 @@ struct PlatformActivityRowModel: Identifiable {
   }
   var values: (String, String) {
     if ["approve", "revoke"].contains(type), let quantity = transaction.meta?.quantity, let asset {
-      if quantity == "UNLIMITED" { return ("", "Unlimited") }
-      if type == "revoke" { return ("", "No Allowance") }
+      if quantity == "UNLIMITED" { return ("", L.t("transactions.approvals.unlimited")) }
+      if type == "revoke" { return ("", L.t("transactions.approvals.no_allowance")) }
       return ("", display(quantity, asset: asset))
     }
     if ["swap", "wrap", "unwrap"].contains(type) {
@@ -78,27 +78,17 @@ struct PlatformActivityRowModel: Identifiable {
     let price = asset.price.map { Decimal($0.value?.value ?? 0) } ?? 0
     let native = amount * price
     let sign = type == "send" ? "-" : type == "receive" ? "+" : direction == "out" ? "-" : "+"
-    return native > 0 ? (balance, sign + AmountFormatting.nativeDisplay(native)) : ("No value", sign + balance)
+    return native > 0 ? (balance, sign + AmountFormatting.nativeDisplay(native)) : (L.t("transactions.no_value"), sign + balance)
   }
   private func display(_ raw: String, asset: PlatformTransaction.ChangeAsset) -> String {
     let decimals = asset.decimals ?? 18
     return AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: raw, decimals: decimals), decimals: decimals, symbol: asset.symbol ?? "")
   }
-  private static let titles: [String: [String]] = [
-    "burn": ["Burning", "Burned", "Burn Failed"], "cancel": ["Cancelling", "Cancelled", "Cancel Failed"],
-    "speed_up": ["Speeding Up", "Sped Up", "Speed Up Failed"], "send": ["Sending", "Sent", "Send Failed"],
-    "receive": ["Receiving", "Received", "Receive Failed"], "withdraw": ["Withdrawing", "Withdrew", "Withdraw Failed"],
-    "deposit": ["Depositing", "Deposited", "Deposit Failed"], "mint": ["Minting", "Minted", "Mint Failed"],
-    "approve": ["Approving", "Approved", "Approve Failed"], "contract_interaction": ["Interaction Pending", "Interacted", "Interaction Failed"],
-    "launch": ["Launching", "Launched", "Launch Failed"], "swap": ["Swapping", "Swapped", "Swap Failed"],
-    "borrow": ["Borrowing", "Borrowed", "Borrow Failed"], "claim": ["Claiming", "Claimed", "Claim Failed"],
-    "deployment": ["Deploying", "Deployed", "Deploy Failed"], "repay": ["Repaying", "Repayed", "Repay Failed"],
-    "stake": ["Staking", "Staked", "Stake Failed"], "unstake": ["Unstaking", "Unstaked", "Unstake Failed"],
-    "purchase": ["Purchasing", "Purchased", "Purchase Failed"], "revoke": ["Revoking", "Revoked", "Revoke Failed"],
-    "delegate": ["Delegating", "Approved", "Delegation Failed"], "revoke_delegation": ["Revoking", "Revoked", "Revoke Failed"],
-    "sale": ["Selling", "Sold", "Sale Failed"], "bridge": ["Bridging", "Bridged", "Bridge Failed"],
-    "airdrop": ["", "Airdropped", ""], "wrap": ["Wrapping", "Wrapped", "Wrap Failed"],
-    "unwrap": ["Unwrapping", "Unwrapped", "Unwrap Failed"], "bid": ["Bidding", "Bid", "Bid Failed"]
+  private static let types: Set<String> = [
+    "burn", "cancel", "speed_up", "send", "receive", "withdraw", "deposit", "mint",
+    "approve", "contract_interaction", "launch", "swap", "borrow", "claim", "deployment",
+    "repay", "stake", "unstake", "purchase", "revoke", "delegate", "revoke_delegation",
+    "sale", "bridge", "airdrop", "wrap", "unwrap", "bid"
   ]
 }
 
@@ -168,22 +158,23 @@ struct ActivitySection: Identifiable {
     let previousMonthEnd = calendar.date(byAdding: .day, value: -1, to: month)!
     let year = calendar.date(from: calendar.dateComponents([.year], from: now))!
     let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US")
+    formatter.locale = Locale(identifier: L.shared.language)
     var grouped: [String: [ActivityRowModel]] = [:]
     var order: [String] = []
     for row in rows.sorted(by: { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }) {
       let title: String
-      if row.isPending { title = "Pending" }
+      if row.isPending { title = L.t("transactions.pending_title") }
       else if let date = row.date {
-        if date > today { title = "Today" }
-        else if date > yesterday { title = "Yesterday" }
-        else if date > previousMonthEnd { title = "This Month" }
-        else { formatter.dateFormat = date > year ? "MMMM" : "MMMM yyyy"; title = formatter.string(from: date) }
+        if date > today { title = L.t("time.today_caps") }
+        else if date > yesterday { title = L.t("time.yesterday_caps") }
+        else if date > previousMonthEnd { title = L.t("time.this_month_caps") }
+        else { formatter.dateFormat = date > year ? "MMMM" : "MMMM yyyy"; title = formatter.string(from: date).capitalized(with: formatter.locale) }
       } else { continue }
       if grouped[title] == nil { order.append(title) }
       grouped[title, default: []].append(row)
     }
-    if let pending = order.firstIndex(of: "Pending") { order.remove(at: pending); order.insert("Pending", at: 0) }
+    let pendingTitle = L.t("transactions.pending_title")
+    if let pending = order.firstIndex(of: pendingTitle) { order.remove(at: pending); order.insert(pendingTitle, at: 0) }
     return order.map { ActivitySection(title: $0, rows: grouped[$0] ?? []) }
   }
 

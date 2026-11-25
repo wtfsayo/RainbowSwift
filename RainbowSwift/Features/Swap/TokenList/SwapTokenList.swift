@@ -61,19 +61,19 @@ struct SwapTokenList: View {
     VStack(spacing: 0) {
       HStack(spacing: 12) {
         Image(systemName: "magnifyingglass").foregroundStyle(RColor.labelTertiary)
-        TextField("Search", text: $query)
+        TextField(side == .buy ? L.t("swap.find_a_token_to_buy") : L.t("swap.search_your_tokens"), text: $query)
           .focused($focused).textInputAutocapitalization(.never).autocorrectionDisabled()
         if !query.isEmpty {
           Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(RColor.labelTertiary) }
             .accessibilityLabel("Clear search")
         }
-        Button("Done", action: onCancel).foregroundStyle(RColor.label)
+        Button(L.t("button.done"), action: onCancel).foregroundStyle(RColor.label)
       }
       .padding(.horizontal, 20).frame(height: 56)
       HStack {
         Button { showingNetworks = true } label: {
           HStack(spacing: 6) {
-            RText(store.selectedChain.flatMap { store.networks[$0]?.label } ?? "All Networks", .sub15, weight: .heavy)
+            RText(store.selectedChain.flatMap { store.networks[$0]?.label } ?? L.t("exchange.all_networks"), .sub15, weight: .heavy)
             Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
           }.foregroundStyle(RColor.label).padding(.horizontal, 20).frame(height: 44)
         }.buttonStyle(.pressAnimation())
@@ -85,15 +85,15 @@ struct SwapTokenList: View {
             ForEach(held) { asset in sellRow(asset) }
           } else {
             if let bridge {
-              section("Bridge", symbol: "arrow.left.arrow.right", color: RColor.labelSecondary, tokens: [bridge])
+              section(L.t("token_search.section_header.bridge"), symbol: "arrow.left.arrow.right", color: RColor.labelSecondary, tokens: [bridge])
             }
-            section("Recent", symbol: "clock.fill", color: Color(hex: 0x268FFF), tokens: recent)
-            section("Favorites", symbol: "star.fill", color: Color(hex: 0xFFDA24), tokens: favorites.filter { token in token.id != bridge?.id && !recent.contains { $0.id == token.id } })
-            section("Verified", symbol: "checkmark.seal.fill", color: Color(hex: 0x268FFF), tokens: results.filter { $0.isVerified || $0.isNativeAsset })
-            section("Unverified", symbol: "exclamationmark.triangle.fill", color: Color(hex: 0xFFDA24), tokens: results.filter { !$0.isVerified && !$0.isNativeAsset })
+            section(L.t("token_search.section_header.recent"), symbol: "clock.fill", color: Color(hex: 0x268FFF), tokens: recent)
+            section(L.t("token_search.section_header.favorites"), symbol: "star.fill", color: Color(hex: 0xFFDA24), tokens: favorites.filter { token in token.id != bridge?.id && !recent.contains { $0.id == token.id } })
+            section(L.t("token_search.section_header.verified"), symbol: "checkmark.seal.fill", color: Color(hex: 0x268FFF), tokens: results.filter { $0.isVerified || $0.isNativeAsset })
+            section(L.t("token_search.section_header.unverified"), symbol: "exclamationmark.triangle.fill", color: Color(hex: 0xFFDA24), tokens: results.filter { !$0.isVerified && !$0.isNativeAsset })
           }
           if !store.isLoading && (side == .sell ? held.isEmpty : bridge == nil && recent.isEmpty && favorites.isEmpty && results.isEmpty) {
-            RText("Nothing found", .body17Semibold, color: RColor.labelSecondary)
+            RText(L.t("token_search.nothing_found"), .body17Semibold, color: RColor.labelSecondary)
               .frame(maxWidth: .infinity).padding(.top, 40)
           }
         }.padding(.bottom, 28)
@@ -174,10 +174,10 @@ struct SwapTokenList: View {
         }.contentShape(Rectangle())
       }.buttonStyle(.pressAnimation(scaleTo: 0.95))
       Menu {
-        Button("Copy Contract Address") { UIPasteboard.general.string = token.address }
+        Button(L.t("exchange.coin_row.copy_contract_address")) { UIPasteboard.general.string = token.address }
         if let base = store.networks[token.chainId]?.defaultExplorer?.url,
            let url = URL(string: base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/address/" + token.address) {
-          Link("View on Explorer", destination: url)
+          Link(L.t("exchange.coin_row.view_on", ["blockExplorerName": store.networks[token.chainId]?.defaultExplorer?.label ?? "Explorer"]), destination: url)
         }
       } label: { Image(systemName: "info.circle").foregroundStyle(RColor.labelSecondary).frame(width: 28, height: 44) }
       Button { store.toggleFavorite(favorite ?? token) } label: {

@@ -13,16 +13,16 @@ struct ManualBackupPrompt: View {
     VStack(spacing: 0) {
       VStack(spacing: 8) {
         Image("ManuallyBackedUp").resizable().frame(width: 72, height: 72)
-        RText("Would you like to back up this wallet?", .heading26, weight: .bold, align: .center)
+        RText(L.t("back_up.manual.backup_manually_now"), .heading26, weight: .bold, align: .center)
       }.padding(.horizontal, 24).padding(.bottom, 44)
       separator
       Button(action: onBackup) {
-        RText("Back Up Now", .title20, weight: .bold, color: RColor.Legacy.appleBlue)
+        RText(L.t("back_up.manual.back_up_now"), .title20, weight: .bold, color: RColor.Legacy.appleBlue)
           .frame(maxWidth: .infinity).padding(.vertical, 24).contentShape(Rectangle())
       }.buttonStyle(.pressAnimation(scaleTo: 0.95))
       separator
       Button(action: onAlreadyBackedUp) {
-        RText("Already backed up", .title20, weight: .bold, color: RColor.labelSecondary)
+        RText(L.t("back_up.manual.already_backed_up"), .title20, weight: .bold, color: RColor.labelSecondary)
           .frame(maxWidth: .infinity).padding(.vertical, 24).contentShape(Rectangle())
       }.buttonStyle(.pressAnimation(scaleTo: 0.95))
       separator

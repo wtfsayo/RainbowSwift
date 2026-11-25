@@ -33,7 +33,7 @@ struct PolymarketEventScreen: View {
           }
           if let event = store.event {
             if event.closed == true {
-              RText("MARKET RESOLVED", .caption13, weight: .heavy, color: RColor.labelSecondary)
+              RText(L.t("predictions.event.market_resolved"), .caption13, weight: .heavy, color: RColor.labelSecondary)
             }
             if game == nil { header(event) }
             if event.closed != true && game == nil {
@@ -42,11 +42,11 @@ struct PolymarketEventScreen: View {
             markets(event)
             Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
             if let description = event.description, !description.isEmpty {
-              RText("About", .title20, weight: .heavy)
+              RText(L.t("predictions.event.about"), .title20, weight: .heavy)
               Button { showRules = true } label: {
                 VStack(alignment: .leading, spacing: 16) {
                   RText(description, .body17, color: RColor.labelSecondary, numberOfLines: 4)
-                  RText("Show Rules", .body17, weight: .bold)
+                  RText(L.t("predictions.event.show_rules"), .body17, weight: .bold)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
                   .background(RColor.fill, in: RoundedRectangle(cornerRadius: 20))
               }.buttonStyle(.pressAnimation(scaleTo: 0.95))
@@ -56,8 +56,8 @@ struct PolymarketEventScreen: View {
               .frame(height: 100)
           } else if store.error != nil {
             VStack(spacing: 20) {
-              RText("Couldn’t load event", .body17, weight: .bold, color: RColor.labelSecondary, align: .center)
-              Button("Try again") { Task { await store.load(eventId: eventId) } }
+              RText(L.t("sports.event_error"), .body17, weight: .bold, color: RColor.labelSecondary, align: .center)
+              Button(L.t("sports.retry")) { Task { await store.load(eventId: eventId) } }
                 .frame(height: 44).padding(.horizontal, 20)
                 .background(RColor.fill, in: RoundedRectangle(cornerRadius: 22))
             }.frame(maxWidth: .infinity).padding(.vertical, 28)
@@ -65,7 +65,7 @@ struct PolymarketEventScreen: View {
         }.padding(.horizontal, 24).padding(.top, 96).padding(.bottom, 24)
       }
       .background((colorScheme == .dark ? Color(hex: 0x0C060D) : RColor.surfaceSecondary).ignoresSafeArea())
-      .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } } }
+      .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(L.t("perps.common.close")) { dismiss() } } }
       .task {
         async let extra = try? PolymarketMarketAPI.metadata(eventID: eventId)
         await store.load(eventId: eventId)
@@ -95,8 +95,8 @@ struct PolymarketEventScreen: View {
       .sheet(isPresented: $showRules) {
         if let description = store.event?.description { PolymarketMarketDescriptionSheet(description: description) }
       }
-      .alert("Unable to load bet details. Please try again.", isPresented: $entryError) {
-        Button("OK", role: .cancel) {}
+      .alert(L.t("sports.entry_error"), isPresented: $entryError) {
+        Button(L.t("button.ok"), role: .cancel) {}
       }
     }
   }
@@ -110,9 +110,9 @@ struct PolymarketEventScreen: View {
         }
       }
       VStack(alignment: .leading, spacing: 16) {
-        RText(game.participants.map { sportsParticipantName($0).display }.joined(separator: " vs "), .heading26, weight: .heavy)
+        RText(game.participants.map { sportsParticipantName($0).display }.joined(separator: " \(L.t("predictions.sports.vs")) "), .heading26, weight: .heavy)
         if let volume = store.event?.volume ?? game.volumeUsd.flatMap(Double.init) {
-          RText("\(volume.formatted(.currency(code: "USD").precision(.fractionLength(0)))) Vol.", .sub15, weight: .bold, color: RColor.labelQuaternary)
+          RText("\(volume.formatted(.currency(code: "USD").precision(.fractionLength(0)))) \(L.t("market_data.vol"))", .sub15, weight: .bold, color: RColor.labelQuaternary)
         }
       }
       VStack(spacing: 12) {
@@ -153,13 +153,13 @@ struct PolymarketEventScreen: View {
   }
 
   private func gameStatus(_ game: SportsGame) -> String {
-    if game.interruption == "GAME_INTERRUPTION_DELAYED" { return "Delayed" }
-    if game.interruption == "GAME_INTERRUPTION_SUSPENDED" { return "Suspended" }
+    if game.interruption == "GAME_INTERRUPTION_DELAYED" { return L.t("sports.delayed") }
+    if game.interruption == "GAME_INTERRUPTION_SUSPENDED" { return L.t("sports.suspended") }
     switch game.status {
-    case "GAME_STATUS_LIVE": return "Live"
-    case "GAME_STATUS_ENDED": return "Final"
-    case "GAME_STATUS_CANCELLED": return "Cancelled"
-    case "GAME_STATUS_POSTPONED": return "Postponed"
+    case "GAME_STATUS_LIVE": return L.t("sports.live")
+    case "GAME_STATUS_ENDED": return L.t("sports.final")
+    case "GAME_STATUS_CANCELLED": return L.t("sports.cancelled")
+    case "GAME_STATUS_POSTPONED": return L.t("sports.postponed")
     default:
       guard let raw = game.startTime else { return "" }
       let formatter = ISO8601DateFormatter()
@@ -179,7 +179,7 @@ struct PolymarketEventScreen: View {
     let active = markets.filter { $0.closed != true }
     let resolved = markets.filter { $0.closed == true }
     return VStack(alignment: .leading, spacing: 20) {
-      RText("Outcomes", .title20, weight: .heavy)
+      RText(L.t("predictions.event.outcomes"), .title20, weight: .heavy)
       if markets.count == 1, let market = markets.first {
         VStack(spacing: 8) {
           ForEach(Array(market.outcomeNames.enumerated()), id: \.offset) { index, outcome in
@@ -192,7 +192,7 @@ struct PolymarketEventScreen: View {
             outcomeRow(market: market, title: market.groupItemTitle ?? market.question, index: 0, single: false)
           }
           if active.count > 10 {
-            Button(showAll ? "Show Less" : "Show More") { showAll.toggle() }
+            Button(L.t(showAll ? "predictions.event.show_less" : "predictions.event.show_more")) { showAll.toggle() }
               .font(.custom(RainbowWeight.bold.rawValue, size: 17)).frame(maxWidth: .infinity).frame(height: 44)
               .buttonStyle(.pressAnimation())
           }
@@ -203,7 +203,7 @@ struct PolymarketEventScreen: View {
               }
             }
             if !active.isEmpty {
-              Button(showResolved ? "Hide Resolved \(resolved.count)" : "Show Resolved \(resolved.count)") { showResolved.toggle() }
+              Button("\(L.t(showResolved ? "predictions.event.hide_resolved" : "predictions.event.show_resolved")) \(resolved.count)") { showResolved.toggle() }
                 .font(.custom(RainbowWeight.heavy.rawValue, size: 17)).frame(maxWidth: .infinity).frame(height: 40)
                 .background(RColor.fill, in: Capsule()).buttonStyle(.pressAnimation())
             }
@@ -225,7 +225,7 @@ struct PolymarketEventScreen: View {
         RText(title, .body17, weight: .bold, numberOfLines: 1)
         Spacer()
         if resolved {
-          RText(price == 1 ? "Yes" : "No", .sub15, weight: .heavy, color: .white)
+          RText(L.t(price == 1 ? "predictions.outcomes.yes_badge" : "predictions.outcomes.no_badge"), .sub15, weight: .heavy, color: .white)
             .padding(.horizontal, 12).frame(height: 36)
             .background(price == 1 ? RColor.positive : RColor.negative, in: Capsule())
         } else if let price, price.isFinite, (0...1).contains(price) {
@@ -242,7 +242,7 @@ struct PolymarketEventScreen: View {
     HStack(alignment: .top, spacing: 16) {
       VStack(alignment: .leading, spacing: 20) {
         RText(event.title, .heading30, weight: .heavy)
-        if let volume = event.volume { RText("\(volume.formatted(.currency(code: "USD").precision(.fractionLength(0)))) Vol.", .caption13, weight: .bold, color: RColor.labelSecondary) }
+        if let volume = event.volume { RText("\(volume.formatted(.currency(code: "USD").precision(.fractionLength(0)))) \(L.t("market_data.vol"))", .caption13, weight: .bold, color: RColor.labelSecondary) }
       }.frame(maxWidth: .infinity, alignment: .leading)
       AsyncImage(url: event.icon.flatMap(URL.init(string:))) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
         .frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 9))

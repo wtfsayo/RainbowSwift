@@ -52,12 +52,12 @@ struct RotatingLearnCard: View {
 
     var title: String {
       switch self {
-      case .essentials: return "Essentials"
-      case .stayingSafe: return "Staying Safe"
-      case .web3: return "What is Web3?"
-      case .apps: return "Apps and Connections"
-      case .wallet: return "Navigating your Wallet"
-      case .beginners: return "Beginner's Guides"
+      case .essentials: return L.t("cards.learn.categories.essentials")
+      case .stayingSafe: return L.t("cards.learn.categories.staying_safe")
+      case .web3: return L.t("cards.learn.categories.what_is_web3")
+      case .apps: return L.t("cards.learn.categories.apps_and_connections")
+      case .wallet: return L.t("cards.learn.categories.navigating_your_wallet")
+      case .beginners: return L.t("cards.learn.categories.beginners_guides")
       }
     }
 
@@ -102,27 +102,27 @@ struct RotatingLearnCard: View {
     let category: Category
     let emoji: String
     let url: URL
-    let title: String
-    let description: String
+    let key: String
+    var title: String { L.t("cards.learn.cards.\(key).title") }
+    var description: String { L.t("cards.learn.cards.\(key).description") }
 
-    init(_ category: Category, _ emoji: String, _ path: String, _ title: String, _ description: String) {
+    init(_ category: Category, _ emoji: String, _ path: String, _ key: String) {
       self.category = category
       self.emoji = emoji
       self.url = URL(string: "https://learn.rainbow.me/" + path)!
-      self.title = title
-      self.description = description
+      self.key = key
     }
   }
 
   private static let cards: [Card] = [
-    Card(.essentials, "🌈", "get-started-with-rainbow", "Get Started with Rainbow", "Welcome to Rainbow! We're so glad you're here. We've created this guide to help with the basics of Rainbow and get you started on your new Web3 and Ethereum journey."),
-    Card(.essentials, "☮️", "the-importance-of-backups", "The Importance of Backups", "Keeping your wallet safe, secure, and backed up is essential to wallet ownership. Here we’ll chat about why it’s important to backup your wallet and the different methods that you can backup with."),
-    Card(.essentials, "🔌", "connect-to-a-website-or-app", "Connect to a Website or App", "Now that you have an Ethereum wallet, you can login to certain websites using it. Instead of creating new accounts and passwords for every website you interact with, you'll just connect your wallet instead."),
-    Card(.web3, "🧠", "understanding-web3", "Understanding Web3", "The internet has been evolving ever since it was created, and it has been through many eras. Web1 started during the 1990s, and it was a period marked by people connecting to the internet and reading what was there, but not publishing or contributing themselves."),
-    Card(.stayingSafe, "🔒", "protect-your-wallet", "Protect Your Wallet", "One of the best parts of having an Ethereum wallet like Rainbow is that you are in total control of your money. Unlike a bank account from Wells Fargo or a crypto exchange like Coinbase, we do not hold your assets on your behalf."),
-    Card(.stayingSafe, "🤬", "avoid-crypto-scams", "Avoid Crypto Scams", "Here at Rainbow, one of our goals is to make exploring the new world of Ethereum fun, friendly, and safe. You know what's not any of those things? Scams. They're mean, and no one likes them. We want to help you avoid them, so we wrote this brief guide to help you do exactly that!"),
-    Card(.apps, "⚙️", "manage-connections-and-networks", "Manage Connections and Networks", "Many of the websites or applications you connect your wallet to require you to be using a specific network. Currently, most websites use the main Ethereum network and new connections to your wallet usually default to this network."),
-    Card(.wallet, "⛑️", "supported-networks", "Supported Networks", "Up until recently, Rainbow and many other blockchain projects have only been compatible with Ethereum—the world's public decentralized ledger. Ethereum is extremely secure and highly reliable, but it isn't always well suited for speed and efficiency."),
-    Card(.beginners, "⛵️", "collect-nfts-on-opensea", "Collect NFTs on OpenSea", "NFTs are digital collectibles that can be owned and traded. The acronym \"NFT\" stands for non-fungible token, and they can come in the form of anything from digital trading cards to digital art. There are even NFTs that act like certificates of authenticity for physical items.")
+    Card(.essentials, "🌈", "get-started-with-rainbow", "get_started"),
+    Card(.essentials, "☮️", "the-importance-of-backups", "backups"),
+    Card(.essentials, "🔌", "connect-to-a-website-or-app", "connect_to_dapp"),
+    Card(.web3, "🧠", "understanding-web3", "understanding_web3"),
+    Card(.stayingSafe, "🔒", "protect-your-wallet", "protect_wallet"),
+    Card(.stayingSafe, "🤬", "avoid-crypto-scams", "avoid_scams"),
+    Card(.apps, "⚙️", "manage-connections-and-networks", "manage_connections"),
+    Card(.wallet, "⛑️", "supported-networks", "supported_networks"),
+    Card(.beginners, "⛵️", "collect-nfts-on-opensea", "collect_nfts")
   ]
 }

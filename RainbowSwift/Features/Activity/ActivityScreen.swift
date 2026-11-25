@@ -83,7 +83,7 @@ struct ActivityScreen: View {
 
   private var header: some View {
     ZStack {
-      RText("Activity", .title20, weight: .heavy, color: RColor.label)
+      RText(L.t("profile.title"), .title20, weight: .heavy, color: RColor.label)
       HStack {
         if let account = app.account {
           Button { router.present(.changeWallet) } label: {
@@ -115,7 +115,7 @@ struct ActivityScreen: View {
     GeometryReader { geometry in
       VStack(spacing: 0) {
         Text("🏝").font(.system(size: 34))
-        Text("No transactions yet")
+        Text(L.t("activity_list.empty_state.default_label"))
           .font(.custom(RainbowWeight.bold.rawValue, size: 16))
           .tracking(0.3)
           .foregroundStyle(RColor.Legacy.blueGreyDark50.opacity(0.8))

@@ -28,12 +28,12 @@ struct SwapAmountSlider: View {
     VStack(spacing: 14) {
       HStack(spacing: 6) {
         if !symbol.isEmpty { RainbowCoinIcon(icon: icon, symbol: symbol, size: 16) }
-        if hasBalance { RText("Swap", .sub15, weight: .bold, color: RColor.labelQuaternary) }
-        RText(hasBalance ? "\(Int((position * 100).rounded()))%" : "No Balance", .sub15, weight: .heavy, color: RColor.labelSecondary)
+        if hasBalance { RText(L.t("swap.modal_types.swap"), .sub15, weight: .bold, color: RColor.labelQuaternary) }
+        RText(hasBalance ? "\(Int((position * 100).rounded()))%" : L.t("swap.no_balance"), .sub15, weight: .heavy, color: RColor.labelSecondary)
           .opacity(hasBalance && position > 0 ? 1 : 0.2)
         Spacer()
         
-        Button("Max") {
+        Button(L.t("swap.max")) {
           guard hasBalance else { UINotificationFeedbackGenerator().notificationOccurred(.error); return }
           UIImpactFeedbackGenerator(style: .medium).impactOccurred()
           onChange(1)

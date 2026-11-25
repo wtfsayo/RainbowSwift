@@ -18,23 +18,23 @@ struct WalletErrorSheet: View {
         Image(systemName: "lock.rotation")
           .font(.system(size: 40)).foregroundStyle(RColor.label)
           .frame(width: 40, height: 48)
-        RText("Restore your wallet", .heading26, weight: .bold, align: .center)
+        RText(L.t("wallet_error_sheet.title"), .heading26, weight: .bold, align: .center)
         RText(passcodeEnabled
-              ? "It looks like you may have switched devices. To use your wallet, restore from a backup or reimport your secret recovery phrase."
-              : "It looks like you may have disabled your passcode. To use your wallet, re-enable it in your device settings.",
+              ? L.t("wallet_error_sheet.cause_switched_devices") + " " + L.t("wallet_error_sheet.resolution_restore_backup")
+              : L.t("wallet_error_sheet.cause_passcode_disabled") + " " + L.t("wallet_error_sheet.resolution_enable_passcode"),
               .sub15, weight: .semibold, color: RColor.labelTertiary, align: .center)
       }
       .padding(.top, 36).padding(.horizontal, 40).padding(.bottom, 40)
       if passcodeEnabled {
         RColor.separator.frame(height: 1)
         Button { dismiss(); onRestore() } label: {
-          RText("Restore", .title20, weight: .bold, color: .blue50)
+          RText(L.t("wallet_error_sheet.restore"), .title20, weight: .bold, color: .blue50)
             .frame(maxWidth: .infinity).padding(21)
         }.buttonStyle(.pressAnimation())
       }
       RColor.separator.frame(height: 1)
       Button { dismiss() } label: {
-        RText("Dismiss", .title20, weight: .bold, color: RColor.labelSecondary)
+        RText(L.t("wallet_error_sheet.dismiss"), .title20, weight: .bold, color: RColor.labelSecondary)
           .frame(maxWidth: .infinity).padding(21)
       }.buttonStyle(.pressAnimation())
       RColor.separator.frame(height: 1)

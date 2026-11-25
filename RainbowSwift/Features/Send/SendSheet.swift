@@ -39,10 +39,10 @@ struct SendSheet: View {
   var body: some View {
     VStack(spacing: 0) {
       Capsule().fill(RColor.secondary60).frame(width: 36, height: 5).padding(.top, 8)
-      RText("Send", .heading22, weight: .heavy, color: RColor.label).padding(.top, 17)
+      RText(L.t("contacts.send_header"), .heading22, weight: .heavy, color: RColor.label).padding(.top, 17)
       HStack(spacing: 4) {
-        RText("To:", .deprecated16, weight: .bold, color: RColor.secondary60)
-        TextField("Name, ENS, or address", text: $recipient)
+        RText(L.t("contacts.to_header") + ":", .deprecated16, weight: .bold, color: RColor.secondary60)
+        TextField(L.t("fields.address.long_placeholder"), text: $recipient)
           .font(.custom(RainbowWeight.semibold.rawValue, size: 17))
           .textInputAutocapitalization(.never).autocorrectionDisabled()
           .accessibilityLabel("Recipient address or ENS name")
@@ -54,11 +54,11 @@ struct SendSheet: View {
             Image(systemName: contacts.contact(for: address) == nil ? "person.badge.plus" : "person.crop.circle")
               .foregroundStyle(RColor.secondary60)
           }
-          .accessibilityLabel(contacts.contact(for: address) == nil ? "Add Contact" : "Edit Contact")
+          .accessibilityLabel(L.t(contacts.contact(for: address) == nil ? "contacts.options.add" : "contacts.options.edit"))
           .buttonStyle(.pressAnimation())
         }
         if resolved == nil {
-          Button("Paste") { recipient = UIPasteboard.general.string ?? "" }
+          Button(L.t("button.paste")) { recipient = UIPasteboard.general.string ?? "" }
             .buttonStyle(.pressAnimation(scaleTo: 0.86))
         }
       }.padding(.horizontal, 19).padding(.vertical, 19)
@@ -79,7 +79,7 @@ struct SendSheet: View {
             if TransferNetwork.broadcasting(chainId: asset.chainId) == nil {
               RText("The network specified in this request is not supported by Rainbow.", .deprecated14, weight: .bold, color: RColor.secondary60)
             }
-            Button("Review") { Task { await prepare() } }
+            Button(L.t("button.confirm_exchange.review")) { Task { await prepare() } }
               .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
               .foregroundStyle(RColor.label).frame(maxWidth: .infinity).frame(height: 60)
               .background(Color.blue50, in: RoundedRectangle(cornerRadius: 20))
@@ -94,7 +94,7 @@ struct SendSheet: View {
               .filter { recipient.isEmpty || $0.nickname.localizedCaseInsensitiveContains(recipient) }
               .sorted { $0.nickname.localizedCaseInsensitiveCompare($1.nickname) == .orderedAscending }
             if !matchingContacts.isEmpty {
-              RText("Contacts", .deprecated14, weight: .bold, color: RColor.secondary60)
+              RText(L.t("contacts.contacts_title"), .deprecated14, weight: .bold, color: RColor.secondary60)
                 .frame(height: 40, alignment: .bottom).padding(.bottom, 7)
               ForEach(matchingContacts) { contact in
                 Button {
@@ -104,8 +104,8 @@ struct SendSheet: View {
                 }
                 .buttonStyle(.pressAnimation(scaleTo: 0.98))
                 .contextMenu {
-                  Button("Edit Contact") { editingContact = contact; showingContactProfile = true }
-                  Button("Delete Contact", role: .destructive) { removingContact = contact }
+                  Button(L.t("contacts.options.edit")) { editingContact = contact; showingContactProfile = true }
+                  Button(L.t("contacts.options.delete"), role: .destructive) { removingContact = contact }
                 }
               }
             }
@@ -116,7 +116,7 @@ struct SendSheet: View {
             ForEach([false, true], id: \.self) { watching in
               let group = wallets.filter { $0.isReadOnly == watching && contacts.contact(for: $0.address) == nil }
               if !group.isEmpty {
-                RText(watching ? "Watching" : "My wallets", .deprecated14, weight: .bold, color: RColor.secondary60)
+                RText(L.t(watching ? "contacts.watching" : "contacts.my_wallets"), .deprecated14, weight: .bold, color: RColor.secondary60)
                   .frame(height: 40, alignment: .bottom).padding(.bottom, 7)
                 ForEach(group) { wallet in
                   Button {
@@ -176,20 +176,20 @@ struct SendSheet: View {
       applyPrefill()
     }
     .onDisappear { router.clearSendPrefill() }
-    .alert("This wallet is currently in \"Watching\" mode!", isPresented: $watching) {
-      Button("Nevermind", role: .cancel) { dismiss() }
+    .alert(L.t("wallet.alert.this_wallet_in_watching_mode"), isPresented: $watching) {
+      Button(L.t("wallet.alert.nevermind"), role: .cancel) { dismiss() }
     } message: {
-      Text("It looks like you imported this wallet using only its public address. In order to control what's inside, you'll need to import the private key or secret phrase first.")
+      Text(L.t("wallet.alert.looks_like_imported_public_address"))
     }
     .alert("Unable to send", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
       Button("OK", role: .cancel) { error = nil }
     } message: { Text(error ?? "") }
-    .confirmationDialog("Delete Contact", isPresented: Binding(get: { removingContact != nil }, set: { if !$0 { removingContact = nil } }), titleVisibility: .visible) {
-      Button("Delete Contact", role: .destructive) {
+    .confirmationDialog(L.t("contacts.options.delete"), isPresented: Binding(get: { removingContact != nil }, set: { if !$0 { removingContact = nil } }), titleVisibility: .visible) {
+      Button(L.t("contacts.options.delete"), role: .destructive) {
         if let contact = removingContact { contacts.remove(address: contact.address) }
         removingContact = nil
       }
-      Button("Cancel", role: .cancel) { removingContact = nil }
+      Button(L.t("contacts.options.cancel"), role: .cancel) { removingContact = nil }
     } message: {
       if let contact = removingContact { Text("Are you sure you want to delete \"\(contact.nickname)\" from your contacts?") }
     }
@@ -245,7 +245,7 @@ struct SendSheet: View {
           if focusedField == (title == "USD" ? .usd : .token) { changed(newValue) }
         }
       RText(title, .title20, weight: .heavy, color: RColor.secondary60)
-      Button("Max") { Task { await setMax() } }
+      Button(L.t("wallet.transaction.max")) { Task { await setMax() } }
         .buttonStyle(.pressAnimation(scaleTo: 0.86))
     }
   }

@@ -85,7 +85,7 @@ struct DiscoverScreen: View {
       HStack(spacing: 4) {
         Image(systemName: "magnifyingglass")
           .foregroundStyle(RColor.Legacy.blueGreyDark50)
-        TextField("Search all of Ethereum", text: $query)
+        TextField(L.t("discover.search.search_ethereum"), text: $query)
           .font(.custom(RainbowWeight.semibold.rawValue, size: 17))
           .foregroundStyle(RColor.Legacy.dark)
           .autocorrectionDisabled()
@@ -113,7 +113,7 @@ struct DiscoverScreen: View {
         searching = false
         query = ""
       } label: {
-        RText("Done", .body17Semibold, color: RColor.Legacy.appleBlue)
+        RText(L.t("button.done"), .body17Semibold, color: RColor.Legacy.appleBlue)
       }
       .buttonStyle(.pressAnimation())
     }

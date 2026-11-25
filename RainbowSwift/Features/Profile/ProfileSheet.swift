@@ -105,7 +105,7 @@ struct ProfileSheet: View {
                 if let firstTransaction {
                   HStack(spacing: 6) {
                     Image(systemName: "calendar")
-                    RText("Since \(firstTransaction.formatted(.dateTime.month(.abbreviated).year()))", .deprecated14, color: RColor.secondary80)
+                    RText(L.t("profiles.records.since") + " " + firstTransaction.formatted(.dateTime.month(.abbreviated).year()), .deprecated14, color: RColor.secondary80)
                   }
                   .padding(.horizontal, 10).frame(height: 30)
                   .background(LinearGradient(colors: [RColor.Legacy.dark.opacity(0.02), RColor.Legacy.dark.opacity(0.06)], startPoint: .leading, endPoint: .trailing), in: Capsule())
@@ -153,16 +153,16 @@ struct ProfileSheet: View {
     HStack(spacing: 8) {
       Menu {
         if let wallet = watchedWallet {
-          Button("Open Wallet", systemImage: "iphone.and.arrow.forward") { app.select(wallet) }
+          Button(L.t("profiles.details.open_wallet"), systemImage: "iphone.and.arrow.forward") { app.select(wallet) }
         }
         if let address {
-          Button("Copy Address", systemImage: "square.on.square") { UIPasteboard.general.string = address }
+          Button(L.t("profiles.details.copy_address"), systemImage: "square.on.square") { UIPasteboard.general.string = address }
           if let url = URL(string: "https://etherscan.io/address/\(address)") {
-            Button("View on Etherscan", systemImage: "link") { openURL(url) }
+            Button(L.t("profiles.details.view_on_etherscan"), systemImage: "link") { openURL(url) }
           }
         }
         if let url = URL(string: "https://rainbow.me/\(name ?? addressOrName)") {
-          ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+          ShareLink(item: url) { Label(L.t("profiles.details.share"), systemImage: "square.and.arrow.up") }
         }
       } label: {
         actionLabel(systemImage: "ellipsis")
@@ -174,7 +174,7 @@ struct ProfileSheet: View {
             editingProfile = true
           }
         } label: {
-          RText("Edit Profile", RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .heavy), color: RColor.secondary80)
+          RText(L.t("profiles.actions.edit_profile"), RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .heavy), color: RColor.secondary80)
             .padding(.horizontal, 11.25).frame(height: 36)
             .overlay(Capsule().stroke(RColor.separator, lineWidth: 1.5))
         }
@@ -182,11 +182,11 @@ struct ProfileSheet: View {
       } else {
         if let wallet = watchedWallet {
           Menu {
-            Button("Unwatch \(name ?? addressOrName)", role: .destructive) {
+            Button(L.t("profiles.actions.unwatch_ens", ["ensName": name ?? addressOrName]), role: .destructive) {
               do { try app.remove(wallet) } catch { actionError = error.localizedDescription }
             }
           } label: {
-            RText("Watching", RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .heavy), color: RColor.secondary80)
+            RText(L.t("profiles.actions.watching"), RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .heavy), color: RColor.secondary80)
               .padding(.horizontal, 11.25).frame(height: 36)
               .overlay(Capsule().stroke(RColor.separator, lineWidth: 1.5))
           }
@@ -196,7 +196,7 @@ struct ProfileSheet: View {
             app.watch(address: address, name: name)
             if let selected { app.select(selected) }
           } label: {
-            RText("＋ Watch", RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .heavy), color: RColor.Legacy.sky)
+            RText("＋ " + L.t("profiles.actions.watch"), RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .heavy), color: RColor.Legacy.sky)
               .padding(.horizontal, 12).frame(height: 36)
               .background(RColor.Legacy.appleBlue, in: Capsule())
           }
@@ -274,9 +274,9 @@ struct ProfileSheet: View {
       .background(LinearGradient(colors: [RColor.Legacy.appleBlue.opacity(0.02), RColor.Legacy.appleBlue.opacity(0.06)], startPoint: .leading, endPoint: .trailing), in: Capsule())
       .contextMenu {
         if let url {
-          Button("Open URL", systemImage: "arrow.up.forward.app") { openURL(url) }
+          Button(L.t("expanded_state.unique_expanded.view_on_platform", ["platform": "Web"]), systemImage: "arrow.up.forward.app") { openURL(url) }
         }
-        Button("Copy", systemImage: "square.on.square") { UIPasteboard.general.string = value }
+        Button(L.t("expanded_state.unique_expanded.copy"), systemImage: "square.on.square") { UIPasteboard.general.string = value }
       }
   }
 

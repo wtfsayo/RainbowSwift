@@ -14,6 +14,9 @@ struct RainbowSwiftApp: App {
     let defaults = UserDefaults.standard
     if defaults.bool(forKey: "UITestFreshInstall") {
       for wallet in model.wallets { try? model.remove(wallet) }
+      // A reinstall also drops every persisted preference (language, theme, pinned coins…); launch arguments live in
+      // the argument domain and survive this.
+      if let domain = Bundle.main.bundleIdentifier { defaults.removePersistentDomain(forName: domain) }
       if let address = defaults.string(forKey: "UITestWatchAddress") { model.watch(address: address) }
     }
     _app = State(initialValue: model)

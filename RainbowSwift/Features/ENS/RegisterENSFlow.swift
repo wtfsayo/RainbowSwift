@@ -108,8 +108,8 @@ struct RegisterENSFlow: View {
       let small = geometry.size.height < 740
       VStack(spacing: 0) {
         VStack(spacing: 17) {
-          RText("Create Your", RainbowType(size: 34, lineHeight: 41, tracking: 0.6, weight: .heavy), color: RColor.Legacy.sky, align: .center)
-          RText("ENS Profile", RainbowType(size: 34, lineHeight: 41, tracking: 0.6, weight: .heavy), color: RColor.Legacy.appleBlue, align: .center)
+          RText(L.t("profiles.intro.create_your"), RainbowType(size: 34, lineHeight: 41, tracking: 0.6, weight: .heavy), color: RColor.Legacy.sky, align: .center)
+          RText(L.t("profiles.intro.ens_profile"), RainbowType(size: 34, lineHeight: 41, tracking: 0.6, weight: .heavy), color: RColor.Legacy.appleBlue, align: .center)
         }
         .padding(.top, small ? 34 : 55)
         if !AppEnvironment.isTest {
@@ -119,22 +119,22 @@ struct RegisterENSFlow: View {
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
           .padding(.horizontal, 34).padding(.top, small ? 30 : 40)
         VStack(alignment: .leading, spacing: small ? 24 : 36) {
-          infoRow("arrow.up.right", "A better wallet address", "Send to ENS names instead of hard-to-remember wallet addresses.")
-          infoRow("person.crop.circle", "A portable digital identity", "Carry your ENS name and profile between websites. No more signups.")
-          infoRow("lock.shield", "Stored on Ethereum", "Your profile is stored directly on Ethereum and owned by you.")
+          infoRow("arrow.up.right", L.t("profiles.intro.wallet_address_info.title"), L.t("profiles.intro.wallet_address_info.description"))
+          infoRow("person.crop.circle", L.t("profiles.intro.portable_identity_info.title"), L.t("profiles.intro.portable_identity_info.description"))
+          infoRow("lock.shield", L.t("profiles.intro.stored_on_blockchain_info.title"), L.t("profiles.intro.stored_on_blockchain_info.description"))
         }
         .frame(maxWidth: 300).padding(.top, small ? 30 : 38)
         Spacer(minLength: 20)
         if let ownedNames {
           if ownedNames.isEmpty {
-            action("􀠎 Find your name", color: RColor.Legacy.appleBlue) { startNewName() }
+            action("􀠎 " + L.t("profiles.intro.find_your_name"), color: RColor.Legacy.appleBlue) { startNewName() }
               .padding(.horizontal, 19).padding(.bottom, 15)
           } else {
-            action(ownedNames.count == 1 ? "Use \(ownedNames[0])" : "Use an existing ENS name", color: RColor.Legacy.appleBlue) {
+            action(ownedNames.count == 1 ? L.t("profiles.intro.use_name", ["name": ownedNames[0]]) : L.t("profiles.intro.use_existing_name"), color: RColor.Legacy.appleBlue) {
               if ownedNames.count == 1 { Task { await beginEdit(ownedNames[0]) } }
               else { showSelectName = true }
             }.padding(.horizontal, 19)
-            action("Search for a new ENS name", color: RColor.fill) { startNewName() }
+            action(L.t("profiles.intro.search_new_name"), color: RColor.fill) { startNewName() }
               .padding(.horizontal, 19).padding(.top, 12).padding(.bottom, 15)
           }
         } else if let ownedNamesError {
@@ -159,8 +159,8 @@ struct RegisterENSFlow: View {
   private var searchPage: some View {
     VStack(spacing: 0) {
       VStack(spacing: 16) {
-        RText("􀠎 Find your name", RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .heavy), color: RColor.Legacy.sky)
-        RText("Search available ENS names", RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .bold), color: RColor.secondary60)
+        RText("􀠎 " + L.t("profiles.search.header"), RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .heavy), color: RColor.Legacy.sky)
+        RText(L.t("profiles.search.description"), RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .bold), color: RColor.secondary60)
       }.padding(.top, 47)
       HStack(spacing: 0) {
         TextField("", text: $query, prompt: Text("name").foregroundColor(RColor.secondary60))
@@ -176,13 +176,13 @@ struct RegisterENSFlow: View {
       Spacer(minLength: 12)
       switch search {
       case .available:
-        action("Continue 􀆊", color: RColor.Legacy.green) { page = .assign }
+        action(L.t("profiles.search.continue"), color: RColor.Legacy.green) { page = .assign }
           .accessibilityIdentifier("ens-search-continue")
       case .taken:
-        action("􀅉 Clear", color: RColor.Legacy.appleBlue) { query = "" }
+        action(L.t("profiles.search.clear"), color: RColor.Legacy.appleBlue) { query = "" }
       default: EmptyView()
       }
-      action("􀆉 Back", color: RColor.fill) { page = .intro }.padding(.top, 10)
+      action(L.t("profiles.create.back"), color: RColor.fill) { page = .intro }.padding(.top, 10)
     }
     .padding(.horizontal, 19).padding(.bottom, 19)
     .task(id: query) { await searchName() }
@@ -196,24 +196,24 @@ struct RegisterENSFlow: View {
   @ViewBuilder private var searchResults: some View {
     switch search {
     case .idle:
-      RText("🎲 Minimum 3 characters", .deprecated16, weight: .bold, color: RColor.secondary60).padding(.top, 29)
+      RText("🎲 " + L.t("profiles.search.3_char_min"), .deprecated16, weight: .bold, color: RColor.secondary60).padding(.top, 29)
       if !pending.isEmpty {
         VStack(spacing: 10) {
           ForEach(pending) { item in
-            Button("Finish \(item.name)") { Task { await resume(item) } }.foregroundStyle(RColor.Legacy.appleBlue)
+            Button(L.t("profiles.pending_registrations.finish") + " " + item.name) { Task { await resume(item) } }.foregroundStyle(RColor.Legacy.appleBlue)
           }
         }.padding(.top, 20)
       }
     case .loading: EmptyView()
     case .available:
       HStack {
-        RText("🥳 Available", .deprecated16, weight: .bold, color: RColor.Legacy.green)
+        RText(L.t("profiles.search.available"), .deprecated16, weight: .bold, color: RColor.Legacy.green)
         Spacer()
-        if let price { RText("\(eth(price)) ETH / Year", .deprecated16, weight: .bold, color: RColor.Legacy.sky) }
+        if let price { RText(L.t("profiles.search.price", ["content": "\(eth(price)) ETH"]), .deprecated16, weight: .bold, color: RColor.Legacy.sky) }
       }.padding(.top, 30)
       Rectangle().fill(RColor.separatorSecondary).frame(height: 1).padding(.top, 19)
     case .taken:
-      RText("😭 Taken", .deprecated16, weight: .bold, color: .orange50).padding(.top, 30)
+      RText(L.t("profiles.search.taken"), .deprecated16, weight: .bold, color: .orange50).padding(.top, 30)
     case .failed(let message):
       RText(message, .caption13, color: RColor.negative).padding(.top, 20)
     }
@@ -259,7 +259,7 @@ struct RegisterENSFlow: View {
             .overlay(Circle().stroke(RColor.surfacePrimary, lineWidth: 4)).padding(.top, -38)
           RText(fullName, RainbowType(size: 26, lineHeight: 30, tracking: 0.6, weight: .heavy), color: RColor.Legacy.sky, numberOfLines: 1)
             .padding(.top, 19)
-          RText(editing ? "Edit your profile" : "Create your profile", .deprecated16, weight: .heavy, color: accent).padding(.top, 15)
+          RText(L.t(editing ? "profiles.edit.label" : "profiles.create.label"), .deprecated16, weight: .heavy, color: accent).padding(.top, 15)
           VStack(spacing: 0) {
             ForEach(ENSRecordField.all.filter { selected.contains($0.key) }) { field in
               HStack(alignment: .top, spacing: 10) {
@@ -280,8 +280,8 @@ struct RegisterENSFlow: View {
       VStack(spacing: 19) {
         ENSRecordChips(selected: $selected, showAdditional: $showAdditional)
         HStack(spacing: 12) {
-          action("􀆉 Back", color: RColor.fill) { page = editing ? .intro : .search }
-          action(!editing && records.values.allSatisfy(\.isEmpty) ? "Skip" : "Review", color: accent) {
+          action(L.t("profiles.create.back"), color: RColor.fill) { page = editing ? .intro : .search }
+          action(L.t(!editing && records.values.allSatisfy(\.isEmpty) ? "profiles.create.skip" : "profiles.create.review"), color: accent) {
             error = nil
             if fieldsAreValid {
               setReverseRecord = app.account?.ens?.lowercased() != fullName.lowercased() && (records.values.contains { !$0.isEmpty } || editing)
@@ -306,20 +306,20 @@ struct RegisterENSFlow: View {
       }
       switch confirmation {
       case .details:
-        hold("Hold to Begin", disabled: app.account == nil || app.account?.isReadOnly == true || price == nil) { Task { await begin() } }
+        hold(L.t("profiles.confirm.hold_to_begin"), disabled: app.account == nil || app.account?.isReadOnly == true || price == nil) { Task { await begin() } }
       case .editing:
-        hold("Hold to Confirm", disabled: app.account == nil || app.account?.isReadOnly == true) { Task { await saveEdits() } }
+        hold(L.t("profiles.confirm.hold_to_confirm"), disabled: app.account == nil || app.account?.isReadOnly == true) { Task { await saveEdits() } }
       case .register:
-        hold("Hold to Register") { Task { await register() } }
+        hold(L.t("profiles.confirm.hold_to_register")) { Task { await register() } }
       case .records:
-        hold("Hold to Confirm") { Task { await writeRecords() } }
+        hold(L.t("profiles.confirm.hold_to_confirm")) { Task { await writeRecords() } }
       case .primary:
-        hold("Hold to Confirm") { Task { await writePrimary() } }
+        hold(L.t("profiles.confirm.hold_to_confirm")) { Task { await writePrimary() } }
       case .complete:
-        action("Done", color: accent) { dismiss() }
+        action(L.t("button.done"), color: accent) { dismiss() }
       default: EmptyView()
       }
-      if confirmation == .details || confirmation == .editing { action("􀆉 Back", color: RColor.fill) { page = .assign }.padding(.top, 10) }
+      if confirmation == .details || confirmation == .editing { action(L.t("profiles.create.back"), color: RColor.fill) { page = .assign }.padding(.top, 10) }
     }
     .padding(.top, 19).padding(.horizontal, 19).padding(.bottom, 30)
     .task(id: years) { await loadPrice() }
@@ -337,21 +337,21 @@ struct RegisterENSFlow: View {
     case .details:
       VStack(spacing: 30) {
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
-        RText("🧠 Buy more years now to save on fees", .deprecated14, weight: .bold, color: RColor.secondary60)
+        RText("🧠 " + L.t("profiles.confirm.suggestion"), .deprecated14, weight: .bold, color: RColor.secondary60)
         HStack {
-          RText("Register name for", .deprecated16, weight: .bold, color: RColor.secondary80)
+          RText(L.t("profiles.confirm.registration_duration"), .deprecated16, weight: .bold, color: RColor.secondary80)
           Spacer()
           Button { years = max(1, years - 1) } label: { Image(systemName: "minus.circle.fill") }.disabled(years == 1)
-          RText(years == 1 ? "1 year" : "\(years) years", .deprecated16, weight: .bold)
+          RText(years == 1 ? L.t("profiles.confirm.duration_singular") : L.t("profiles.confirm.duration_plural", ["content": String(years)]), .deprecated16, weight: .bold)
           Button { years = min(99, years + 1) } label: { Image(systemName: "plus.circle.fill") }.disabled(years == 99)
         }
         HStack {
-          RText("Registration cost", .deprecated16, weight: .bold, color: RColor.secondary80)
+          RText(L.t("profiles.confirm.registration_cost"), .deprecated16, weight: .bold, color: RColor.secondary80)
           Spacer()
           if let price { RText("\(eth(price)) ETH", .deprecated16, weight: .bold) } else { ProgressView() }
         }
         HStack {
-          RText("Estimated network fees", .deprecated16, weight: .bold, color: RColor.secondary80)
+          RText(L.t("profiles.confirm.estimated_fees"), .deprecated16, weight: .bold, color: RColor.secondary80)
           Spacer()
           if let estimatedFee { RText("\(eth(estimatedFee)) ETH", .caption13, color: RColor.secondary60) }
           else { RText("Unavailable", .caption13, color: RColor.secondary60) }
@@ -361,30 +361,30 @@ struct RegisterENSFlow: View {
     case .committing, .registering, .settingRecords, .settingPrimary:
       VStack(spacing: 24) {
         ProgressView()
-        RText("Transaction pending", .heading22, weight: .heavy, align: .center)
-        RText("You’ll be taken to the next step automatically when this transaction confirms on the blockchain", .deprecated16, weight: .semibold, color: RColor.secondary60, align: .center)
+        RText(L.t("profiles.confirm.transaction_pending"), .heading22, weight: .heavy, align: .center)
+        RText(L.t("profiles.confirm.transaction_pending_description"), .deprecated16, weight: .semibold, color: RColor.secondary60, align: .center)
       }.padding(.top, 90)
     case .waiting:
       TimelineView(.periodic(from: .now, by: 1)) { context in
         let seconds = max(0, 60 - Int(context.date.timeIntervalSince(waitingSince ?? context.date)))
         VStack(spacing: 34) {
           RText("0:\(String(format: "%02d", seconds))", .heading54, weight: .heavy)
-          RText("Wait for one minute", .heading22, weight: .heavy)
-          RText("This waiting period ensures that another person can’t register this name before you do", .deprecated16, weight: .semibold, color: RColor.secondary60, align: .center)
+          RText(L.t("profiles.confirm.wait_one_minute"), .heading22, weight: .heavy)
+          RText(L.t("profiles.confirm.wait_one_minute_description"), .deprecated16, weight: .semibold, color: RColor.secondary60, align: .center)
         }.padding(.top, 60)
       }
     case .register, .records, .primary:
       VStack(spacing: 24) {
-        RText("One last step 💈", .heading22, weight: .heavy)
-        RText("Confirm below to register your name and configure your profile", .deprecated16, weight: .semibold, color: RColor.secondary60, align: .center)
+        RText(L.t("profiles.confirm.last_step") + " 💈", .heading22, weight: .heavy)
+        RText(L.t("profiles.confirm.last_step_description"), .deprecated16, weight: .semibold, color: RColor.secondary60, align: .center)
         if confirmation == .register {
-          Toggle("Set as my primary ENS name", isOn: $setReverseRecord).tint(accent)
+          Toggle(L.t("profiles.confirm.set_ens_name"), isOn: $setReverseRecord).tint(accent)
         }
       }.padding(.top, 90)
     case .editing:
       VStack(spacing: 24) {
         if app.account?.ens?.lowercased() != fullName.lowercased() {
-          Toggle("Set as my primary ENS name", isOn: $setReverseRecord).tint(accent)
+          Toggle(L.t("profiles.confirm.set_ens_name"), isOn: $setReverseRecord).tint(accent)
         }
       }.padding(.top, 30)
     case .complete:
@@ -394,11 +394,11 @@ struct RegisterENSFlow: View {
 
   private var stepTitle: String {
     switch confirmation {
-    case .details: "Registration Details"
-    case .editing: "Confirm Updates"
-    case .committing: "Requesting to Register"
-    case .waiting: "Reserving Your Name"
-    default: "Confirm Registration"
+    case .details: L.t("profiles.confirm.registration_details")
+    case .editing: L.t("profiles.confirm.confirm_updates")
+    case .committing: L.t("profiles.confirm.requesting_register")
+    case .waiting: L.t("profiles.confirm.reserving_name")
+    default: L.t("profiles.confirm.confirm_registration")
     }
   }
 

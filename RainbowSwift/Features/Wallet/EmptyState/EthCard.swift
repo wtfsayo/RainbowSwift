@@ -60,7 +60,7 @@ struct EthCard: View {
                   RText(negative ? "\u{100129}" : "\u{100128}", .caption13, weight: .heavy, color: changeColor)
                   RText("\(Self.formatChange(abs(change)))% ", .body17, weight: .bold, color: changeColor)
                 }
-                RText("today", .caption13, weight: .bold, color: changeColor)
+                RText(L.t("cards.eth.today"), .caption13, weight: .bold, color: changeColor)
               }
             } else {
               EthSkeleton(width: 110, height: 12)
@@ -88,7 +88,7 @@ struct EthCard: View {
         if !loadedPrice {
           EthSkeleton(width: nil, height: 36)
         } else if addCashEnabled {
-          TintButton(title: "\u{10036F} \(isCashEnabled ? "Add Cash" : "Buy Ethereum")", accent: chartColor, height: 36, onPress: onPressBuy)
+          TintButton(title: "\u{10036F} \(isCashEnabled ? L.t("cash.add_cash") : L.t("button.buy_eth"))", accent: chartColor, height: 36, onPress: onPressBuy)
         }
       }
       .contentShape(Rectangle())

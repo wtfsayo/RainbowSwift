@@ -141,12 +141,12 @@ struct WalletView: View {
     .sheet(isPresented: $showRestore) { ImportOrWatchWalletSheet(type: .import) }
     .confirmationDialog("", isPresented: $showAvatarMenu, titleVisibility: .hidden) {
       if ownsENS {
-        if canEditProfile { Button("Edit Profile") { showRegistration = true } }
-        Button("View Profile") { showProfile = true }
+        if canEditProfile { Button(L.t("profiles.profile_avatar.edit_profile")) { showRegistration = true } }
+        Button(L.t("profiles.profile_avatar.view_profile")) { showProfile = true }
       } else if canEditProfile {
-        Button("Create Profile") { showRegistration = true }
+        Button(L.t("profiles.profile_avatar.create_profile")) { showRegistration = true }
       }
-      Button("Pick Emoji") {
+      Button(L.t("profiles.profile_avatar.pick_emoji")) {
         avatarEmoji = app.account?.emoji ?? ""
         avatarColor = app.account?.colorIndex ?? 0
         showAvatarBuilder = true
@@ -171,7 +171,7 @@ struct WalletView: View {
     .alert("Unable to open payment request", isPresented: Binding(
       get: { paymentError != nil }, set: { if !$0 { paymentError = nil } }
     )) {
-      Button("OK") { paymentError = nil }
+      Button(L.t("button.ok")) { paymentError = nil }
     } message: {
       Text(paymentError ?? "")
     }
@@ -245,7 +245,7 @@ struct WalletView: View {
       if hasPolymarketContent { polymarketSection }
       if hasTokens || isLoadingUserAssets {
         Color.clear.frame(height: 10)
-        RText("Tokens", .heading22, weight: .heavy)
+        RText(L.t("account.tab_tokens"), .heading22, weight: .heavy)
           .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 19).frame(height: 48)
       }
     }
@@ -332,7 +332,7 @@ struct WalletView: View {
       if !hasPolymarketContent { Color.clear.frame(height: 8) }
       Button { router.present(.polymarket) } label: {
         HStack(spacing: 8) {
-          RText("Predictions", .heading22, weight: .heavy)
+          RText(L.t("account.tab_polymarket"), .heading22, weight: .heavy)
           Image(systemName: "arrow.up.right").font(.system(size: 14, weight: .heavy))
             .foregroundStyle(accent).frame(width: 28, height: 28)
             .background(accent.opacity(0.16), in: Circle())
@@ -345,7 +345,7 @@ struct WalletView: View {
       if hasPolymarketContent, let balance = polymarketWallet.collateralBalance {
         Button { router.present(.polymarket) } label: {
           HStack {
-            RText("Balance", .body17Semibold)
+            RText(L.t("perps.account.available_balance"), .body17Semibold)
             Spacer()
             RText(AmountFormatting.nativeDisplay(balance), .body17Semibold)
           }.padding(.horizontal, 20).frame(height: 59).contentShape(Rectangle())
@@ -375,7 +375,7 @@ struct WalletView: View {
       if !hasPerpsContent { Color.clear.frame(height: 8) }
       Button { router.present(.perps) } label: {
         HStack(spacing: 8) {
-          RText("Perps", .heading22, weight: .heavy)
+          RText(L.t("account.tab_perps"), .heading22, weight: .heavy)
           Image(systemName: "arrow.up.right").font(.system(size: 14, weight: .heavy))
             .foregroundStyle(accent).frame(width: 28, height: 28)
             .background(accent.opacity(0.16), in: Circle())
@@ -387,7 +387,7 @@ struct WalletView: View {
         if let value = perps.availableBalance {
           Button { router.present(.perps) } label: {
             HStack {
-              RText("Balance", .body17Semibold)
+              RText(L.t("perps.account.available_balance"), .body17Semibold)
               Spacer()
               RText(AmountFormatting.nativeDisplay(value), .body17Semibold)
             }.padding(.horizontal, 20).frame(height: 59).contentShape(Rectangle())
@@ -418,13 +418,13 @@ struct WalletView: View {
           HStack(spacing: 12) {
             Image("RnbwCoin").resizable().frame(width: 52, height: 52)
             VStack(alignment: .leading, spacing: 14) {
-              RText("INTRODUCING", .caption13, weight: .heavy, color: colorScheme == .dark ? RColor.labelQuaternary : RColor.labelSecondary)
+              RText(L.t("rnbw_rewards.introduction.introducing").uppercased(), .caption13, weight: .heavy, color: colorScheme == .dark ? RColor.labelQuaternary : RColor.labelSecondary)
               HStack(spacing: 6) {
-                RText("Rainbow Token", .heading22, weight: .heavy)
+                RText(L.t("rnbw_rewards.introduction.rainbow_token"), .heading22, weight: .heavy)
                 Text("\u{100BFB}").font(.custom(RainbowWeight.heavy.rawValue, size: 13))
                   .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.3) : RColor.labelQuaternary)
               }
-              RText("Say hello to $RNBW, check your eligibility now.", .sub15, weight: .semibold, color: colorScheme == .dark ? RColor.labelTertiary : RColor.labelSecondary)
+              RText(L.t("rnbw_rewards.feature_card.subtitle"), .sub15, weight: .semibold, color: colorScheme == .dark ? RColor.labelTertiary : RColor.labelSecondary)
             }.frame(maxWidth: 192, alignment: .leading)
             Spacer(minLength: 0)
           }.padding(.leading, 18).frame(maxWidth: .infinity, minHeight: 131)
@@ -473,7 +473,7 @@ struct WalletView: View {
             .foregroundStyle(.white).frame(width: 28, height: 28)
             .background(Color.black.opacity(0.32), in: Circle())
             .frame(width: 44, height: 44)
-        }.buttonStyle(.pressAnimation(scaleTo: 0.8)).accessibilityLabel("Dismiss")
+        }.buttonStyle(.pressAnimation(scaleTo: 0.8)).accessibilityLabel(L.t("button.dismiss"))
           .padding(8)
       }
     }.frame(height: 131)
@@ -539,7 +539,7 @@ struct WalletView: View {
 
   private func openPaymentRequest(_ uri: String) {
     guard let components = URLComponents(string: uri), components.scheme == "ethereum" else {
-      paymentError = "Invalid ethereum url"
+      paymentError = L.t("wallet.alerts.invalid_ethereum_url")
       return
     }
     let path = components.path.hasPrefix("pay-") ? String(components.path.dropFirst(4)) : components.path
@@ -547,20 +547,20 @@ struct WalletView: View {
     let targetParts = parts[0].split(separator: "@", omittingEmptySubsequences: false)
     guard parts.count <= 2, targetParts.count <= 2, !targetParts[0].isEmpty,
           let chainId = targetParts.count == 2 ? Int(targetParts[1]) : 1 else {
-      paymentError = "Invalid ethereum url"
+      paymentError = L.t("wallet.alerts.invalid_ethereum_url")
       return
     }
     let target = String(targetParts[0])
     let function = parts.count == 2 ? String(parts[1]) : nil
     guard function == nil || function == "transfer" else {
-      paymentError = "This action is currently not supported :("
+      paymentError = L.t("wallet.alerts.this_action_not_supported")
       return
     }
     let asset = ownedAssets.first {
       $0.chainId == chainId && (function == nil ? $0.isNativeAsset : $0.address.caseInsensitiveCompare(target) == .orderedSame)
     }
     guard let asset, asset.amount > 0 else {
-      paymentError = "Looks like you don't have that asset in your wallet..."
+      paymentError = L.t("wallet.alerts.dont_have_asset_in_wallet")
       return
     }
     let query = components.queryItems ?? []
@@ -569,7 +569,7 @@ struct WalletView: View {
     var amount: Decimal?
     if let rawAmount {
       guard let raw = Decimal(string: rawAmount), raw >= 0, asset.decimals >= 0, asset.decimals <= 38 else {
-        paymentError = "Invalid ethereum url"
+        paymentError = L.t("wallet.alerts.invalid_ethereum_url")
         return
       }
       amount = raw / pow(Decimal(10), asset.decimals)
@@ -735,10 +735,10 @@ struct ProfileActionButtonsRow: View {
 
   var body: some View {
     HStack(alignment: .top, spacing: 0) {
-      ActionButton(icon: "\u{10004C}", title: "Buy", accent: accent, onPress: onBuy)
-      ActionButton(icon: "\u{100585}", title: "Swap", accent: accent, onPress: onSwap)
-      ActionButton(icon: "\u{10021F}", title: "Send", accent: accent, onPress: onSend)
-      ActionButton(icon: "\u{100405}", title: "Copy", accent: accent, onPress: onCopy)
+      ActionButton(icon: "\u{10004C}", title: L.t("wallet.buy"), accent: accent, onPress: onBuy)
+      ActionButton(icon: "\u{100585}", title: L.t("button.swap"), accent: accent, onPress: onSwap)
+      ActionButton(icon: "\u{10021F}", title: L.t("button.send"), accent: accent, onPress: onSend)
+      ActionButton(icon: "\u{100405}", title: L.t("wallet.copy"), accent: accent, onPress: onCopy)
     }
     .padding(.horizontal, 17)
   }
@@ -814,9 +814,9 @@ private struct NavbarOverlay: View {
           HStack(spacing: 12) {
             // Connected Apps is unavailable until its subsystem is ported.
             Menu {
-              Button("Settings", systemImage: "gear", action: onPressSettings)
-              Button("My QR Code", systemImage: "qrcode", action: onSelectQRCode)
-              Button("Connected Apps", systemImage: "app.badge.checkmark") {}
+              Button(L.t("settings.label"), systemImage: "gear", action: onPressSettings)
+              Button(L.t("button.my_qr_code"), systemImage: "qrcode", action: onSelectQRCode)
+              Button(L.t("wallet.connected_apps"), systemImage: "app.badge.checkmark") {}
                 .disabled(true)
             } label: {
               NavbarTextIcon(icon: "\u{100360}", color: accent)

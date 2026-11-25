@@ -54,9 +54,9 @@ struct PolymarketNavigator: View {
         case .browse: eventList(store.events, loading: store.loading, error: store.error, loadMore: { await store.loadMore() })
         case .search:
           if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            emptyMessage("Search for prediction markets")
+            emptyMessage(L.t("predictions.search.placeholder"))
           } else if store.searchEvents.isEmpty && !store.searchLoading && store.searchError == nil {
-            emptyMessage("No results found")
+            emptyMessage(L.t("predictions.search.no_results"))
           } else {
             eventList(store.searchEvents, loading: store.searchLoading, error: store.searchError, loadMore: { await store.searchMore() })
           }
@@ -86,10 +86,10 @@ struct PolymarketNavigator: View {
       }
       Spacer()
       Image(systemName: "sparkles").foregroundStyle(accent)
-      RText("Predictions", .title20, weight: .heavy)
+      RText(L.t("predictions.navbar.title"), .title20, weight: .heavy)
       Spacer()
       Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).foregroundStyle(RColor.labelSecondary).frame(width: 36, height: 36).background(RColor.fill, in: Circle()) }
-        .accessibilityLabel("Close")
+        .accessibilityLabel(L.t("perps.common.close"))
     }.padding(.horizontal, 20).padding(.vertical, 14)
   }
 
@@ -126,8 +126,8 @@ struct PolymarketNavigator: View {
       if loading { ProgressView().padding(20) }
       if error != nil {
         VStack(spacing: 12) {
-          RText("Unable to load predictions", .body17, weight: .bold, color: RColor.labelSecondary)
-          Button("Retry") { Task { await loadMore() } }.foregroundStyle(accent).frame(height: 44)
+          RText(L.t("predictions.errors.failed_to_load"), .body17, weight: .bold, color: RColor.labelSecondary)
+          Button(L.t("sports.retry")) { Task { await loadMore() } }.foregroundStyle(accent).frame(height: 44)
         }.padding(20)
       }
     }
@@ -161,7 +161,7 @@ struct PolymarketNavigator: View {
 
   private func eventOutcomes(_ event: PolymarketEvent) -> [(String, String)] {
     let markets = (event.markets ?? []).filter { $0.active != false && $0.closed != true }
-    guard let first = markets.first else { return [("", "Yes")] }
+    guard let first = markets.first else { return [("", L.t("predictions.outcomes.yes"))] }
     if markets.count == 1 || (first.sportsMarketType == "moneyline" && first.outcomeNames.first != "Yes") {
       return Array(first.outcomeNames.prefix(2).enumerated()).map { index, name in
         let price = index < first.prices.count ? Double(first.prices[index]) ?? 0 : 0
@@ -171,7 +171,7 @@ struct PolymarketNavigator: View {
     let filtered = [0.05, 0.01].map { threshold in markets.filter { ($0.lastTradePrice ?? 0) >= threshold } }.first { $0.count >= 2 } ?? markets
     return filtered.prefix(2).map { market in
       let price = market.lastTradePrice ?? ((market.bestAsk != nil && market.bestBid != nil) ? ((market.bestAsk! + market.bestBid!) / 2) : 0)
-      return ("\(Int((price * 100).rounded()))%", market.groupItemTitle ?? market.outcomeNames.first ?? "Yes")
+      return ("\(Int((price * 100).rounded()))%", market.groupItemTitle ?? market.outcomeNames.first ?? L.t("predictions.outcomes.yes"))
     }
   }
 
@@ -180,18 +180,18 @@ struct PolymarketNavigator: View {
       VStack(alignment: .leading, spacing: 20) {
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
         VStack(alignment: .leading, spacing: 16) {
-          RText("Open Positions", .body17, weight: .heavy, color: store.positions.isEmpty ? RColor.labelQuaternary : RColor.labelTertiary)
+          RText(L.t("perps.positions.open_positions"), .body17, weight: .heavy, color: store.positions.isEmpty ? RColor.labelQuaternary : RColor.labelTertiary)
           if store.positionsLoading { ProgressView() }
           else if store.positionsError == nil {
             RText(store.positions.reduce(0) { $0 + $1.currentValue }.formatted(.currency(code: "USD")), .heading30, weight: .heavy, color: store.positions.isEmpty ? RColor.labelQuaternary : RColor.label)
           }
           if store.positionsError != nil {
-            RText("Unable to load predictions", .body17, weight: .bold, color: RColor.labelSecondary)
-            Button("Retry") { Task { await store.loadPositions(address: app.account?.address) } }.foregroundStyle(accent)
+            RText(L.t("predictions.errors.failed_to_load"), .body17, weight: .bold, color: RColor.labelSecondary)
+            Button(L.t("sports.retry")) { Task { await store.loadPositions(address: app.account?.address) } }.foregroundStyle(accent)
           } else if !store.positionsLoading && store.positions.isEmpty {
             VStack(spacing: 20) {
               Image(systemName: "sparkles").font(.system(size: 34, weight: .heavy)).foregroundStyle(accent)
-              RText("No open positions", .title20, weight: .heavy, color: RColor.labelSecondary)
+              RText(L.t("predictions.position.no_open_positions"), .title20, weight: .heavy, color: RColor.labelSecondary)
             }.frame(maxWidth: .infinity).frame(height: 124)
           } else {
             ForEach(store.positions) { position in
@@ -222,15 +222,15 @@ struct PolymarketNavigator: View {
     HStack(spacing: 10) {
       if page == .search {
         Image(systemName: "magnifyingglass").foregroundStyle(accent)
-        TextField("Search markets", text: $searchText).font(.custom(RainbowWeight.bold.rawValue, size: 17)).submitLabel(.search).autocorrectionDisabled()
-        Button("Cancel") { searchText = ""; page = .browse }.foregroundStyle(accent).frame(height: 52)
+        TextField(L.t("predictions.search.input_placeholder"), text: $searchText).font(.custom(RainbowWeight.bold.rawValue, size: 17)).submitLabel(.search).autocorrectionDisabled()
+        Button(L.t("sports.cancel")) { searchText = ""; page = .browse }.foregroundStyle(accent).frame(height: 52)
       } else {
         HStack(spacing: 0) {
-          tab("Browse", symbol: "sparkles", selected: page == .browse) { page = .browse }
-          tab("Portfolio", symbol: "chart.bar.fill", selected: page == .portfolio) { page = .portfolio }
+          tab(L.t("predictions.tabs.browse"), symbol: "sparkles", selected: page == .browse) { page = .browse }
+          tab(L.t("predictions.tabs.portfolio"), symbol: "chart.bar.fill", selected: page == .portfolio) { page = .portfolio }
         }.padding(6).background(RColor.fill, in: Capsule())
         Button { page = .search } label: { Image(systemName: "magnifyingglass").foregroundStyle(RColor.label).frame(width: 54, height: 54).background(RColor.fill, in: Circle()) }
-          .accessibilityLabel("Search")
+          .accessibilityLabel(L.t("sports.search"))
       }
     }.padding(.horizontal, 16).padding(.vertical, 8)
   }

@@ -5,8 +5,15 @@
 // market icon 40, amount and leverage cards 106, details rows 36, footer 48.
 import SwiftUI
 
-private enum MarketSort: String, CaseIterable {
-  case volume = "By Volume", change = "By Change", price = "By Price"
+private enum MarketSort: CaseIterable {
+  case volume, change, price
+  var label: String {
+    switch self {
+    case .volume: L.t("perps.sort.by_volume")
+    case .change: L.t("perps.sort.by_change")
+    case .price: L.t("perps.sort.by_price")
+    }
+  }
 }
 
 private func numeric(_ value: String) -> Double { Double(value) ?? 0 }
@@ -39,10 +46,10 @@ struct PerpsMarketRow: View {
             RText(price(market.price), .body17, weight: .bold)
           }
           HStack(spacing: 7) {
-            RText("UP TO", .mini11, weight: .bold, color: RColor.labelQuaternary)
+            RText(L.t("perps.up_to").uppercased(), .mini11, weight: .bold, color: RColor.labelQuaternary)
             RText("\(market.asset.maxLeverage)x", .mini11, weight: .heavy, color: RColor.labelTertiary)
             Rectangle().fill(RColor.separatorSecondary).frame(width: 1, height: 10)
-            RText("Vol", .mini11, weight: .bold, color: RColor.labelQuaternary)
+            RText(L.t("market_data.vol"), .mini11, weight: .bold, color: RColor.labelQuaternary)
             RText(volume(market.context.dayNtlVlm), .mini11, weight: .heavy, color: RColor.labelTertiary)
             Spacer(minLength: 0)
             RText(String(format: "%+.2f%%", change(market)), .mini11, weight: .heavy,
@@ -76,13 +83,13 @@ struct PerpsSearchScreen: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      RText(choosePosition ? "CHOOSE A MARKET" : "\(markets.count) MARKETS", .mini11, weight: .heavy, color: RColor.labelQuaternary)
+      RText(choosePosition ? L.t("perps.search.choose_a_market") : L.t("perps.search.markets_count", ["count": markets.count]), .mini11, weight: .heavy, color: RColor.labelQuaternary)
       Rectangle().fill(RColor.separatorSecondary).frame(height: 1).padding(.horizontal, 20).padding(.top, 20)
       ZStack(alignment: .bottom) {
         ScrollView {
           LazyVStack(spacing: 0) {
             if markets.isEmpty && !store.isLoading {
-              RText("No markets found", .title20, weight: .heavy, color: RColor.labelSecondary).padding(.top, 32)
+              RText(L.t("perps.search.no_markets_found"), .title20, weight: .heavy, color: RColor.labelSecondary).padding(.top, 32)
             }
             ForEach(markets) { market in
               let alreadyOpen = store.accounts.values.contains { $0.assetPositions.contains { $0.position.coin == market.symbol && numeric($0.position.szi) != 0 } }
@@ -96,11 +103,11 @@ struct PerpsSearchScreen: View {
           }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 80)
         }
         Menu {
-          ForEach(MarketSort.allCases, id: \.self) { value in Button(value.rawValue) { sort = value } }
+          ForEach(MarketSort.allCases, id: \.self) { value in Button(value.label) { sort = value } }
         } label: {
           HStack(spacing: 6) {
             Image(systemName: "chart.bar.xaxis").foregroundStyle(accent)
-            RText(sort.rawValue, .body17, weight: .heavy)
+            RText(sort.label, .body17, weight: .heavy)
             Image(systemName: "chevron.down").font(.system(size: 13, weight: .heavy)).foregroundStyle(RColor.labelTertiary)
           }.padding(.horizontal, 14).frame(height: 40).background(colorScheme == .dark ? Color(hex: 0x25292E) : Color(hex: 0xF0F1F1), in: Capsule())
         }.padding(.bottom, 24)
@@ -110,10 +117,10 @@ struct PerpsSearchScreen: View {
           .buttonStyle(.pressAnimation())
         HStack {
           Image(systemName: "magnifyingglass").foregroundStyle(accent)
-          TextField("Search markets", text: $query).font(.custom(RainbowWeight.heavy.rawValue, size: 17)).foregroundStyle(accent).autocorrectionDisabled().textInputAutocapitalization(.never)
+          TextField(L.t("perps.search.search_markets"), text: $query).font(.custom(RainbowWeight.heavy.rawValue, size: 17)).foregroundStyle(accent).autocorrectionDisabled().textInputAutocapitalization(.never)
         }.padding(.horizontal, 16).frame(height: 48).background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
       }.padding(.horizontal, 20).padding(.bottom, 12)
-    }.background(colorScheme == .dark ? Color(hex: 0x15171A) : Color(hex: 0xFAFAFA)).navigationTitle("Perps").navigationBarTitleDisplayMode(.inline)
+    }.background(colorScheme == .dark ? Color(hex: 0x15171A) : Color(hex: 0xFAFAFA)).navigationTitle(L.t("perps.common.title")).navigationBarTitleDisplayMode(.inline)
   }
 }
 
@@ -126,13 +133,13 @@ private struct PerpsMarketRowContent: View {
       VStack(spacing: 12) {
         HStack { RText(market.symbol.components(separatedBy: ":").last ?? market.symbol, .body17, weight: .bold); Spacer(); RText(price(market.price), .body17, weight: .bold) }
         HStack(spacing: 7) {
-          RText("UP TO", .mini11, weight: .bold, color: RColor.labelQuaternary)
+          RText(L.t("perps.up_to").uppercased(), .mini11, weight: .bold, color: RColor.labelQuaternary)
           RText("\(market.asset.maxLeverage)x", .mini11, weight: .heavy, color: RColor.labelTertiary)
           Rectangle().fill(RColor.separatorSecondary).frame(width: 1, height: 10)
-          RText("Vol", .mini11, weight: .bold, color: RColor.labelQuaternary)
+          RText(L.t("market_data.vol"), .mini11, weight: .bold, color: RColor.labelQuaternary)
           RText(volume(market.context.dayNtlVlm), .mini11, weight: .heavy, color: RColor.labelTertiary)
           Spacer(minLength: 0)
-          RText(alreadyOpen ? "Already Open" : String(format: "%+.2f%%", change(market)), .mini11, weight: .heavy, color: alreadyOpen ? RColor.labelQuaternary : (change(market) >= 0 ? RColor.positive : RColor.negative))
+          RText(alreadyOpen ? L.t("perps.markets.already_open") : String(format: "%+.2f%%", change(market)), .mini11, weight: .heavy, color: alreadyOpen ? RColor.labelQuaternary : (change(market) >= 0 ? RColor.positive : RColor.negative))
         }
       }
     }.padding(.vertical, 12).opacity(alreadyOpen ? 0.4 : 1).contentShape(Rectangle())
@@ -155,7 +162,7 @@ struct PerpsNewPositionScreen: View {
           HStack(spacing: 0) {
             ForEach([true, false], id: \.self) { side in
               Button { isLong = side } label: {
-                RText(side ? "Long" : "Short", .body17, weight: .black, color: isLong == side ? (side ? .black : .white) : RColor.labelSecondary)
+                RText(L.t(side ? "perps.position_side.long" : "perps.position_side.short"), .body17, weight: .black, color: isLong == side ? (side ? .black : .white) : RColor.labelSecondary)
                   .frame(maxWidth: .infinity).frame(height: 36)
                   .background(isLong == side ? (side ? Color(hex: 0x23D246) : Color(hex: 0xC4362D)) : .clear, in: Capsule())
               }.buttonStyle(.plain)
@@ -173,27 +180,27 @@ struct PerpsNewPositionScreen: View {
               Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
               VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 12) {
-                  HStack { RText("Amount", .sub15, weight: .bold, color: RColor.labelSecondary); Spacer(); if let balance = store.availableBalance { RText(AmountFormatting.nativeDisplay(balance) + " Available", .sub15, weight: .bold, color: RColor.labelTertiary) } }
+                  HStack { RText(L.t("perps.inputs.amount"), .sub15, weight: .bold, color: RColor.labelSecondary); Spacer(); if let balance = store.availableBalance { RText(AmountFormatting.nativeDisplay(balance) + " " + L.t("perps.inputs.available"), .sub15, weight: .bold, color: RColor.labelTertiary) } }
                   TextField("$0", text: $amount).keyboardType(.decimalPad).font(.custom(RainbowWeight.heavy.rawValue, size: 30)).foregroundStyle(RColor.label)
                 }.padding(16).frame(height: 106).background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 24))
                 VStack(alignment: .leading, spacing: 12) {
-                  HStack { RText("Leverage", .sub15, weight: .bold, color: RColor.labelSecondary); Spacer(); RText("\(Int(leverage))x", .body17, weight: .heavy) }
+                  HStack { RText(L.t("perps.leverage"), .sub15, weight: .bold, color: RColor.labelSecondary); Spacer(); RText("\(Int(leverage))x", .body17, weight: .heavy) }
                   if market.asset.maxLeverage > 1 { Slider(value: $leverage, in: 1...Double(market.asset.maxLeverage), step: 1).tint(accent) }
                 }.padding(16).frame(height: 106).background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 24))
               }
               Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
               VStack(alignment: .leading, spacing: 20) {
-                RText("Details", .title20, weight: .bold, color: RColor.labelSecondary)
-                HStack { RText("Funding Rate", .body17, color: RColor.labelSecondary); Spacer(); RText(String(format: "%.6f%%", numeric(market.context.funding) * 100), .body17, weight: .semibold, color: RColor.labelSecondary) }.frame(height: 36)
-                HStack { RText("Max Slippage", .body17, color: RColor.labelSecondary); Spacer(); RText("5%", .body17, weight: .semibold, color: RColor.labelSecondary) }.frame(height: 36)
+                RText(L.t("perps.new_position.details"), .title20, weight: .bold, color: RColor.labelSecondary)
+                HStack { RText(L.t("perps.new_position.funding_rate"), .body17, color: RColor.labelSecondary); Spacer(); RText(String(format: "%.6f%%", numeric(market.context.funding) * 100), .body17, weight: .semibold, color: RColor.labelSecondary) }.frame(height: 36)
+                HStack { RText(L.t("perps.new_position.max_slippage"), .body17, color: RColor.labelSecondary); Spacer(); RText("5%", .body17, weight: .semibold, color: RColor.labelSecondary) }.frame(height: 36)
               }
             }.padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 110)
           }
-          RText(isLong ? "Hold to Long" : "Hold to Short", .title20, weight: .black, color: (isLong ? Color(hex: 0x23D246) : Color(hex: 0xC4362D)).opacity(0.4))
+          RText(L.t(isLong ? "perps.new_position.hold_to_long" : "perps.new_position.hold_to_short"), .title20, weight: .black, color: (isLong ? Color(hex: 0x23D246) : Color(hex: 0xC4362D)).opacity(0.4))
             .frame(maxWidth: .infinity).frame(height: 48).background((isLong ? Color(hex: 0x23D246) : Color(hex: 0xC4362D)).opacity(0.07), in: Capsule()).padding(.horizontal, 20).padding(.bottom, 12)
-            .accessibilityLabel(isLong ? "Hold to Long, unavailable" : "Hold to Short, unavailable")
+            .accessibilityLabel(L.t(isLong ? "perps.new_position.hold_to_long" : "perps.new_position.hold_to_short"))
         }
       } else { ProgressView() }
-    }.frame(maxWidth: .infinity, maxHeight: .infinity).background(colorScheme == .dark ? Color(hex: 0x15171A) : Color(hex: 0xFAFAFA)).navigationTitle("New Position").navigationBarTitleDisplayMode(.inline)
+    }.frame(maxWidth: .infinity, maxHeight: .infinity).background(colorScheme == .dark ? Color(hex: 0x15171A) : Color(hex: 0xFAFAFA)).navigationTitle(L.t("perps.actions.new_position")).navigationBarTitleDisplayMode(.inline)
   }
 }

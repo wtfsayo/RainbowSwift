@@ -25,11 +25,11 @@ struct NetworkSelector: View {
     VStack(spacing: 0) {
       HStack {
         Spacer()
-        RText("Network", .title20, weight: .heavy)
+        RText(L.t("network_selector.network"), .title20, weight: .heavy)
         Spacer()
       }
       .overlay(alignment: .trailing) {
-        Button(editing ? "Done" : "Edit") { editing.toggle(); save() }
+        Button(L.t(editing ? "button.done" : "button.edit")) { editing.toggle(); save() }
           .font(.custom(RainbowWeight.bold.rawValue, size: 14)).foregroundStyle(RColor.label)
           .padding(.horizontal, 10).frame(height: 28)
           .background(RColor.fill, in: Capsule()).buttonStyle(.pressAnimation())
@@ -38,12 +38,12 @@ struct NetworkSelector: View {
       ScrollView {
         VStack(spacing: 14) {
           Button { choose(nil) } label: {
-            HStack { RText("All Networks", .body17Semibold); Spacer(); if selected == nil { Image(systemName: "checkmark") } }
+            HStack { RText(L.t("network_selector.all_networks"), .body17Semibold); Spacer(); if selected == nil { Image(systemName: "checkmark") } }
               .padding(.horizontal, 12).frame(height: 48)
               .background(selected == nil ? RColor.fill : RColor.separatorSecondary, in: Capsule())
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))
           if expanded && !editing {
-            TextField("Search", text: $search).textInputAutocapitalization(.never)
+            TextField(L.t("network_selector.search"), text: $search).textInputAutocapitalization(.never)
               .padding(12).background(RColor.fill, in: RoundedRectangle(cornerRadius: 16))
           }
           if !search.isEmpty {
@@ -52,7 +52,7 @@ struct NetworkSelector: View {
             grid(pinnedNetworks)
             if !unpinnedNetworks.isEmpty {
               Button { expanded.toggle() } label: {
-                HStack { Spacer(); RText(expanded ? "Show Less" : "More Networks", .sub15Semibold); Text("\(unpinnedNetworks.count)"); Spacer() }
+                HStack { Spacer(); RText(L.t(expanded ? "network_selector.show_less" : "network_selector.show_more"), .sub15Semibold); Text("\(unpinnedNetworks.count)"); Spacer() }
                   .frame(height: 48).foregroundStyle(RColor.secondary80)
                   .background(RColor.separatorSecondary, in: Capsule())
               }.buttonStyle(.pressAnimation(scaleTo: 0.96))

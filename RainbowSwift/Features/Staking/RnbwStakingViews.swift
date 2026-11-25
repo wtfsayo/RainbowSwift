@@ -22,19 +22,19 @@ struct RnbwStakingLearnScreen: View {
           ScrollView {
             VStack(spacing: 64) {
               VStack(spacing: 24) {
-                RText("INTRODUCING", .body17, weight: .heavy, color: Color(hex: 0xD7A921), align: .center)
-                RText("Staking", .heading44, weight: .heavy, align: .center)
-                RText("Stake RNBW to unlock status tiers and exclusive member benefits.", RainbowType(size: 20, lineHeight: 27, tracking: 0.36, weight: .semibold), color: RColor.labelTertiary, align: .center)
+                RText(L.t("rnbw_staking.learn_screen.introducing"), .body17, weight: .heavy, color: Color(hex: 0xD7A921), align: .center)
+                RText(L.t("rnbw_staking.learn_screen.title"), .heading44, weight: .heavy, align: .center)
+                RText(L.t("rnbw_staking.learn_screen.description"), RainbowType(size: 20, lineHeight: 27, tracking: 0.36, weight: .semibold), color: RColor.labelTertiary, align: .center)
               }
               VStack(spacing: 42) {
-                reason("Fee Cashback", "Receive up to 100% of fees as staked RNBW.") {
+                reason(L.t("rnbw_staking.learn_screen.fee_cashback"), L.t("rnbw_staking.learn_screen.fee_cashback_subtitle")) {
                   RainbowCoinIcon(icon: StakingStore.iconURL, symbol: "RNBW", size: 52)
                     .overlay(alignment: .topTrailing) { Image(systemName: "lock.fill").font(.system(size: 13, weight: .heavy)).foregroundStyle(colorScheme == .dark ? Color(hex: 0x968316) : Color(hex: 0xEFC340)).offset(x: 5, y: -5) }
                 }
-                reason("\(fee)% Exit Fee", "You can unstake anytime. Just pay a \(fee)% exit fee that's distributed to other stakers.") {
+                reason(L.t("rnbw_staking.learn_screen.exit_fee_title", ["exitFeePercentage": fee]), L.t("rnbw_staking.learn_screen.exit_fee_subtitle", ["exitFeePercentage": fee])) {
                   StakingPenaltySign(fee: fee, small: true)
                 }
-                reason("Stay in to earn more", "When someone unstakes their RNBW, exit fees go back to those still in the pool.") {
+                reason(L.t("rnbw_staking.learn_screen.stay_in_to_earn_more"), L.t("rnbw_staking.learn_screen.stay_in_to_earn_more_subtitle")) {
                   ZStack(alignment: .bottom) {
                     Capsule().fill(RColor.fill).frame(width: 28, height: 63)
                     Capsule().fill(RColor.positive).frame(width: 28, height: 31)
@@ -46,7 +46,7 @@ struct RnbwStakingLearnScreen: View {
             }.padding(.top, 40).padding(.bottom, 30)
           }
           Button { showStake = true } label: {
-            RText("Enable Staking", .heading22, weight: .heavy, color: .black).frame(maxWidth: .infinity).frame(height: 48)
+            RText(L.t("rnbw_staking.learn_screen.enable_staking"), .heading22, weight: .heavy, color: .black).frame(maxWidth: .infinity).frame(height: 48)
               .background(Color(hex: 0xFFDD20), in: Capsule())
           }.buttonStyle(.pressAnimation(scaleTo: 0.96)).padding(.bottom, 8)
         }.padding(.horizontal, 32)
@@ -115,7 +115,7 @@ struct RnbwStakingScreen: View {
       HStack {
         Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
         Spacer()
-        RText("Stake $RNBW", .title20, weight: .heavy)
+        RText(L.t("rnbw_staking.deposit.title"), .title20, weight: .heavy)
         Spacer()
         Color.clear.frame(width: 44, height: 44)
       }
@@ -124,15 +124,15 @@ struct RnbwStakingScreen: View {
       TextField("0", text: $amount).keyboardType(.decimalPad).multilineTextAlignment(.center)
         .font(.custom(RainbowWeight.heavy.rawValue, size: 44)).accessibilityLabel("RNBW amount")
       if let asset { RText("Available: \(asset.balanceDisplay)", .body17, color: RColor.labelTertiary) }
-      RText("Minimum 1 RNBW", .caption13, color: RColor.labelTertiary)
+      RText(L.t("rnbw_staking.deposit.minimum_amount"), .caption13, color: RColor.labelTertiary)
       Spacer()
       if let error { RText(error, .caption13, color: RColor.negative, align: .center) }
       if completed {
-        Button("Done") { dismiss() }.frame(maxWidth: .infinity).frame(height: 48)
+        Button(L.t("button.done")) { dismiss() }.frame(maxWidth: .infinity).frame(height: 48)
       } else if !available {
         RText("Staking is unavailable on this network", .body17, color: RColor.labelTertiary, align: .center)
       } else {
-        RText(processing ? "Staking..." : "Hold to Stake", .heading22, weight: .heavy, color: .black)
+        RText(L.t(processing ? "rnbw_staking.deposit.confirm_button_loading" : "rnbw_staking.deposit.confirm_button"), .heading22, weight: .heavy, color: .black)
           .frame(maxWidth: .infinity).frame(height: 48).background(Color(hex: 0xFFDD20).opacity(canStake ? 1 : 0.4), in: Capsule())
           .contentShape(Capsule()).onLongPressGesture(minimumDuration: 1) { if canStake { Task { await submit() } } }
           .accessibilityAddTraits(.isButton)
@@ -166,7 +166,7 @@ struct RnbwUnstakeSheet: View {
         if confirmed {
           let values = position.amounts(exitFeeBps: bps)
           VStack(spacing: 0) {
-            RText("Unstake $RNBW", .title20, weight: .heavy)
+            RText(L.t("rnbw_staking.unstake_sheet.unstake_title", ["symbol": "RNBW"]), .title20, weight: .heavy)
             VStack(spacing: 24) {
               RainbowCoinIcon(icon: StakingStore.iconURL, symbol: "RNBW", size: 80)
               VStack(spacing: 12) {
@@ -175,17 +175,17 @@ struct RnbwUnstakeSheet: View {
               }
             }.padding(.top, 44)
             VStack(spacing: 0) {
-              row("Exit Fee", "\(fee)%")
-              row("Receive", "\(AmountFormatting.plainString(values.receive)) RNBW")
-              row("Total Return", "\(values.netReturn > 0 ? "+" : "")\(AmountFormatting.plainString(values.netReturn)) RNBW", color: values.netReturn > 0 ? RColor.positive : RColor.negative)
+              row(L.t("rnbw_staking.unstake_sheet.exit_fee"), "\(fee)%")
+              row(L.t("rnbw_staking.unstake_sheet.receive"), "\(AmountFormatting.plainString(values.receive)) RNBW")
+              row(L.t("rnbw_staking.unstake_sheet.total_return"), "\(values.netReturn > 0 ? "+" : "")\(AmountFormatting.plainString(values.netReturn)) RNBW", color: values.netReturn > 0 ? RColor.positive : RColor.negative)
             }.padding(.horizontal, 16).padding(.top, 48)
             if let error { RText(error, .caption13, color: RColor.negative).padding(.top, 12) }
             if completed {
-              Button("Done") { dismiss() }.frame(height: 48).padding(.top, 32)
+              Button(L.t("button.done")) { dismiss() }.frame(height: 48).padding(.top, 32)
             } else if TransferNetwork.broadcasting(chainId: StakingStore.chainID) == nil || model.account?.isReadOnly != false {
               RText("Unstaking is unavailable on this network", .body17, color: RColor.labelTertiary).padding(.top, 32)
             } else {
-              RText(processing ? "Unstaking..." : "Hold to Unstake", .heading22, weight: .heavy, color: .black)
+              RText(L.t(processing ? "rnbw_staking.unstake_sheet.unstaking" : "rnbw_staking.unstake_sheet.hold_to_unstake"), .heading22, weight: .heavy, color: .black)
                 .frame(maxWidth: .infinity).frame(height: 48).background(Color(hex: 0xFFDD20), in: Capsule())
                 .contentShape(Capsule()).onLongPressGesture(minimumDuration: 1) { if !processing && position.hasPosition { Task { await submit() } } }
                 .accessibilityAddTraits(.isButton).padding(.top, 32)
@@ -196,16 +196,16 @@ struct RnbwUnstakeSheet: View {
             VStack(spacing: 24) {
               StakingPenaltySign(fee: fee)
               VStack(spacing: 20) {
-                RText("Exit Fee", .heading34, weight: .heavy, align: .center)
-                RText("Unstaking will charge a \(fee)% fee to your currently staked balance.", RainbowType(size: 17, lineHeight: 23, tracking: 0.37, weight: .semibold), color: RColor.labelTertiary, align: .center)
+                RText(L.t("rnbw_staking.unstake_sheet.exit_fee"), .heading34, weight: .heavy, align: .center)
+                RText(L.t("rnbw_staking.unstake_sheet.warning_description", ["exitFeePercentage": fee]), RainbowType(size: 17, lineHeight: 23, tracking: 0.37, weight: .semibold), color: RColor.labelTertiary, align: .center)
               }
             }
             VStack(spacing: 16) {
               Button { confirmed = true } label: {
-                RText("Continue", .heading22, weight: .heavy, color: .red60).frame(maxWidth: .infinity).frame(height: 48)
+                RText(L.t("button.continue"), .heading22, weight: .heavy, color: .red60).frame(maxWidth: .infinity).frame(height: 48)
                   .background(Color.red60.opacity(0.16), in: Capsule()).overlay(Capsule().stroke(Color.red60.opacity(0.1), lineWidth: 2))
               }.buttonStyle(.pressAnimation(scaleTo: 0.96))
-              Button { dismiss() } label: { RText("Cancel", .heading22, weight: .heavy).frame(height: 48) }
+              Button { dismiss() } label: { RText(L.t("button.cancel"), .heading22, weight: .heavy).frame(height: 48) }
                 .buttonStyle(.pressAnimation())
             }
           }.padding(.top, 52)
