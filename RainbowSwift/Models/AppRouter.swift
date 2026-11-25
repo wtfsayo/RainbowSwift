@@ -57,4 +57,16 @@ final class AppRouter {
   }
 
   func clearSendPrefill() { sendPrefill = nil }
+
+  /// SwipeNavigator focused route. Lives here (Observation) so the tab bar, the scene switcher and any screen that
+  /// navigates to a tab route (e.g. "Discover more") all observe one value.
+  var selectedTab: RainbowTab = .wallet
+
+  /// Bumped when the focused tab is pressed again (RN tabPress on the active route → scroll to top / reset).
+  private(set) var reselections: [RainbowTab: Int] = [:]
+
+  /// Tab press: focus `tab`, or signal a reselection when it is already focused.
+  func press(_ tab: RainbowTab) {
+    if tab == selectedTab { reselections[tab, default: 0] += 1 } else { selectedTab = tab }
+  }
 }

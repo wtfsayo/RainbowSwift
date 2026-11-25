@@ -72,41 +72,67 @@ extension Color {
   static let white20 = Color(hex: 0xF5F8FF).opacity(0.12)
 }
 
-// MARK: - Semantic tokens (dark mode, Rainbow's default)
+// MARK: - Semantic tokens
 
 enum RColor {
-  // Surfaces (palettes.ts dark)
-  static let surfacePrimary = Color(hex: 0x12131A)          // darker
-  static let surfacePrimaryElevated = Color(hex: 0x12131A)
-  static let surfaceSecondary = Color.white.opacity(0.16)    // white30
-  static let surfaceSecondaryElevated = Color(hex: 0x1E2028)
+  private static func themed(_ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> Color {
+    Color(uiColor: UIColor { traits in
+      let isDark = traits.userInterfaceStyle == .dark
+      let hex = isDark ? dark : light
+      return UIColor(
+        red: CGFloat((hex >> 16) & 0xFF) / 255,
+        green: CGFloat((hex >> 8) & 0xFF) / 255,
+        blue: CGFloat(hex & 0xFF) / 255,
+        alpha: isDark ? darkAlpha : lightAlpha
+      )
+    })
+  }
 
-  // Text: label ramp + deprecated secondary ramp (sky in dark)
-  static let label = Color.white
-  static let labelSecondary = Color.white.opacity(0.8)
-  static let labelTertiary = Color.white.opacity(0.7)
-  static let labelQuaternary = Color(hex: 0xF5F8FF).opacity(0.4)
-  static let secondary60 = Color(hex: 0xE0E8FF).opacity(0.6)
-  static let secondary80 = Color(hex: 0xE0E8FF).opacity(0.8)
+  static let surfacePrimary = themed(0xFFFFFF, 0x12131A)
+  static let surfacePrimaryElevated = themed(0xFFFFFF, 0x12131A)
+  static let surfaceSecondary = themed(0xF5F5F7, 0x12131A)
+  static let surfaceSecondaryElevated = themed(0xFFFFFF, 0x1E2028)
 
-  // Separators / fills
-  static let separator = Color.white.opacity(0.2)
-  static let separatorSecondary = Color(hex: 0xF5F8FF).opacity(0.06)
-  static let fill = Color.white.opacity(0.12)
+  static let label = themed(0x000000, 0xFFFFFF)
+  static let labelSecondary = themed(0x1B1D1F, 0xF5F8FF, lightAlpha: 0.7, darkAlpha: 0.76)
+  static let labelTertiary = themed(0x1B1D1F, 0xF5F8FF, lightAlpha: 0.5, darkAlpha: 0.56)
+  static let labelQuaternary = themed(0x1A1C1F, 0xF5F8FF, lightAlpha: 0.36, darkAlpha: 0.4)
+  static let secondary60 = themed(0x3C4252, 0xE0E8FF, lightAlpha: 0.6, darkAlpha: 0.6)
+  static let secondary80 = themed(0x3C4252, 0xE0E8FF, lightAlpha: 0.8, darkAlpha: 0.8)
 
-  // Status
-  static let positive = Color(hex: 0x1DB847)
-  static let negative = Color(hex: 0xFA423C)
+  static let separator = themed(0x09111F, 0xF5F8FF, lightAlpha: 0.05, darkAlpha: 0.12)
+  static let separatorSecondary = themed(0x09111F, 0xF5F8FF, lightAlpha: 0.05, darkAlpha: 0.06)
+  static let fill = themed(0x10151F, 0xF5F8FF, lightAlpha: 0.1, darkAlpha: 0.16)
+  static let fillSecondary = themed(0x09111F, 0xF5F8FF, lightAlpha: 0.05, darkAlpha: 0.12)
+  static let fillTertiary = themed(0x09111F, 0xF5F8FF, lightAlpha: 0.05, darkAlpha: 0.08)
+
+  static let positive = themed(0x1DB847, 0x1DB847)
+  static let negative = themed(0xFA423C, 0xFA423C)
+
+  enum Gradients {
+    static let searchBar: [Color] = [
+      themed(0xFCFDFE, 0x1F222A, darkAlpha: 0.4),
+      themed(0xF0F2F5, 0x1F222A),
+    ]
+  }
 
   /// Legacy theme colors — src/styles/colors.ts (dark mode overrides), used by
   /// pre-design-system components such as BalanceCoinRow and RainbowCoinIcon.
   enum Legacy {
-    static let dark = Color(hex: 0xE0E8FF)           // colors.dark
-    static let sky = Color(hex: 0xE0E8FF)            // 'primary (Deprecated)' dark → deprecatedColors.sky
-    static let blueGreyDark50 = Color(hex: 0x797D8B) // colors.blueGreyDark50
-    static let appleBlue = Color(hex: 0x1F87FF)       // colors.appleBlue
-    static let green = Color(hex: 0x3ECF5B)          // colors.green
-    static let purpleUniswap = Color(hex: 0xFF007A)  // colors.purpleUniswap (fallback coin color)
+    static let dark = themed(0x25292E, 0xE0E8FF)
+    static let sky = themed(0x25292E, 0xE0E8FF)
+    static let blueGreyDark50 = themed(0x9DA0A8, 0x797D8B)
+    static let appleBlue = themed(0x0E76FD, 0x1F87FF)
+    static let green = themed(0x1DB847, 0x3ECF5B)
+    static let purpleUniswap = themed(0xFF007A, 0xFF007A)
+    /// colors.ts: orange/red = globalColors.orange60/red60 (light), orange50/red50 (dark); yellowFavorite has no dark override.
+    static let orange = themed(0xFF801F, 0xFF983D)
+    static let red = themed(0xFA423C, 0xFF584D)
+    static let yellowFavorite = themed(0xFFB200, 0xFFB200)
+    static let blueGreyDark = themed(0x3C4252, 0xE0E8FF)
+    static let blueGreyDarkLight = themed(0xF3F4F5, 0x1E2027)
+    static let skeleton = themed(0xF6F7F8, 0x191B21)
+    static let shimmer = themed(0xEDEEF1, 0x1F2229)
   }
 
   /// Per-account avatar palette — exact 23 colors from src/styles/colors.ts

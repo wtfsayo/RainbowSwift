@@ -13,6 +13,7 @@ struct DappRequestSheet: View {
   let request: DappRequest
   let queue: DappRequestQueue
   @Environment(AppModel.self) private var app
+  @Environment(\.colorScheme) private var colorScheme
   @State private var submitting = false
   @State private var resolved = false
   @State private var error: String?
@@ -66,7 +67,6 @@ struct DappRequestSheet: View {
     }
     .scrollIndicators(.hidden)
     .background(Color.black.opacity(0.7))
-    .preferredColorScheme(.dark)
     .interactiveDismissDisabled()
     .alert("Oops!", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
       Button("OK", role: .cancel) { error = nil }
@@ -74,7 +74,7 @@ struct DappRequestSheet: View {
     .task(id: request.id) { await loadGas() }
     .sheet(isPresented: $showingCustomGas) {
       if let suggestions {
-        CustomGasSheet(suggestions: suggestions, gasLimit: gasLimit, initial: customFee, ethPrice: nativeAsset?.priceUSD) { fee in
+        CustomGasSheet(suggestions: suggestions, gasLimit: gasLimit, initial: customFee, ethPrice: nativeAsset?.priceUSD, speed: $gasSpeed) { fee in
           customFee = fee
           gasSpeed = .custom
         }
@@ -111,7 +111,7 @@ struct DappRequestSheet: View {
         actionRow(confirmLabel: "Confirm")
       }
       .padding(.top, 32).padding(.horizontal, 20).padding(.bottom, 24)
-      .background(Color(hex: 0x191A1C), in: RoundedRectangle(cornerRadius: 39, style: .continuous))
+      .background(colorScheme == .dark ? Color(hex: 0x191A1C) : RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 39, style: .continuous))
       if case .sendTransaction = request.kind {
         VStack(spacing: 4) {
           SendGasButton(suggestions: suggestions, speed: $gasSpeed, gasLimit: gasLimit, customFee: customFee, ethPrice: nativeAsset?.priceUSD) {

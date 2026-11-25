@@ -2,6 +2,8 @@
 // EventSheet: horizontal padding 24, top 96, section gap 28.
 //   header: title 30 heavy, gap 16, icon 64 radius 9, volume 15 bold
 //   chart + timeframe; outcomes: row height 66 radius 24 gap 8
+// Sports overview: competition 28, title 26, volume 15; box score status 15,
+//   score surface radius 24, padding 16/12, participant rows min-height 28, gap 10.
 //   separator 1; about: title 20 heavy, rules card; loading/error.
 import SwiftUI
 
@@ -9,21 +11,25 @@ struct PolymarketEventScreen: View {
   let eventId: String
   var game: SportsGame? = nil
   var competition: SportsScope? = nil
+  var initialOutcome: SportsOutcome? = nil
   @State private var store = PolymarketStore()
   @State private var metadata: [PolymarketMarketMetadata] = []
   @State private var selectedMarket: PolymarketMarket?
   @State private var selectedOutcome: Int?
   @State private var showRules = false
   @State private var showAll = false
+  @State private var initialTradeToken: String?
+  @State private var entryError = false
   @State private var showResolved = false
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
     NavigationStack {
       ScrollView {
         VStack(alignment: .leading, spacing: 28) {
           if let game {
-            SportsGameCard(game: game, competition: competition)
+            sportsOverview(game)
           }
           if let event = store.event {
             if event.closed == true {
@@ -51,25 +57,36 @@ struct PolymarketEventScreen: View {
           } else if store.error != nil {
             VStack(spacing: 20) {
               RText("Couldn’t load event", .body17, weight: .bold, color: RColor.labelSecondary, align: .center)
-              Button("Retry") { Task { await store.load(eventId: eventId) } }
+              Button("Try again") { Task { await store.load(eventId: eventId) } }
                 .frame(height: 44).padding(.horizontal, 20)
                 .background(RColor.fill, in: RoundedRectangle(cornerRadius: 22))
             }.frame(maxWidth: .infinity).padding(.vertical, 28)
           }
         }.padding(.horizontal, 24).padding(.top, 96).padding(.bottom, 24)
       }
-      .background(RColor.surfacePrimary.ignoresSafeArea())
+      .background((colorScheme == .dark ? Color(hex: 0x0C060D) : RColor.surfaceSecondary).ignoresSafeArea())
       .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } } }
       .task {
         async let extra = try? PolymarketMarketAPI.metadata(eventID: eventId)
         await store.load(eventId: eventId)
         metadata = await extra ?? []
+        if let outcome = initialOutcome {
+          if let market = store.event?.markets?.first(where: { $0.id == outcome.marketId }),
+             let index = outcome.outcomeIndex, index >= 0, index < market.outcomeNames.count,
+             let token = outcome.tokenId {
+            initialTradeToken = token
+            selectedOutcome = index
+            selectedMarket = market
+          } else {
+            entryError = true
+          }
+        }
       }
-      .sheet(item: $selectedMarket) { market in
+      .sheet(item: $selectedMarket, onDismiss: { initialTradeToken = nil }) { market in
         if let event = store.event {
           if let index = selectedOutcome {
             let ids = metadata.first { $0.id == market.id }?.tokenIDs ?? []
-            PolymarketTradeSheet(market: market, event: event, outcomeIndex: index, tokenID: index < ids.count ? ids[index] : nil)
+            PolymarketTradeSheet(market: market, event: event, outcomeIndex: index, tokenID: initialTradeToken ?? (index < ids.count ? ids[index] : nil))
           } else {
             PolymarketMarketSheet(market: market, event: event, metadata: metadata.first { $0.id == market.id })
           }
@@ -78,6 +95,76 @@ struct PolymarketEventScreen: View {
       .sheet(isPresented: $showRules) {
         if let description = store.event?.description { PolymarketMarketDescriptionSheet(description: description) }
       }
+      .alert("Unable to load bet details. Please try again.", isPresented: $entryError) {
+        Button("OK", role: .cancel) {}
+      }
+    }
+  }
+
+  private func sportsOverview(_ game: SportsGame) -> some View {
+    VStack(alignment: .leading, spacing: 24) {
+      if let competition {
+        HStack(spacing: 8) {
+          SportsImage(url: competition.imageUrl, size: 28, name: competition.name)
+          RText(competition.name, .title20, weight: .bold)
+        }
+      }
+      VStack(alignment: .leading, spacing: 16) {
+        RText(game.participants.map { sportsParticipantName($0).display }.joined(separator: " vs "), .heading26, weight: .heavy)
+        if let volume = store.event?.volume ?? game.volumeUsd.flatMap(Double.init) {
+          RText("\(volume.formatted(.currency(code: "USD").precision(.fractionLength(0)))) Vol.", .sub15, weight: .bold, color: RColor.labelQuaternary)
+        }
+      }
+      VStack(spacing: 12) {
+        HStack(spacing: 8) {
+          if game.status == "GAME_STATUS_LIVE" && game.interruption != "GAME_INTERRUPTION_DELAYED" && game.interruption != "GAME_INTERRUPTION_SUSPENDED" {
+            Circle().fill(Color.red50).frame(width: 8, height: 8)
+          }
+          RText(gameStatus(game), .sub15, weight: .heavy, color: game.status == "GAME_STATUS_LIVE" && game.interruption != "GAME_INTERRUPTION_DELAYED" && game.interruption != "GAME_INTERRUPTION_SUSPENDED" ? .red50 : RColor.labelTertiary)
+          if game.status == "GAME_STATUS_LIVE" {
+            if let period = game.period { RText(period, .sub15, weight: .bold, color: RColor.labelTertiary) }
+            if let clock = game.clock { RText(clock, .sub15, weight: .bold, color: RColor.labelTertiary).monospacedDigit() }
+          }
+        }.frame(maxWidth: .infinity)
+        if !game.scoreColumns.isEmpty {
+          VStack(spacing: 12) {
+            ForEach(Array(game.participants.prefix(2).enumerated()), id: \.offset) { index, participant in
+              if index > 0 { Rectangle().fill(RColor.separatorSecondary).frame(height: 1) }
+              HStack(spacing: 10) {
+                SportsImage(url: participant.imageUrl, size: 24, name: participant.name)
+                RText(participant.name, .body17, weight: .bold, numberOfLines: 2)
+                  .frame(maxWidth: .infinity, alignment: .leading)
+                ForEach(Array(game.scoreColumns.enumerated()), id: \.offset) { _, score in
+                  if let value = index == 0 ? score.first : score.second {
+                    HStack(alignment: .top, spacing: 1) {
+                      RText(String(value.value), .body17, weight: .bold)
+                      if let tieBreak = value.tieBreak { RText(String(tieBreak), .tiny10, weight: .bold) }
+                    }
+                  }
+                }
+              }.frame(minHeight: 28)
+            }
+          }.padding(.horizontal, 16).padding(.vertical, 12)
+            .background((colorScheme == .dark ? Color.white : Color.black).opacity(0.02), in: RoundedRectangle(cornerRadius: 24))
+            .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(RColor.separatorSecondary, lineWidth: 2))
+        }
+      }
+    }
+  }
+
+  private func gameStatus(_ game: SportsGame) -> String {
+    if game.interruption == "GAME_INTERRUPTION_DELAYED" { return "Delayed" }
+    if game.interruption == "GAME_INTERRUPTION_SUSPENDED" { return "Suspended" }
+    switch game.status {
+    case "GAME_STATUS_LIVE": return "Live"
+    case "GAME_STATUS_ENDED": return "Final"
+    case "GAME_STATUS_CANCELLED": return "Cancelled"
+    case "GAME_STATUS_POSTPONED": return "Postponed"
+    default:
+      guard let raw = game.startTime else { return "" }
+      let formatter = ISO8601DateFormatter()
+      let date = formatter.date(from: raw) ?? { formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return formatter.date(from: raw) }()
+      return date?.formatted(date: .abbreviated, time: .shortened) ?? ""
     }
   }
 

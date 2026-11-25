@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 import WebKit
 
 struct BrowserSite: Codable, Identifiable, Hashable {
@@ -7,6 +8,17 @@ struct BrowserSite: Codable, Identifiable, Hashable {
   var url: String
   var image: String?
   var id: String { url }
+}
+
+struct BrowserFeaturedResult: Decodable {
+  struct CTA: Decodable { let href: String }
+  let id: String
+  let impressionId: String
+  let placementSlug: String
+  let title: String
+  let description: String
+  let imageUrl: String?
+  let ctas: [CTA]?
 }
 
 @Observable
@@ -20,6 +32,8 @@ final class BrowserTab: Identifiable {
   var canGoForward = false
   var isLoading = false
   var progress: Double = 0
+  var favicon: String?
+  var screenshot: UIImage?
   var error: String?
 
   init() {
@@ -32,11 +46,14 @@ final class BrowserTab: Identifiable {
 
 @Observable
 final class BrowserStore {
+  static let shared = BrowserStore()
   var tabs: [BrowserTab]
   var activeID: UUID
   var favorites: [BrowserSite] { didSet { save(favorites, key: "browserFavorites") } }
   var recents: [BrowserSite] { didSet { save(recents, key: "browserRecents") } }
   var trending: [BrowserSite] = []
+  var searchableApps: [BrowserSite] = []
+  var featured: BrowserFeaturedResult?
   let requestQueue = DappProvider.shared.queue
 
   init() {
@@ -79,6 +96,8 @@ final class BrowserStore {
     guard let url else { return }
     active.isHome = false
     active.error = nil
+    active.favicon = nil
+    active.screenshot = nil
     active.url = url
     active.webView.load(URLRequest(url: url))
   }
@@ -91,9 +110,114 @@ final class BrowserStore {
     if recents.count > 1000 { recents.removeLast(recents.count - 1000) }
   }
 
+  func updateMetadata(url: URL, title: String?, image: String?) {
+    guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
+    let site = BrowserSite(name: title.flatMap { $0.isEmpty ? nil : $0 } ?? url.host ?? url.absoluteString, url: url.absoluteString, image: image)
+    recents.removeAll { $0.url == site.url }
+    recents.insert(site, at: 0)
+    if recents.count > 1000 { recents.removeLast(recents.count - 1000) }
+  }
+
+  func search(_ query: String) -> [BrowserSite] {
+    let text = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard !text.isEmpty else { return [] }
+    let queryTokens = Set(text.split(separator: " ").map(String.init))
+    let ranked = searchableApps.compactMap { site -> (BrowserSite, Double)? in
+      let name = site.name.lowercased().split(separator: " ").joined(separator: " ")
+      let nameTokens = name.split(separator: " ").map(String.init)
+      let displayURL = (URL(string: site.url)?.host ?? site.url).lowercased()
+      let urlTokens = site.url.lowercased().components(separatedBy: CharacterSet(charactersIn: "/?&=.")).filter { !$0.isEmpty }
+      let score: Double
+      if name.hasPrefix(text) { score = 4 + min(1, Double(text.count) / Double(max(name.count, 1))) }
+      else if nameTokens.contains(where: { $0.hasPrefix(text) }) { score = 3 }
+      else if urlTokens.contains(where: { $0.hasPrefix(text) }) { score = 2 }
+      else if queryTokens.isSubset(of: Set(nameTokens + urlTokens)) { score = 1 }
+      else if (queryTokens.count == 1 && text.count >= 3 && displayURL.hasPrefix(text)) || (text.count >= 5 && displayURL.contains(text)) { score = 1 }
+      else { return nil }
+      return (site, score)
+    }
+    var results = Array(ranked.sorted { left, right in
+      let leftTrending = trending.contains(where: { $0.url == left.0.url })
+      let rightTrending = trending.contains(where: { $0.url == right.0.url })
+      if leftTrending != rightTrending { return leftTrending }
+      if left.1 != right.1 { return left.1 > right.1 }
+      return left.0.name.split(separator: " ").count < right.0.name.split(separator: " ").count
+    }.prefix(4).map(\.0))
+    let candidate = text.contains("://") ? text : "https://" + text
+    if !text.contains(where: { $0.isWhitespace }), let url = URL(string: candidate),
+       ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+       let host = url.host, host.contains(".") || host == "localhost",
+       !results.contains(where: { (URL(string: $0.url)?.host ?? "").lowercased().hasPrefix(host) }) {
+      results.insert(BrowserSite(name: query, url: candidate, image: nil), at: 0)
+    }
+    return results
+  }
+
+  func fetchSearchableApps() async {
+    struct Envelope: Decodable {
+      struct Payload: Decodable {
+        struct DApp: Decodable { let name: String; let url: String; let iconURL: String?; let status: String? }
+        let dApps: [DApp?]?
+      }
+      let data: Payload?
+    }
+    guard let endpoint = URL(string: Env.metadataGraphQLURL) else { return }
+    var request = URLRequest(url: endpoint)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
+    request.httpBody = try? JSONSerialization.data(withJSONObject: [
+      "query": "query getdApps { dApps { name url iconURL status } }",
+    ])
+    do {
+      let response: Envelope = try await decodeSuccessfulResponse(request)
+      searchableApps = (response.data?.dApps ?? []).compactMap { $0 }
+        .filter { $0.status?.lowercased() != "scam" }
+        .map { BrowserSite(name: $0.name, url: $0.url, image: $0.iconURL) }
+    } catch { return }
+  }
+
   func toggleFavorite(_ site: BrowserSite) {
     if favorites.contains(where: { $0.url == site.url }) { favorites.removeAll { $0.url == site.url } }
     else { favorites.append(site) }
+  }
+
+  func fetchFeatured(address: String) async {
+    guard !AppEnvironment.isTest, ExperimentalFlags.isOn(.featuredResults),
+          let url = URL(string: Env.arcGraphQLURL) else { featured = nil; return }
+    struct Envelope: Decodable {
+      struct Payload: Decodable {
+        struct Results: Decodable { let items: [BrowserFeaturedResult]? }
+        let featuredResults: Results?
+      }
+      let data: Payload?
+    }
+    var request = URLRequest(url: url)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.setValue(Env.arcGraphQLAPIKey, forHTTPHeaderField: "x-api-key")
+    request.httpBody = try? JSONSerialization.data(withJSONObject: [
+      "query": "query getFeaturedResults($placementId: String!, $walletAddress: String!, $country: String) { featuredResults(placementId: $placementId, walletAddress: $walletAddress, country: $country) { items { id impressionId placementSlug title description imageUrl ctas { href } } } }",
+      "variables": ["placementId": "dapp_browser_card", "walletAddress": address, "country": "US"],
+    ])
+    do {
+      let response: Envelope = try await decodeSuccessfulResponse(request)
+      featured = response.data?.featuredResults?.items?.first
+      if let featured { await trackFeatured(featured, type: "IMPRESSION") }
+    } catch { featured = nil }
+  }
+
+  func trackFeatured(_ result: BrowserFeaturedResult, type: String) async {
+    guard let url = URL(string: Env.arcGraphQLURL) else { return }
+    var request = URLRequest(url: url)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.setValue(Env.arcGraphQLAPIKey, forHTTPHeaderField: "x-api-key")
+    request.httpBody = try? JSONSerialization.data(withJSONObject: [
+      "query": "mutation trackFeaturedResult($type: TrackFeaturedResultType!, $placementId: String!, $impressionId: String!, $featuredResultCreativeId: String!) { trackFeaturedResult(type: $type, placementId: $placementId, impressionId: $impressionId, featuredResultCreativeId: $featuredResultCreativeId) { message } }",
+      "variables": ["type": type, "placementId": result.placementSlug, "impressionId": result.impressionId, "featuredResultCreativeId": result.id],
+    ])
+    _ = try? await URLSession.shared.data(for: request)
   }
 
   func fetchTrending() async {

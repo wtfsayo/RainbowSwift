@@ -30,6 +30,7 @@ struct PerpsNavigator: View {
 struct PerpsAccountScreen: View {
   @Environment(PerpsStore.self) private var store
   @Environment(AppModel.self) private var app
+  @Environment(\.colorScheme) private var colorScheme
   @State private var sort = 0
   private let accent = Color(hex: 0x3ECFAD)
 
@@ -69,10 +70,10 @@ struct PerpsAccountScreen: View {
         NavigationLink {
           PerpsSearchScreen(choosePosition: true)
         } label: {
-          RText("New Position", .title20, weight: .black, color: .black).frame(maxWidth: .infinity).frame(height: 48).background(accent, in: Capsule())
+          RText("New Position", .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(maxWidth: .infinity).frame(height: 48).background(accent, in: Capsule())
         }.buttonStyle(.pressAnimation()).padding(.horizontal, 20).padding(.bottom, 12)
       }
-    }.background(Color(hex: 0x15171A))
+    }.background(colorScheme == .dark ? Color(hex: 0x15171A) : Color(hex: 0xFAFAFA))
   }
 
   private var balanceCard: some View {

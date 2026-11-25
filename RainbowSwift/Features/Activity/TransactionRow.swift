@@ -34,6 +34,7 @@ struct TransactionRow: View {
 
 private struct PlatformTransactionRow: View {
   let row: PlatformActivityRowModel
+  @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
     HStack(spacing: 10) {
@@ -89,11 +90,12 @@ private struct PlatformTransactionRow: View {
           .offset(x: 4, y: 4)
       }.frame(width: 40, height: 40).padding(.top, 9)
     } else if row.type == "contract_interaction" && icon == nil {
-      RoundedRectangle(cornerRadius: 10).fill(Color.white20.opacity(0.5))
+      RoundedRectangle(cornerRadius: 10).fill(RColor.fillSecondary)
         .overlay(Image(systemName: "doc.text").foregroundStyle(RColor.labelQuaternary))
+        .opacity(colorScheme == .dark ? 0.5 : 0.75)
         .frame(width: 40, height: 40).padding(.top, 9)
     } else if asset?.type == "nft", let icon, let url = URL(string: icon) {
-      AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.white20 }
+      AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { RColor.fillSecondary }
         .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10)).padding(.top, 9)
     } else {
       RainbowCoinIcon(icon: icon.flatMap(URL.init(string:)), symbol: asset?.symbol ?? "", color: assetColor, size: 40, chainBadge: badge)

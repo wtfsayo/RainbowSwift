@@ -36,6 +36,82 @@ struct EnsResolver {
     return Self.decodeString(try await rpc.ethCall(to: resolver, data: data))
   }
 
+  func coinAddress(forName name: String, key: String) async throws -> String? {
+    guard let type = ENSCoinRecord.types[key], let node = Self.namehash(name),
+          let resolver = try await resolver(for: node) else { return nil }
+    let word = String(type, radix: 16)
+    let result = try await rpc.ethCall(to: resolver, data: "0xf1cb7e06" + node.dropFirst(2) + String(repeating: "0", count: 64 - word.count) + word)
+    guard let data = Self.decodeBytes(result), !data.isEmpty else { return nil }
+    return ENSCoinRecord.decode(key: key, data: data)
+  }
+
+  func contenthash(forName name: String) async throws -> String? {
+    guard let node = Self.namehash(name), let resolver = try await resolver(for: node) else { return nil }
+    let result = try await rpc.ethCall(to: resolver, data: "0xbc1c58d1" + node.dropFirst(2))
+    guard let data = Self.decodeBytes(result), !data.isEmpty else { return nil }
+    return ENSContenthash.decode(data)
+  }
+
+  func imageURL(record: String) async throws -> URL? {
+    let normalized = record.hasPrefix("did:nft:") ? String(record.dropFirst(8)).replacingOccurrences(of: "_", with: "/") : record
+    let parts = normalized.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+    guard parts.count == 3, parts[0].lowercased().hasPrefix("eip155:") else { return Self.resourceURL(record) }
+    let asset = parts[1].split(separator: ":", maxSplits: 1).map(String.init)
+    guard parts[0].lowercased() == "eip155:1", asset.count == 2,
+          ["erc721", "erc1155"].contains(asset[0].lowercased()),
+          AddressValidation.looksLikeAddress(asset[1]), let token = Self.uint256(parts[2]) else { return nil }
+    let selector = asset[0].lowercased() == "erc721" ? "c87b56dd" : "0e89341c"
+    let result = try await rpc.ethCall(to: asset[1], data: "0x" + selector + token.hexString)
+    guard var uri = Self.decodeString(result) else { return nil }
+    uri = uri.replacingOccurrences(of: "{id}", with: token.hexString)
+    let data: Data
+    if uri.hasPrefix("data:application/json;base64,") {
+      guard let decoded = Data(base64Encoded: String(uri.dropFirst("data:application/json;base64,".count))) else { return nil }
+      data = decoded
+    } else if uri.hasPrefix("data:application/json,") {
+      guard let decoded = String(uri.dropFirst("data:application/json,".count)).removingPercentEncoding else { return nil }
+      data = Data(decoded.utf8)
+    } else {
+      guard let url = Self.resourceURL(uri) else { return nil }
+      let (body, response) = try await URLSession.shared.data(from: url)
+      guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else { return nil }
+      data = body
+    }
+    guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any], let image = object["image"] as? String else { return nil }
+    return Self.resourceURL(image)
+  }
+
+  static func resourceURL(_ value: String) -> URL? {
+    let resolved: String
+    if value.hasPrefix("ipfs://") { resolved = "https://cloudflare-ipfs.com/ipfs/" + value.dropFirst(7) }
+    else if value.hasPrefix("ipns://") { resolved = "https://cloudflare-ipfs.com/ipns/" + value.dropFirst(7) }
+    else if value.hasPrefix("/ipfs/") || value.hasPrefix("/ipns/") { resolved = "https://cloudflare-ipfs.com" + value }
+    else { resolved = value }
+    guard let url = URL(string: resolved), url.scheme == "https" || url.scheme == "http" else { return nil }
+    return url
+  }
+
+  private static func uint256(_ value: String) -> Data? {
+    if value.hasPrefix("0x") {
+      let hex = String(value.dropFirst(2))
+      guard !hex.isEmpty, hex.count <= 64, let data = Data(hexString: hex.count.isMultiple(of: 2) ? hex : "0" + hex) else { return nil }
+      return Data(repeating: 0, count: 32 - data.count) + data
+    }
+    guard !value.isEmpty else { return nil }
+    var bytes = [UInt8](repeating: 0, count: 32)
+    for character in value.utf8 {
+      guard (48...57).contains(character) else { return nil }
+      var carry = Int(character - 48)
+      for index in bytes.indices.reversed() {
+        carry += Int(bytes[index]) * 10
+        bytes[index] = UInt8(carry & 255)
+        carry >>= 8
+      }
+      guard carry == 0 else { return nil }
+    }
+    return Data(bytes)
+  }
+
   func name(forAddress address: String) async throws -> String? {
     guard AddressValidation.isValidAddress(address) else { return nil }
     let reverse = String(address.dropFirst(2)).lowercased() + ".addr.reverse"
@@ -62,12 +138,15 @@ struct EnsResolver {
   }
 
   private static func decodeString(_ hex: String) -> String? {
+    guard let bytes = decodeBytes(hex), let value = String(data: bytes, encoding: .utf8), !value.isEmpty else { return nil }
+    return value
+  }
+
+  private static func decodeBytes(_ hex: String) -> Data? {
     guard hex.hasPrefix("0x"), let data = Data(hexString: String(hex.dropFirst(2))), data.count >= 64,
           let offset = abiInt(data.prefix(32)), offset <= data.count - 32,
           let length = abiInt(data.dropFirst(offset).prefix(32)), length <= data.count - offset - 32 else { return nil }
-    let bytes = data.dropFirst(offset + 32).prefix(length)
-    guard let value = String(data: bytes, encoding: .utf8), !value.isEmpty else { return nil }
-    return value
+    return Data(data.dropFirst(offset + 32).prefix(length))
   }
 
   private static func abiInt(_ bytes: Data.SubSequence) -> Int? {

@@ -17,10 +17,10 @@ final class DappProviderTests: XCTestCase {
     for (method, route) in cases { XCTAssertEqual(DappProvider.route(method), route, method) }
   }
 
-  func testCastSigningVectors() throws {
+  func testCastSigningVectors() async throws {
     try WalletService.shared.importWallet(mnemonic: "test test test test test test test test test test test junk")
     defer { WalletService.shared.clear() }
-    let key = try WalletService.shared.signingKey()
+    let key = try await WalletService.shared.signingKey()
     XCTAssertEqual(try DappMessageSigner.personal(Data("hello".utf8), key: key),
                    "0xf16ea9a3478698f695fd1401bfe27e9e4a7e8e3da94aa72b021125e31fa899cc573c48ea3fe1d4ab61a9db10c19032026e3ed2dbccba5a178235ac27f94504311c")
     let json = #"{"types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"version","type":"string"},{"name":"chainId","type":"uint256"}],"Mail":[{"name":"contents","type":"string"}]},"primaryType":"Mail","domain":{"name":"Rainbow","version":"1","chainId":1},"message":{"contents":"hello"}}"#

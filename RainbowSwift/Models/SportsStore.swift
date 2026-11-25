@@ -20,7 +20,13 @@ struct SportsCatalog: Decodable {
   func parent(_ id: String) -> SportsScope? { sports.first { $0.competitions?.contains { $0.id == id } == true } }
 }
 
-struct SportsOutcome: Decodable { let priceUsd: String? }
+struct SportsOutcome: Decodable {
+  let eventId: String?
+  let marketId: String?
+  let tokenId: String?
+  let outcomeIndex: Int?
+  let priceUsd: String?
+}
 struct SportsMoneyline: Decodable { let kind: String; let draw: SportsOutcome? }
 struct SportsParticipant: Decodable {
   let name: String
@@ -42,8 +48,9 @@ struct SportsGame: Decodable, Identifiable {
   let period: String?
   let clock: String?
   let scoreColumns: [SportsScore]
+  let volumeUsd: String?
 }
-private struct SportsResult: Decodable { let catalog: SportsCatalog?; let games: [SportsGame]? }
+private struct SportsResult: Decodable { let catalog: SportsCatalog?; let games: [SportsGame]?; let nextPageToken: String? }
 private struct SportsResponse: Decodable { let result: SportsResult }
 
 @MainActor @Observable final class SportsStore {
@@ -51,11 +58,16 @@ private struct SportsResponse: Decodable { let result: SportsResult }
   private(set) var games: [SportsGame] = []
   private(set) var isLoading = false
   private(set) var error: String?
+  private(set) var nextPageToken: String?
+  private(set) var searchQuery: String?
   var destination = "live"
   private var requestID = UUID()
 
   func load(_ destination: String) async {
+    if self.destination != destination || searchQuery != nil { games = [] }
     self.destination = destination
+    searchQuery = nil
+    nextPageToken = nil
     let id = UUID()
     requestID = id
     isLoading = true
@@ -89,6 +101,42 @@ private struct SportsResponse: Decodable { let result: SportsResult }
     } catch {
       guard requestID == id else { return }
       games = []
+      self.error = error.localizedDescription
+      isLoading = false
+    }
+  }
+
+  func search(_ text: String, more: Bool = false) async {
+    let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !more || (!isLoading && searchQuery == query && nextPageToken != nil) else { return }
+    let token = more ? nextPageToken : nil
+    let id = UUID()
+    requestID = id
+    searchQuery = query
+    isLoading = !query.isEmpty
+    error = nil
+    if !more { games = []; nextPageToken = nil }
+    guard !query.isEmpty else { isLoading = false; return }
+    let calendar = Calendar.current
+    let start = calendar.startOfDay(for: Date())
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    var items = [
+      URLQueryItem(name: "query", value: query),
+      URLQueryItem(name: "windowStartTime", value: formatter.string(from: start)),
+      URLQueryItem(name: "windowEndTime", value: formatter.string(from: calendar.date(byAdding: .day, value: 7, to: start)!)),
+    ]
+    if let token { items.append(URLQueryItem(name: "pageToken", value: token)) }
+    do {
+      let result = try await request(path: "search", query: items)
+      guard requestID == id else { return }
+      if let catalog = result.catalog { self.catalog = catalog }
+      var seen = Set(games.map(\.id))
+      games.append(contentsOf: (result.games ?? []).filter { seen.insert($0.id).inserted }.prefix(max(0, 30 - games.count)))
+      nextPageToken = result.nextPageToken == token || games.count >= 30 ? nil : result.nextPageToken
+      isLoading = false
+    } catch {
+      guard requestID == id else { return }
       self.error = error.localizedDescription
       isLoading = false
     }

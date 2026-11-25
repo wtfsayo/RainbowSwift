@@ -8,8 +8,10 @@ import SwiftUI
 struct MembershipScreen: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
+  @Environment(\.colorScheme) private var colorScheme
   @State private var store = MembershipStore()
   @State private var showTiers = false
+  @State private var badgeWidth: CGFloat = 0
 
   var body: some View {
     ScrollView {
@@ -36,7 +38,7 @@ struct MembershipScreen: View {
       }
       .padding(.horizontal, 20).padding(.bottom, 80)
     }
-    .background(Color(hex: 0x090909))
+    .background(colorScheme == .dark ? Color(hex: 0x090909) : Color(hex: 0xF5F5F7))
     .task(id: app.account?.address) { await refresh() }
     .refreshable { await refresh() }
     .sheet(isPresented: $showTiers) { MembershipTiersSheet(store: store) }
@@ -48,12 +50,7 @@ struct MembershipScreen: View {
 
   private func stakingCard(_ position: MembershipPosition) -> some View {
     VStack(alignment: .leading, spacing: 16) {
-      HStack {
-        RText("Stake", .heading22, weight: .heavy)
-        Spacer()
-        Button { showTiers = true } label: { MembershipBadge(tier: store.tier, height: 36) }
-          .buttonStyle(.pressAnimation(scaleTo: 0.86))
-      }
+      RText("Stake", .heading22, weight: .heavy)
       VStack(spacing: 20) {
         Image("RnbwCoin").resizable().frame(width: 80, height: 80)
         VStack(spacing: 16) {
@@ -61,7 +58,25 @@ struct MembershipScreen: View {
           RText("\(membershipNumber(AmountFormatting.decimalAmount(raw: position.stakedRnbw, decimals: position.decimals))) RNBW", .body17, weight: .bold, color: RColor.labelTertiary)
         }
       }.frame(maxWidth: .infinity).padding(.vertical, 8)
-    }.membershipCard(horizontal: 24, vertical: 24)
+    }
+    .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 16)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background {
+      MembershipNotchedCard(notchWidth: badgeWidth + 24)
+        .fill(colorScheme == .dark ? Color(hex: 0x121416) : .white, style: FillStyle(eoFill: true))
+    }
+    .overlay(alignment: .top) {
+      Button { showTiers = true } label: {
+        MembershipBadge(tier: store.tier, height: 36)
+          .background(GeometryReader { geometry in
+            Color.clear.preference(key: MembershipBadgeWidthKey.self, value: geometry.size.width)
+          })
+      }
+      .buttonStyle(.pressAnimation(scaleTo: 0.86))
+      .offset(y: -28)
+    }
+    .onPreferenceChange(MembershipBadgeWidthKey.self) { badgeWidth = $0 }
+    .padding(.top, 28)
   }
 
   private func earningsCard(_ position: MembershipPosition) -> some View {
@@ -103,13 +118,30 @@ func membershipRow(_ label: String, _ value: String) -> some View {
   }
 }
 
+private struct MembershipBadgeWidthKey: PreferenceKey {
+  static var defaultValue: CGFloat = 0
+  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+private struct MembershipNotchedCard: Shape {
+  let notchWidth: CGFloat
+  func path(in rect: CGRect) -> Path {
+    var path = Path(roundedRect: rect, cornerRadius: 24)
+    let width = min(rect.width, max(56, notchWidth))
+    path.addRoundedRect(in: CGRect(x: rect.midX - width / 2, y: -38, width: width, height: 56),
+                        cornerSize: CGSize(width: 28, height: 28))
+    return path
+  }
+}
+
 private struct MembershipCardModifier: ViewModifier {
+  @Environment(\.colorScheme) private var colorScheme
   let horizontal: CGFloat
   let vertical: CGFloat
   func body(content: Content) -> some View {
     content.padding(.horizontal, horizontal).padding(.vertical, vertical)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .background(Color(hex: 0x121416), in: RoundedRectangle(cornerRadius: 24))
+      .background(colorScheme == .dark ? Color(hex: 0x121416) : .white, in: RoundedRectangle(cornerRadius: 24))
   }
 }
 

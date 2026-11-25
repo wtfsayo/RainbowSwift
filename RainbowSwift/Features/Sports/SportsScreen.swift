@@ -7,43 +7,48 @@ import SwiftUI
 
 struct SportsScreen: View {
   @Environment(AppModel.self) private var app
+  @Environment(AppRouter.self) private var router
+  @Environment(\.colorScheme) private var colorScheme
   @State private var store = SportsStore()
   @State private var expanded: Set<String> = []
   @State private var category = "live"
   @State private var path: [String] = []
   @State private var selectedGame: SportsGame?
+  @State private var selectedOutcome: SportsOutcome?
+  @State private var searching = false
+  @State private var query = ""
+  @FocusState private var searchFocused: Bool
+  @State private var searchTask: Task<Void, Never>?
 
   private var currentScope: SportsScope? { store.catalog?.scope(store.destination) }
   private var directory: [SportsScope] {
+    if searching {
+      let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !text.isEmpty, let catalog = store.catalog else { return [] }
+      return (catalog.sports + catalog.sports.flatMap { $0.competitions ?? [] })
+        .filter { $0.name.localizedCaseInsensitiveContains(text) }
+    }
     if store.destination == "all" { return store.catalog?.sports ?? [] }
     if currentScope?.browseTarget == "SPORT_BROWSE_TARGET_COMPETITIONS" { return currentScope?.competitions ?? [] }
     return []
   }
 
   var body: some View {
+    let isDark = colorScheme == .dark
     VStack(spacing: 0) {
-      header
+      if searching { searchBar } else { header }
+      ScrollViewReader { proxy in
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 12) {
-          if !directory.isEmpty {
-            ForEach(directory) { scope in
-              Button { open(scope.id) } label: {
-                HStack(spacing: 12) {
-                  SportsImage(url: scope.imageUrl, size: 36)
-                  RText(scope.name, .body17, weight: .bold)
-                  Spacer()
-                  Image(systemName: "chevron.right").foregroundStyle(RColor.labelSecondary)
-                }.padding(.horizontal, 20).frame(height: 56).contentShape(Rectangle())
-              }.buttonStyle(.pressAnimation(scaleTo: 0.98))
-            }
-          }
+          Color.clear.frame(height: 0).id("sports-top")
+          if searching { directoryRows }
           ForEach(sections, id: \.name) { section in
             VStack(alignment: .leading, spacing: 12) {
               HStack(spacing: 8) {
                 RText(section.name, .heading22, weight: .heavy)
                 RText(String(section.games.count), .mini11, weight: .bold, color: RColor.labelSecondary)
               }.padding(.horizontal, 20).padding(.top, 16)
-              if store.destination == "live" {
+              if !searching && store.destination == "live" {
                 GeometryReader { geometry in
                   ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -55,11 +60,11 @@ struct SportsScreen: View {
                   }.scrollTargetBehavior(.viewAligned)
                 }.frame(height: section.games.contains(where: { $0.moneyline?.kind == "MONEYLINE_KIND_THREE_WAY" }) ? 195 : 166)
               } else {
-                ForEach(Array(expanded.contains(section.name) ? section.games : Array(section.games.prefix(2)))) { game in
+                ForEach(Array(searching || expanded.contains(section.name) ? section.games : Array(section.games.prefix(2)))) { game in
                   gameButton(game).padding(.horizontal, 12)
                 }
               }
-              if store.destination != "live" && section.games.count > 2 {
+              if !searching && store.destination != "live" && section.games.count > 2 {
                 Button(expanded.contains(section.name) ? "Show less" : "Show \(section.games.count - 2) more") {
                   if expanded.contains(section.name) { expanded.remove(section.name) } else { expanded.insert(section.name) }
                 }
@@ -70,33 +75,124 @@ struct SportsScreen: View {
               }
             }
           }
-          if store.isLoading {
-            ForEach(0..<3, id: \.self) { _ in SportsGameSkeleton().padding(.horizontal, 12) }
+          if !searching && !directory.isEmpty {
+            if currentScope?.browseTarget == "SPORT_BROWSE_TARGET_COMPETITIONS", !sections.isEmpty {
+              RText("Leagues", .heading22, weight: .heavy).padding(.horizontal, 24).padding(.top, 24)
+            }
+            directoryRows
+          }
+          if searching, store.nextPageToken != nil, !store.isLoading {
+            Button("Load more") { Task { await store.search(query, more: true) } }
+              .frame(maxWidth: .infinity).frame(height: 44)
+          }
+          if store.isLoading && store.games.isEmpty {
+            sportsSkeleton
+          } else if store.isLoading && searching {
+            ProgressView().frame(maxWidth: .infinity).padding(16)
           } else if let error = store.error {
             VStack(spacing: 12) {
               RText(error, .sub15, color: RColor.labelSecondary, align: .center)
-              Button("Retry") { Task { await store.load(store.destination) } }
+              Button("Try again") { Task { if searching { await store.search(query) } else { await store.load(store.destination) } } }
             }.frame(maxWidth: .infinity).padding(24)
-          } else if sections.isEmpty && directory.isEmpty {
-            RText("No games found", .sub15, color: RColor.labelSecondary)
+          } else if sections.isEmpty && directory.isEmpty && (!searching || !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+            RText(searching ? "No games found" : "No games available", .sub15, color: RColor.labelSecondary)
               .frame(maxWidth: .infinity).padding(.top, 36)
           }
-        }.padding(.bottom, 100)
+        }.padding(.bottom, TabBarMetrics.height + 80) // contentContainerStyle paddingBottom: bottomInset + 80
       }
-      .refreshable { await store.load(store.destination) }
-      .overlay(alignment: .bottom) { categories.padding(.bottom, 20) }
+      .refreshable { if searching { await store.search(query) } else { await store.load(store.destination) } }
+      // SportsCategoryBar bottom = useTabBarOffset() + 20, measured from the screen bottom (above the floating tab bar).
+      .overlay(alignment: .bottom) {
+        if !searching { categories.padding(.bottom, TabBarMetrics.height + 20).ignoresSafeArea(.container, edges: .bottom) }
+      }
+      .onChange(of: router.reselections[.sports]) { _, _ in
+        withAnimation { proxy.scrollTo("sports-top", anchor: .top) }
+      }
+      .onChange(of: store.destination) { _, _ in proxy.scrollTo("sports-top", anchor: .top) }
+      .onChange(of: store.searchQuery) { _, _ in proxy.scrollTo("sports-top", anchor: .top) }
+      }
     }
-    .background(Color(hex: 0x0B0B0B).ignoresSafeArea())
-    .sheet(item: $selectedGame) { game in
-      PolymarketEventScreen(eventId: game.id, game: game, competition: game.competitionIds.first.flatMap { store.catalog?.scope($0) })
+    .background((isDark ? Color(hex: 0x0B0B0B) : Color(hex: 0xFEFFFF)).ignoresSafeArea())
+    .sheet(item: $selectedGame, onDismiss: { selectedOutcome = nil }) { game in
+      PolymarketEventScreen(eventId: selectedOutcome?.eventId ?? game.id, game: game, competition: game.competitionIds.first.flatMap { store.catalog?.scope($0) }, initialOutcome: selectedOutcome)
     }
     .task {
       await store.load("live")
       while !Task.isCancelled {
         try? await Task.sleep(for: .seconds(60))
         guard !Task.isCancelled else { break }
-        await store.load(store.destination)
+        if searching { await store.search(query) } else { await store.load(store.destination) }
       }
+    }
+  }
+
+  private var searchBar: some View {
+    HStack(spacing: 12) {
+      HStack(spacing: 10) {
+        Image(systemName: "magnifyingglass").foregroundStyle(RColor.labelTertiary)
+        TextField("Search sports", text: $query)
+          .font(.custom(RainbowWeight.semibold.rawValue, size: 17))
+          .focused($searchFocused)
+          .submitLabel(.search)
+          .onSubmit { searchTask?.cancel(); Task { await store.search(query) } }
+          .onChange(of: query) { _, value in
+            guard searching else { return }
+            searchTask?.cancel()
+            searchTask = Task {
+              try? await Task.sleep(for: .milliseconds(250))
+              guard !Task.isCancelled else { return }
+              await store.search(value)
+            }
+          }
+      }.padding(.horizontal, 14).frame(height: 46).background(RColor.fill, in: Capsule())
+      Button("Cancel") {
+        searchTask?.cancel()
+        searchFocused = false
+        searching = false
+        query = ""
+        Task { await store.load(store.destination) }
+      }.font(.custom(RainbowWeight.bold.rawValue, size: 15))
+        .buttonStyle(.pressAnimation(scaleTo: 0.96))
+    }.padding(.horizontal, 20)
+  }
+
+  @ViewBuilder private var sportsSkeleton: some View {
+    if store.destination == "all" && !searching {
+      ForEach(0..<6, id: \.self) { _ in
+        Skeleton {
+          HStack(spacing: 14) {
+            RoundedRectangle(cornerRadius: 12).frame(width: 40, height: 40)
+            FakeText(width: 92, height: 16)
+          }.padding(.horizontal, 20).frame(height: 66)
+        }.frame(height: 66)
+      }
+    } else {
+      let groups = searching ? [3] : store.destination == "live" ? [1, 1, 1] : [2, 1]
+      ForEach(Array(groups.enumerated()), id: \.offset) { _, count in
+        Skeleton {
+          HStack(spacing: 8) {
+            FakeText(width: 92, height: 16)
+            Capsule().frame(width: 28, height: 20)
+          }.padding(.horizontal, 20)
+        }.frame(height: 36)
+        ForEach(0..<count, id: \.self) { _ in
+          SportsGameSkeleton().padding(.horizontal, 12)
+        }
+      }
+    }
+  }
+
+  private var directoryRows: some View {
+    ForEach(directory) { scope in
+      let competition = !searching && currentScope?.browseTarget == "SPORT_BROWSE_TARGET_COMPETITIONS"
+      Button { open(scope.id) } label: {
+        HStack(spacing: competition ? 10 : 14) {
+          SportsBadge(scope: scope, size: competition ? 28 : 40)
+          RText(scope.name, competition ? .body17 : .title20, weight: .heavy, numberOfLines: 1)
+          Spacer()
+          Image(systemName: "chevron.right").foregroundStyle(RColor.labelSecondary)
+        }.padding(.horizontal, 20).frame(minHeight: competition ? 56 : 66).contentShape(Rectangle())
+      }.buttonStyle(.pressAnimation(scaleTo: 0.98))
     }
   }
 
@@ -107,7 +203,7 @@ struct SportsScreen: View {
           Image(systemName: "chevron.left").font(.system(size: 16, weight: .heavy)).frame(width: 30, height: 44)
         }.buttonStyle(.pressAnimation(scaleTo: 0.8))
       }
-      if let scope = currentScope { SportsImage(url: scope.imageUrl, size: 44) }
+      if let scope = currentScope { SportsBadge(scope: scope, size: 44) }
       else if store.destination == "live" { Circle().fill(Color.red50).frame(width: 10, height: 10) }
       VStack(alignment: .leading, spacing: 10) {
         if let parent = store.catalog?.parent(store.destination) {
@@ -116,6 +212,12 @@ struct SportsScreen: View {
         RText(currentScope?.name ?? (store.destination == "live" ? "Live" : "All Sports"), currentScope == nil ? .heading30 : .title20, weight: .heavy, numberOfLines: 1)
       }
       Spacer()
+      Button { router.present(.polymarket) } label: {
+        Image(systemName: "chart.pie.fill").frame(width: 36, height: 36)
+      }.buttonStyle(.pressAnimation(scaleTo: 0.86)).accessibilityLabel("Portfolio")
+      Button { searching = true; searchFocused = true; Task { await store.search("") } } label: {
+        Image(systemName: "magnifyingglass").frame(width: 36, height: 36)
+      }.buttonStyle(.pressAnimation(scaleTo: 0.86)).accessibilityLabel("Search sports")
       if let account = app.account {
         Text(account.emoji).font(.system(size: 20)).frame(width: 36, height: 36)
           .background(account.accentColor, in: Circle()).accessibilityLabel(account.displayName)
@@ -145,17 +247,32 @@ struct SportsScreen: View {
     } label: {
       RText(title, .caption13, weight: .bold, color: category == id ? RColor.label : RColor.labelSecondary)
         .padding(.horizontal, 14).frame(height: 38)
-        .background(category == id ? Color.white.opacity(0.12) : Color.clear, in: Capsule())
+        .background(category == id ? RColor.fillSecondary : Color.clear, in: Capsule())
     }.buttonStyle(.pressAnimation(scaleTo: 0.98))
   }
 
   private func gameButton(_ game: SportsGame) -> some View {
-    Button { selectedGame = game } label: {
-      SportsGameCard(game: game, competition: game.competitionIds.first.flatMap { store.catalog?.scope($0) })
-    }.buttonStyle(.pressAnimation(scaleTo: 0.98))
+    SportsGameCard(game: game, competition: game.competitionIds.first.flatMap { store.catalog?.scope($0) }) { outcome in
+      selectedOutcome = outcome
+      selectedGame = game
+    }
+    .contentShape(Rectangle())
+    .onTapGesture { selectedOutcome = nil; selectedGame = game }
   }
 
   private func open(_ id: String) {
+    if searching {
+      searchTask?.cancel()
+      searching = false
+      searchFocused = false
+      query = ""
+      let prominent = store.catalog?.prominentScopeIds ?? []
+      let parent = store.catalog?.parent(id)?.id
+      category = prominent.contains(id) ? id : (parent.flatMap { prominent.contains($0) ? $0 : nil } ?? "all")
+      path = category == id ? [] : [parent ?? category]
+      navigate(id)
+      return
+    }
     path.append(store.destination)
     navigate(id)
   }
@@ -166,12 +283,16 @@ struct SportsScreen: View {
   }
 
   private var sections: [(name: String, games: [SportsGame])] {
+    if searching {
+      guard store.searchQuery == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return [] }
+      return store.games.isEmpty ? [] : [("Games", Array(store.games.prefix(30)))]
+    }
     if store.destination == "live" {
       let catalog = store.catalog
       let grouped = Dictionary(grouping: store.games.filter { $0.status == "GAME_STATUS_LIVE" }) { game in
         catalog?.liveGroupIds.first(where: { id in game.competitionIds.contains(id) || game.competitionIds.contains(where: { catalog?.parent($0)?.id == id }) }) ?? game.competitionIds.first ?? ""
       }
-      let order = (catalog?.liveGroupIds ?? []) + (catalog?.scopes.map(\.id) ?? [])
+      let order = (catalog?.liveGroupIds ?? []) + (catalog?.sports.flatMap { $0.competitions ?? [] }.map(\.id) ?? [])
       var seen = Set<String>()
       return order.filter { seen.insert($0).inserted }.compactMap { id in
         guard let games = grouped[id], !games.isEmpty else { return nil }
@@ -182,8 +303,11 @@ struct SportsScreen: View {
     let today = calendar.startOfDay(for: Date())
     let tomorrow = calendar.date(byAdding: .day, value: 1, to: today)!
     let end = calendar.date(byAdding: .day, value: 7, to: today)!
-    let live = store.games.filter { $0.status == "GAME_STATUS_LIVE" }
-    let scheduled = store.games.filter { $0.status == "GAME_STATUS_SCHEDULED" }
+    let eligible = store.games.filter { game in
+      game.competitionIds.contains { $0 == store.destination || store.catalog?.parent($0)?.id == store.destination }
+    }
+    let live = eligible.filter { $0.status == "GAME_STATUS_LIVE" }
+    let scheduled = currentScope?.browseTarget == "SPORT_BROWSE_TARGET_COMPETITIONS" ? [] : eligible.filter { $0.status == "GAME_STATUS_SCHEDULED" }
     func date(_ game: SportsGame) -> Date? {
       guard let raw = game.startTime else { return nil }
       let formatter = ISO8601DateFormatter()
@@ -193,6 +317,6 @@ struct SportsScreen: View {
     }
     let todayGames = scheduled.filter { guard let value = date($0) else { return false }; return value >= today && value < tomorrow }
     let upcoming = scheduled.filter { guard let value = date($0) else { return false }; return value >= tomorrow && value < end }
-    return [("Live", live), ("Today", todayGames), ("Upcoming", upcoming)].filter { !$0.1.isEmpty }.map { ($0.0, Array($0.1.prefix(30))) }
+    return [("Live", live), ("Today", todayGames), ("This Week", upcoming)].filter { !$0.1.isEmpty }.map { ($0.0, Array($0.1.prefix(30))) }
   }
 }

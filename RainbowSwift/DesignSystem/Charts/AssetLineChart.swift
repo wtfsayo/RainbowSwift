@@ -23,9 +23,11 @@ private struct ChartExtremeLabel: View {
 }
 
 struct AssetChart: View {
+  @Environment(\.colorScheme) private var colorScheme
   let asset: WalletAsset
   let accent: Color
-  var background: Color { accent.interpolated(to: .black, t: 0.8) }
+  var candleChart: (Binding<Double?>, Binding<Double?>, Binding<Bool>, Binding<String>) -> AnyView
+  var background: Color { colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white }
   @State private var period: AssetChartPeriod = .day
   @State private var points: [AssetChartPoint] = []
   @State private var chartFailed = false
@@ -80,9 +82,7 @@ struct AssetChart: View {
         }
       }
       if showCandles {
-        CandlestickChart(asset: asset, accent: accent, background: background,
-                         displayedPrice: $candlePrice, displayedChange: $candleChange, isInspecting: $candleInspecting,
-                         timeframeLabel: $candleTimeframe)
+        candleChart($candlePrice, $candleChange, $candleInspecting, $candleTimeframe)
           .padding(.horizontal, -24)
           .overlay(alignment: .bottomTrailing) { chartTypeToggle.padding(.trailing, 24) }
       } else {
@@ -245,7 +245,8 @@ struct AssetLineChart: View {
     self.excludeZero = excludeZero
     self.lineWidth = lineWidth
   }
-  @State private var pulse = false
+  @State private var pulseStart = Date()
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     GeometryReader { geometry in
@@ -259,12 +260,20 @@ struct AssetLineChart: View {
           line.path(positions: positions)
             .stroke(selectedPoint == nil ? color : color.interpolated(to: background, t: 0.3),
                     style: StrokeStyle(lineWidth: selectedPoint == nil ? lineWidth : min(lineWidth, 3), lineCap: .round, lineJoin: .round))
+            .animation(.easeInOut(duration: 0.08), value: selectedPoint == nil)
           if showEndpoint, let end = positions.last {
-            if !AppEnvironment.isTest {
-              Circle().fill(color.opacity(selectedPoint != nil || pulse ? 0 : 0.5))
-                .frame(width: 10, height: 10).scaleEffect(pulse ? 4 : 1).position(end)
+            if !AppEnvironment.isTest && !reduceMotion && selectedPoint == nil {
+              TimelineView(.animation) { context in
+                let phase = context.date.timeIntervalSince(pulseStart).truncatingRemainder(dividingBy: 2)
+                let progress = min(max(phase / 1.25, 0), 1)
+                let eased = progress < 0.5 ? 2 * progress * progress : 1 - pow(-2 * progress + 2, 2) / 2
+                Circle().fill(color.opacity(0.5 * (1 - eased)))
+                  .frame(width: 10, height: 10).scaleEffect(CGFloat(1 + 3 * eased)).position(end)
+              }
             }
-            Circle().fill(color).frame(width: 10, height: 10)
+            Circle().fill(selectedPoint == nil ? color : color.interpolated(to: background, t: 0.3))
+              .frame(width: 10, height: 10)
+              .animation(.easeInOut(duration: 0.08), value: selectedPoint == nil)
               .shadow(color: .black.opacity(0.6), radius: 4.5, y: 3).position(end)
           }
           if showExtremes,
@@ -283,25 +292,24 @@ struct AssetLineChart: View {
             Circle().fill(color).frame(width: 10, height: 10).position(x: x, y: y)
           }
         }
-        .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 0).onChanged { value in
-          let width = chartRect.width
-          let raw = value.location.x
-          let x = raw < 30 ? max(3 * raw - 60, 0) : width - raw < 30 ? min(30 + 2 * raw - width, width) : raw
-          if scrubPosition == nil { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
-          scrubPosition = min(max(x, 0), width)
-          guard let first = points.first, let last = points.last else { return }
-          let domain = timeDomain ?? (first.timestamp...last.timestamp)
-          let time = domain.lowerBound + (domain.upperBound - domain.lowerBound) * Double(scrubPosition! / width)
-          selectedPoint = points.min { abs($0.timestamp - time) < abs($1.timestamp - time) }
-        }.onEnded { _ in
-          selectedPoint = nil
-          scrubPosition = nil
-          UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-        })
-        .onAppear {
-          if showEndpoint {
-            withAnimation(.easeInOut(duration: 1.25).repeatForever(autoreverses: false).delay(0.75)) { pulse = true }
+        .overlay {
+          ChartScrubGesture { location in
+            guard let location else {
+              if scrubPosition != nil { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
+              selectedPoint = nil
+              scrubPosition = nil
+              pulseStart = Date()
+              return
+            }
+            let width = chartRect.width
+            let raw = location.x
+            let x = raw < 30 ? max(3 * raw - 60, 0) : width - raw < 30 ? min(30 + 2 * raw - width, width) : raw
+            if scrubPosition == nil { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
+            scrubPosition = min(max(x, 0), width)
+            guard let first = points.first, let last = points.last, last.timestamp >= first.timestamp else { return }
+            let domain = timeDomain ?? (first.timestamp...last.timestamp)
+            let time = domain.lowerBound + (domain.upperBound - domain.lowerBound) * Double(scrubPosition! / width)
+            selectedPoint = points.min { abs($0.timestamp - time) < abs($1.timestamp - time) }
           }
         }
       } else if loading {
@@ -309,6 +317,125 @@ struct AssetLineChart: View {
       } else {
         RText("􀋪  No Chart Data", .body17, weight: .heavy, color: RColor.labelQuaternary)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
+      }
+    }
+  }
+}
+
+struct ChartSeries {
+  let points: [ChartPoint]
+  let color: Color
+  var label: String? = nil
+}
+
+struct MultiSeriesLineChart: View {
+  let series: [ChartSeries]
+  @State private var selectedX: CGFloat?
+  @State private var selectedTime: Double?
+
+  var body: some View {
+    let all = series.flatMap(\.points)
+    if let first = all.map(\.timestamp).min(), let last = all.map(\.timestamp).max(),
+       let minimum = all.map(\.value).min(), let maximum = all.map(\.value).max(), first < last {
+      let padding = max((maximum - minimum) * 0.1, 0.02)
+      let lower = max(0, minimum - padding)
+      let upper = min(1, maximum + padding)
+      let domain = lower < upper ? lower...upper : 0.0...1.0
+      VStack(alignment: .leading, spacing: 6) {
+        if series.contains(where: { $0.label != nil }) {
+          HStack(spacing: 16) {
+            ForEach(Array(series.enumerated()), id: \.offset) { _, item in
+              if let label = item.label {
+                HStack(spacing: 6) {
+                  Circle().fill(item.color).frame(width: 6, height: 6)
+                  RText(label, .caption13, weight: .bold, color: RColor.labelSecondary, numberOfLines: 1)
+                  if let selectedTime,
+                     let point = item.points.min(by: { abs($0.timestamp - selectedTime) < abs($1.timestamp - selectedTime) }) {
+                    RText("\(Int((point.value * 100).rounded()))%", .caption13, weight: .heavy, color: item.color)
+                  }
+                }
+              }
+            }
+          }
+          .frame(height: 18)
+        }
+        GeometryReader { geometry in
+          let rect = CGRect(x: 0, y: 0, width: max(1, geometry.size.width - 48),
+                            height: max(1, geometry.size.height - 33))
+          ZStack(alignment: .topLeading) {
+            Canvas { context, _ in
+              for i in 0...4 {
+                let y = rect.height * CGFloat(i) / 4
+                var grid = Path()
+                grid.move(to: CGPoint(x: 0, y: y))
+                grid.addLine(to: CGPoint(x: rect.width, y: y))
+                context.stroke(grid, with: .color(RColor.separatorSecondary), lineWidth: 1)
+                let value = domain.upperBound - (domain.upperBound - domain.lowerBound) * Double(i) / 4
+                context.draw(Text("\(Int((value * 100).rounded()))%")
+                  .font(.system(size: 10, weight: .medium)).foregroundColor(RColor.labelTertiary),
+                  at: CGPoint(x: rect.width + 12, y: y), anchor: .leading)
+              }
+              let format = Date.FormatStyle().month(.abbreviated).day().hour().minute()
+              context.draw(Text(Date(timeIntervalSince1970: first).formatted(format))
+                .font(.system(size: 10)).foregroundColor(RColor.labelTertiary),
+                at: CGPoint(x: 16, y: rect.height + 10), anchor: .topLeading)
+              context.draw(Text(Date(timeIntervalSince1970: last).formatted(format))
+                .font(.system(size: 10)).foregroundColor(RColor.labelTertiary),
+                at: CGPoint(x: geometry.size.width - 16, y: rect.height + 10), anchor: .topTrailing)
+              for item in series where item.points.count > 1 {
+                let line = AssetChartLine(points: item.points, valueDomain: domain,
+                                          timeDomain: first...last, excludeZero: false)
+                let positions = line.positions(in: rect)
+                context.stroke(line.path(positions: positions), with: .color(item.color),
+                               style: StrokeStyle(lineWidth: 3.25, lineCap: .round, lineJoin: .round))
+                if let end = positions.last {
+                  context.fill(Path(ellipseIn: CGRect(x: end.x - 4, y: end.y - 4, width: 8, height: 8)),
+                               with: .color(item.color))
+                }
+                if let x = selectedX, let y = line.y(at: x, positions: positions) {
+                  context.fill(Path(ellipseIn: CGRect(x: x - 3, y: y - 3, width: 6, height: 6)),
+                               with: .color(item.color))
+                }
+              }
+              if let x = selectedX {
+                var crosshair = Path()
+                crosshair.move(to: CGPoint(x: x, y: 0)); crosshair.addLine(to: CGPoint(x: x, y: rect.height))
+                context.stroke(crosshair, with: .color(.white.opacity(0.25)), lineWidth: 2)
+              }
+            }
+            ChartScrubGesture(duration: 0.16) { location in
+              selectedX = location.map { min(max($0.x, 0), rect.width) }
+              selectedTime = selectedX.map { first + (last - first) * Double($0 / rect.width) }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+private struct ChartScrubGesture: UIViewRepresentable {
+  var duration: TimeInterval = 0.06
+  let update: (CGPoint?) -> Void
+  func makeCoordinator() -> Coordinator { Coordinator(update: update) }
+  func makeUIView(context: Context) -> UIView {
+    let view = UIView()
+    let recognizer = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handle(_:)))
+    recognizer.minimumPressDuration = duration
+    recognizer.allowableMovement = .greatestFiniteMagnitude
+    recognizer.cancelsTouchesInView = true
+    view.addGestureRecognizer(recognizer)
+    return view
+  }
+  func updateUIView(_ view: UIView, context: Context) { context.coordinator.update = update }
+  final class Coordinator: NSObject {
+    var update: (CGPoint?) -> Void
+    init(update: @escaping (CGPoint?) -> Void) { self.update = update }
+    @objc func handle(_ recognizer: UILongPressGestureRecognizer) {
+      switch recognizer.state {
+      case .began, .changed: update(recognizer.location(in: recognizer.view))
+      case .ended, .cancelled, .failed: update(nil)
+      default: break
       }
     }
   }

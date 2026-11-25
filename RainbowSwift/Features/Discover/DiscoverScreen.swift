@@ -10,23 +10,42 @@ import SwiftUI
 
 struct DiscoverScreen: View {
   @Environment(AppModel.self) private var app
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(AppRouter.self) private var router
   @State private var store = DiscoverStore()
   @State private var searching = false
   @State private var query = ""
+  @State private var selectedAsset: WalletAsset?
+  @State private var showingNetworks = false
   @FocusState private var searchFocused: Bool
 
   var body: some View {
     VStack(spacing: 0) {
       if searching {
         searchHeader
-        DiscoverSearchResults(store: store, query: query)
+        DiscoverSearchResults(store: store, query: query) { token in
+          searchFocused = false
+          selectedAsset = app.userAssets?.first { $0.chainId == token.chainId && $0.address.lowercased() == token.address.lowercased() }
+            ?? token.walletAsset(networks: store.networks)
+        }
           .task(id: query) { await store.search(query) }
       } else {
         header
         DiscoverSections()
       }
     }
-    .background(Color.black.ignoresSafeArea())
+    .background((colorScheme == .dark ? Color.black : RColor.surfacePrimary).ignoresSafeArea())
+    .task {
+      async let networks: Void = store.loadNetworks()
+      async let favorites: Void = store.favoritesStore.loadDefaults()
+      _ = await (networks, favorites)
+    }
+    .sheet(item: $selectedAsset) { asset in
+      ExpandedAssetSheet(asset: asset) { selectedAsset = nil; router.present(.send) }
+    }
+    .sheet(isPresented: $showingNetworks) {
+      NetworkSelector(selected: $store.selectedChain) { _ in showingNetworks = false }
+    }
   }
 
   private var header: some View {
@@ -82,7 +101,13 @@ struct DiscoverScreen: View {
       }
       .padding(.horizontal, 12)
       .frame(height: 40)
-      .background(Color.white.opacity(0.12), in: Capsule())
+      .background(LinearGradient(colors: RColor.Gradients.searchBar, startPoint: .trailing, endPoint: .leading), in: Capsule())
+      Button { showingNetworks = true } label: {
+        Image(systemName: "line.3.horizontal.decrease.circle")
+          .font(.system(size: 20, weight: .semibold))
+          .foregroundStyle(store.selectedChain == nil ? RColor.labelSecondary : RColor.Legacy.appleBlue)
+      }
+      .accessibilityLabel("Filter networks")
       Button {
         searchFocused = false
         searching = false

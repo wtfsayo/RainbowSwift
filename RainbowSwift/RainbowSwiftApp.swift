@@ -4,6 +4,7 @@ import SwiftUI
 struct RainbowSwiftApp: App {
   @State private var app: AppModel
   @State private var router = AppRouter()
+  @AppStorage("theme") private var theme = "system"
 
   init() {
     let model = AppModel()
@@ -22,7 +23,7 @@ struct RainbowSwiftApp: App {
       RootView()
         .environment(app)
         .environment(router)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(theme == "dark" ? .dark : theme == "light" ? .light : nil)
         .tint(Color.blue50)
     }
   }
@@ -48,7 +49,6 @@ struct RootView: View {
 struct MainTabView: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
-  @State private var selectedTab: RainbowTab = .wallet
   @State private var showActivity = false
   @AppStorage("experimental.RNBW Membership") private var membership = false
   @AppStorage("experimental.RNBW Rewards") private var rewards = false
@@ -57,7 +57,7 @@ struct MainTabView: View {
     ZStack(alignment: .bottom) {
       // sceneContainerStyle backgroundColor transparent; each scene paints its own background.
       Group {
-        switch selectedTab {
+        switch router.selectedTab {
         case .wallet:
           NavigationStack {
             WalletView(onOpenActivity: { showActivity = true })
@@ -95,13 +95,13 @@ struct MainTabView: View {
       }
       .transaction { $0.animation = nil } // animationEnabled: false
 
-      SwipeNavigatorTabBar(selection: $selectedTab, accent: app.account?.accentColor ?? .blue50)
+      SwipeNavigatorTabBar(accent: app.account?.accentColor ?? .blue50)
       .onChange(of: membership || rewards) { _, enabled in
-        if !enabled && !AppEnvironment.isTest && selectedTab == .rnbw { selectedTab = .wallet }
+        if !enabled && !AppEnvironment.isTest && router.selectedTab == .rnbw { router.selectedTab = .wallet }
       }
     }
     .ignoresSafeArea(.keyboard)
-    .background(selectedTab.backgroundColor.ignoresSafeArea())
+    .background(router.selectedTab.backgroundColor.ignoresSafeArea())
     .sheet(item: route(fullScreen: false), content: present)
     .fullScreenCover(item: route(fullScreen: true), content: present)
   }

@@ -36,21 +36,39 @@ struct DiscoverSections: View {
 struct DiscoverSearchResults: View {
   let store: DiscoverStore
   let query: String
+  let onSelect: (DiscoverToken) -> Void
+
+  private var favoriteTokens: [DiscoverToken] {
+    let text = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return store.favorites.filter {
+      (store.selectedChain == nil || $0.chainId == store.selectedChain) &&
+      (text.isEmpty || $0.name.lowercased().contains(text) || $0.symbol.lowercased().contains(text) || $0.address.lowercased() == text)
+    }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+  }
+
+  private var results: [DiscoverToken] {
+    store.tokens.filter { token in
+      (store.selectedChain == nil || token.chainId == store.selectedChain) &&
+      !favoriteTokens.contains(where: { $0.id == token.id })
+    }
+  }
 
   var body: some View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 0) {
-        if store.isLoading && store.tokens.isEmpty {
+        if store.isLoading && store.tokens.isEmpty && favoriteTokens.isEmpty {
           ForEach(0..<6) { index in AssetListItemSkeleton(index: index) }
-        } else if let error = store.error {
-          RText(error, .sub15, color: RColor.labelSecondary)
-            .padding(24)
-        } else if store.tokens.isEmpty && !query.isEmpty {
-          RText("Nothing found", .body17Semibold, color: RColor.labelSecondary)
-            .frame(maxWidth: .infinity).padding(.top, 40)
         } else {
-          section("Verified", tokens: Array(store.tokens.filter(\.isVerified).prefix(24)))
-          section("Unverified", tokens: Array(store.tokens.filter { !$0.isVerified && $0.highLiquidity }.prefix(6)) + Array(store.tokens.filter { !$0.isVerified && !$0.highLiquidity }.prefix(6)))
+          section("􀋃 Favorites", tokens: favoriteTokens)
+          section("􀇻 Verified", tokens: Array(results.filter(\.isVerified).prefix(24)))
+          if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            section("􀇿 Unverified", tokens: Array(results.filter { !$0.isVerified && $0.highLiquidity }.prefix(6)))
+            section("􀇿 Low Liquidity", tokens: Array(results.filter { !$0.isVerified && !$0.highLiquidity }.prefix(6)))
+          }
+          if results.isEmpty && favoriteTokens.isEmpty && !store.isLoading && !query.isEmpty {
+            RText("Nothing found", .body17Semibold, color: RColor.labelSecondary)
+              .frame(maxWidth: .infinity).padding(.top, 40)
+          }
         }
       }
       .padding(.bottom, 24)
@@ -64,16 +82,29 @@ struct DiscoverSearchResults: View {
       RText(title, .caption13Semibold, color: RColor.labelSecondary)
         .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 8)
       ForEach(tokens) { token in
-        HStack(spacing: 10) {
-          RainbowCoinIcon(icon: token.iconURL.flatMap(URL.init(string:)), symbol: token.symbol, size: 40)
-          VStack(alignment: .leading, spacing: 8) {
-            RText(token.name, .deprecated16, color: RColor.Legacy.sky, numberOfLines: 1)
-            RText(token.symbol, .deprecated14, color: RColor.Legacy.blueGreyDark50, numberOfLines: 1)
+        Button { onSelect(token) } label: {
+          HStack(spacing: 10) {
+            RainbowCoinIcon(icon: token.iconURL.flatMap(URL.init(string:)), symbol: token.symbol, size: 40,
+              chainBadge: token.chainId == 1 ? nil : store.networks[token.chainId]?.icons?.badgeURL.flatMap(URL.init(string:)))
+            VStack(alignment: .leading, spacing: 8) {
+              RText(token.name, .deprecated16, color: RColor.Legacy.sky, numberOfLines: 1)
+              RText(token.symbol, .deprecated14, color: RColor.Legacy.blueGreyDark50, numberOfLines: 1)
+            }
+            Spacer(minLength: 0)
+            if store.favorites.contains(where: { $0.id == token.id }) {
+              Image(systemName: "star.fill").foregroundStyle(Color.yellow50)
+            }
           }
-          Spacer(minLength: 0)
+          .frame(height: 59)
+          .padding(.horizontal, 19)
+          .contentShape(Rectangle())
         }
-        .frame(height: 59)
-        .padding(.horizontal, 19)
+        .buttonStyle(.pressAnimation())
+        .contextMenu {
+          Button(store.favorites.contains(where: { $0.id == token.id }) ? "Remove from Favorites" : "Add to Favorites") {
+            store.toggleFavorite(token)
+          }
+        }
         .accessibilityElement(children: .combine)
       }
     }

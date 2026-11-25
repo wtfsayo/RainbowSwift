@@ -57,6 +57,7 @@ struct PerpsMarketRow: View {
 struct PerpsSearchScreen: View {
   @Environment(PerpsStore.self) private var store
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.colorScheme) private var colorScheme
   var choosePosition = false
   @State private var query = ""
   @State private var sort: MarketSort = .volume
@@ -101,7 +102,7 @@ struct PerpsSearchScreen: View {
             Image(systemName: "chart.bar.xaxis").foregroundStyle(accent)
             RText(sort.rawValue, .body17, weight: .heavy)
             Image(systemName: "chevron.down").font(.system(size: 13, weight: .heavy)).foregroundStyle(RColor.labelTertiary)
-          }.padding(.horizontal, 14).frame(height: 40).background(Color(hex: 0x25292E), in: Capsule())
+          }.padding(.horizontal, 14).frame(height: 40).background(colorScheme == .dark ? Color(hex: 0x25292E) : Color(hex: 0xF0F1F1), in: Capsule())
         }.padding(.bottom, 24)
       }
       HStack(spacing: 12) {
@@ -112,7 +113,7 @@ struct PerpsSearchScreen: View {
           TextField("Search markets", text: $query).font(.custom(RainbowWeight.heavy.rawValue, size: 17)).foregroundStyle(accent).autocorrectionDisabled().textInputAutocapitalization(.never)
         }.padding(.horizontal, 16).frame(height: 48).background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
       }.padding(.horizontal, 20).padding(.bottom, 12)
-    }.background(Color(hex: 0x15171A)).navigationTitle("Perps").navigationBarTitleDisplayMode(.inline)
+    }.background(colorScheme == .dark ? Color(hex: 0x15171A) : Color(hex: 0xFAFAFA)).navigationTitle("Perps").navigationBarTitleDisplayMode(.inline)
   }
 }
 
@@ -141,6 +142,7 @@ private struct PerpsMarketRowContent: View {
 struct PerpsNewPositionScreen: View {
   let symbol: String
   @Environment(PerpsStore.self) private var store
+  @Environment(\.colorScheme) private var colorScheme
   @State private var isLong = true
   @State private var amount = ""
   @State private var leverage = 1.0
@@ -192,6 +194,6 @@ struct PerpsNewPositionScreen: View {
             .accessibilityLabel(isLong ? "Hold to Long, unavailable" : "Hold to Short, unavailable")
         }
       } else { ProgressView() }
-    }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(hex: 0x15171A)).navigationTitle("New Position").navigationBarTitleDisplayMode(.inline)
+    }.frame(maxWidth: .infinity, maxHeight: .infinity).background(colorScheme == .dark ? Color(hex: 0x15171A) : Color(hex: 0xFAFAFA)).navigationTitle("New Position").navigationBarTitleDisplayMode(.inline)
   }
 }

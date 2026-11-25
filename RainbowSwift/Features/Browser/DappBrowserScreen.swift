@@ -1,12 +1,14 @@
 // Port of src/features/dapp-browser/screens/DappBrowser.tsx
 // Page: black #000000
-// |- BrowserTab: Homepage or WKWebView, progress indicator
-// `- Search: bottom bar 88; address input height 48, radius 18; tab controls
+// |- BrowserTab: Homepage or WKWebView, progress indicator, focused search results
+// `- Search: bottom bar 88; account, address input height 48 radius 18, tab controls
 import SwiftUI
 
 struct DappBrowserScreen: View {
   @Environment(AppModel.self) private var app
-  @State private var store = BrowserStore()
+  @Environment(\.colorScheme) private var colorScheme
+  private var browserBackground: Color { colorScheme == .dark ? .black : Color(hex: 0xF7F7F9) }
+  @State private var store = BrowserStore.shared
   @State private var address = ""
   @State private var showingTabs = false
   @State private var showingControlPanel = false
@@ -28,9 +30,10 @@ struct DappBrowserScreen: View {
             }
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.black)
+            .background(browserBackground)
           }
         }
+        if addressFocused { searchResults }
       }
       .overlay(alignment: .top) {
         if store.active.isLoading {
@@ -41,10 +44,17 @@ struct DappBrowserScreen: View {
       }
       toolbar
     }
-    .background(Color.black.ignoresSafeArea())
+    .background(browserBackground.ignoresSafeArea())
     .onAppear { DappProvider.shared.updateAccount(app.account) }
     .onChange(of: app.account) { _, account in DappProvider.shared.updateAccount(account) }
-    .task { await store.fetchTrending() }
+    .task {
+      async let trending: Void = store.fetchTrending()
+      async let apps: Void = store.fetchSearchableApps()
+      _ = await (trending, apps)
+    }
+    .task(id: app.account?.address) {
+      if let address = app.account?.address { await store.fetchFeatured(address: address) }
+    }
     .onChange(of: store.activeID) { _, _ in syncAddress() }
     .onChange(of: store.active.url) { _, _ in if !addressFocused { syncAddress() } }
     .onChange(of: addressFocused) { _, focused in
@@ -53,7 +63,7 @@ struct DappBrowserScreen: View {
     }
     .sheet(isPresented: $showingTabs) { tabPicker }
     .sheet(isPresented: $showingControlPanel) {
-      if let origin = store.active.url { DappControlPanel(origin: origin) }
+      DappControlPanel(origin: store.active.isHome ? nil : store.active.url)
     }
     .sheet(item: Binding(get: { store.requestQueue.current }, set: { _ in })) { request in
       DappRequestSheet(request: request, queue: store.requestQueue)
@@ -65,6 +75,15 @@ struct DappBrowserScreen: View {
   private var toolbar: some View {
     VStack(spacing: 2) {
       HStack(spacing: 0) {
+        if let account = app.account, !addressFocused {
+          Button { showingControlPanel = true } label: {
+            Text(account.emoji).font(.system(size: 22))
+              .frame(width: 40, height: 40).background(account.accentColor, in: Circle())
+              .frame(width: 48, height: 48)
+          }
+          .accessibilityLabel("Account and site controls")
+          .buttonStyle(.pressAnimation(scaleTo: 0.8))
+        }
         iconButton("Back", image: "chevron.left", disabled: !store.active.canGoBack || store.active.isHome) {
           store.active.webView.goBack()
         }
@@ -77,17 +96,22 @@ struct DappBrowserScreen: View {
           .textInputAutocapitalization(.never)
           .autocorrectionDisabled()
           .keyboardType(.webSearch)
-          .submitLabel(.go)
           .focused($addressFocused)
           .onSubmit {
-            store.open(address)
+            store.open(store.search(address).first?.url ?? address)
             addressFocused = false
           }
           .padding(.horizontal, 16)
           .frame(height: 48)
-          .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white20))
+          .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(RColor.fillSecondary))
           .accessibilityLabel("Search or enter website")
-        iconButton("Tabs", image: "square.on.square") { showingTabs = true }
+        iconButton("Tabs", image: "square.on.square") {
+          if !store.active.isHome {
+            let tab = store.active
+            tab.webView.takeSnapshot(with: nil) { image, _ in tab.screenshot = image }
+          }
+          showingTabs = true
+        }
       }
       HStack(spacing: 0) {
         iconButton("Home", image: "house") {
@@ -100,7 +124,7 @@ struct DappBrowserScreen: View {
         if !store.active.isHome, let url = store.active.url {
           iconButton("Site controls", image: "slider.horizontal.3") { showingControlPanel = true }
           iconButton("Favorite", image: store.favorites.contains(where: { $0.url == url.absoluteString }) ? "star.fill" : "star") {
-            store.toggleFavorite(BrowserSite(name: store.active.title.isEmpty ? (url.host ?? url.absoluteString) : store.active.title, url: url.absoluteString, image: nil))
+            store.toggleFavorite(BrowserSite(name: store.active.title.isEmpty ? (url.host ?? url.absoluteString) : store.active.title, url: url.absoluteString, image: store.active.favicon))
           }
         }
         iconButton(store.active.isLoading ? "Stop" : "Reload", image: store.active.isLoading ? "xmark" : "arrow.clockwise", disabled: store.active.isHome) {
@@ -113,14 +137,24 @@ struct DappBrowserScreen: View {
     }
     .padding(.horizontal, 8)
     .frame(height: 88)
-    .background(Color.black)
+    .background(browserBackground)
+    .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
+      guard !addressFocused, abs(value.translation.width) > 60,
+            abs(value.translation.width) > abs(value.translation.height),
+            let index = store.tabs.firstIndex(where: { $0.id == store.activeID }) else { return }
+      let next = index + (value.translation.width < 0 ? 1 : -1)
+      guard store.tabs.indices.contains(next) else { return }
+      let tab = store.active
+      if !tab.isHome { tab.webView.takeSnapshot(with: nil) { image, _ in tab.screenshot = image } }
+      store.activeID = store.tabs[next].id
+    })
   }
 
   private func iconButton(_ label: String, image: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
     Button(action: action) {
       Image(systemName: image)
         .font(.system(size: 17, weight: .semibold))
-        .foregroundStyle(.white.opacity(disabled ? 0.3 : 0.8))
+        .foregroundStyle(RColor.label.opacity(disabled ? 0.3 : 0.8))
         .frame(width: 44, height: 44)
         .contentShape(Rectangle())
     }
@@ -129,35 +163,123 @@ struct DappBrowserScreen: View {
     .buttonStyle(.pressAnimation(scaleTo: 0.86))
   }
 
-  private var tabPicker: some View {
-    NavigationStack {
-      List {
-        ForEach(store.tabs) { tab in
-          HStack {
-            Button {
-              store.activeID = tab.id
-              showingTabs = false
-            } label: {
-              HStack {
-                Text(tab.isHome ? "Home" : (tab.title.isEmpty ? tab.url?.host ?? "" : tab.title))
-                Spacer()
-                if tab.id == store.activeID { Image(systemName: "checkmark") }
-              }
-              .contentShape(Rectangle())
-            }
-            Button(role: .destructive) { store.closeTab(tab.id) } label: { Image(systemName: "xmark.circle.fill") }
-              .buttonStyle(.borderless)
-              .accessibilityLabel("Close Tab")
-          }
+  private var searchResults: some View {
+    let query = address.trimmingCharacters(in: .whitespacesAndNewlines)
+    let results = store.search(query)
+    return ScrollView {
+      if query.isEmpty {
+        VStack(spacing: 24) {
+          Image(systemName: "magnifyingglass").font(.system(size: 34, weight: .heavy))
+          RText("Find apps and more", .body17, weight: .heavy, color: RColor.labelQuaternary)
         }
-      }
-      .navigationTitle("Tabs")
-      .toolbar {
-        ToolbarItem(placement: .topBarLeading) { Button("New Tab") { store.newTab(); showingTabs = false } }
-        ToolbarItem(placement: .topBarTrailing) { Button("Done") { showingTabs = false } }
+        .foregroundStyle(RColor.labelQuaternary)
+        .frame(maxWidth: .infinity, minHeight: 300)
+        .onTapGesture { addressFocused = false }
+      } else {
+        VStack(alignment: .leading, spacing: 12) {
+          if let first = results.first { searchRow(first, highlighted: true) }
+          if !results.isEmpty {
+            RText("More Results", .title20, weight: .heavy).padding(.top, 20)
+          }
+          Button {
+            var components = URLComponents(string: "https://www.google.com/search")!
+            components.queryItems = [URLQueryItem(name: "q", value: query)]
+            if let url = components.url { store.open(url.absoluteString); addressFocused = false }
+          } label: {
+            searchRowContent(name: "Search \"\(query)\"", detail: "Google", image: nil)
+          }
+          .buttonStyle(.pressAnimation(scaleTo: 0.95))
+          ForEach(Array(results.dropFirst())) { site in searchRow(site, highlighted: false) }
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 42)
       }
     }
-    .preferredColorScheme(.dark)
+    .background(browserBackground)
+  }
+
+  private func searchRow(_ site: BrowserSite, highlighted: Bool) -> some View {
+    Button {
+      store.open(site.url)
+      addressFocused = false
+    } label: {
+      searchRowContent(name: site.name, detail: URL(string: site.url)?.host ?? site.url, image: site.image)
+        .background(highlighted ? RColor.fill : .clear, in: RoundedRectangle(cornerRadius: 18))
+    }
+    .buttonStyle(.pressAnimation(scaleTo: 0.95))
+  }
+
+  private func searchRowContent(name: String, detail: String, image: String?) -> some View {
+    HStack(spacing: 12) {
+      ZStack {
+        RColor.fill
+        if let image, let url = URL(string: image) {
+          AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color.clear }
+        } else {
+          Image(systemName: "globe").foregroundStyle(RColor.labelQuaternary)
+        }
+      }.frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10))
+      VStack(alignment: .leading, spacing: 10) {
+        RText(name, .body17, weight: .bold, numberOfLines: 1)
+        RText(detail, .caption13, weight: .bold, color: RColor.labelTertiary, numberOfLines: 1)
+      }
+      Spacer()
+    }.padding(8).contentShape(Rectangle())
+  }
+
+  private var tabPicker: some View {
+    VStack(spacing: 0) {
+      ScrollView {
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 20) {
+          ForEach(store.tabs) { tab in
+            VStack(alignment: .leading, spacing: 8) {
+              HStack(spacing: 8) {
+                if let favicon = tab.favicon, let url = URL(string: favicon) {
+                  AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color.clear }
+                    .frame(width: 20, height: 20).clipShape(RoundedRectangle(cornerRadius: 5))
+                }
+                RText(tab.isHome ? "Home" : (tab.title.isEmpty ? tab.url?.host ?? "" : tab.title), .caption13, weight: .bold, numberOfLines: 1)
+                Spacer(minLength: 0)
+                Button { store.closeTab(tab.id) } label: {
+                  Image(systemName: "xmark.circle.fill").frame(width: 32, height: 32)
+                }.accessibilityLabel("Close Tab")
+              }
+              Button {
+                store.activeID = tab.id
+                showingTabs = false
+              } label: {
+                ZStack {
+                  RColor.surfacePrimaryElevated
+                  if let screenshot = tab.screenshot, !tab.isHome {
+                    Image(uiImage: screenshot).resizable().scaledToFill()
+                  } else if tab.isHome {
+                    Image(systemName: "house.fill").foregroundStyle(RColor.labelTertiary)
+                  }
+                }
+                .frame(height: 220)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+              }
+              .buttonStyle(.pressAnimation(scaleTo: 0.95))
+              .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
+                if value.translation.width < -80 || value.predictedEndTranslation.width < -140 {
+                  store.closeTab(tab.id)
+                }
+              })
+            }
+          }
+        }.padding(16)
+      }
+      HStack {
+        iconButton("New Tab", image: "plus") { store.newTab(); showingTabs = false }
+        Spacer()
+        Button("Done") { showingTabs = false }
+          .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
+          .padding(.horizontal, 20).frame(height: 44)
+          .background(RColor.fillSecondary, in: Capsule())
+      }.padding(16)
+    }
+    .background(RColor.surfacePrimary.ignoresSafeArea())
   }
 
   private func syncAddress() {

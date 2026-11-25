@@ -1,8 +1,8 @@
 import SwiftUI
 
 // Port of <Skeleton> + ShimmerAnimation (src/components/skeleton/Skeleton.tsx,
-// src/components/animations/ShimmerAnimation.tsx), dark mode:
-//   skeleton fill colors.skeleton #191B21, shimmer colors.shimmer #1F2229
+// src/components/animations/ShimmerAnimation.tsx):
+//   skeleton #F6F7F8 / #191B21, shimmer #EDEEF1 / #1F2229 (light / dark)
 //   gradient [shimmer@0, shimmer, shimmer@0], start (1, .5) → end (0, .5)
 //   translateX loops -1.5w → +1.5w over 2500 ms, bezier (0.76, 0, 0.24, 1)
 //   children act as the mask (MaskedView), so only fake shapes show the shimmer.
@@ -15,10 +15,10 @@ struct Skeleton<Mask: View>: View {
   var body: some View {
     GeometryReader { geo in
       ZStack {
-        Color(hex: 0x191B21)
+        RColor.Legacy.skeleton
         if animated && !AppEnvironment.isTest {
           LinearGradient(
-            colors: [Color(hex: 0x1F2229).opacity(0), Color(hex: 0x1F2229), Color(hex: 0x1F2229).opacity(0)],
+            colors: [RColor.Legacy.shimmer.opacity(0), RColor.Legacy.shimmer, RColor.Legacy.shimmer.opacity(0)],
             startPoint: .trailing, endPoint: .leading
           )
           .frame(width: geo.size.width)

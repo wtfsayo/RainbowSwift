@@ -7,21 +7,25 @@ import WebKit
 struct BrowserWebView: UIViewRepresentable {
   let tab: BrowserTab
   let store: BrowserStore
+  @Environment(\.colorScheme) private var colorScheme
 
   func makeCoordinator() -> Coordinator { Coordinator(tab: tab, store: store) }
 
   func makeUIView(context: Context) -> WKWebView {
     let webView = tab.webView
     webView.isOpaque = false
-    webView.backgroundColor = .black
-    webView.scrollView.backgroundColor = .black
+    webView.backgroundColor = colorScheme == .dark ? .black : .white
+    webView.scrollView.backgroundColor = webView.backgroundColor
     webView.navigationDelegate = context.coordinator
     webView.uiDelegate = context.coordinator
     context.coordinator.observe(webView)
     return webView
   }
 
-  func updateUIView(_ webView: WKWebView, context: Context) {}
+  func updateUIView(_ webView: WKWebView, context: Context) {
+    webView.backgroundColor = colorScheme == .dark ? .black : .white
+    webView.scrollView.backgroundColor = webView.backgroundColor
+  }
 
   final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
     let tab: BrowserTab
@@ -57,7 +61,30 @@ struct BrowserWebView: UIViewRepresentable {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
       tab.url = webView.url
       tab.title = webView.title ?? ""
-      if let url = webView.url { store.record(url: url, title: webView.title) }
+      guard let url = webView.url else { return }
+      webView.evaluateJavaScript("""
+        (() => {
+          const icons = [...document.querySelectorAll("link[rel='apple-touch-icon'], link[rel='shortcut icon'], link[rel='icon']")];
+          let best = null, bestSize = -1;
+          for (const icon of icons) {
+            const size = icon.type === 'image/svg+xml' ? 1000 :
+              icon.sizes.length ? Math.max(...[...icon.sizes].map(s => parseInt(s, 10) || 0)) :
+              icon.rel === 'apple-touch-icon' ? 180 : 0;
+            if (size > bestSize) { best = icon.href; bestSize = size; }
+            if (size >= 180) break;
+          }
+          return best;
+        })()
+        """) { [weak self, weak webView] result, _ in
+        guard let self, let webView, webView.url == url else { return }
+        let image = result as? String
+        self.tab.favicon = image
+        self.store.updateMetadata(url: url, title: webView.title, image: image)
+      }
+      webView.takeSnapshot(with: nil) { [weak self, weak webView] image, _ in
+        guard webView?.url == url else { return }
+        self?.tab.screenshot = image
+      }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -68,9 +95,39 @@ struct BrowserWebView: UIViewRepresentable {
       if (error as NSError).code != NSURLErrorCancelled { tab.error = error.localizedDescription }
     }
 
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+      if let url = tab.url { webView.load(URLRequest(url: url)) }
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+      guard let url = navigationAction.request.url, let scheme = url.scheme?.lowercased() else {
+        decisionHandler(.allow)
+        return
+      }
+      if url.host?.lowercased() == "apps.apple.com", navigationAction.navigationType == .linkActivated {
+        decisionHandler(.cancel)
+        UIApplication.shared.open(url)
+      } else if ["http", "https", "about", "blob", "data"].contains(scheme) {
+        decisionHandler(.allow)
+      } else {
+        decisionHandler(.cancel)
+        if navigationAction.navigationType == .linkActivated {
+          UIApplication.shared.open(url)
+        }
+      }
+    }
+
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-      if navigationAction.targetFrame == nil, let url = navigationAction.request.url { webView.load(URLRequest(url: url)) }
+      if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
+        if ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host?.lowercased() != "apps.apple.com" {
+          store.newTab()
+          store.open(url.absoluteString)
+        } else if navigationAction.navigationType == .linkActivated {
+          UIApplication.shared.open(url)
+        }
+      }
       return nil
     }
   }

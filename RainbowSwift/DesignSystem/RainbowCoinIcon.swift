@@ -105,10 +105,19 @@ private struct FallbackIcon: View {
 // Container size×size, circle-clipped in dark mode; image size×1.6 offset (-Δ/2, -Δ/3).
 
 private struct ChainImage: View {
+  @Environment(\.colorScheme) private var colorScheme
   let url: URL
   let size: CGFloat
 
   var body: some View {
+    if colorScheme == .dark {
+      image.clipShape(Circle())
+    } else {
+      image
+    }
+  }
+
+  @ViewBuilder private var image: some View {
     let iconSize = size * 1.6
     let diff = iconSize - size
     AsyncImage(url: url) { image in
@@ -119,6 +128,5 @@ private struct ChainImage: View {
     .frame(width: iconSize, height: iconSize)
     .offset(x: -(diff / 2), y: -(diff / 3))
     .frame(width: size, height: size, alignment: .topLeading)
-    .clipShape(Circle())
   }
 }

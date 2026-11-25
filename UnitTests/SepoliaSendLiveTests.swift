@@ -36,7 +36,7 @@ final class SepoliaSendLiveTests: XCTestCase {
       nonce: nonce,
       chainId: chainId
     )
-    let signedHex = try TransferSigner.sign(input)
+    let signedHex = try await TransferSigner.sign(input)
 
     do {
       _ = try await rpc.sendRawTransaction(signedHex: signedHex)

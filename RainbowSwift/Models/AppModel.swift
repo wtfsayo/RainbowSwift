@@ -57,7 +57,7 @@ final class AppModel {
   }
 
   private let assetStore = UserAssetsStore()
-  private let walletService: WalletService
+  let walletService: WalletService
   private let defaults: UserDefaults
 
   var onboardingComplete = false
@@ -69,19 +69,20 @@ final class AppModel {
        let saved = try? JSONDecoder().decode([Account].self, from: data) {
       wallets = saved
     }
-    for index in wallets.indices where !wallets[index].isReadOnly && wallets[index].groupID == nil {
-      walletService.selectSecret(for: wallets[index].id)
-      if !walletService.mnemonic.isEmpty {
-        wallets[index].groupID = wallets[index].id
-        wallets[index].derivationIndex = 0
-      }
-    }
     let savedID = defaults.string(forKey: "selectedAccountID").flatMap(UUID.init(uuidString:))
     let selected = wallets.first(where: { $0.id == savedID }) ?? wallets.first
     selectedAccountID = selected?.id
     account = selected
-    walletService.selectSecret(for: selected?.isReadOnly == false ? selected?.id : nil, index: selected?.derivationIndex ?? 0)
+    walletService.selectSecret(for: selected?.isReadOnly == false ? selected?.id : nil, index: selected?.derivationIndex ?? 0, address: selected?.address)
     onboardingComplete = selected != nil
+    walletService.onSecretLoaded = { [weak self] id, isHD in
+      guard isHD, let self,
+            let index = self.wallets.firstIndex(where: { $0.id == id && $0.groupID == nil }) else { return }
+      self.wallets[index].groupID = id
+      self.wallets[index].derivationIndex = 0
+      if self.account?.id == id { self.account = self.wallets[index] }
+      self.persist()
+    }
   }
 
   private func persist() {
@@ -92,7 +93,7 @@ final class AppModel {
   func select(_ wallet: Account) {
     guard let stored = wallets.first(where: { $0.id == wallet.id }) else { return }
     selectedAccountID = stored.id
-    walletService.selectSecret(for: stored.isReadOnly ? nil : stored.id, index: stored.derivationIndex ?? 0)
+    walletService.selectSecret(for: stored.isReadOnly ? nil : stored.id, index: stored.derivationIndex ?? 0, address: stored.address)
     account = stored
     persist()
   }
@@ -141,10 +142,10 @@ final class AppModel {
     try adoptSigningAccount()
   }
 
-  func createAccount(inGroup groupID: UUID) throws {
+  func createAccount(inGroup groupID: UUID) async throws {
     let index = (wallets.filter { $0.groupID == groupID }.compactMap(\.derivationIndex).max() ?? -1) + 1
     do {
-      let address = try walletService.deriveAccount(groupID: groupID, index: index)
+      let address = try await walletService.deriveAccount(groupID: groupID, index: index)
       var wallet = Account(address: address)
       wallet.groupID = groupID
       wallet.derivationIndex = index
@@ -152,7 +153,7 @@ final class AppModel {
       try walletService.saveSelectedSecret(for: wallet.id)
       appendAndSelect(wallet)
     } catch {
-      walletService.selectSecret(for: account?.isReadOnly == false ? account?.id : nil, index: account?.derivationIndex ?? 0)
+      walletService.selectSecret(for: account?.isReadOnly == false ? account?.id : nil, index: account?.derivationIndex ?? 0, address: account?.address)
       throw error
     }
   }
@@ -172,14 +173,14 @@ final class AppModel {
     let existing = wallets.first { $0.address.caseInsensitiveCompare(address) == .orderedSame }
     var wallet = existing ?? Account(address: address)
     wallet.isReadOnly = false
-    if !walletService.mnemonic.isEmpty {
+    if walletService.hasMnemonic {
       wallet.groupID = wallet.groupID ?? wallet.id
       wallet.derivationIndex = wallet.derivationIndex ?? 0
     }
     do {
       try walletService.saveSelectedSecret(for: wallet.id)
     } catch {
-      walletService.selectSecret(for: account?.isReadOnly == false ? account?.id : nil, index: account?.derivationIndex ?? 0)
+      walletService.selectSecret(for: account?.isReadOnly == false ? account?.id : nil, index: account?.derivationIndex ?? 0, address: account?.address)
       throw error
     }
     if let index = wallets.firstIndex(where: { $0.id == wallet.id }) {

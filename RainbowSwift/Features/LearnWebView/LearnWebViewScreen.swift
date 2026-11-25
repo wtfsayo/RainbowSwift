@@ -1,12 +1,13 @@
 // Port of src/screens/LearnWebViewScreen.tsx
 // SlackSheet: surfacePrimaryElevated, full height, no top padding
 // |- header height 60: centered Learn 20 heavy, share at right 20
-// `- WebView: dark article CSS, loading activity indicator, touch disabled
+// `- WebView: theme-aware article CSS, loading activity indicator, touch disabled
 import SwiftUI
 import WebKit
 
 struct LearnWebViewScreen: View {
   let url: URL
+  @Environment(\.colorScheme) private var colorScheme
   @State private var store = BrowserStore()
 
   var body: some View {
@@ -32,23 +33,31 @@ struct LearnWebViewScreen: View {
       guard store.active.url == nil else { return }
       let css = """
       .super-navbar.simple, .notion-header__icon-wrapper, .intercom-lightweight-app { display: none; }
-      body { background-color: #12131A; }
-      h1, h2, h3, h4, h5, p, li, .notion-callout__content { color: white; }
-      .bg-gray-light { background-color: rgba(255,255,255,0.16); }
-      .notion-callout.bg-gray-light.border { border-color: rgba(255,255,255,0.16); }
+      body { background-color: #FFFFFF; }
+      @media (prefers-color-scheme: dark) {
+        body { background-color: #12131A; }
+        h1, h2, h3, h4, h5, p, li, .notion-callout__content { color: white; }
+        .bg-gray-light { background-color: rgba(245,248,255,0.16); }
+        .notion-callout.bg-gray-light.border { border-color: rgba(245,248,255,0.16); }
+      }
       """
       let escaped = css.replacingOccurrences(of: "\n", with: " ")
       let script = "var style = document.createElement('style'); style.textContent = '\(escaped)'; document.head.appendChild(style);"
       store.active.webView.configuration.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-      var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-      let existingQuery = components?.queryItems ?? []
-      components?.queryItems = existingQuery + [
-        URLQueryItem(name: "utm_medium", value: "referral"),
-        URLQueryItem(name: "utm_source", value: "rainbow-app"),
-        URLQueryItem(name: "campaign", value: "card"),
-        URLQueryItem(name: "isDarkMode", value: "true"),
-      ]
-      store.open((components?.url ?? url).absoluteString)
+      openArticle()
     }
+    .onChange(of: colorScheme) { _, _ in openArticle() }
+  }
+
+  private func openArticle() {
+    var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+    let existingQuery = components?.queryItems ?? []
+    components?.queryItems = existingQuery + [
+      URLQueryItem(name: "utm_medium", value: "referral"),
+      URLQueryItem(name: "utm_source", value: "rainbow-app"),
+      URLQueryItem(name: "campaign", value: "card"),
+      URLQueryItem(name: "isDarkMode", value: colorScheme == .dark ? "true" : "false"),
+    ]
+    store.open((components?.url ?? url).absoluteString)
   }
 }

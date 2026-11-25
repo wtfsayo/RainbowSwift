@@ -268,22 +268,7 @@ struct ENSRegistration {
   }
 
   static func coinRecord(key: String, value: String) throws -> Data {
-    if value.isEmpty { return Data() }
-    if key == "ETH" {
-      guard AddressValidation.isValidAddress(value), let bytes = Data(hexString: String(value.dropFirst(2))) else { throw ENSRegistrationError.invalidOwner }
-      return bytes
-    }
-    let coin: CoinType
-    switch key {
-    case "BTC": coin = .bitcoin
-    case "LTC": coin = .litecoin
-    case "DOGE": coin = .dogecoin
-    default: throw ENSRegistrationError.unsupportedRecord(key)
-    }
-    guard AnyAddress.isValid(string: value, coin: coin) else { throw ENSRegistrationError.unsupportedRecord(key) }
-    let script = BitcoinScript.lockScriptForAddress(address: value, coin: coin).data
-    guard !script.isEmpty else { throw ENSRegistrationError.unsupportedRecord(key) }
-    return script
+    try ENSCoinRecord.encode(key: key, value: value)
   }
 
   static func contenthash(_ value: String) throws -> Data {

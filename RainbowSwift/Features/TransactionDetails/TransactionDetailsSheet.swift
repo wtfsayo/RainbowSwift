@@ -318,7 +318,7 @@ struct ReplacementSheet: View {
     .sheet(isPresented: $editingGas) {
       if let suggestions {
         CustomGasSheet(suggestions: suggestions, gasLimit: kind == .cancel ? 21000 : pending.gasLimit, initial: customFee,
-                       ethPrice: app.nativeAssetPrice()) {
+                       ethPrice: app.nativeAssetPrice(), speed: $speed) {
           customFee = $0
           speed = .custom
         }

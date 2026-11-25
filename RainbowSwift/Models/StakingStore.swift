@@ -116,7 +116,7 @@ final class StakingStore {
     let input = try TransferSigner.contractCallInput(to: to, valueWei: "0", data: data,
       fee: .legacy(AmountFormatting.plainString(price)), gasLimit: NSDecimalNumber(decimal: gas).intValue,
       nonce: nonce, chainId: network.chainID)
-    let signed = try TransferSigner.sign(input)
+    let signed = try await TransferSigner.sign(input)
     guard try await network.rpc.chainID() == network.chainID,
           try WalletService.shared.ethereumAddress().lowercased() == address.lowercased() else { throw RPCError.badResponse }
     let hash = try await network.rpc.sendRawTransaction(signedHex: signed)

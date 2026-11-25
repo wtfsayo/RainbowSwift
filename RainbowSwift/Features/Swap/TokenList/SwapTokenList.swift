@@ -1,0 +1,191 @@
+// Port of src/__swaps__/screens/Swap/components/TokenList/TokenToBuyList.tsx
+// Token list: network selector; 40pt section headers (top 20, bottom 10, horizontal 20)
+// └── 56pt CoinRow: horizontal 20, icon 36, gap 10, name 17, subtitle 13
+//     ├── sell: balance and native balance pill
+//     └── buy: info and favorite actions, 12pt leading gap
+import SwiftUI
+import UIKit
+
+struct SwapTokenList: View {
+  enum Side { case sell, buy }
+  let side: Side
+  let inputAsset: WalletAsset?
+  let onCancel: () -> Void
+  let onSelect: (WalletAsset) -> Void
+
+  @Environment(AppModel.self) private var app
+  @State private var store = DiscoverStore()
+  @State private var query = ""
+  @State private var inputMetadata: DiscoverToken?
+  private let recents = RecentSwapsStore.shared
+  @State private var showingNetworks = false
+  @FocusState private var focused: Bool
+
+  private func matches(_ name: String, _ symbol: String, _ address: String) -> Bool {
+    let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    return term.isEmpty || name.localizedCaseInsensitiveContains(term) || symbol.localizedCaseInsensitiveContains(term) || address.lowercased() == term.lowercased()
+  }
+
+  private var held: [WalletAsset] {
+    (app.userAssets ?? []).filter {
+      (store.selectedChain == nil || $0.chainId == store.selectedChain) && matches($0.name, $0.symbol, $0.address)
+    }
+  }
+  private var favorites: [DiscoverToken] {
+    store.favorites.compactMap { token in
+      guard let chain = store.selectedChain else { return token }
+      return token.chainId == chain ? token : token.onNetwork(chain)
+    }.filter {
+      matches($0.name, $0.symbol, $0.address)
+    }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+  }
+  private var bridge: DiscoverToken? {
+    guard let inputAsset, let chain = store.selectedChain, inputAsset.chainId != chain,
+          let metadata = inputMetadata, let token = metadata.onNetwork(chain),
+          metadata.bridging?.networks?[String(chain)]?.bridgeable != false,
+          matches(token.name, token.symbol, token.address) else { return nil }
+    return token
+  }
+  private var recent: [DiscoverToken] {
+    let items = store.selectedChain.map { recents.byChain[$0] ?? [] } ?? recents.byChain.values.flatMap { $0 }
+    return items.filter { $0.id != bridge?.id && matches($0.name, $0.symbol, $0.address) }
+  }
+  private var results: [DiscoverToken] {
+    store.tokens.filter { token in
+      (store.selectedChain == nil || token.chainId == store.selectedChain) &&
+      token.id != bridge?.id && !recent.contains { $0.id == token.id } && !favorites.contains { $0.id == token.id }
+    }
+  }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 12) {
+        Image(systemName: "magnifyingglass").foregroundStyle(RColor.labelTertiary)
+        TextField("Search", text: $query)
+          .focused($focused).textInputAutocapitalization(.never).autocorrectionDisabled()
+        if !query.isEmpty {
+          Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(RColor.labelTertiary) }
+            .accessibilityLabel("Clear search")
+        }
+        Button("Done", action: onCancel).foregroundStyle(RColor.label)
+      }
+      .padding(.horizontal, 20).frame(height: 56)
+      HStack {
+        Button { showingNetworks = true } label: {
+          HStack(spacing: 6) {
+            RText(store.selectedChain.flatMap { store.networks[$0]?.label } ?? "All Networks", .sub15, weight: .heavy)
+            Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
+          }.foregroundStyle(RColor.label).padding(.horizontal, 20).frame(height: 44)
+        }.buttonStyle(.pressAnimation())
+        Spacer()
+      }
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: 0) {
+          if side == .sell {
+            ForEach(held) { asset in sellRow(asset) }
+          } else {
+            if let bridge {
+              section("Bridge", symbol: "arrow.left.arrow.right", color: RColor.labelSecondary, tokens: [bridge])
+            }
+            section("Recent", symbol: "clock.fill", color: Color(hex: 0x268FFF), tokens: recent)
+            section("Favorites", symbol: "star.fill", color: Color(hex: 0xFFDA24), tokens: favorites.filter { token in token.id != bridge?.id && !recent.contains { $0.id == token.id } })
+            section("Verified", symbol: "checkmark.seal.fill", color: Color(hex: 0x268FFF), tokens: results.filter { $0.isVerified || $0.isNativeAsset })
+            section("Unverified", symbol: "exclamationmark.triangle.fill", color: Color(hex: 0xFFDA24), tokens: results.filter { !$0.isVerified && !$0.isNativeAsset })
+          }
+          if !store.isLoading && (side == .sell ? held.isEmpty : bridge == nil && recent.isEmpty && favorites.isEmpty && results.isEmpty) {
+            RText("Nothing found", .body17Semibold, color: RColor.labelSecondary)
+              .frame(maxWidth: .infinity).padding(.top, 40)
+          }
+        }.padding(.bottom, 28)
+      }.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively)
+    }
+    .background(RColor.surfacePrimary.ignoresSafeArea())
+    .sheet(isPresented: $showingNetworks) {
+      NetworkSelector(selected: $store.selectedChain) { _ in showingNetworks = false }
+    }
+    .task {
+      if side == .buy { store.selectedChain = inputAsset?.chainId ?? 1 }
+      async let networks: Void = store.loadNetworks()
+      async let favorites: Void = store.favoritesStore.loadDefaults()
+      _ = await (networks, favorites)
+    }
+    .task(id: query) { if side == .buy { await store.search(query) } }
+    .task(id: inputAsset?.id) { await loadInputMetadata() }
+  }
+
+  private func loadInputMetadata() async {
+    inputMetadata = nil
+    guard side == .buy, let inputAsset else { return }
+    var components = URLComponents(string: Env.tokenSearchURL + "/v3/tokens/")
+    components?.queryItems = [URLQueryItem(name: "query", value: inputAsset.address)]
+    guard let url = components?.url else { return }
+    var request = URLRequest(url: url)
+    request.setValue("application/json", forHTTPHeaderField: "Accept")
+    struct Response: Decodable { let data: [DiscoverToken] }
+    guard let response: Response = try? await decodeSuccessfulResponse(request), !Task.isCancelled else { return }
+    inputMetadata = response.data.first {
+      $0.chainId == inputAsset.chainId && $0.address.lowercased() == inputAsset.address.lowercased()
+    }
+  }
+
+  private func sellRow(_ asset: WalletAsset) -> some View {
+    Button { onSelect(asset) } label: {
+      HStack(spacing: 10) {
+        RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, size: 36, chainBadge: asset.chainId == 1 ? nil : asset.chainBadgeURL)
+        VStack(alignment: .leading, spacing: 10) {
+          RText(asset.name, .body17Semibold, numberOfLines: 1)
+          RText(asset.balanceDisplay, .caption13Semibold, color: RColor.labelTertiary, numberOfLines: 1)
+        }
+        Spacer(minLength: 0)
+        RText(asset.nativeDisplay, .caption13Semibold, color: RColor.labelSecondary)
+          .padding(.horizontal, 10).padding(.vertical, 7).background(RColor.fillSecondary, in: Capsule())
+      }.padding(.horizontal, 20).frame(height: 56).contentShape(Rectangle())
+    }.buttonStyle(.pressAnimation(scaleTo: 0.95))
+  }
+
+  @ViewBuilder private func section(_ title: String, symbol: String, color: Color, tokens: [DiscoverToken]) -> some View {
+    if !tokens.isEmpty {
+      HStack(spacing: 6) {
+        Image(systemName: symbol).font(.system(size: 13, weight: .heavy)).foregroundStyle(color).frame(width: 16)
+        RText(title, .sub15, weight: .heavy)
+      }.padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 10).frame(height: 40)
+      ForEach(tokens) { token in buyRow(token) }
+    }
+  }
+
+  private func buyRow(_ token: DiscoverToken) -> some View {
+    let favorite = store.favorites.first { saved in
+      saved.id == token.id || saved.onNetwork(token.chainId)?.id == token.id
+    }
+    return
+    HStack(spacing: 10) {
+      Button {
+        let held = app.userAssets?.first { $0.chainId == token.chainId && $0.address.lowercased() == token.address.lowercased() }
+        onSelect(held ?? token.walletAsset(networks: store.networks))
+      } label: {
+        HStack(spacing: 10) {
+          RainbowCoinIcon(icon: token.iconURL.flatMap(URL.init(string:)), symbol: token.symbol, size: 36,
+            chainBadge: token.chainId == 1 ? nil : store.networks[token.chainId]?.icons?.badgeURL.flatMap(URL.init(string:)))
+          VStack(alignment: .leading, spacing: 10) {
+            RText(token.name, .body17Semibold, numberOfLines: 1)
+            RText(token.symbol, .caption13Semibold, color: RColor.labelTertiary, numberOfLines: 1)
+          }
+          Spacer(minLength: 0)
+        }.contentShape(Rectangle())
+      }.buttonStyle(.pressAnimation(scaleTo: 0.95))
+      Menu {
+        Button("Copy Contract Address") { UIPasteboard.general.string = token.address }
+        if let base = store.networks[token.chainId]?.defaultExplorer?.url,
+           let url = URL(string: base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/address/" + token.address) {
+          Link("View on Explorer", destination: url)
+        }
+      } label: { Image(systemName: "info.circle").foregroundStyle(RColor.labelSecondary).frame(width: 28, height: 44) }
+      Button { store.toggleFavorite(favorite ?? token) } label: {
+        Image(systemName: favorite != nil ? "star.fill" : "star")
+          .foregroundStyle(favorite != nil ? Color(hex: 0xFFCB0F) : RColor.labelSecondary)
+          .frame(width: 28, height: 44)
+      }.buttonStyle(.pressAnimation())
+        .accessibilityLabel(favorite != nil ? "Remove from Favorites" : "Add to Favorites")
+    }.padding(.horizontal, 20).frame(height: 56)
+  }
+}

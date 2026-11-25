@@ -53,9 +53,9 @@ enum PolymarketMarketAPI {
 
 struct PolymarketHistoryChart: View {
   let tokenIDs: [String]
+  var labels: [String] = []
   @State private var interval = "1d"
   @State private var series: [[PolymarketPricePoint]] = []
-  @State private var selectedPoint: ChartPoint?
   @State private var loading = true
   @State private var chartError: String?
   private let intervals: [(String, String, Int)] = [("1h", "1H", 1), ("6h", "6H", 5), ("1d", "1D", 15), ("1w", "1W", 60), ("1m", "1M", 240), ("max", "MAX", 1440)]
@@ -64,21 +64,15 @@ struct PolymarketHistoryChart: View {
     VStack(spacing: 8) {
       let points = series.flatMap { $0 }.filter { $0.t.isFinite && $0.p.isFinite }
       if let minT = points.map(\.t).min(), let maxT = points.map(\.t).max(), maxT > minT {
-        ZStack {
-          ForEach(Array(series.enumerated()), id: \.offset) { index, line in
-            let chartPoints = line.filter { $0.t.isFinite && $0.p.isFinite }
-              .sorted { $0.t < $1.t }
-              .map { ChartPoint(timestamp: $0.t, value: min(1, max(0, $0.p))) }
-            if chartPoints.count > 1 {
-              AssetLineChart(points: chartPoints, color: colors[index % colors.count],
-                             background: RColor.surfacePrimary,
-                             valueFormatter: { "\(Int(($0 * 100).rounded()))%" },
-                             selectedPoint: $selectedPoint, showExtremes: false, showEndpoint: false,
-                             valueDomain: 0...1, timeDomain: minT...maxT, excludeZero: false, lineWidth: 3.25)
-                .allowsHitTesting(index == series.count - 1)
-            }
-          }
-        }.frame(height: 272).accessibilityLabel("Prediction market price history")
+        MultiSeriesLineChart(series: series.enumerated().map { index, line in
+          ChartSeries(points: line.filter { $0.t.isFinite && $0.p.isFinite }
+            .sorted { $0.t < $1.t }
+            .map { ChartPoint(timestamp: $0.t, value: min(1, max(0, $0.p))) },
+            color: colors[index % colors.count],
+            label: index < labels.count ? labels[index] : nil)
+        })
+        .frame(height: 272)
+        .accessibilityLabel("Prediction market price history")
       } else if loading {
         ProgressView().frame(maxWidth: .infinity).frame(height: 272)
       } else {
@@ -135,7 +129,7 @@ struct PolymarketMarketSheet: View {
         }
       }
       Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
-      PolymarketHistoryChart(tokenIDs: metadata?.tokenIDs ?? [])
+      PolymarketHistoryChart(tokenIDs: metadata?.tokenIDs ?? [], labels: market.outcomeNames)
       VStack(spacing: 12) {
         ForEach(Array(market.outcomeNames.enumerated()), id: \.offset) { index, outcome in
           let color: Color = index == 0 ? RColor.positive : RColor.negative

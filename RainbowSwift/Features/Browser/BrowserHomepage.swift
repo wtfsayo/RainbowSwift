@@ -4,9 +4,12 @@
 // |- Favorites: heading 20 heavy, gap 20, four 64x64 logos, radius 16
 // `- Recents: heading 20 heavy, gap 20, up to six horizontal cards; empty: two outlines
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct BrowserHomepage: View {
   let store: BrowserStore
+  @Environment(\.colorScheme) private var colorScheme
+  @State private var draggedSite: BrowserSite?
 
   var body: some View {
     GeometryReader { geometry in
@@ -25,8 +28,8 @@ struct BrowserHomepage: View {
                 ForEach(0..<4, id: \.self) { index in
                   if index > 0 { Spacer(minLength: 0) }
                   RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color(hex: 0xF5F8FF).opacity(0.048))
-                    .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.04), lineWidth: 1))
+                    .fill(RColor.fillTertiary.opacity(colorScheme == .dark ? 0.6 : 0.5))
+                    .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(colorScheme == .dark ? Color.white.opacity(0.024) : Color.black.opacity(0.01), lineWidth: 1))
                     .frame(width: 64, height: 64)
                 }
               }
@@ -41,6 +44,11 @@ struct BrowserHomepage: View {
                     .frame(maxWidth: .infinity)
                   }
                   .buttonStyle(.pressAnimation(scaleTo: 0.94))
+                  .onDrag {
+                    draggedSite = site
+                    return NSItemProvider(object: site.url as NSString)
+                  }
+                  .onDrop(of: [.text], delegate: FavoriteDropDelegate(site: site, store: store, draggedSite: $draggedSite))
                   .contextMenu { Button("Remove", role: .destructive) { store.toggleFavorite(site) } }
                 }
               }
@@ -52,8 +60,8 @@ struct BrowserHomepage: View {
               HStack(spacing: 12) {
                 ForEach(0..<2, id: \.self) { _ in
                   RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(LinearGradient(colors: [Color(hex: 0xF5F8FF).opacity(0.00384), .clear], startPoint: .top, endPoint: .bottom))
-                    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.04), lineWidth: 1))
+                    .fill(LinearGradient(colors: [RColor.fillTertiary.opacity(colorScheme == .dark ? 0.048 : 0.025), .clear], startPoint: .top, endPoint: .bottom))
+                    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(colorScheme == .dark ? Color.white.opacity(0.04) : Color.black.opacity(0.02), lineWidth: 1))
                     .frame(width: width, height: 137)
                 }
               }
@@ -68,7 +76,7 @@ struct BrowserHomepage: View {
       }
       .scrollIndicators(.hidden)
     }
-    .background(Color.black)
+    .background(colorScheme == .dark ? Color.black : Color(hex: 0xF7F7F9))
   }
 
   private func sectionTitle(_ title: String, icon: String, color: Color) -> some View {
@@ -81,6 +89,25 @@ struct BrowserHomepage: View {
   private func cards(_ sites: [BrowserSite], width: CGFloat, recent: Bool) -> some View {
     ScrollView(.horizontal) {
       HStack(spacing: 12) {
+        if !recent, let featured = store.featured, let target = featured.ctas?.first?.href {
+          let site = BrowserSite(name: featured.title, url: featured.description, image: featured.imageUrl)
+          Button {
+            Task {
+              await store.trackFeatured(featured, type: "CLICK")
+              store.open(target)
+            }
+          } label: {
+            VStack(alignment: .leading, spacing: 0) {
+              siteIcon(site, size: 48)
+              Spacer(minLength: 0)
+              RText(site.name, .body17, weight: .heavy, numberOfLines: 2)
+              RText(site.url, .caption13, weight: .bold, color: RColor.labelTertiary, numberOfLines: 1).padding(.top, 10)
+            }
+            .padding(20)
+            .frame(width: width, height: 137, alignment: .leading)
+            .background(RColor.surfacePrimaryElevated, in: RoundedRectangle(cornerRadius: 24))
+          }.buttonStyle(.pressAnimation(scaleTo: 0.94))
+        }
         ForEach(sites) { site in
           Button { store.open(site.url) } label: {
             VStack(alignment: .leading, spacing: 0) {
@@ -92,8 +119,8 @@ struct BrowserHomepage: View {
             }
             .padding(20)
             .frame(width: width, height: 137, alignment: .leading)
-            .background(Color(hex: 0x191A1C))
-            .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.09), lineWidth: 1))
+            .background(colorScheme == .dark ? Color.black : (site.image == nil ? Color(hex: 0x191A1C) : .white))
+            .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.08), lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
           }
           .buttonStyle(.pressAnimation(scaleTo: 0.94))
@@ -109,15 +136,33 @@ struct BrowserHomepage: View {
 
   private func siteIcon(_ site: BrowserSite, size: CGFloat) -> some View {
     ZStack {
-      RoundedRectangle(cornerRadius: size == 64 ? 16 : 12).fill(Color(hex: 0xF5F8FF).opacity(0.08))
+      RoundedRectangle(cornerRadius: size == 64 ? 16 : 12).fill(RColor.fillTertiary)
       if let image = site.image, let url = URL(string: image) {
         AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
           .frame(width: size, height: size).clipped()
       } else {
-        Image(systemName: "globe").font(.system(size: size * 0.4, weight: .black)).foregroundStyle(.white.opacity(0.2))
+        Image(systemName: "globe").font(.system(size: size * 0.4, weight: .black)).foregroundStyle(RColor.labelQuaternary.opacity(colorScheme == .dark ? 0.4 : 0.6))
       }
     }
     .frame(width: size, height: size)
     .clipShape(RoundedRectangle(cornerRadius: size == 64 ? 16 : 12))
   }
+}
+
+private struct FavoriteDropDelegate: DropDelegate {
+  let site: BrowserSite
+  let store: BrowserStore
+  @Binding var draggedSite: BrowserSite?
+
+  func dropEntered(info: DropInfo) {
+    guard let draggedSite, draggedSite != site,
+          let from = store.favorites.firstIndex(of: draggedSite),
+          let to = store.favorites.firstIndex(of: site) else { return }
+    withAnimation {
+      store.favorites.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+    }
+  }
+
+  func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+  func performDrop(info: DropInfo) -> Bool { draggedSite = nil; return true }
 }

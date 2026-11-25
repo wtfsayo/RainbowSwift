@@ -82,12 +82,11 @@ struct SwapQuoteClient {
   func quote(_ parameters: SwapQuoteRequest) async throws -> SwapQuote {
     let url = try parameters.url(baseURL: Env.swapBaseURL)
     let (data, response) = try await URLSession.shared.data(from: url)
-    guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
-      throw URLError(.badServerResponse)
-    }
+    guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
     if let failure = try? JSONDecoder().decode(QuoteFailure.self, from: data), failure.error {
       throw failure
     }
+    guard (200..<300).contains(response.statusCode) else { throw URLError(.badServerResponse) }
     return try JSONDecoder().decode(SwapQuote.self, from: data)
   }
 

@@ -23,6 +23,7 @@ struct WelcomeScreen: View {
   var onAlreadyHaveWallet: () -> Void
 
   @Environment(\.openURL) private var openURL
+  @Environment(\.colorScheme) private var colorScheme
   @State private var started = false
   @State private var contentScale: CGFloat = 1
   @State private var buttonScale: CGFloat = 1
@@ -39,7 +40,7 @@ struct WelcomeScreen: View {
   var body: some View {
     GeometryReader { geo in
       ZStack {
-        Color(hex: 0x12131A).ignoresSafeArea()
+        RColor.surfacePrimary.ignoresSafeArea()
 
         RainbowsBackground(started: started, screenHeight: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom)
 
@@ -55,7 +56,7 @@ struct WelcomeScreen: View {
               title: "Get a new wallet",
               width: 230,
               height: 54,
-              textColor: Color(hex: 0xE0E8FF),
+              textColor: colorScheme == .dark ? RColor.Legacy.dark : .white,
               ringColor: color,
               action: onCreateWallet
             )
@@ -67,7 +68,7 @@ struct WelcomeScreen: View {
               title: "I already have one",
               width: 248,
               height: 56,
-              textColor: Color(hex: 0xE0E8FF).opacity(0.8),
+              textColor: RColor.Legacy.blueGreyDark.opacity(0.8),
               ringColor: nil,
               action: onAlreadyHaveWallet
             )
@@ -90,7 +91,7 @@ struct WelcomeScreen: View {
   }
 
   private var termsOfUse: some View {
-    let base = Color(hex: 0xE0E8FF).opacity(0.5)
+    let base = RColor.Legacy.blueGreyDark.opacity(0.5)
     var text = AttributedString("By proceeding, you agree to Rainbow’s ")
     text.foregroundColor = base
     var link = AttributedString("Terms of Use")
@@ -132,6 +133,7 @@ private struct WelcomeButton: View {
   let textColor: Color
   let ringColor: Color?
   let action: () -> Void
+  @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
     Button(action: action) {
@@ -144,7 +146,7 @@ private struct WelcomeButton: View {
       }
       .padding(.bottom, 2)
       .frame(width: width, height: height)
-      .background(Capsule().fill(Color(hex: 0x1E2027)))
+      .background(Capsule().fill(ringColor != nil && colorScheme != .dark ? RColor.Legacy.dark : RColor.Legacy.blueGreyDarkLight))
       .background {
         if let ringColor {
           Capsule().fill(ringColor).frame(width: width + 6, height: height + 6)

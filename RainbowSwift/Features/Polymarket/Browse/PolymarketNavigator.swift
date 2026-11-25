@@ -10,6 +10,7 @@ import SwiftUI
 struct PolymarketNavigator: View {
   @Environment(AppModel.self) private var app
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.colorScheme) private var colorScheme
   @State private var store = PolymarketBrowseStore()
   @State private var page: Page = .browse
   @State private var category = "trending"
@@ -40,7 +41,7 @@ struct PolymarketNavigator: View {
     .init(id: "mention-markets", label: "Mentions", symbol: "quote.bubble.fill", color: Color(hex: 0xF262E3))
   ]
   private let accent = Color(hex: 0xC863E8)
-  private let background = Color(hex: 0x0C060D)
+  private var background: Color { colorScheme == .dark ? Color(hex: 0x0C060D) : RColor.surfaceSecondary }
 
   var body: some View {
     NavigationStack {

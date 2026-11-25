@@ -9,6 +9,15 @@ import SwiftUI
 
 struct RegisterENSFlow: View {
   var initialName: String? = nil
+  private var editName: String? = nil
+
+  init(initialName: String? = nil) {
+    self.initialName = initialName
+  }
+
+  init(editing name: String) {
+    self.editName = name
+  }
   @Environment(AppModel.self) private var app
   @Environment(\.dismiss) private var dismiss
   @State private var page: Page = .intro
@@ -44,7 +53,20 @@ struct RegisterENSFlow: View {
   var body: some View {
     Group {
       switch page {
-      case .intro: intro
+      case .intro:
+        if let editName {
+          VStack(spacing: 16) {
+            if let ownedNamesError {
+              RText(ownedNamesError, .caption13, color: RColor.negative, align: .center)
+              Button("Try again") { Task { await beginEdit(editName) } }
+              Button("Cancel") { dismiss() }
+            } else {
+              ProgressView()
+            }
+          }
+        } else {
+          intro
+        }
       case .search: searchPage
       case .assign: assignPage
       case .confirm: confirmPage
@@ -54,7 +76,7 @@ struct RegisterENSFlow: View {
     .background(RColor.surfacePrimary.ignoresSafeArea())
     .foregroundStyle(RColor.label)
     .onAppear {
-      if let initialName, query.isEmpty { query = initialName.replacingOccurrences(of: ".eth", with: ""); page = .search }
+      if editName == nil, let initialName, query.isEmpty { query = initialName.replacingOccurrences(of: ".eth", with: ""); page = .search }
       refreshPending()
     }
     .onChange(of: selected) { oldValue, newValue in
@@ -63,7 +85,10 @@ struct RegisterENSFlow: View {
     .onChange(of: setReverseRecord) { _, value in
       if let commitment { UserDefaults.standard.set(value, forKey: reversePreferenceKey(commitment)) }
     }
-    .task(id: app.account?.address) { await loadOwnedNames() }
+    .task(id: app.account?.address) {
+      if let editName { await beginEdit(editName) }
+      else { await loadOwnedNames() }
+    }
     .sheet(isPresented: $showSelectName) {
       SelectENSSheet(names: ownedNames ?? [], primaryName: app.account?.ens) { name in
         Task { await beginEdit(name) }
@@ -463,6 +488,8 @@ struct RegisterENSFlow: View {
       var fetched: [String: String] = [:]
       try await withThrowingTaskGroup(of: (String, String?).self) { group in
         for key in keys { group.addTask { (key, try await resolver.text(forName: name, key: key)) } }
+        for key in ["BTC", "LTC", "DOGE"] { group.addTask { (key, try? await resolver.coinAddress(forName: name, key: key)) } }
+        group.addTask { ("contenthash", try? await resolver.contenthash(forName: name)) }
         for try await (key, value) in group { fetched[key] = value }
       }
       editing = true

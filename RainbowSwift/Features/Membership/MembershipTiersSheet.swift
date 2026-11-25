@@ -8,6 +8,7 @@ import SwiftUI
 
 struct MembershipTiersSheet: View {
   let store: MembershipStore
+  @Environment(\.colorScheme) private var colorScheme
   @State private var page = 0
 
   var body: some View {
@@ -36,11 +37,25 @@ struct MembershipTiersSheet: View {
     }
     .padding(.top, 53).padding(.bottom, 20)
     .background {
-      LinearGradient(colors: [membershipColors(store.tiers[min(page, store.tiers.count - 1)]).first!.opacity(0.16), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.31))
-        .background(Color(hex: 0x090909))
+      LinearGradient(colors: tierBackground, startPoint: .top, endPoint: .init(x: 0.5, y: 0.31))
+        .background(colorScheme == .dark ? Color(hex: 0x191A1C) : .white)
     }
     .presentationDetents([.height(550)])
     .onAppear { page = store.tierIndex }
+  }
+
+  private var tierBackground: [Color] {
+    let tier = store.tiers[min(page, store.tiers.count - 1)]
+    let dark = colorScheme == .dark
+    let color: Color
+    switch tier.level {
+    case "STAKING_TIER_LEVEL_SILVER": color = Color(hex: dark ? 0xCFCFCF : 0xE6E6E6)
+    case "STAKING_TIER_LEVEL_GOLD": color = Color(hex: 0xFADB71)
+    case "STAKING_TIER_LEVEL_DIAMOND": color = Color(hex: dark ? 0x42D2EB : 0xD1E9F0)
+    case "STAKING_TIER_LEVEL_BLACK": return [.clear, .clear]
+    default: color = Color(hex: 0x0086FF)
+    }
+    return [color.opacity(dark ? 0.16 : 0.4), color.opacity(0)]
   }
 }
 
@@ -58,16 +73,57 @@ struct MembershipBadge: View {
   let tier: MembershipTier
   let height: CGFloat
   var body: some View {
-    RText(tier.name, height == 36 ? .body17 : .heading22, weight: .heavy,
-          color: tier.name == "Basic" || tier.name == "Black" ? .white : Color(hex: 0x313131))
+    RText(tier.name, height == 36 ? .body17 : .heading22, weight: .heavy, color: .white)
+      .overlay {
+        LinearGradient(colors: textColors, startPoint: .top, endPoint: .bottom)
+          .mask(RText(tier.name, height == 36 ? .body17 : .heading22, weight: .heavy))
+      }
       .padding(.horizontal, height == 36 ? 14 : 16)
       .frame(height: height)
-      .background(LinearGradient(colors: membershipColors(tier), startPoint: .top, endPoint: .bottom), in: Capsule())
-      .overlay(Capsule().stroke(.white.opacity(0.3), lineWidth: 2))
+      .background {
+        Capsule().fill(LinearGradient(colors: membershipColors(tier), startPoint: .top, endPoint: .bottom))
+          .overlay {
+            if tier.level == "STAKING_TIER_LEVEL_BLACK" {
+              Capsule().fill(LinearGradient(colors: [Color(hex: 0xA78BFF), Color(hex: 0x8AD7FF), Color(hex: 0x70D59E), Color(hex: 0xFADA5D), Color(hex: 0xFF9C92), Color(hex: 0xFBAFD0)], startPoint: .leading, endPoint: .trailing))
+                .blendMode(.hardLight).opacity(0.5)
+            }
+          }
+      }
+      .overlay(Capsule().stroke(LinearGradient(colors: [borderColor.opacity(0.3), borderColor.opacity(0.5)], startPoint: .top, endPoint: .bottom), lineWidth: 2))
+      .shadow(color: glowColor.opacity(0.6), radius: 15)
+  }
+
+  private var textColors: [Color] {
+    switch tier.level {
+    case "STAKING_TIER_LEVEL_SILVER": [Color(hex: 0x111111), Color(hex: 0x585858)]
+    case "STAKING_TIER_LEVEL_GOLD": [Color(hex: 0x4F3605), Color(hex: 0x90630E)]
+    case "STAKING_TIER_LEVEL_DIAMOND": [Color(hex: 0x314145), Color(hex: 0x1D5D67)]
+    default: [.white, .white]
+    }
+  }
+
+  private var borderColor: Color {
+    switch tier.level {
+    case "STAKING_TIER_LEVEL_SILVER": Color(hex: 0xEBEBEB)
+    case "STAKING_TIER_LEVEL_GOLD": Color(hex: 0xFFF4CC)
+    case "STAKING_TIER_LEVEL_DIAMOND": Color(hex: 0xD5DCE3)
+    case "STAKING_TIER_LEVEL_BLACK": .clear
+    default: Color(hex: 0x69A8FF)
+    }
+  }
+
+  private var glowColor: Color {
+    switch tier.level {
+    case "STAKING_TIER_LEVEL_SILVER": Color(hex: 0xB2B2B2)
+    case "STAKING_TIER_LEVEL_GOLD": Color(hex: 0xFFDD20)
+    case "STAKING_TIER_LEVEL_DIAMOND": Color(hex: 0x42D2EB)
+    default: .clear
+    }
   }
 }
 
 struct MembershipProgress: View {
+  @Environment(\.colorScheme) private var colorScheme
   let tier: MembershipTier
   let index: Int
   let count: Int
@@ -78,10 +134,10 @@ struct MembershipProgress: View {
       let segment = (width - 24) / CGFloat(max(count - 1, 1))
       let fill = min(width, 24 + (CGFloat(index) + CGFloat(progress)) * segment)
       ZStack(alignment: .leading) {
-        Capsule().fill(Color(hex: 0x242529))
+        Capsule().fill(colorScheme == .dark ? Color(hex: 0x242529) : RColor.surfaceSecondary)
         HStack {
           ForEach(0..<max(count, 1), id: \.self) { _ in
-            Circle().fill(.white.opacity(0.14)).frame(width: 4, height: 4)
+            Circle().fill(colorScheme == .dark ? .white.opacity(0.05) : Color(hex: 0xE3E3E3)).frame(width: 4, height: 4)
             if count > 1 { Spacer(minLength: 0) }
           }
         }.padding(.horizontal, 12)

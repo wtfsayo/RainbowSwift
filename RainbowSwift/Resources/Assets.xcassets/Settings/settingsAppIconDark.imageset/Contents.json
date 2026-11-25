@@ -14,6 +14,24 @@
    "filename": "WalletsAndBackup@3x.png",
    "idiom": "universal",
    "scale": "3x"
+  },
+  {
+   "appearances": [{"appearance": "luminosity", "value": "light"}],
+   "filename": "settingsAppIcon.png",
+   "idiom": "universal",
+   "scale": "1x"
+  },
+  {
+   "appearances": [{"appearance": "luminosity", "value": "light"}],
+   "filename": "settingsAppIcon@2x.png",
+   "idiom": "universal",
+   "scale": "2x"
+  },
+  {
+   "appearances": [{"appearance": "luminosity", "value": "light"}],
+   "filename": "settingsAppIcon@3x.png",
+   "idiom": "universal",
+   "scale": "3x"
   }
  ],
  "info": {

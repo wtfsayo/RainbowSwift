@@ -7,21 +7,22 @@
 import SwiftUI
 
 struct DappControlPanel: View {
-  let origin: URL
+  let origin: URL?
   @Environment(AppModel.self) private var app
+  @Environment(\.colorScheme) private var colorScheme
   @Environment(AppRouter.self) private var router
   @Environment(\.dismiss) private var dismiss
-  @State private var browser = BrowserStore()
+  @State private var browser = BrowserStore.shared
   @State private var showingWallets = false
   @State private var showingNetwork = false
   @State private var connectedAddress: String?
   @State private var warning = false
 
-  private var host: String { origin.host ?? origin.absoluteString }
+  private var host: String { origin?.host ?? origin?.absoluteString ?? "" }
   private var site: BrowserSite {
-    browser.recents.first(where: { $0.url == origin.absoluteString }) ?? BrowserSite(name: host, url: origin.absoluteString, image: nil)
+    browser.recents.first(where: { $0.url == origin?.absoluteString }) ?? BrowserSite(name: host, url: origin?.absoluteString ?? "", image: nil)
   }
-  private var favorite: Bool { browser.favorites.contains { $0.url == origin.absoluteString } }
+  private var favorite: Bool { browser.favorites.contains { $0.url == origin?.absoluteString } }
   private var selected: Account? {
     app.wallets.first { $0.address.lowercased() == connectedAddress?.lowercased() } ?? app.account
   }
@@ -33,11 +34,10 @@ struct DappControlPanel: View {
       else if showingNetwork { networkPanel }
       else { homePanel }
     }
-    .background(Color(hex: 0x191A1C), in: RoundedRectangle(cornerRadius: 42, style: .continuous))
+    .background(colorScheme == .dark ? Color(hex: 0x191A1C) : .white, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: 42, style: .continuous).stroke(RColor.separatorSecondary, lineWidth: 2 / 3))
     .padding(.horizontal, 8)
-    .preferredColorScheme(.dark)
-    .onAppear { connectedAddress = DappProvider.shared.connectedAddress(for: origin) }
+    .onAppear { if let origin { connectedAddress = DappProvider.shared.connectedAddress(for: origin) } }
     .alert("Watch-only wallet", isPresented: $warning) {
       Button("OK", role: .cancel) {}
     } message: { Text("This wallet cannot sign transactions.") }
@@ -45,22 +45,26 @@ struct DappControlPanel: View {
 
   private var homePanel: some View {
     VStack(spacing: 24) {
-      HStack(spacing: 14) {
-        siteIcon
-        VStack(alignment: .leading, spacing: 12) {
-          RText(site.name, .title20, weight: .heavy, numberOfLines: 1)
-          RText(host, .sub15, weight: .bold, color: RColor.labelTertiary, numberOfLines: 1)
-        }
-        Spacer()
-      }.padding(.horizontal, 8)
+      if origin != nil {
+        HStack(spacing: 14) {
+          siteIcon
+          VStack(alignment: .leading, spacing: 12) {
+            RText(site.name, .title20, weight: .heavy, numberOfLines: 1)
+            RText(host, .sub15, weight: .bold, color: RColor.labelTertiary, numberOfLines: 1)
+          }
+          Spacer()
+        }.padding(.horizontal, 8)
+      }
       HStack(alignment: .top) {
         action("Swap", icon: "arrow.left.arrow.right", color: accent) { openSwap() }
         Spacer(minLength: 0)
         action("Bridge", icon: "arrow.up.arrow.down", color: accent) { openSwap() }
         Spacer(minLength: 0)
         action(connectedAddress == nil ? "Connect" : "Disconnect", icon: connectedAddress == nil ? "link" : "link.badge.plus", color: connectedAddress == nil ? RColor.positive : RColor.negative, tinted: true) { toggleConnection() }
+          .disabled(origin == nil).opacity(origin == nil ? 0.35 : 1)
         Spacer(minLength: 0)
         action(favorite ? "Undo" : "Favorite", icon: favorite ? "star.fill" : "star", color: accent) { browser.toggleFavorite(site) }
+          .disabled(origin == nil).opacity(origin == nil ? 0.35 : 1)
       }.padding(.horizontal, 8)
       VStack(spacing: 12) {
         Button { showingWallets = true } label: {
@@ -84,7 +88,7 @@ struct DappControlPanel: View {
           ForEach(app.wallets) { wallet in
             Button {
               app.select(wallet)
-              if connectedAddress != nil {
+              if connectedAddress != nil, let origin {
                 DappProvider.shared.connect(origin, address: wallet.address)
                 connectedAddress = wallet.address
               }
@@ -162,6 +166,7 @@ struct DappControlPanel: View {
     Text(account.emoji).font(.system(size: size * 0.55)).frame(width: size, height: size).background(account.accentColor, in: Circle())
   }
   private func toggleConnection() {
+    guard let origin else { return }
     if connectedAddress != nil {
       DappProvider.shared.disconnect(origin)
       connectedAddress = nil

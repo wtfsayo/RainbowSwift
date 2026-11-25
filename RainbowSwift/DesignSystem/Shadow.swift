@@ -1,6 +1,7 @@
 import SwiftUI
+import UIKit
 
-// Port of design-system shadow presets (src/design-system/layout/shadow.ts), dark mode.
+// Port of design-system shadow presets (src/design-system/layout/shadow.ts).
 // iOS applies each layer with shadowRadius = blur / 2 (components/private/ApplyShadow/IOSShadow.tsx),
 // so every layer below uses radius = blur / 2.
 //
@@ -15,13 +16,17 @@ struct ShadowLayer {
 }
 
 enum RShadow {
-  /// shadowFar / shadowNear are grey100 (#000) in dark mode.
+  private static let far = Color(uiColor: UIColor { traits in
+    traits.userInterfaceStyle == .dark
+      ? UIColor.black.withAlphaComponent(0.24)
+      : UIColor(red: 37 / 255, green: 41 / 255, blue: 46 / 255, alpha: 0.08)
+  })
   static let s12: [ShadowLayer] = [
-    ShadowLayer(x: 0, y: 4, blur: 12, color: .black, opacity: 0.24),
+    ShadowLayer(x: 0, y: 4, blur: 12, color: far, opacity: 1),
     ShadowLayer(x: 0, y: 2, blur: 6, color: .black, opacity: 0.02),
   ]
   static let s18: [ShadowLayer] = [
-    ShadowLayer(x: 0, y: 6, blur: 18, color: .black, opacity: 0.24),
+    ShadowLayer(x: 0, y: 6, blur: 18, color: far, opacity: 1),
     ShadowLayer(x: 0, y: 2, blur: 6, color: .black, opacity: 0.02),
   ]
 }

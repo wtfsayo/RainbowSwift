@@ -17,7 +17,7 @@ Portable = buildable with Rainbow backend + public RPC + Sepolia, or a local anv
 | SETTINGS_SHEET | Routes.ios | SettingsSheet | `screens/SettingsSheet/SettingsSheet` | ◑ ported, parity gaps |
 | EXPANDED_ASSET_SHEET | Routes.ios | ExpandedAssetSheet | `screens/ExpandedAssetSheet` | ◑ ported, parity gaps |
 | POSITION_SHEET | Routes.ios | PositionSheet | `features/positions/screens/PositionSheet` | ◑ ported, parity gaps |
-| SELECT_UNIQUE_TOKEN_SHEET | Routes.ios | SelectUniqueTokenSheet | `screens/SelectUniqueTokenSheet` | ○ portable (needs NFTs) |
+| SELECT_UNIQUE_TOKEN_SHEET | Routes.ios | SelectUniqueTokenSheet | `screens/SelectUniqueTokenSheet` | ◑ ported, parity gaps |
 | SPEED_UP_AND_CANCEL_SHEET | Routes.ios | SpeedUpAndCancelSheet | `screens/SpeedUpAndCancelSheet` | ◑ ported, parity gaps (fork/Sepolia) |
 | SEND_CONFIRMATION_SHEET | Routes.ios | SendConfirmationSheet | `features/transfer/screens/SendConfirmationSheet` | ◑ ported, parity gaps |
 | EXPLAIN_SHEET | Routes.ios | ExplainSheet | `screens/ExplainSheet` | ◑ ported, parity gaps |
@@ -31,7 +31,7 @@ Portable = buildable with Rainbow backend + public RPC + Sepolia, or a local anv
 | RESTORE_SHEET | Routes.ios | RestoreSheet | `screens/RestoreSheet` | ✗ blocked (iCloud) |
 | CONFIRM_REQUEST | Routes.ios | SignTransactionSheet | `features/dapp-request/screens/SignTransactionSheet` | ◑ ported, parity gaps (browser; fork) |
 | CUSTOM_GAS_SHEET | Routes.ios | CustomGasState | `features/gas/components/CustomGasState` | ◑ ported, parity gaps |
-| QR_SCANNER_SCREEN | Routes.ios | QRScannerScreen | `screens/QRScannerScreen` | ○ portable (camera; simulator has none) |
+| QR_SCANNER_SCREEN | Routes.ios | QRScannerScreen | `screens/QRScannerScreen` | ◑ ported, parity gaps (camera; simulator shows permission state) |
 | PAIR_HARDWARE_WALLET_NAVIGATOR | Routes.ios | PairHardwareWalletNavigator | `features/hardware-wallet/navigation/PairHardwareWalletNavigator` | ✗ blocked (Ledger BLE) |
 | HARDWARE_WALLET_TX_NAVIGATOR | Routes.ios | HardwareWalletTxNavigator | `features/hardware-wallet/navigation/HardwareWalletTxNavigator` | ✗ blocked |
 | ADD_WALLET_NAVIGATOR | Routes.ios | AddWalletNavigator | `./AddWalletNavigator` | ✓ ported |
@@ -57,22 +57,22 @@ Portable = buildable with Rainbow backend + public RPC + Sepolia, or a local anv
 | SWAP | Routes.ios | SwapScreen | `__swaps__/screens/Swap/Swap` | ◑ ported, parity gaps (executes on anvil fork) |
 | PERPS_DEPOSIT_SCREEN | Routes.ios | PerpsDepositScreen | `features/perps/screens/perps-deposit-withdraw-screen/PerpsDepositScreen` | ✗ blocked (trading) |
 | POLYMARKET_DEPOSIT_SCREEN | Routes.ios | PolymarketDepositScreen | `features/polymarket/funding/screens/PolymarketDepositScreen` | ✗ blocked (trading) |
-| PERPS_DETAIL_SCREEN | Routes.ios | PerpsDetailScreen | `features/perps/screens/perp-detail-screen/PerpDetailScreen` | ◇ read-only view portable |
+| PERPS_DETAIL_SCREEN | Routes.ios | PerpsDetailScreen | `features/perps/screens/perp-detail-screen/PerpDetailScreen` | ◑ ported, parity gaps |
 | PERPS_WITHDRAWAL_SCREEN | Routes.ios | PerpsWithdrawalScreen | `features/perps/screens/perps-deposit-withdraw-screen/PerpsWithdrawalScreen` | ✗ blocked (trading) |
 | POLYMARKET_WITHDRAWAL_SCREEN | Routes.ios | PolymarketWithdrawalScreen | `features/polymarket/funding/screens/PolymarketWithdrawalScreen` | ✗ blocked (trading) |
 | FIAT_ON_RAMP_SHEET | Routes.ios | FiatOnRampSheet | `screens/FiatOnRamp` | ✗ blocked (paid providers) |
 | EXPANDED_ASSET_SHEET_V2 | Routes.ios | ExpandedAssetSheetV2 | `screens/expandedAssetSheet/ExpandedAssetSheet` | ◑ ported, parity gaps (candlestick) |
-| AIRDROPS_SHEET | Routes.ios | AirdropsSheet | `screens/Airdrops/AirdropsSheet` | ◇ read-only view portable |
-| CLAIM_AIRDROP_SHEET | Routes.ios | ClaimAirdropSheet | `screens/Airdrops/ClaimAirdropSheet` | ○ portable via anvil fork |
+| AIRDROPS_SHEET | Routes.ios | AirdropsSheet | `screens/Airdrops/AirdropsSheet` | ◑ ported, parity gaps |
+| CLAIM_AIRDROP_SHEET | Routes.ios | ClaimAirdropSheet | `screens/Airdrops/ClaimAirdropSheet` | ◑ ported, parity gaps (mainnet claims on fork) |
 | LOG_SHEET | Routes.ios | LogSheet | `features/debug/screens/LogSheet` | ◑ ported, parity gaps |
 | TOKEN_LAUNCHER_SCREEN | Routes.ios | TokenLauncherScreen | `screens/token-launcher/TokenLauncherScreen` | ○ portable via anvil fork |
-| PERPS_NAVIGATOR | Routes.ios | PerpsNavigator | `features/perps/screens/PerpsNavigator` | ◇ read-only view portable |
-| PERPS_TRADE_HISTORY_SCREEN | Routes.ios | PerpsTradeHistoryScreen | `features/perps/screens/perps-trade-history/PerpsTradeHistoryScreen` | ◇ read-only view portable |
+| PERPS_NAVIGATOR | Routes.ios | PerpsNavigator | `features/perps/screens/PerpsNavigator` | ◑ ported, parity gaps (read-only; trading disabled per source when unavailable) |
+| PERPS_TRADE_HISTORY_SCREEN | Routes.ios | PerpsTradeHistoryScreen | `features/perps/screens/perps-trade-history/PerpsTradeHistoryScreen` | ◑ ported, parity gaps |
 | CREATE_TRIGGER_ORDER_BOTTOM_SHEET | Routes.ios | CreateTriggerOrderBottomSheet | `features/perps/screens/CreateTriggerOrderBottomSheet` | ✗ blocked (trading) |
 | CLOSE_POSITION_BOTTOM_SHEET | Routes.ios | ClosePositionBottomSheet | `features/perps/screens/ClosePositionBottomSheet` | ✗ blocked (trading) |
 | PERPS_ADD_TO_POSITION_SHEET | Routes.ios | PerpsAddToPositionSheet | `features/perps/screens/perps-add-to-position-sheet/PerpsAddToPositionSheet` | ✗ blocked (trading) |
-| PERPS_EXPLAIN_SHEET | Routes.ios | PerpsExplainSheet | `features/perps/screens/perps-explain-sheet/PerpsExplainSheet` | ◇ read-only view portable |
-| PERPS_ABOUT_SHEET | Routes.ios | PerpsAboutSheet | `features/perps/screens/perps-about-sheet/PerpsAboutSheet` | ◇ read-only view portable |
+| PERPS_EXPLAIN_SHEET | Routes.ios | PerpsExplainSheet | `features/perps/screens/perps-explain-sheet/PerpsExplainSheet` | ◑ ported, parity gaps |
+| PERPS_ABOUT_SHEET | Routes.ios | PerpsAboutSheet | `features/perps/screens/perps-about-sheet/PerpsAboutSheet` | ◑ ported, parity gaps |
 | CASH_DEPOSIT_INTRO_PANEL | Routes.ios | CashDepositIntroPanel | `features/cash/screens/cash-deposit-intro-panel/CashDepositIntroPanel` | ✗ blocked (Cash/KYC) |
 | CASH_DEPOSIT_SETUP_SCREEN | Routes.ios | CashDepositSetupScreen | `features/cash/screens/cash-deposit-setup/CashDepositSetupScreen` | ✗ blocked (Cash/KYC) |
 | CASH_SETUP_CANCEL_SHEET | Routes.ios | SetupCancelSheet | `features/cash/screens/cash-deposit-setup/components/SetupCancelSheet` | ✗ blocked (Cash/KYC) |
@@ -80,25 +80,25 @@ Portable = buildable with Rainbow backend + public RPC + Sepolia, or a local anv
 | ADD_CASH_SHEET | Routes.ios | AddCashSheet | `features/cash/screens/add-cash-sheet/AddCashSheet` | ✗ blocked (Cash/KYC) |
 | CASH_ADD_WALLET_SHEET | Routes.ios | AddWalletSheet | `features/cash/screens/add-wallet-sheet/AddWalletSheet` | ✗ blocked (Cash/KYC) |
 | CASH_PAYMENT_METHODS_SHEET | Routes.ios | PaymentMethodsSheet | `features/cash/screens/payment-methods-sheet/PaymentMethodsSheet` | ✗ blocked (Cash/KYC) |
-| PERPS_TRADE_DETAILS_SHEET | Routes.ios | PerpsTradeDetailsSheet | `features/perps/screens/perps-trade-details-sheet/PerpsTradeDetailsSheet` | ◇ read-only view portable |
+| PERPS_TRADE_DETAILS_SHEET | Routes.ios | PerpsTradeDetailsSheet | `features/perps/screens/perps-trade-details-sheet/PerpsTradeDetailsSheet` | ◑ ported, parity gaps |
 | POLYMARKET_EVENT_SCREEN | Routes.ios | PolymarketEventScreen | `features/polymarket/screens/polymarket-event-screen/PolymarketEventScreen` | ◑ ported, parity gaps (read-only) |
 | POLYMARKET_MANAGE_POSITION_SHEET | Routes.ios | PolymarketRedeemPositionSheet | `features/polymarket/screens/polymarket-redeem-position-sheet/PolymarketRedeemPositionSheet` | ✗ blocked (trading) |
-| POLYMARKET_MARKET_SHEET | Routes.ios | PolymarketMarketSheet | `features/polymarket/screens/polymarket-market-sheet/PolymarketMarketSheet` | ◇ read-only view portable |
-| POLYMARKET_MARKET_DESCRIPTION_SHEET | Routes.ios | PolymarketMarketDescriptionSheet | `features/polymarket/screens/polymarket-market-description-sheet/PolymarketMarketDescriptionSheet` | ◇ read-only view portable |
+| POLYMARKET_MARKET_SHEET | Routes.ios | PolymarketMarketSheet | `features/polymarket/screens/polymarket-market-sheet/PolymarketMarketSheet` | ◑ ported, parity gaps |
+| POLYMARKET_MARKET_DESCRIPTION_SHEET | Routes.ios | PolymarketMarketDescriptionSheet | `features/polymarket/screens/polymarket-market-description-sheet/PolymarketMarketDescriptionSheet` | ◑ ported, parity gaps |
 | POLYMARKET_NEW_POSITION_SHEET | Routes.ios | PolymarketNewPositionSheet | `features/polymarket/screens/polymarket-new-position-sheet/PolymarketNewPositionSheet` | ✗ blocked (trading) |
-| POLYMARKET_ACCOUNT_SCREEN | Routes.ios | PolymarketAccountScreen | `features/polymarket/screens/polymarket-account-screen/PolymarketAccountScreen` | ◇ read-only view portable |
-| POLYMARKET_NAVIGATOR | Routes.ios | PolymarketNavigator | `features/polymarket/screens/polymarket-navigator/PolymarketNavigator` | ◇ read-only view portable |
-| POLYMARKET_EXPLAIN_SHEET | Routes.ios | PolymarketExplainSheet | `features/polymarket/screens/polymarket-learn-sheet/PolymarketExplainSheet` | ◇ read-only view portable |
+| POLYMARKET_ACCOUNT_SCREEN | Routes.ios | PolymarketAccountScreen | `features/polymarket/screens/polymarket-account-screen/PolymarketAccountScreen` | ◑ ported, parity gaps |
+| POLYMARKET_NAVIGATOR | Routes.ios | PolymarketNavigator | `features/polymarket/screens/polymarket-navigator/PolymarketNavigator` | ◑ ported, parity gaps (read-only) |
+| POLYMARKET_EXPLAIN_SHEET | Routes.ios | PolymarketExplainSheet | `features/polymarket/screens/polymarket-learn-sheet/PolymarketExplainSheet` | ◑ ported, parity gaps |
 | POLYMARKET_SELL_POSITION_SHEET | Routes.ios | PolymarketSellPositionSheet | `features/polymarket/screens/polymarket-sell-position-sheet/PolymarketSellPositionSheet` | ✗ blocked (trading) |
-| RNBW_AIRDROP_SCREEN | Routes.ios | RnbwAirdropScreen | `features/rnbw-airdrop/screens/rnbw-airdrop-screen/RnbwAirdropScreen` | ◇ read-only view portable |
+| RNBW_AIRDROP_SCREEN | Routes.ios | RnbwAirdropScreen | `features/rnbw-airdrop/screens/rnbw-airdrop-screen/RnbwAirdropScreen` | ◑ ported, parity gaps (sponsored claim ✗) |
 | RNBW_REWARDS_CLAIM_SHEET | Routes.ios | RnbwRewardsClaimSheet | `features/rnbw-rewards/screens/rnbw-rewards-claim-sheet/RnbwRewardsClaimSheet` | ○ portable via anvil fork |
-| RNBW_REWARDS_ESTIMATE_SHEET | Routes.ios | RnbwRewardsEstimateSheet | `features/rnbw-rewards/screens/rnbw-rewards-estimate-sheet/RnbwRewardsEstimateSheet` | ◇ read-only view portable |
-| RNBW_STAKING_LEARN_SCREEN | Routes.ios | RnbwStakingLearnScreen | `features/rnbw-staking/screens/rnbw-staking-learn-screen/RnbwStakingLearnScreen` | ○ portable |
-| RNBW_STAKING_SCREEN | Routes.ios | RnbwStakingScreen | `features/rnbw-staking/screens/rnbw-staking-screen/RnbwStakingScreen` | ◇ read-only view portable |
-| RNBW_UNSTAKE_SHEET | Routes.ios | RnbwUnstakeSheet | `features/rnbw-staking/screens/rnbw-unstake-sheet/RnbwUnstakeSheet` | ○ portable via anvil fork |
+| RNBW_REWARDS_ESTIMATE_SHEET | Routes.ios | RnbwRewardsEstimateSheet | `features/rnbw-rewards/screens/rnbw-rewards-estimate-sheet/RnbwRewardsEstimateSheet` | ◑ ported, parity gaps |
+| RNBW_STAKING_LEARN_SCREEN | Routes.ios | RnbwStakingLearnScreen | `features/rnbw-staking/screens/rnbw-staking-learn-screen/RnbwStakingLearnScreen` | ◑ ported, parity gaps |
+| RNBW_STAKING_SCREEN | Routes.ios | RnbwStakingScreen | `features/rnbw-staking/screens/rnbw-staking-screen/RnbwStakingScreen` | ◑ ported, parity gaps (Base fork) |
+| RNBW_UNSTAKE_SHEET | Routes.ios | RnbwUnstakeSheet | `features/rnbw-staking/screens/rnbw-unstake-sheet/RnbwUnstakeSheet` | ◑ ported, parity gaps (Base fork) |
 | WALLET_ERROR_SHEET | Routes.ios | WalletErrorSheet | `components/wallet-error/WalletErrorSheet` | ◑ ported, parity gaps |
-| RNBW_MEMBERSHIP_TIERS_SHEET | Routes.ios | RnbwMembershipTiersSheet | `features/rnbw-membership/screens/rnbw-membership-tiers-sheet/RnbwMembershipTiersSheet` | ◇ read-only view portable |
-| SPOT_PNL_SHEET | Routes.ios | SpotPnlSheet | `features/spot-pnl/ui/SpotPnlSheet` | ◇ read-only view portable |
+| RNBW_MEMBERSHIP_TIERS_SHEET | Routes.ios | RnbwMembershipTiersSheet | `features/rnbw-membership/screens/rnbw-membership-tiers-sheet/RnbwMembershipTiersSheet` | ◑ ported, parity gaps |
+| SPOT_PNL_SHEET | Routes.ios | SpotPnlSheet | `features/spot-pnl/ui/SpotPnlSheet` | ◇ read-only view portable (Codex indexing) |
 | SPOT_PNL_EXCLUDED_TOKENS_SHEET | Routes.ios | SpotPnlExcludedTokensSheet | `features/spot-pnl/ui/SpotPnlExcludedTokensSheet` | ◑ ported, parity gaps |
 | ADD_WALLET_SHEET | AddWalletNavigator | AddWalletSheet | `screens/AddWalletSheet` | ✓ ported |
 | CHOOSE_WALLET_GROUP | AddWalletNavigator | ChooseWalletGroup | `screens/ChooseWalletGroup` | ◑ ported, parity gaps |
@@ -106,10 +106,10 @@ Portable = buildable with Rainbow backend + public RPC + Sepolia, or a local anv
 | WALLET_SCREEN | SwipeNavigator | WalletScreen | `screens/WalletScreen/WalletScreen` | ✓ ported |
 | DISCOVER_SCREEN | SwipeNavigator | DiscoverScreen | `screens/DiscoverScreen` | ✓ ported (Firestore sections omitted) |
 | DAPP_BROWSER_SCREEN | SwipeNavigator | DappBrowser | `features/dapp-browser/screens/DappBrowser` | ✓ ported (no injected provider) |
-| SPORTS_SCREEN | SwipeNavigator | SportsScreen | `features/sports/ui/SportsScreen` | ✓ ported (read-only) |
+| SPORTS_SCREEN | SwipeNavigator | SportsScreen | `features/sports/ui/SportsScreen` | ◑ ported, parity gaps (read-only) |
 | PROFILE_SCREEN | SwipeNavigator | ProfileScreen | `screens/ProfileScreen` | ◑ ported, parity gaps |
-| RNBW_MEMBERSHIP_SCREEN | SwipeNavigator | RnbwMembershipScreen | `features/rnbw-membership/screens/rnbw-membership-screen/RnbwMembershipScreen` | ◇ read-only view portable |
-| RNBW_REWARDS_SCREEN | SwipeNavigator | RnbwRewardsScreen | `features/rnbw-rewards/screens/rnbw-rewards-screen/RnbwRewardsScreen` | ◇ read-only view portable |
+| RNBW_MEMBERSHIP_SCREEN | SwipeNavigator | RnbwMembershipScreen | `features/rnbw-membership/screens/rnbw-membership-screen/RnbwMembershipScreen` | ◑ ported, parity gaps |
+| RNBW_REWARDS_SCREEN | SwipeNavigator | RnbwRewardsScreen | `features/rnbw-rewards/screens/rnbw-rewards-screen/RnbwRewardsScreen` | ◑ ported, parity gaps (claim via relayer ✗: real Base tx) |
 
 ## Nested navigators
 
@@ -129,12 +129,20 @@ Portable = buildable with Rainbow backend + public RPC + Sepolia, or a local anv
 | SettingsSheet | VIEW_WALLET_BACKUP / SECRET_WARNING / SHOW_SECRET | `…/components/Backups/*` | ◑ ported, parity gaps |
 | SettingsSheet | VIEW_CLOUD_BACKUPS | `…/components/Backups/ViewCloudBackups` | ✗ blocked (iCloud) |
 | SettingsSheet | SETTINGS_SECTION_CURRENCY | `…/components/CurrencySection` | ◑ ported, parity gaps |
-| SettingsSheet | SETTINGS_SECTION_LANGUAGE | `…/components/LanguageSection` | ○ portable |
+| SettingsSheet | SETTINGS_SECTION_LANGUAGE | `…/components/LanguageSection` | ◑ ported, parity gaps (English strings only) |
 | SettingsSheet | SETTINGS_SECTION_NETWORK | `…/components/NetworkSection` | ◑ ported, parity gaps (Sepolia / mainnet fork) |
 | SettingsSheet | SETTINGS_SECTION_APP_ICON | `…/components/AppIconSection` | ◑ ported, parity gaps |
-| SettingsSheet | SETTINGS_SECTION_PRIVACY | `…/components/PrivacySection` | ◑ ported, parity gaps |
+| SettingsSheet | SETTINGS_SECTION_PRIVACY | `…/components/PrivacySection` | ◑ ported, parity gaps (public showcase ✗: web backend) |
 | SettingsSheet | SETTINGS_SECTION_NOTIFICATIONS / WALLET_NOTIFICATIONS_SETTINGS | `…/components/Notifications*` | ✗ blocked (push) |
 | SettingsSheet | SETTINGS_SECTION_SUPPORT / SUPPORT_CATEGORY_PICKER | `…/components/support/*` | ◑ ported, parity gaps |
 | SettingsSheet | SETTINGS_SECTION_DEV | `…/components/DevSection` | ◑ ported, parity gaps (fork toggle) |
 | SettingsSheet | VIEW_WALLET_DELEGATIONS | `features/delegation/screens/ViewWalletDelegations` | ◇ read-only view portable |
 | RestoreSheet | CHOOSE_BACKUP_SHEET / RESTORE_CLOUD_SHEET | `features/backup/components/*` | ✗ blocked (iCloud) |
+
+## Platform notes
+
+- Theme: System / Light / Dark from `palettes.ts` + `colors.ts` (dynamic RColor tokens).
+- Forks: `scripts/anvil-fork.sh` (mainnet, :8545) and `CHAIN=base scripts/anvil-fork.sh` (Base, :8546); the app uses them with `-RPC_FORK YES`
+  or Settings → Developer. Real mainnet / Base broadcasts never happen.
+- Secrets: Keychain with USER_PRESENCE ACL when a passcode exists; every signing path authenticates through WalletService.
+- Experimental flags + remote-config defaults (src/config/experimental.ts, remoteConfig.ts) gate RNBW tab/card, featured results, etc.

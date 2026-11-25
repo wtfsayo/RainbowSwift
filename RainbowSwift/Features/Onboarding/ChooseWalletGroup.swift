@@ -105,7 +105,7 @@ struct ChooseWalletGroup: View {
                            placeholder: creatingNew ? "Wallet Group \(groups.count + 1)" : "Name your wallet",
                            showsAvatar: false) { name in
           showingName = false
-          create(name: name)
+          Task { await create(name: name) }
         } onCancel: {
           showingName = false
         }
@@ -144,7 +144,7 @@ struct ChooseWalletGroup: View {
     } message: { Text(error ?? "") }
   }
 
-  private func create(name: String) {
+  private func create(name: String) async {
     do {
       if creatingNew {
         let defaultName = "Wallet Group \(groups.count + 1)"
@@ -154,7 +154,7 @@ struct ChooseWalletGroup: View {
         backupGroup = app.account?.groupID
         showingBackup = backupGroup != nil
       } else if let selectedGroup {
-        try app.createAccount(inGroup: selectedGroup)
+        try await app.createAccount(inGroup: selectedGroup)
         if let account = app.account, !name.isEmpty { app.rename(account, label: name) }
         onComplete()
       }

@@ -31,11 +31,13 @@ struct EthCard: View {
   var onPressAsset: () -> Void = {}
   let onPressBuy: () -> Void
 
+  @Environment(\.colorScheme) private var colorScheme
   @State private var noChartData = false
   private var loadedPrice: Bool { price != nil && priceChange24h != nil }
   private var loadedChart: Bool { loadedPrice && !chartPoints.isEmpty }
   private var negative: Bool { (priceChange24h ?? 0) < 0 }
-  private var changeColor: Color { negative ? .red50 : RColor.Legacy.green }
+  private var changeColor: Color { negative ? RColor.Legacy.red : RColor.Legacy.green }
+  private var chartColor: Color { colorScheme == .dark ? .white : RColor.Legacy.dark }
 
   var body: some View {
     GenericCard(type: .stretch, onPress: nil) {
@@ -45,7 +47,7 @@ struct EthCard: View {
             HStack(spacing: 6) {
               if loadedPrice {
                 EthChainBadge(url: chainBadgeURL)
-                RText("Ethereum", .body17, weight: .heavy)
+                RText("Ethereum", .body17, weight: .heavy, color: chartColor)
               } else {
                 EthSkeleton(width: 20, height: 20)
                 EthSkeleton(width: 100, height: 12)
@@ -66,19 +68,19 @@ struct EthCard: View {
           }
           .padding(.top, -4)
           if let price, loadedPrice {
-            RText(Self.formatPrice(price), .heading26, weight: .heavy)
+            RText(Self.formatPrice(price), .heading26, weight: .heavy, color: chartColor)
           } else {
             EthSkeleton(width: 130, height: 18)
           }
         }
         GeometryReader { geometry in
           if loadedChart {
-            EthCardChart(points: chartPoints, width: geometry.size.width)
+            EthCardChart(points: chartPoints, width: geometry.size.width, color: chartColor)
           } else if noChartData {
             RText(loadedPrice ? "No Chart Data" : "No Price Data", .title20, weight: .semibold)
               .frame(maxWidth: .infinity, maxHeight: .infinity)
           } else if !AppEnvironment.isTest {
-            ProgressView().tint(.white).frame(width: 30, height: 30)
+            ProgressView().tint(chartColor).frame(width: 30, height: 30)
               .frame(maxWidth: .infinity, maxHeight: .infinity)
           }
         }
@@ -86,7 +88,7 @@ struct EthCard: View {
         if !loadedPrice {
           EthSkeleton(width: nil, height: 36)
         } else if addCashEnabled {
-          TintButton(title: "\u{10036F} \(isCashEnabled ? "Add Cash" : "Buy Ethereum")", accent: .white, height: 36, onPress: onPressBuy)
+          TintButton(title: "\u{10036F} \(isCashEnabled ? "Add Cash" : "Buy Ethereum")", accent: chartColor, height: 36, onPress: onPressBuy)
         }
       }
       .contentShape(Rectangle())
@@ -143,10 +145,10 @@ private struct EthSkeleton: View {
   @State private var moving = false
   var body: some View {
     GeometryReader { geometry in
-      Capsule().fill(Color(hex: 0x191B21))
+      Capsule().fill(RColor.Legacy.skeleton)
         .overlay {
           if !reduceMotion {
-            LinearGradient(colors: [.clear, Color(hex: 0x1F2229), .clear], startPoint: .leading, endPoint: .trailing)
+            LinearGradient(colors: [.clear, RColor.Legacy.shimmer, .clear], startPoint: .leading, endPoint: .trailing)
               .frame(width: geometry.size.width)
               .offset(x: moving ? geometry.size.width * 1.5 : -geometry.size.width * 1.5)
               .clipShape(Capsule())
@@ -164,6 +166,8 @@ private struct EthSkeleton: View {
 private struct EthCardChart: View {
   let points: [Double]
   let width: CGFloat
+  let color: Color
+  @Environment(\.colorScheme) private var colorScheme
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var pulse = false
 
@@ -182,14 +186,14 @@ private struct EthCardChart: View {
       }
       ZStack(alignment: .topLeading) {
         EthBasisLine(points: positions)
-          .stroke(.white, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+          .stroke(color, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
         if let last = positions.last {
           if !AppEnvironment.isTest {
-            Circle().fill(.white.opacity(pulse ? 0 : 0.5)).frame(width: 10, height: 10)
+            Circle().fill(color.opacity(pulse ? 0 : 0.5)).frame(width: 10, height: 10)
               .scaleEffect(pulse ? 4 : 1).position(last)
           }
-          Circle().fill(.white).frame(width: 10, height: 10)
-            .shadow(color: .black.opacity(0.6), radius: 4.5, x: 0, y: 3).position(last)
+          Circle().fill(color).frame(width: 10, height: 10)
+            .shadow(color: (colorScheme == .dark ? Color.black : color).opacity(0.6), radius: 4.5, x: 0, y: 3).position(last)
         }
         label(high, x: chartWidth * CGFloat(highIndex) / CGFloat(values.count - 1), top: -25)
         label(low, x: chartWidth * CGFloat(lowIndex) / CGFloat(values.count - 1), top: 80 + 25 - FontMetrics.capHeight(13))
@@ -203,7 +207,7 @@ private struct EthCardChart: View {
   }
 
   private func label(_ value: Double, x: CGFloat, top: CGFloat) -> some View {
-    RText(EthCard.formatPrice(value), .caption13, weight: .bold, color: .white.opacity(0.8))
+    RText(EthCard.formatPrice(value), .caption13, weight: .bold, color: color.opacity(0.8))
       .fixedSize()
       .alignmentGuide(.leading) { dimensions in
         let centered = min(max(x - dimensions.width / 2, 12), width + 80 - dimensions.width - 12)

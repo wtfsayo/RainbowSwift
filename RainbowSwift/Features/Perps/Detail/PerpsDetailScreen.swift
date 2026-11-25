@@ -10,10 +10,15 @@
 // Explain sheet: 3 steps, panel height 675, title 44, subtitle 17
 import SwiftUI
 
-private let perpsBackground = Color(hex: 0x15171A)
+private let perpsBackground = Color(uiColor: UIColor { traits in
+  traits.userInterfaceStyle == .dark
+    ? UIColor(red: 21 / 255, green: 23 / 255, blue: 26 / 255, alpha: 1)
+    : UIColor(white: 250 / 255, alpha: 1)
+})
 private let perpsGreen = Color(hex: 0x3ECFAD)
 
 struct PerpsDetailScreen: View {
+  @Environment(\.colorScheme) private var colorScheme
   let symbol: String
   @Environment(PerpsStore.self) private var store
   @Environment(AppModel.self) private var app
@@ -98,10 +103,10 @@ struct PerpsDetailScreen: View {
           .padding(.horizontal, 24).padding(.top, 96).padding(.bottom, 112)
         }
         Button { showNewPosition = true } label: {
-          RText(position == nil ? "Open Position" : "Add to Position", .title20, weight: .black, color: .black)
+          RText(position == nil ? "Open Position" : "Add to Position", .title20, weight: .black, color: colorScheme == .dark ? .black : .white)
             .frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16))
         }.buttonStyle(.pressAnimation(scaleTo: 0.96)).padding(.horizontal, 24).padding(.bottom, 12).background(perpsBackground)
-      } else if store.isLoading { ProgressView().tint(.white) }
+      } else if store.isLoading { ProgressView().tint(RColor.label) }
       else { RText(store.error ?? "Market unavailable", .body17, color: RColor.labelSecondary) }
     }
     .sheet(item: $selectedFill) { fill in PerpsTradeDetailsSheet(fill: fill, order: order(for: fill)) }
@@ -153,7 +158,7 @@ private struct PerpsPriceChart: View {
         }
       }.padding(.horizontal, 24)
       Group {
-        if loading { ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity) }
+        if loading { ProgressView().tint(RColor.label).frame(maxWidth: .infinity, maxHeight: .infinity) }
         else if let error { RText(error, .caption13, color: RColor.labelTertiary).frame(maxWidth: .infinity, maxHeight: .infinity) }
         else if candles.isEmpty { RText("No chart data", .caption13, color: RColor.labelTertiary).frame(maxWidth: .infinity, maxHeight: .infinity) }
         else {
@@ -198,7 +203,7 @@ struct PerpsTradeHistoryScreen: View {
         RText("Perps Activity", .title20, weight: .heavy)
         RText("\(matchedTrades(store).count) TRADES", .mini11, weight: .heavy, color: RColor.labelQuaternary)
         separator.padding(.top, 8)
-        if loading { ProgressView().tint(.white).padding(.vertical, 40) }
+        if loading { ProgressView().tint(RColor.label).padding(.vertical, 40) }
         else if let error { RText(error, .body17, color: RColor.negative).padding(.vertical, 40) }
         else if matchedTrades(store).isEmpty { RText("No Previous Trades", .title20, weight: .heavy, color: RColor.labelSecondary).padding(.vertical, 60) }
         else { ScrollView { LazyVStack(spacing: 0) {
@@ -269,11 +274,12 @@ struct PerpsAboutSheet: View {
 
 struct PerpsExplainSheet: View {
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.colorScheme) private var colorScheme
   @State private var step = 0
   private let titles = ["Perpetual Futures", "Go Long or Short", "Trade with Leverage"]
   private let subtitles = ["Bet on price movements. Open and close positions whenever you want, with no expiration.\nPowered by Hyperliquid.", "Long when you think the price will rise. Short when you think it'll fall. Profit when you call the direction right.", "Leverage amplifies your risk. Bigger gains when you're right. Faster losses, and liquidation, when you're wrong."]
   var body: some View {
-    ZStack { Color(hex: 0x171E20).ignoresSafeArea()
+    ZStack { (colorScheme == .dark ? Color(hex: 0x171E20) : Color.white).ignoresSafeArea()
       VStack(spacing: 24) {
         RText("Perps", .title20, weight: .black)
         Spacer()
@@ -281,7 +287,7 @@ struct PerpsExplainSheet: View {
         RText(subtitles[step], RainbowType(size: 17, lineHeight: 23, tracking: 0.37, weight: .semibold), color: RColor.labelTertiary, align: .center)
         Spacer()
         HStack(spacing: 6) { ForEach(0..<3) { index in Circle().fill(index == step ? perpsGreen : RColor.labelQuaternary).frame(width: 6, height: 6) } }
-        Button { if step < 2 { step += 1 } else { dismiss() } } label: { RText(step == 2 ? "Got it" : "Next", .title20, weight: .black, color: .black).frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16)) }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+        Button { if step < 2 { step += 1 } else { dismiss() } } label: { RText(step == 2 ? "Got it" : "Next", .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16)) }.buttonStyle(.pressAnimation(scaleTo: 0.96))
       }.padding(24).frame(maxHeight: 675)
     }
   }

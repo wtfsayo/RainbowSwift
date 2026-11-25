@@ -5,6 +5,10 @@ import WalletCore
 
 // Port of useColorForAsset and the patched react-native-palette-full 1.2.0 iOS implementation.
 enum AssetColor {
+  static func dominantColor(imageURL: URL) async -> Color? {
+    await dominantColor(url: imageURL)?.color
+  }
+
   static func color(for asset: WalletAsset, fallbackColor: String? = nil, forceETHColor: Bool = false) async -> Color {
     let address = asset.address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     if address == "eth" {

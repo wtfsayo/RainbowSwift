@@ -7,13 +7,14 @@ import SwiftUI
 struct RnbwStakingLearnScreen: View {
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.colorScheme) private var colorScheme
   @State private var store = StakingStore()
   @State private var showStake = false
 
   var body: some View {
     ZStack(alignment: .top) {
-      Color(hex: 0x090909).ignoresSafeArea()
-      LinearGradient(colors: [Color(hex: 0xFADB71).opacity(0.2), .clear], startPoint: .top, endPoint: .bottom)
+      (colorScheme == .dark ? Color(hex: 0x090909) : Color(hex: 0xFEFEFE)).ignoresSafeArea()
+      LinearGradient(colors: [(colorScheme == .dark ? Color(hex: 0xFADB71) : Color(hex: 0xEFC035)).opacity(0.2), .clear], startPoint: .top, endPoint: .bottom)
         .frame(height: 300).ignoresSafeArea(edges: .top)
       if let fee = store.exitFeePercentage {
         VStack(spacing: 0) {
@@ -28,7 +29,7 @@ struct RnbwStakingLearnScreen: View {
               VStack(spacing: 42) {
                 reason("Fee Cashback", "Receive up to 100% of fees as staked RNBW.") {
                   RainbowCoinIcon(icon: StakingStore.iconURL, symbol: "RNBW", size: 52)
-                    .overlay(alignment: .topTrailing) { Image(systemName: "lock.fill").font(.system(size: 13, weight: .heavy)).foregroundStyle(Color(hex: 0x968316)).offset(x: 5, y: -5) }
+                    .overlay(alignment: .topTrailing) { Image(systemName: "lock.fill").font(.system(size: 13, weight: .heavy)).foregroundStyle(colorScheme == .dark ? Color(hex: 0x968316) : Color(hex: 0xEFC340)).offset(x: 5, y: -5) }
                 }
                 reason("\(fee)% Exit Fee", "You can unstake anytime. Just pay a \(fee)% exit fee that's distributed to other stakers.") {
                   StakingPenaltySign(fee: fee, small: true)
@@ -38,7 +39,7 @@ struct RnbwStakingLearnScreen: View {
                     Capsule().fill(RColor.fill).frame(width: 28, height: 63)
                     Capsule().fill(RColor.positive).frame(width: 28, height: 31)
                     RText("52%", .caption13, weight: .heavy, color: RColor.positive).padding(6)
-                      .background(Color(hex: 0x383A40), in: RoundedRectangle(cornerRadius: 10)).offset(x: 25, y: -19)
+                      .background(colorScheme == .dark ? Color(hex: 0x383A40) : .white, in: RoundedRectangle(cornerRadius: 10)).offset(x: 25, y: -19)
                   }.frame(width: 62, alignment: .leading)
                 }
               }
@@ -76,15 +77,16 @@ struct RnbwStakingLearnScreen: View {
 }
 
 private struct StakingPenaltySign: View {
+  @Environment(\.colorScheme) private var colorScheme
   let fee: String
   var small = false
   var body: some View {
     VStack(spacing: 0) {
       RText("\(fee)%", small ? .title20 : .heading26, weight: .heavy)
         .frame(width: small ? 62 : 81, height: small ? 42 : 58)
-        .background(Color(hex: 0x090909), in: RoundedRectangle(cornerRadius: small ? 14 : 18))
+        .background(colorScheme == .dark ? Color(hex: 0x090909) : Color(hex: 0xFFFEFC), in: RoundedRectangle(cornerRadius: small ? 14 : 18))
         .overlay(RoundedRectangle(cornerRadius: small ? 14 : 18).stroke(Color.red60, lineWidth: small ? 3.33 : 4.33))
-      LinearGradient(colors: [.white.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom)
+      LinearGradient(colors: [colorScheme == .dark ? .white.opacity(0.6) : .black, .clear], startPoint: .top, endPoint: .bottom)
         .frame(width: 8, height: small ? 16 : 24)
     }
   }
@@ -93,6 +95,7 @@ private struct StakingPenaltySign: View {
 struct RnbwStakingScreen: View {
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.colorScheme) private var colorScheme
   @State private var store = StakingStore()
   @State private var amount = ""
   @State private var processing = false
@@ -135,7 +138,7 @@ struct RnbwStakingScreen: View {
           .accessibilityAddTraits(.isButton)
       }
     }.padding(.horizontal, 20).padding(.bottom, 20)
-      .background(Color(hex: 0x090909).ignoresSafeArea())
+      .background((colorScheme == .dark ? Color(hex: 0x090909) : .white).ignoresSafeArea())
   }
 
   @MainActor private func submit() async {

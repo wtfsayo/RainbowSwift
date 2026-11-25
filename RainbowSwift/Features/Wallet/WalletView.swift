@@ -30,6 +30,7 @@ struct WalletView: View {
   var onOpenActivity: () -> Void
 
   @Environment(AppModel.self) private var app
+  @Environment(\.colorScheme) private var colorScheme
   @State private var scrollY: CGFloat = 0
   @State private var toastVisible = false
   @State private var ethCard = EthCardLoader()
@@ -286,7 +287,9 @@ struct WalletView: View {
       .recyclerCell(height: 185)
       Color.clear.frame(height: 32)
       CardRowWrapper {
-        DiscoverMoreButton(accent: accent, discoverEnabled: false, onPress: {})
+        // handlePressDiscover: navigate(Routes.DISCOVER_SCREEN) when discover_enabled (default true).
+        DiscoverMoreButton(accent: accent, discoverEnabled: RemoteConfigDefaults.discover,
+                           onPress: { router.selectedTab = .discover })
       }
       .recyclerCell(height: 40)
     }
@@ -409,13 +412,13 @@ struct WalletView: View {
           HStack(spacing: 12) {
             Image("RnbwCoin").resizable().frame(width: 52, height: 52)
             VStack(alignment: .leading, spacing: 14) {
-              RText("INTRODUCING", .caption13, weight: .heavy, color: Color(hex: 0xF5F8FF).opacity(0.4))
+              RText("INTRODUCING", .caption13, weight: .heavy, color: colorScheme == .dark ? RColor.labelQuaternary : RColor.labelSecondary)
               RText("Rainbow Token  ↗", .heading22, weight: .heavy)
-              RText("Say hello to $RNBW, check your eligibility now.", .sub15, weight: .semibold, color: RColor.labelTertiary)
+              RText("Say hello to $RNBW, check your eligibility now.", .sub15, weight: .semibold, color: colorScheme == .dark ? RColor.labelTertiary : RColor.labelSecondary)
             }.frame(maxWidth: 192, alignment: .leading)
             Spacer(minLength: 0)
           }.padding(.leading, 18).frame(maxWidth: .infinity, minHeight: 131)
-            .background(Color(hex: 0x677483).opacity(0.06), in: RoundedRectangle(cornerRadius: 28))
+            .background(colorScheme == .dark ? Color(hex: 0x677483).opacity(0.06) : Color(hex: 0xF5D66C).opacity(0.6), in: RoundedRectangle(cornerRadius: 28))
         }.buttonStyle(.pressAnimation(scaleTo: 0.96))
         Button { dismissedRnbwCard = true } label: {
           Image(systemName: "xmark").font(.system(size: 13, weight: .bold))

@@ -187,7 +187,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
       } else { bytes = Data(message.utf8) }
       return try await requestApproval(origin: origin, kind: .personalSign(message: bytes, address: authorized)) { _ in
         _ = try self.requireAccount(origin, requested: authorized)
-        return try DappMessageSigner.personal(bytes, key: WalletService.shared.signingKey())
+        return try await DappMessageSigner.personal(bytes, key: WalletService.shared.signingKey())
       }
     case .typedData:
       guard args.count >= 2 else { throw error(-32602, "Invalid typed data parameters.") }
@@ -201,7 +201,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
       else { throw error(-32602, "Invalid typed data.") }
       return try await requestApproval(origin: origin, kind: .signTypedData(json: json, address: authorized)) { _ in
         _ = try self.requireAccount(origin, requested: authorized)
-        return try DappMessageSigner.typedData(json, key: WalletService.shared.signingKey())
+        return try await DappMessageSigner.typedData(json, key: WalletService.shared.signingKey())
       }
     case .sendTransaction:
       guard let tx = args.first as? [String: Any], let from = tx["from"] as? String else { throw error(-32602, "Invalid transaction.") }
@@ -263,7 +263,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     let priority = feeHistory.priorities[1]
     let fee = selectedFee ?? TransferSigner.Fee.eip1559(maxFee: AmountFormatting.plainString(feeHistory.baseFee * 2 + priority), priorityFee: AmountFormatting.plainString(priority))
     let input = try TransferSigner.contractCallInput(to: to, valueWei: AmountFormatting.plainString(value), data: data, fee: fee, gasLimit: NSDecimalNumber(decimal: gas).intValue, nonce: transactionNonce, chainId: network.chainID)
-    let signed = try TransferSigner.sign(input)
+    let signed = try await TransferSigner.sign(input)
     guard try await network.rpc.chainID() == network.chainID else { throw error(4901, "RPC chain mismatch.") }
     return try await network.rpc.sendRawTransaction(signedHex: signed)
   }

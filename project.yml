@@ -108,3 +108,4 @@ targets:
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/RainbowSwift.app/RainbowSwift"
         BUNDLE_LOADER: "$(TEST_HOST)"
         GENERATE_INFOPLIST_FILE: "YES"
+        INFOPLIST_KEY_NSPrincipalClass: RainbowSwiftTestsPrincipal

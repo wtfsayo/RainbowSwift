@@ -14,6 +14,24 @@
    "filename": "WalletsAndBackup@3x.png",
    "idiom": "universal",
    "scale": "3x"
+  },
+  {
+   "appearances": [{"appearance": "luminosity", "value": "light"}],
+   "filename": "settingsCurrency.png",
+   "idiom": "universal",
+   "scale": "1x"
+  },
+  {
+   "appearances": [{"appearance": "luminosity", "value": "light"}],
+   "filename": "settingsCurrency@2x.png",
+   "idiom": "universal",
+   "scale": "2x"
+  },
+  {
+   "appearances": [{"appearance": "luminosity", "value": "light"}],
+   "filename": "settingsCurrency@3x.png",
+   "idiom": "universal",
+   "scale": "3x"
   }
  ],
  "info": {

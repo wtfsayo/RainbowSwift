@@ -77,7 +77,7 @@ struct ImportOrWatchWalletSheet: View {
                     color: !input.isEmpty && !valid ? RColor.labelSecondary : (input.isEmpty ? .purple60 : RColor.label))
             }
             .frame(width: 88, height: 36)
-            .background(input.isEmpty ? Color.purple60.opacity(0.1) : (valid ? Color.purple60 : Color.white20), in: Capsule())
+            .background(input.isEmpty ? Color.purple60.opacity(0.1) : (valid ? Color.purple60 : RColor.fillSecondary), in: Capsule())
           }
           .buttonStyle(.pressAnimation())
           .disabled((!input.isEmpty && !valid) || busy)

@@ -52,7 +52,7 @@ enum RainbowTab: Int, CaseIterable, Identifiable {
 
   /// Icon.js registers `<icon>InnerFill` / `<icon>Inner` for these; tabSports has neither, so its
   /// masked fill layers render nothing (Icon falls back to an empty Flex).
-  var hasInnerLayers: Bool { self != .sports }
+  var hasInnerLayers: Bool { self != .sports && !(self == .rnbw && icon == "TabMembership") }
 
   /// getTabBackgroundColor (dark)
   var backgroundColor: Color {
@@ -87,13 +87,20 @@ enum TabBarMetrics {
       .first ?? 0
   }
 
+  /// useDimensions().width — the key window's width (portrait-only app).
+  static var windowWidth: CGFloat {
+    UIApplication.shared.connectedScenes
+      .compactMap { ($0 as? UIWindowScene)?.keyWindow?.bounds.width }
+      .first ?? 0
+  }
+
   /// TAB_BAR_HEIGHT
   static var height: CGFloat { baseHeight + safeBottom + 6 }
   static var horizontalInset: CGFloat { safeBottom + 6 }
 }
 
 struct SwipeNavigatorTabBar: View {
-  @Binding var selection: RainbowTab
+  @Environment(AppRouter.self) private var router
   let accent: Color
   @AppStorage("experimental.RNBW Rewards") private var rewards = false
   @AppStorage("experimental.RNBW Membership") private var membership = false
@@ -104,61 +111,61 @@ struct SwipeNavigatorTabBar: View {
   }
 
   var body: some View {
-    GeometryReader { geo in
-      // initialWindowMetrics.insets.bottom — the window inset, not this view's (which ignores the safe area).
-      let safeBottom = TabBarMetrics.safeBottom
-      let inset = safeBottom + 6
-      let deviceWidth = geo.size.width
-      let barWidth = deviceWidth - inset * 2
-      let tabWidth = (barWidth - TabBarMetrics.innerPadding * 2) / CGFloat(tabs.count)
-      let pillWidth = (barWidth - TabBarMetrics.innerPadding * 2) / 5
-      let pillX = (tabWidth - pillWidth) / 2 + TabBarMetrics.innerPadding + tabWidth * CGFloat(selection.rawValue)
-      let totalHeight = TabBarMetrics.baseHeight + safeBottom + 6
+    // Focus comes from the observed router (not an input): SwiftUI kept rendering this bar from its first selection
+    // when the focused tab was passed in, so the pill/icons never moved. Width comes from the window like
+    // RN's useDimensions().
+    let focused = router.selectedTab
+    let safeBottom = TabBarMetrics.safeBottom
+    let inset = safeBottom + 6
+    let barWidth = TabBarMetrics.windowWidth - inset * 2
+    let tabWidth = (barWidth - TabBarMetrics.innerPadding * 2) / CGFloat(tabs.count)
+    let pillWidth = (barWidth - TabBarMetrics.innerPadding * 2) / 5
+    let pillX = (tabWidth - pillWidth) / 2 + TabBarMetrics.innerPadding + tabWidth * CGFloat(focused.rawValue)
+    let totalHeight = TabBarMetrics.baseHeight + safeBottom + 6
 
-      ZStack(alignment: .bottom) {
-        // Background fade
-        selection.backgroundColor
-          .frame(height: totalHeight)
-          .mask(EasingGradient(startOpacity: 0, endOpacity: 0.92))
-          .allowsHitTesting(false)
+    ZStack(alignment: .bottom) {
+      // Background fade
+      focused.backgroundColor
+        .frame(height: totalHeight)
+        .mask(EasingGradient(startOpacity: 0, endOpacity: 0.92))
+        .allowsHitTesting(false)
 
-        // Bar
-        ZStack(alignment: .topLeading) {
-          VariableBlur()
-          LinearGradient(
-            colors: [Color(red: 57 / 255, green: 58 / 255, blue: 64 / 255).opacity(0.36),
-                     Color(red: 57 / 255, green: 58 / 255, blue: 64 / 255).opacity(0.32)],
-            startPoint: .top, endPoint: .bottom
-          )
-          LinearGradient(colors: [.white.opacity(0.02), .white.opacity(0)], startPoint: .top, endPoint: .bottom)
+      // Bar
+      ZStack(alignment: .topLeading) {
+        VariableBlur()
+        LinearGradient(
+          colors: [Color(red: 57 / 255, green: 58 / 255, blue: 64 / 255).opacity(0.36),
+                   Color(red: 57 / 255, green: 58 / 255, blue: 64 / 255).opacity(0.32)],
+          startPoint: .top, endPoint: .bottom
+        )
+        LinearGradient(colors: [.white.opacity(0.02), .white.opacity(0)], startPoint: .top, endPoint: .bottom)
 
-          RoundedRectangle(cornerRadius: TabBarMetrics.baseHeight / 2 - TabBarMetrics.innerPadding, style: .continuous)
-            .fill(accent.opacity(0.2))
-            .frame(width: pillWidth, height: TabBarMetrics.pillHeight)
-            .offset(x: pillX, y: TabBarMetrics.innerPadding)
-            .animation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70), value: selection)
+        RoundedRectangle(cornerRadius: TabBarMetrics.baseHeight / 2 - TabBarMetrics.innerPadding, style: .continuous)
+          .fill(accent.opacity(0.2))
+          .frame(width: pillWidth, height: TabBarMetrics.pillHeight)
+          .offset(x: pillX, y: TabBarMetrics.innerPadding)
+          .animation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70), value: focused)
 
-          HStack(spacing: 0) {
-            ForEach(tabs) { tab in
-              BaseTabIcon(tab: tab, isFocused: tab == selection, accent: accent) {
-                selection = tab
-              }
-              .frame(width: tabWidth)
+        HStack(spacing: 0) {
+          ForEach(tabs) { tab in
+            BaseTabIcon(tab: tab, isFocused: tab == focused, accent: accent) {
+              router.press(tab)
             }
+            .frame(width: tabWidth)
           }
-          .padding(.horizontal, TabBarMetrics.innerPadding)
         }
-        .frame(width: barWidth, height: TabBarMetrics.baseHeight)
-        .clipShape(RoundedRectangle(cornerRadius: TabBarMetrics.baseHeight / 2, style: .continuous))
-        .overlay {
-          RoundedRectangle(cornerRadius: TabBarMetrics.baseHeight / 2, style: .continuous)
-            .strokeBorder(RColor.separatorSecondary, lineWidth: 4 / 3)
-        }
-        .shadow(color: .black.opacity(0.6), radius: 18, x: 0, y: 12)
-        .padding(.bottom, totalHeight - TabBarMetrics.baseHeight)
+        .padding(.horizontal, TabBarMetrics.innerPadding)
       }
-      .frame(width: deviceWidth, height: geo.size.height, alignment: .bottom)
+      .frame(width: barWidth, height: TabBarMetrics.baseHeight)
+      .clipShape(RoundedRectangle(cornerRadius: TabBarMetrics.baseHeight / 2, style: .continuous))
+      .overlay {
+        RoundedRectangle(cornerRadius: TabBarMetrics.baseHeight / 2, style: .continuous)
+          .strokeBorder(RColor.separatorSecondary, lineWidth: 4 / 3)
+      }
+      .shadow(color: .black.opacity(0.6), radius: 18, x: 0, y: 12)
+      .padding(.bottom, totalHeight - TabBarMetrics.baseHeight)
     }
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     .ignoresSafeArea(edges: .bottom)
   }
 }
@@ -174,16 +181,8 @@ private struct BaseTabIcon: View {
   var body: some View {
     VStack(spacing: 0) {
       Button(action: onPress) {
-        Group {
-        if tab == .rnbw {
-          Image(systemName: tab.icon == "TabMembership" ? "star.circle.fill" : "star.fill")
-            .font(.system(size: 25, weight: .bold))
-            .foregroundStyle(isFocused ? accent : Color.white.opacity(0.7))
-        } else {
-          TabBarIcon(icon: tab.icon, hasTransparentInnerFill: tab.hasTransparentInnerFill,
-                     hasInnerLayers: tab.hasInnerLayers, isFocused: isFocused, accent: accent)
-        }
-        }
+        TabBarIcon(icon: tab.icon, hasTransparentInnerFill: tab.hasTransparentInnerFill,
+                   hasInnerLayers: tab.hasInnerLayers, isFocused: isFocused, accent: accent)
           .frame(height: TabBarMetrics.pillHeight)
           .frame(maxWidth: .infinity)
           .contentShape(Rectangle())

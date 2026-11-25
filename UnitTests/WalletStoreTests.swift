@@ -5,7 +5,7 @@ final class WalletStoreTests: XCTestCase {
   func testWalletPersistenceSelectionRenameAndRemoval() throws {
     let suite = "WalletStoreTests.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    let service = WalletService(keychainService: suite)
+    let service = WalletService(keychainService: suite, authenticate: { nil })
     defer { defaults.removePersistentDomain(forName: suite) }
     let app = AppModel(defaults: defaults, walletService: service)
     try app.createWallet()
@@ -20,7 +20,7 @@ final class WalletStoreTests: XCTestCase {
     app.rename(first, label: "First")
     app.select(first)
 
-    let restoredService = WalletService(keychainService: suite)
+    let restoredService = WalletService(keychainService: suite, authenticate: { nil })
     let restored = AppModel(defaults: defaults, walletService: restoredService)
     XCTAssertEqual(restored.wallets.count, 2)
     XCTAssertEqual(restored.account?.id, first.id)
@@ -29,7 +29,7 @@ final class WalletStoreTests: XCTestCase {
     try restored.remove(first)
     XCTAssertEqual(restored.account?.id, second.id)
     XCTAssertEqual(try restoredService.ethereumAddress(), second.address)
-    let reopened = AppModel(defaults: defaults, walletService: WalletService(keychainService: suite))
+    let reopened = AppModel(defaults: defaults, walletService: WalletService(keychainService: suite, authenticate: { nil }))
     XCTAssertEqual(reopened.wallets.map(\.id), [second.id])
     XCTAssertEqual(reopened.selectedAccountID, second.id)
     try restored.remove(second)
@@ -37,10 +37,10 @@ final class WalletStoreTests: XCTestCase {
     XCTAssertFalse(restored.onboardingComplete)
   }
 
-  func testSigningFollowsSelectedAccountAndWatchCannotSign() throws {
+  func testSigningFollowsSelectedAccountAndWatchCannotSign() async throws {
     let suite = "WalletStoreTests.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    let service = WalletService(keychainService: suite)
+    let service = WalletService(keychainService: suite, authenticate: { nil })
     defer { defaults.removePersistentDomain(forName: suite) }
     let app = AppModel(defaults: defaults, walletService: service)
     try app.createWallet()
@@ -52,40 +52,78 @@ final class WalletStoreTests: XCTestCase {
       try? service.removeSecret(for: second.id)
     }
     let input = try TransferSigner.nativeInput(to: first.address, amountUnits: "1", gasPriceWei: "1", gasLimit: 21000, nonce: 0, chainId: 11155111)
-    let secondSignature = try service.sign(input)
+    let secondSignature = try await service.sign(input)
     app.select(first)
-    let firstSignature = try service.sign(input)
+    let firstSignature = try await service.sign(input)
     XCTAssertNotEqual(firstSignature, secondSignature)
     app.select(second)
-    XCTAssertEqual(try service.sign(input), secondSignature)
+    let selectedSecondSignature = try await service.sign(input)
+    XCTAssertEqual(selectedSecondSignature, secondSignature)
     app.watch(address: "0x1111111111111111111111111111111111111111")
-    XCTAssertThrowsError(try service.sign(input))
+    do {
+      _ = try await service.sign(input)
+      XCTFail("Expected watch account signing to fail")
+    } catch {}
     app.select(first)
-    XCTAssertEqual(try service.sign(input), firstSignature)
+    let selectedFirstSignature = try await service.sign(input)
+    XCTAssertEqual(selectedFirstSignature, firstSignature)
   }
 
-  func testDerivedAccountRestoresAndSignsWithItsOwnIndex() throws {
+  func testDerivedAccountRestoresAndSignsWithItsOwnIndex() async throws {
     let suite = "WalletStoreTests.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    let service = WalletService(keychainService: suite)
+    let service = WalletService(keychainService: suite, authenticate: { nil })
     defer { defaults.removePersistentDomain(forName: suite) }
     let app = AppModel(defaults: defaults, walletService: service)
     try app.importWallet(mnemonic: "test test test test test test test test test test test junk")
     let first = try XCTUnwrap(app.account)
     let group = try XCTUnwrap(first.groupID)
-    try app.createAccount(inGroup: group)
+    try await app.createAccount(inGroup: group)
     let second = try XCTUnwrap(app.account)
     defer {
       try? service.removeSecret(for: first.id)
       try? service.removeSecret(for: second.id)
     }
     XCTAssertEqual(second.address.lowercased(), "0x70997970c51812dc3a010c7d01b50e0d17dc79c8")
-    let restoredService = WalletService(keychainService: suite)
+    let restoredService = WalletService(keychainService: suite, authenticate: { nil })
     let restored = AppModel(defaults: defaults, walletService: restoredService)
     XCTAssertEqual(try restoredService.ethereumAddress().lowercased(), second.address.lowercased())
     restored.select(first)
     XCTAssertEqual(try restoredService.ethereumAddress().lowercased(), first.address.lowercased())
     restored.select(second)
     XCTAssertEqual(try restoredService.ethereumAddress().lowercased(), second.address.lowercased())
+  }
+  func testSecretAccessRequiresAuthenticationAndHonorsCancellation() async throws {
+    let suite = "WalletStoreTests.\(UUID().uuidString)"
+    let id = UUID()
+    var allowed = true
+    var prompts = 0
+    let service = WalletService(keychainService: suite) {
+      prompts += 1
+      if !allowed { throw WalletError.authenticationFailed }
+      return nil
+    }
+    defer { try? service.removeSecret(for: id) }
+    try service.importWallet(mnemonic: "test test test test test test test test test test test junk")
+    let address = try service.ethereumAddress()
+    try service.saveSelectedSecret(for: id)
+    service.selectSecret(for: id, address: address)
+    XCTAssertEqual(try service.ethereumAddress(), address)
+    XCTAssertEqual(prompts, 0)
+    allowed = false
+    do {
+      _ = try await service.authenticatedMnemonic()
+      XCTFail("Expected mnemonic authentication to fail")
+    } catch {}
+    do {
+      _ = try await service.signingKey()
+      XCTFail("Expected signing key authentication to fail")
+    } catch {}
+    XCTAssertEqual(prompts, 2)
+    allowed = true
+    let mnemonic = try await service.authenticatedMnemonic()
+    XCTAssertFalse(mnemonic.isEmpty)
+    _ = try await service.signingKey()
+    XCTAssertEqual(prompts, 4)
   }
 }

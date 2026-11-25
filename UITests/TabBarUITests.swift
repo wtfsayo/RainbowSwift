@@ -35,6 +35,10 @@ final class TabBarUITests: XCTestCase {
       let button = app.buttons["tab-bar-icon-\(tab)"]
       button.tap()
       XCTAssertTrue(app.descendants(matching: .any)["scene-\(tab.lowercased())"].firstMatch.waitForExistence(timeout: 10))
+      // The bar must follow the selection too (focused icon + pill), not just the scene.
+      let selected = NSPredicate(format: "isSelected == true")
+      expectation(for: selected, evaluatedWith: button)
+      waitForExpectations(timeout: 5)
       app.snap("tab-\(tab.lowercased())", in: self)
     }
   }

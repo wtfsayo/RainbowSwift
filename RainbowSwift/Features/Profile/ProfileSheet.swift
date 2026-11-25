@@ -1,7 +1,9 @@
 // Port of src/screens/ProfileSheet.tsx
 // ProfileSheetHeader: cover 126; avatar 70, overlaps cover 38; horizontal inset 19.
 // Header stack 18; name / description / record tags stack 19; tags height 30, gap 10.
-// Profile list: five 30pt skeleton rows, 15pt spacing; loaded coin rows height 59.
+// Profile list: five 30pt skeleton rows, 15pt spacing; loaded NFT family rows and cards.
+// Action row: 36pt round buttons, gap 8; record tags: 30pt capsules, icon 17, gap 6.
+// First transaction: Etherscan ascending first transaction; "Since MMM yyyy" grey tag.
 // Preview omits the separator, asset list, and image zoom.
 import SwiftUI
 import UIKit
@@ -10,6 +12,7 @@ struct ProfileSheet: View {
   let addressOrName: String
   var isPreview = false
 
+  @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
   @Environment(\.openURL) private var openURL
   @State private var name: String?
@@ -17,18 +20,31 @@ struct ProfileSheet: View {
   @State private var records: [String: String] = [:]
   @State private var loading = true
   @State private var error: String?
-  @State private var assets: [WalletAsset]?
-  @State private var assetError: String?
-  @State private var selectedAsset: WalletAsset?
+  @State private var nftStore = NFTStore()
+  @State private var nftLoaded = false
   @State private var zoomedImage: ProfileZoomImage?
-  @State private var sendAfterAssetDismissal = false
+  @State private var dominantColor: Color?
+  @State private var firstTransaction: Date?
+  @State private var actionError: String?
+  @State private var editingProfile = false
+  @State private var avatarURL: URL?
+  @State private var headerURL: URL?
+
+  private var ownedWallet: Account? {
+    app.wallets.first { !$0.isReadOnly && $0.address.caseInsensitiveCompare(address ?? "") == .orderedSame }
+  }
+  private var watchedWallet: Account? {
+    app.wallets.first { $0.isReadOnly && $0.address.caseInsensitiveCompare(address ?? "") == .orderedSame }
+  }
+  private var showHeaderLoading: Bool { loading || (!isPreview && error == nil && !nftLoaded) }
 
   private static let keys = ["avatar", "header", "description", "name", "me.rainbow.displayName", "url", "com.twitter", "email", "com.instagram", "com.discord", "com.github", "com.snapchat", "org.telegram", "com.reddit", "notice", "keywords"]
-  private static let tags = Array(keys.dropFirst(3))
+  private static let tags = ["name", "me.rainbow.displayName", "url", "com.twitter", "email", "com.instagram", "com.discord", "com.github", "BTC", "com.snapchat", "org.telegram", "com.reddit", "notice", "keywords", "LTC", "DOGE"]
 
   private var accent: Color {
+    if showHeaderLoading { return RColor.separator }
     guard let address else { return RColor.Legacy.appleBlue }
-    return RColor.avatarPalette[AccountProfile.addressHashedColorIndex(address)]
+    return dominantColor ?? RColor.avatarPalette[AccountProfile.addressHashedColorIndex(address)]
   }
 
   var body: some View {
@@ -36,9 +52,9 @@ struct ProfileSheet: View {
       VStack(alignment: .leading, spacing: 0) {
         ZStack {
           RadialGradient(colors: [accent, accent.opacity(0.376)], center: .bottomLeading, startRadius: 0, endRadius: 400)
-          if loading {
+          if showHeaderLoading {
             Skeleton { Rectangle() }
-          } else if let url = imageURL(records["header"]) {
+          } else if let url = headerURL {
             imageButton(url: url, circular: false)
           }
         }
@@ -46,9 +62,9 @@ struct ProfileSheet: View {
         HStack {
           ZStack {
             Circle().fill(accent)
-            if loading {
+            if showHeaderLoading {
               Skeleton { Circle() }
-            } else if let url = imageURL(records["avatar"]) {
+            } else if let url = avatarURL {
               imageButton(url: url, circular: true)
                 .clipShape(Circle())
             } else if let address {
@@ -58,6 +74,7 @@ struct ProfileSheet: View {
           .frame(width: 70, height: 70)
           .overlay(Circle().stroke(RColor.surfacePrimary, lineWidth: 4))
           Spacer()
+          if !showHeaderLoading, address != nil { actionButtons }
         }
         .padding(.horizontal, 19).padding(.top, -38)
         VStack(alignment: .leading, spacing: 19) {
@@ -65,9 +82,11 @@ struct ProfileSheet: View {
           if let description = records["description"] {
             RText(description, RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .medium), color: RColor.secondary80)
           }
-          if loading {
+          if showHeaderLoading {
             Skeleton {
               HStack(spacing: 10) {
+                Capsule().frame(width: 140, height: 30)
+                Capsule().frame(width: 140, height: 30)
                 Capsule().frame(width: 140, height: 30)
                 Capsule().frame(width: 140, height: 30)
               }
@@ -83,6 +102,14 @@ struct ProfileSheet: View {
                     recordTag(key: key, value: value)
                   }
                 }
+                if let firstTransaction {
+                  HStack(spacing: 6) {
+                    Image(systemName: "calendar")
+                    RText("Since \(firstTransaction.formatted(.dateTime.month(.abbreviated).year()))", .deprecated14, color: RColor.secondary80)
+                  }
+                  .padding(.horizontal, 10).frame(height: 30)
+                  .background(LinearGradient(colors: [RColor.Legacy.dark.opacity(0.02), RColor.Legacy.dark.opacity(0.06)], startPoint: .leading, endPoint: .trailing), in: Capsule())
+                }
               }
             }
           }
@@ -90,15 +117,9 @@ struct ProfileSheet: View {
         }
         .padding(.horizontal, 19).padding(.top, 18)
         if !isPreview {
-          if let assets {
-            ForEach(assets) { asset in
-              BalanceCoinRow(asset: asset) { selectedAsset = asset }
-                .frame(height: 59)
-            }
-          } else if let assetError {
-            RText(assetError, .caption13, color: RColor.negative)
-              .padding(.horizontal, 19).padding(.top, 19)
-          } else if address != nil || loading {
+          if nftLoaded, let address {
+            NFTFamilies(store: nftStore, address: address, onSelect: nil)
+          } else if error == nil {
             Skeleton {
               VStack(alignment: .leading, spacing: 15) {
                 ForEach(0..<5, id: \.self) { _ in
@@ -116,21 +137,92 @@ struct ProfileSheet: View {
       }
     }
     .background(RColor.surfacePrimary)
+    .alert("Unable to update wallet", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
+      Button("OK", role: .cancel) { actionError = nil }
+    } message: { Text(actionError ?? "") }
     .task(id: addressOrName) { await load() }
-    .sheet(item: $selectedAsset, onDismiss: {
-      if sendAfterAssetDismissal {
-        sendAfterAssetDismissal = false
-        router.present(.send)
-      }
-    }) { asset in
-      ExpandedAssetSheet(asset: asset) {
-        sendAfterAssetDismissal = true
-        selectedAsset = nil
-      }
-    }
     .fullScreenCover(item: $zoomedImage) { image in
       ProfileImageZoom(url: image.url)
     }
+    .sheet(isPresented: $editingProfile, onDismiss: { Task { await load() } }) {
+      if let name { RegisterENSFlow(editing: name) }
+    }
+  }
+
+  private var actionButtons: some View {
+    HStack(spacing: 8) {
+      Menu {
+        if let wallet = watchedWallet {
+          Button("Open Wallet", systemImage: "iphone.and.arrow.forward") { app.select(wallet) }
+        }
+        if let address {
+          Button("Copy Address", systemImage: "square.on.square") { UIPasteboard.general.string = address }
+          if let url = URL(string: "https://etherscan.io/address/\(address)") {
+            Button("View on Etherscan", systemImage: "link") { openURL(url) }
+          }
+        }
+        if let url = URL(string: "https://rainbow.me/\(name ?? addressOrName)") {
+          ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+        }
+      } label: {
+        actionLabel(systemImage: "ellipsis")
+      }
+      if let wallet = ownedWallet {
+        Button {
+          if let name {
+            app.select(wallet)
+            editingProfile = true
+          }
+        } label: {
+          RText("Edit Profile", RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .heavy), color: RColor.secondary80)
+            .padding(.horizontal, 11.25).frame(height: 36)
+            .overlay(Capsule().stroke(RColor.separator, lineWidth: 1.5))
+        }
+        .buttonStyle(.pressAnimation())
+      } else {
+        if let wallet = watchedWallet {
+          Menu {
+            Button("Unwatch \(name ?? addressOrName)", role: .destructive) {
+              do { try app.remove(wallet) } catch { actionError = error.localizedDescription }
+            }
+          } label: {
+            RText("Watching", RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .heavy), color: RColor.secondary80)
+              .padding(.horizontal, 11.25).frame(height: 36)
+              .overlay(Capsule().stroke(RColor.separator, lineWidth: 1.5))
+          }
+        } else if let address {
+          Button {
+            let selected = app.account
+            app.watch(address: address, name: name)
+            if let selected { app.select(selected) }
+          } label: {
+            RText("＋ Watch", RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .heavy), color: RColor.Legacy.sky)
+              .padding(.horizontal, 12).frame(height: 36)
+              .background(RColor.Legacy.appleBlue, in: Capsule())
+          }
+          .buttonStyle(.pressAnimation())
+        }
+        if app.account?.isReadOnly == false {
+          Button {
+            router.presentSend(SendPrefill(recipient: name ?? address))
+          } label: {
+            actionLabel(systemImage: "arrow.up")
+          }
+          .buttonStyle(.pressAnimation())
+          .accessibilityLabel("Send")
+        }
+      }
+    }
+    .padding(.trailing, -4)
+    .padding(.top, 34)
+  }
+
+  private func actionLabel(systemImage: String) -> some View {
+    Image(systemName: systemImage)
+      .font(.system(size: 15, weight: .heavy))
+      .foregroundStyle(RColor.Legacy.sky)
+      .frame(width: 36, height: 36)
+      .background(RColor.Legacy.appleBlue, in: Circle())
   }
 
   @ViewBuilder
@@ -164,14 +256,22 @@ struct ProfileSheet: View {
     let display: String = {
       if key == "url", let host = url?.host { return host.replacingOccurrences(of: "www.", with: "") }
       if value.hasPrefix("http"), let path = url?.path, path.count > 1 { return String(path.dropFirst()) }
+      if ["BTC", "LTC", "DOGE"].contains(key), value.count > 8 {
+        return String(value.prefix(4)) + "…" + String(value.suffix(4))
+      }
       if ["com.discord", "com.github", "com.reddit", "com.instagram", "com.snapchat", "org.telegram", "com.twitter"].contains(key) {
         return value.replacingOccurrences(of: "@", with: "")
       }
       return value
     }()
-    return RText(display, .deprecated14, color: RColor.Legacy.appleBlue)
+    return HStack(spacing: 6) {
+      if key == "url" { Image(systemName: "link").font(.system(size: 14, weight: .bold)) }
+      if key == "email" { Image(systemName: "envelope").font(.system(size: 14, weight: .bold)) }
+      RText(display, .deprecated14, color: RColor.Legacy.appleBlue)
+    }
+      .foregroundStyle(RColor.Legacy.appleBlue)
       .padding(.horizontal, 10).frame(height: 30)
-      .background(LinearGradient(colors: [RColor.Legacy.appleBlue.opacity(0), RColor.Legacy.appleBlue.opacity(0.15)], startPoint: .leading, endPoint: .trailing), in: Capsule())
+      .background(LinearGradient(colors: [RColor.Legacy.appleBlue.opacity(0.02), RColor.Legacy.appleBlue.opacity(0.06)], startPoint: .leading, endPoint: .trailing), in: Capsule())
       .contextMenu {
         if let url {
           Button("Open URL", systemImage: "arrow.up.forward.app") { openURL(url) }
@@ -180,25 +280,17 @@ struct ProfileSheet: View {
       }
   }
 
-  private func imageURL(_ value: String?) -> URL? {
-    guard let value else { return nil }
-    if value.hasPrefix("ipfs://") { return URL(string: "https://cloudflare-ipfs.com/ipfs/" + value.dropFirst(7)) }
-    if value.hasPrefix("ipns://") { return URL(string: "https://cloudflare-ipfs.com/ipns/" + value.dropFirst(7)) }
-    if value.hasPrefix("/ipfs/") || value.hasPrefix("/ipns/") {
-      return URL(string: "https://cloudflare-ipfs.com" + value)
-    }
-    guard let url = URL(string: value), url.scheme == "https" || url.scheme == "http" else { return nil }
-    return url
-  }
-
   private func load() async {
     loading = true
     error = nil
     records = [:]
-    assets = nil
-    assetError = nil
+    nftLoaded = false
     name = nil
     address = nil
+    dominantColor = nil
+    firstTransaction = nil
+    avatarURL = nil
+    headerURL = nil
     do {
       let resolver = EnsResolver()
       if AddressValidation.isValidAddress(addressOrName) {
@@ -213,24 +305,52 @@ struct ProfileSheet: View {
           for key in Self.keys {
             group.addTask { (key, try await resolver.text(forName: name, key: key)) }
           }
+          for key in ["BTC", "LTC", "DOGE"] {
+            group.addTask { (key, try? await resolver.coinAddress(forName: name, key: key)) }
+          }
+          group.addTask { ("contenthash", try? await resolver.contenthash(forName: name)) }
           for try await (key, value) in group { records[key] = value }
         }
       }
+      if address != nil {
+        if let avatar = records["avatar"] { avatarURL = try? await resolver.imageURL(record: avatar) }
+        if let header = records["header"] { headerURL = try? await resolver.imageURL(record: header) }
+      }
+      if let avatarURL {
+        dominantColor = await AssetColor.dominantColor(imageURL: avatarURL)
+      }
+      if let address {
+        firstTransaction = await fetchFirstTransaction(address: address)
+      }
       if !isPreview, let address {
-        do {
-          let networks = try await BackendNetworksClient().fetchNetworks()
-          if let fetched = try await PlatformClient().fetchUserAssets(address: address, currency: "usd", chainIds: networks.map(\.id)) {
-            let indexed = Dictionary(networks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            assets = fetched.map { WalletAsset($0, networks: indexed) }
-          }
-        } catch {
-          assetError = error.localizedDescription
-        }
+        await nftStore.load(address: address)
+        nftLoaded = true
       }
     } catch {
       self.error = error.localizedDescription
     }
     loading = false
+  }
+
+  private func fetchFirstTransaction(address: String) async -> Date? {
+    var components = URLComponents(string: "https://api.etherscan.io/api")
+    components?.queryItems = [
+      URLQueryItem(name: "module", value: "account"),
+      URLQueryItem(name: "action", value: "txlist"),
+      URLQueryItem(name: "address", value: address),
+      URLQueryItem(name: "startblock", value: "0"),
+      URLQueryItem(name: "endblock", value: "99999999"),
+      URLQueryItem(name: "sort", value: "asc"),
+      URLQueryItem(name: "page", value: "1"),
+      URLQueryItem(name: "offset", value: "1")
+    ]
+    guard let url = components?.url,
+          let (data, _) = try? await URLSession.shared.data(from: url),
+          let response = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let transactions = response["result"] as? [[String: Any]],
+          let timestamp = transactions.first?["timeStamp"] as? String,
+          let seconds = TimeInterval(timestamp) else { return nil }
+    return Date(timeIntervalSince1970: seconds)
   }
 }
 

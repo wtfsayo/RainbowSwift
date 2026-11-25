@@ -14,7 +14,6 @@
 // AppVersionStamp: 15 presses, reset after 3 seconds without a press.
 import SwiftUI
 import UIKit
-import LocalAuthentication
 
 import UniformTypeIdentifiers
 struct SettingsSheet: View {
@@ -46,6 +45,7 @@ struct SettingsSheet: View {
   @AppStorage("doNotTrack") private var doNotTrack = false
   @AppStorage("RPC_FORK") private var rpcFork = false
   @AppStorage("nativeCurrency") private var currencyCode = "USD"
+  @AppStorage("theme") private var theme = "system"
   @Environment(\.scenePhase) private var scenePhase
 
   private enum Page: Hashable { case backup, walletBackup, manualBackup, currency, language, warning, secret, privacy, appIcon, developer, network, support, supportCategories }
@@ -94,13 +94,10 @@ struct SettingsSheet: View {
     }
     .tint(RColor.Legacy.appleBlue)
     .sheet(isPresented: $diagnosticsPresented) { WalletDiagnosticsSheet() }
-    .preferredColorScheme(.dark)
     .onAppear {
       guard let backupGroupID, let account = app.wallets.first(where: { $0.id == backupGroupID }) else { return }
       backupAccount = account
-      let service = WalletService()
-      service.selectSecret(for: account.id)
-      hasPhrase = !service.mnemonic.isEmpty
+      hasPhrase = account.groupID != nil
     }
     .onChange(of: scenePhase) { _, phase in
       if phase != .active { secret = nil; if path.last == .secret { path.removeLast() } }
@@ -124,11 +121,13 @@ struct SettingsSheet: View {
           row("Currency", image: "settingsCurrencyDark", selection: currencyCode, arrow: true, height: 60) { path.append(.currency) }
           separator
           Menu {
-            Label("System", systemImage: "gear").disabled(true)
-            Label("Light", systemImage: "sun.max").disabled(true)
-            Label("Dark", systemImage: "checkmark")
+            Picker("Theme", selection: $theme) {
+              Label("System", systemImage: "gear").tag("system")
+              Label("Light", systemImage: "sun.max").tag("light")
+              Label("Dark", systemImage: "moon").tag("dark")
+            }
           } label: {
-            rowContents("Theme", image: "settingsDarkModeDark", selection: "Dark", chevron: true, height: 60)
+            rowContents("Theme", image: "settingsDarkModeDark", selection: theme.capitalized, chevron: true, height: 60)
           }
           if app.account?.isReadOnly == false {
             separator
@@ -187,9 +186,7 @@ struct SettingsSheet: View {
           if index > 0 { separator }
           row(account.displayName, emoji: account.emoji, selection: !account.isReadOnly && !isBackedUp(account) ? "Not backed up" : nil, arrow: true, height: 60) {
             backupAccount = account
-            let service = WalletService()
-            service.selectSecret(for: account.id)
-            hasPhrase = !service.mnemonic.isEmpty
+            hasPhrase = account.groupID != nil
             path.append(.walletBackup)
           }
         }
@@ -516,22 +513,24 @@ struct SettingsSheet: View {
 
   @MainActor private func reveal() async {
     guard let account = backupAccount, !account.isReadOnly else { return }
-    let context = LAContext()
     do {
-      let authenticated = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "You need to authenticate in order to access your recovery \(kindName)")
-      guard authenticated, backupAccount?.id == account.id else { return }
-      let service = WalletService()
-      service.selectSecret(for: account.id)
+      let service = app.walletService
+      defer {
+        let selected = app.account
+        service.selectSecret(for: selected?.isReadOnly == false ? selected?.id : nil,
+                             index: selected?.derivationIndex ?? 0, address: selected?.address)
+      }
+      service.selectSecret(for: account.id, index: account.derivationIndex ?? 0, address: account.address)
       guard try service.ethereumAddress().lowercased() == account.address.lowercased() else {
         authenticationError = true
         return
       }
       if secretKind == .phrase {
-        let phrase = service.mnemonic
+        let phrase = try await service.authenticatedMnemonic()
         guard !phrase.isEmpty else { authenticationError = true; return }
         secret = phrase
       } else {
-        secret = try service.signingKey().data.hexString
+        secret = try await service.signingKey().data.hexString
       }
       path.append(.secret)
     } catch { authenticationError = true }

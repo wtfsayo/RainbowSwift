@@ -70,7 +70,7 @@ enum TransferSigner {
     return input
   }
 
-  static func sign(_ input: EthereumSigningInput) throws -> String { try WalletService.shared.sign(input) }
+  static func sign(_ input: EthereumSigningInput) async throws -> String { try await WalletService.shared.sign(input) }
 
   private static func apply(_ fee: Fee, to input: inout EthereumSigningInput) {
     switch fee {

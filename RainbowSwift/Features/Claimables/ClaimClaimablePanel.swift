@@ -87,7 +87,7 @@ struct ClaimClaimablePanel: View {
         let input = try TransferSigner.contractCallInput(to: to, valueWei: "0", data: data,
           fee: .legacy(AmountFormatting.plainString(gasPrice)), gasLimit: NSDecimalNumber(decimal: gas).intValue,
           nonce: nonce, chainId: network.chainID)
-        let signed = try TransferSigner.sign(input)
+        let signed = try await TransferSigner.sign(input)
         guard try await network.rpc.chainID() == network.chainID else { throw RPCError.badResponse }
         hasBroadcast = true
         let hash = try await network.rpc.sendRawTransaction(signedHex: signed)

@@ -2,8 +2,13 @@ import SwiftUI
 
 // Port of src/features/charts/candlestick and its platform candle endpoint.
 struct CandlestickChart: View {
-  private let asset: WalletAsset?
-  private let suppliedCandles: [ChartCandle]?
+  let candles: [ChartCandle]
+  var loading: Bool
+  var failed: Bool
+  var historyFailed: Bool
+  var refreshFailed: Bool
+  var onRetry: () -> Void
+  var onLoadHistory: () -> Void
   private let symbol: String
   let accent: Color
   let background: Color
@@ -12,29 +17,21 @@ struct CandlestickChart: View {
   @Binding var isInspecting: Bool
   @Binding var timeframeLabel: String
 
-  init(asset: WalletAsset, accent: Color, background: Color,
-       displayedPrice: Binding<Double?> = .constant(nil),
-       displayedChange: Binding<Double?> = .constant(nil),
-       isInspecting: Binding<Bool> = .constant(false),
-       timeframeLabel: Binding<String> = .constant("1H")) {
-    self.asset = asset
-    self.suppliedCandles = nil
-    self.symbol = asset.symbol
-    self.accent = accent
-    self.background = background
-    self._displayedPrice = displayedPrice
-    self._displayedChange = displayedChange
-    self._isInspecting = isInspecting
-    self._timeframeLabel = timeframeLabel
-  }
-
   init(candles: [ChartCandle], symbol: String, accent: Color, background: Color,
+       loading: Bool = false, failed: Bool = false, historyFailed: Bool = false,
+       refreshFailed: Bool = false, onRetry: @escaping () -> Void = {},
+       onLoadHistory: @escaping () -> Void = {},
        displayedPrice: Binding<Double?> = .constant(nil),
        displayedChange: Binding<Double?> = .constant(nil),
        isInspecting: Binding<Bool> = .constant(false),
        timeframeLabel: Binding<String> = .constant("1H")) {
-    self.asset = nil
-    self.suppliedCandles = candles
+    self.candles = candles
+    self.loading = loading
+    self.failed = failed
+    self.historyFailed = historyFailed
+    self.refreshFailed = refreshFailed
+    self.onRetry = onRetry
+    self.onLoadHistory = onLoadHistory
     self.symbol = symbol
     self.accent = accent
     self.background = background
@@ -44,20 +41,12 @@ struct CandlestickChart: View {
     self._timeframeLabel = timeframeLabel
   }
 
-  @State private var resolution: CandleResolution = .hour
-  @State private var candles: [Candle] = []
-  @State private var loading = true
-  @State private var failed = false
-  @State private var hasHistory = true
-  @State private var loadingHistory = false
   @State private var width: CGFloat = 9
   @State private var zoomStart: CGFloat?
   @State private var offset: CGFloat = 0
   @State private var panStart: CGFloat?
   @State private var selected: Int?
   @State private var crosshairY: CGFloat = 0
-  @State private var historyFailed = false
-  @State private var refreshFailed = false
   private let green = Color(red: 0, green: 0.8, blue: 75 / 255)
   private let red = Color(red: 250 / 255, green: 83 / 255, blue: 67 / 255)
   private var grid: Color { accent.opacity(0.12) }
@@ -98,7 +87,7 @@ struct CandlestickChart: View {
           } else if loading {
             ProgressView().tint(accent)
           } else if failed {
-            Button("Unable to load chart · Retry") { Task { await reload() } }
+            Button("Unable to load chart · Retry", action: onRetry)
               .font(.system(size: 13, weight: .semibold)).foregroundStyle(accent)
           } else {
             Text("No chart data").font(.system(size: 13, weight: .semibold)).foregroundStyle(accent.opacity(0.6))
@@ -110,45 +99,15 @@ struct CandlestickChart: View {
         Text(historyFailed ? "Unable to load earlier candles" : "Unable to refresh chart")
           .font(.system(size: 11)).foregroundStyle(accent.opacity(0.7))
       }
-      if asset != nil {
-      ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: 4) {
-          ForEach(CandleResolution.allCases, id: \.self) { item in
-            Button {
-              if item == resolution { offset = 0; selected = nil }
-              else { resolution = item }
-            } label: {
-              Text(item.label)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(item == resolution ? accent : accent.opacity(0.5))
-                .frame(minWidth: 44, minHeight: 44)
-                .background(item == resolution ? accent.opacity(0.12) : .clear, in: Capsule())
-            }
-            .accessibilityAddTraits(item == resolution ? .isSelected : [])
-          }
-        }
-      }
-      }
     }
     .background(background)
     .onChange(of: selected) { _, _ in publishPrice() }
-    .onChange(of: resolution, initial: true) { _, value in if asset != nil { timeframeLabel = value.label } }
     .onDisappear { isInspecting = false }
-    .onChange(of: suppliedCandles, initial: true) { _, supplied in
-      guard let supplied else { return }
-      candles = supplied
-      loading = false
-      selected = nil
-      offset = 0
-      publishPrice()
-    }
-    .task(id: "\(asset?.id ?? ""):\(resolution.rawValue)") {
-      guard asset != nil else { return }
-      await reload()
-      while !Task.isCancelled {
-        do { try await Task.sleep(for: .seconds(5)) } catch { break }
-        await refresh()
+    .onChange(of: candles, initial: true) { old, new in
+      if let selected, old.indices.contains(selected) {
+        self.selected = new.firstIndex { $0.date == old[selected].date }
       }
+      publishPrice()
     }
   }
 
@@ -242,7 +201,7 @@ struct CandlestickChart: View {
       if panStart == nil { panStart = offset }
       offset = clampOffset((panStart ?? 0) + value.translation.width, plotWidth: plotWidth)
       if offset > max(0, CGFloat(candles.count) * width * (1 + 3.4 / 12) - plotWidth * 4) {
-        Task { await loadHistory() }
+        onLoadHistory()
       }
     }.onEnded { _ in panStart = nil }
   }
@@ -277,65 +236,6 @@ struct CandlestickChart: View {
     return value.formatted(.currency(code: "USD").precision(.fractionLength(2...digits)))
   }
 
-  @MainActor private func reload() async {
-    loading = true; failed = false; candles = []; offset = 0; selected = nil; hasHistory = true
-    historyFailed = false; refreshFailed = false
-    publishPrice()
-    let requested = resolution
-    do {
-      let response = try await fetch(resolution: requested, count: 200)
-      guard !Task.isCancelled, resolution == requested else { return }
-      candles = response.bars
-      publishPrice()
-      hasHistory = response.count >= 200
-      loading = false
-    } catch {
-      guard !Task.isCancelled, resolution == requested else { return }
-      loading = false; failed = true
-    }
-  }
-
-  @MainActor private func refresh() async {
-    let requested = resolution
-    do {
-      let response = try await fetch(resolution: requested, count: 200)
-      guard !Task.isCancelled, resolution == requested else { return }
-      merge(response.bars)
-      refreshFailed = false
-      if !candles.isEmpty { failed = false; loading = false }
-    } catch {
-      guard !Task.isCancelled, resolution == requested else { return }
-      refreshFailed = true
-    }
-  }
-
-  @MainActor private func loadHistory() async {
-    guard asset != nil, !loadingHistory, hasHistory, let first = candles.first, candles.count < 5000 else { return }
-    loadingHistory = true
-    let requested = resolution
-    defer { loadingHistory = false }
-    do {
-      let response = try await fetch(resolution: requested, count: 500, start: first.date.timeIntervalSince1970)
-      guard resolution == requested else { return }
-      let previousFirst = candles.first?.date
-      merge(response.bars)
-      historyFailed = false
-      hasHistory = response.count >= 500 && candles.first?.date != previousFirst
-    } catch {
-      if resolution == requested { historyFailed = true }
-    }
-  }
-
-  @MainActor private func merge(_ incoming: [Candle]) {
-    let selectedDate = selected.flatMap { candles.indices.contains($0) ? candles[$0].date : nil }
-    var byDate = Dictionary(candles.map { ($0.date, $0) }, uniquingKeysWith: { _, new in new })
-    for candle in incoming { byDate[candle.date] = candle }
-    candles = byDate.values.sorted { $0.date < $1.date }
-    if let selectedDate {
-      selected = candles.firstIndex { $0.date == selectedDate }
-    }
-    publishPrice()
-  }
 
   private func publishPrice() {
     let active = selected.flatMap { candles.indices.contains($0) ? candles[$0] : nil }
@@ -345,31 +245,8 @@ struct CandlestickChart: View {
     isInspecting = active != nil
   }
 
-  private func fetch(resolution: CandleResolution, count: Int, start: TimeInterval? = nil) async throws -> CandleResponse {
-    guard let asset else { throw URLError(.unsupportedURL) }
-    var query = [URLQueryItem(name: "currency", value: "usd"), URLQueryItem(name: "requested_candles", value: String(count)), URLQueryItem(name: "resolution", value: resolution.rawValue), URLQueryItem(name: "token_id", value: "\(asset.address):\(asset.chainId)")]
-    if let start { query.append(URLQueryItem(name: "start_time", value: String(Int(start)))) }
-    return try await PlatformClient().get("/tokens/charts/GetCandleChart", query: query)
-  }
 }
 
-private enum CandleResolution: String, CaseIterable {
-  case minute = "RESOLUTION_1_MIN", fiveMinutes = "RESOLUTION_5_MIN", fifteenMinutes = "RESOLUTION_15_MIN"
-  case hour = "RESOLUTION_60_MIN", fourHours = "RESOLUTION_4_HR", twelveHours = "RESOLUTION_12_HR"
-  case day = "RESOLUTION_1_DAY", week = "RESOLUTION_7_DAY"
-  var label: String {
-    switch self {
-    case .minute: "1M"
-    case .fiveMinutes: "5M"
-    case .fifteenMinutes: "15M"
-    case .hour: "1H"
-    case .fourHours: "4H"
-    case .twelveHours: "12H"
-    case .day: "1D"
-    case .week: "1W"
-    }
-  }
-}
 
 struct ChartCandle: Equatable {
   let date: Date
@@ -382,24 +259,3 @@ struct ChartCandle: Equatable {
 
 private typealias Candle = ChartCandle
 
-private struct CandleResponse: Decodable {
-  struct Payload: Decodable { let c, h, l, o, t, v: [String] }
-  struct Result: Decodable { let payload: Payload }
-  struct Metadata: Decodable { let count: Int }
-  let result: Result
-  let metadata: Metadata
-  var count: Int { metadata.count }
-  var bars: [Candle] {
-    let p = result.payload
-    let length = [p.c.count, p.h.count, p.l.count, p.o.count, p.t.count, p.v.count].min() ?? 0
-    let fractional = ISO8601DateFormatter(); fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    let standard = ISO8601DateFormatter()
-    return (0..<length).compactMap { index in
-      guard let date = fractional.date(from: p.t[index]) ?? standard.date(from: p.t[index]),
-            let open = Double(p.o[index]), let high = Double(p.h[index]), let low = Double(p.l[index]),
-            let close = Double(p.c[index]), let volume = Double(p.v[index]),
-            [open, high, low, close, volume].allSatisfy(\.isFinite) else { return nil }
-      return Candle(date: date, open: open, high: high, low: low, close: close, volume: volume)
-    }.sorted { $0.date < $1.date }
-  }
-}

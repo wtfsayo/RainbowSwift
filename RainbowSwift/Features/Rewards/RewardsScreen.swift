@@ -9,6 +9,8 @@ import SwiftUI
 struct RewardsScreen: View {
   @Environment(AppModel.self) private var app
   @State private var store = RewardsStore()
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var floating = false
   @State private var showClaim = false
 
   var body: some View {
@@ -18,7 +20,8 @@ struct RewardsScreen: View {
       if let balance = store.balance {
         ScrollView {
           VStack(spacing: 0) {
-            Color.clear.frame(height: 152)
+            Image("RnbwCoin").resizable().frame(width: 108, height: 108)
+              .padding(.top, 24).padding(.bottom, 20)
             VStack(spacing: 24) {
               VStack(spacing: 16) {
                 RText(AmountFormatting.nativeDisplay(Decimal(string: balance.claimableValueInCurrency) ?? 0), .heading54,
@@ -42,11 +45,30 @@ struct RewardsScreen: View {
                     RainbowType(size: 17, lineHeight: 23, tracking: 0.37, weight: .semibold),
                     color: RColor.labelSecondary, align: .center)
             }
+            .padding(.top, 56)
             .padding(.horizontal, 36)
             .frame(maxWidth: .infinity)
             .frame(height: 188)
-            .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 32))
+            .background {
+              RoundedRectangle(cornerRadius: 32)
+                .fill(Color.white.opacity(0.04))
+                .overlay {
+                  LinearGradient(colors: [Color(hex: 0xC73BF2), Color(hex: 0x40F5CC), Color(hex: 0x3887F2), Color(hex: 0xFFE636)],
+                                 startPoint: .leading, endPoint: .trailing)
+                    .blur(radius: 40).opacity(0.35).offset(y: 100)
+                    .clipShape(RoundedRectangle(cornerRadius: 32))
+                }
+            }
             .overlay(RoundedRectangle(cornerRadius: 32).stroke(Color.white.opacity(0.08), lineWidth: 1))
+            .overlay(alignment: .top) {
+              HStack(spacing: 0) {
+                rewardArt("Eth", size: 36).padding(.trailing, -6)
+                rewardArt("Usdc", size: 48).padding(.trailing, -10)
+                rewardArt("Bridge", size: 64).zIndex(2)
+                rewardArt("Base", size: 48).padding(.leading, -10).zIndex(1)
+                rewardArt("Btc", size: 36).padding(.leading, -6)
+              }.offset(y: -32).allowsHitTesting(false)
+            }
             .padding(.bottom, 32)
           }
           .padding(.horizontal, 20)
@@ -65,7 +87,20 @@ struct RewardsScreen: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(Color(hex: 0x0D0D0D).ignoresSafeArea())
+    .background {
+      GeometryReader { geometry in
+        ZStack(alignment: .topLeading) {
+          Color(hex: 0x0D0D0D)
+          ambientCoin(left: -67, top: 388, size: 108, opacity: 0.8, blur: 2, x: -16, y: 18, duration: 22, width: geometry.size.width)
+          ambientCoin(left: -30, top: 236, size: 66, opacity: 0.8, blur: 1, x: 14, y: 18, duration: 16, width: geometry.size.width)
+          ambientCoin(left: 63, top: -30, size: 86, opacity: 0.8, blur: 2, x: 16, y: -18, duration: 14, width: geometry.size.width)
+          ambientCoin(left: 348, top: 126, size: 74, opacity: 0.9, blur: 1.5, x: -18, y: 15, duration: 18, width: geometry.size.width)
+          ambientCoin(left: 300, top: 271, size: 42, opacity: 1, blur: 1, x: -16, y: -16, duration: 20, width: geometry.size.width)
+          ambientCoin(left: 333, top: 408, size: 90, opacity: 0.7, blur: 2, x: 18, y: -15, duration: 15, width: geometry.size.width)
+        }.clipped().ignoresSafeArea().allowsHitTesting(false)
+      }
+    }
+    .onAppear { floating = true }
     .task(id: app.account?.address) { await load() }
     .sheet(isPresented: $showClaim) {
       if let balance = store.balance { RewardsClaimSheet(balance: balance) }
@@ -75,6 +110,21 @@ struct RewardsScreen: View {
   private func load() async {
     guard let address = app.account?.address else { return }
     await store.load(address: address, currency: NativeCurrency.selected.code)
+  }
+
+  private func rewardArt(_ name: String, size: CGFloat) -> some View {
+    Image("RewardsMethod\(name)").resizable().frame(width: size, height: size)
+  }
+
+  private func ambientCoin(left: CGFloat, top: CGFloat, size: CGFloat, opacity: Double, blur: CGFloat,
+                           x: CGFloat, y: CGFloat, duration: Double, width: CGFloat) -> some View {
+    let scale = width / 393
+    return Image("RnbwCoin").resizable()
+      .frame(width: size * scale, height: size * scale)
+      .opacity(opacity).blur(radius: blur)
+      .offset(x: left * scale + (floating && !reduceMotion ? x : 0),
+              y: top * scale + (floating && !reduceMotion ? y : 0))
+      .animation(reduceMotion ? nil : .easeInOut(duration: duration).repeatForever(autoreverses: true), value: floating)
   }
 }
 
@@ -86,7 +136,7 @@ struct RewardsClaimSheet: View {
     VStack(spacing: 36) {
       RText("Claim $RNBW", .title20, weight: .heavy, align: .center)
       VStack(spacing: 16) {
-        Color.clear.frame(width: 80, height: 80)
+        Image("RnbwCoin").resizable().frame(width: 80, height: 80)
         VStack(spacing: 12) {
           RText(AmountFormatting.nativeDisplay(Decimal(string: balance.claimableValueInCurrency) ?? 0), .heading44, weight: .heavy, align: .center)
           RText("\(balance.tokenAmount) RNBW", .body17, weight: .bold, color: RColor.labelTertiary, align: .center)
