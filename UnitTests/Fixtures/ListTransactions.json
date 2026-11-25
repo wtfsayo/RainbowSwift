@@ -1,0 +1,572 @@
+{
+ "metadata": {
+  "requestTime": "2026-11-25T17:34:21.280793111Z",
+  "responseTime": "2026-11-25T17:34:21.989836266Z",
+  "requestId": "5daf1fc0-20d1-4144-96a2-5428403e7607",
+  "currency": "USD",
+  "success": true
+ },
+ "result": [
+  {
+   "id": "0x15331c1a72e15a651fcbf4be005073d4a77a8393f9fb88d6b893bd2a67b02378",
+   "type": "receive",
+   "chainId": "8453",
+   "network": "base",
+   "blockNumber": "62135395",
+   "minedAt": "2026-11-25T14:37:34Z",
+   "status": "confirmed",
+   "hash": "0x15331c1a72e15a651fcbf4be005073d4a77a8393f9fb88d6b893bd2a67b02378",
+   "addressFrom": "0x8f75d1047b83568710aee86f7c6b4d13591e8cb3",
+   "addressTo": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+   "nonce": "35",
+   "changes": [
+    {
+     "asset": {
+      "decimals": 6,
+      "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1668633498/assets/ethereum/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.png",
+      "name": "USD Coin",
+      "network": "base",
+      "chainId": "8453",
+      "price": {
+       "value": "0.999897828192",
+       "changedAt": "2026-11-25T14:37:00Z",
+       "relativeChange24h": "0"
+      },
+      "symbol": "USDC",
+      "type": "stablecoin",
+      "colors": {
+       "primary": "#2775CA",
+       "fallback": "#9ABDE8"
+      },
+      "verified": true
+     },
+     "direction": "in",
+     "addressFrom": "0x8f75d1047b83568710aee86f7c6b4d13591e8cb3",
+     "addressTo": "0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
+     "price": "0.999897828192",
+     "quantity": "2204",
+     "value": "2204"
+    }
+   ],
+   "fee": {
+    "value": "0",
+    "price": "0"
+   },
+   "meta": {
+    "contractName": "USD Coin",
+    "explorerLabel": "Basescan",
+    "explorerUrl": "https://basescan.org/tx/0x15331c1a72e15a651fcbf4be005073d4a77a8393f9fb88d6b893bd2a67b02378",
+    "type": "receive"
+   }
+  },
+  {
+   "id": "0x2a9a005b56a0982f0f453a95290718f1adf56b896853146bc0955cf7d8fa4d17",
+   "type": "receive",
+   "chainId": "8453",
+   "network": "base",
+   "blockNumber": "62109716",
+   "minedAt": "2026-11-25T13:11:58Z",
+   "status": "confirmed",
+   "hash": "0x2a9a005b56a0982f0f453a95290718f1adf56b896853146bc0955cf7d8fa4d17",
+   "direction": "in",
+   "addressFrom": "0x69822c8588f9e37cb55b13a2fe92902fe37439c0",
+   "addressTo": "0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
+   "nonce": "326",
+   "changes": [
+    {
+     "asset": {
+      "decimals": 18,
+      "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1668565116/assets/ethereum/eth.png",
+      "name": "Ethereum",
+      "network": "base",
+      "chainId": "8453",
+      "price": {
+       "value": "1642.25669572",
+       "changedAt": "2026-11-25T13:11:00Z",
+       "relativeChange24h": "0"
+      },
+      "symbol": "ETH",
+      "type": "native",
+      "colors": {
+       "primary": "#B6B1B6"
+      }
+     },
+     "direction": "in",
+     "addressFrom": "0x69822c8588f9e37cb55b13a2fe92902fe37439c0",
+     "addressTo": "0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
+     "price": "1642.25669572",
+     "quantity": "55000000000000",
+     "value": "55000000000000"
+    }
+   ],
+   "fee": {
+    "value": "0",
+    "price": "0"
+   },
+   "meta": {
+    "explorerLabel": "Basescan",
+    "explorerUrl": "https://basescan.org/tx/0x2a9a005b56a0982f0f453a95290718f1adf56b896853146bc0955cf7d8fa4d17",
+    "type": "receive"
+   }
+  },
+  {
+   "id": "0x01e2967da92449f87238a8996c2fc1dabc2d11866f09723f50cc023a77b6d422",
+   "type": "execution",
+   "chainId": "1",
+   "network": "mainnet",
+   "blockNumber": "26486513",
+   "minedAt": "2026-11-24T17:28:23Z",
+   "status": "confirmed",
+   "hash": "0x01e2967da92449f87238a8996c2fc1dabc2d11866f09723f50cc023a77b6d422",
+   "direction": "in",
+   "addressFrom": "0xfc38f47163887453e8baaebd779bff80d02584b9",
+   "addressTo": "0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
+   "nonce": "15",
+   "fee": {
+    "value": "0",
+    "price": "0"
+   },
+   "meta": {
+    "fourbyte": "7329a3cc",
+    "explorerLabel": "Etherscan",
+    "explorerUrl": "https://etherscan.io/tx/0x01e2967da92449f87238a8996c2fc1dabc2d11866f09723f50cc023a77b6d422",
+    "type": "contract_interaction"
+   }
+  },
+  {
+   "id": "0x06d8ae7d7ec269e187a763b225d7effb714cb3a65976ac349a50c93e080e2a3f",
+   "type": "receive",
+   "chainId": "8453",
+   "network": "base",
+   "blockNumber": "61717287",
+   "minedAt": "2026-11-24T15:23:53Z",
+   "status": "confirmed",
+   "hash": "0x06d8ae7d7ec269e187a763b225d7effb714cb3a65976ac349a50c93e080e2a3f",
+   "addressFrom": "0x6969174fd72466430a46e18234d0b530c9fd5f49",
+   "addressTo": "0x4200000000000000000000000000000000000006",
+   "nonce": "331",
+   "changes": [
+    {
+     "asset": {
+      "decimals": 18,
+      "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1668633499/assets/ethereum/0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2.png",
+      "name": "Wrapped Ether",
+      "network": "base",
+      "chainId": "8453",
+      "price": {
+       "value": "1672.69733928",
+       "changedAt": "2026-11-24T15:23:00Z",
+       "relativeChange24h": "0"
+      },
+      "symbol": "WETH",
+      "type": "wrapped-native",
+      "colors": {
+       "primary": "#25292E",
+       "fallback": "#B6B6B7"
+      },
+      "verified": true
+     },
+     "direction": "in",
+     "addressFrom": "0x6969174fd72466430a46e18234d0b530c9fd5f49",
+     "addressTo": "0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
+     "price": "1672.69733928",
+     "quantity": "6500000000000",
+     "value": "6500000000000"
+    }
+   ],
+   "fee": {
+    "value": "0",
+    "price": "0"
+   },
+   "meta": {
+    "contractName": "Wrapped Ether",
+    "explorerLabel": "Basescan",
+    "explorerUrl": "https://basescan.org/tx/0x06d8ae7d7ec269e187a763b225d7effb714cb3a65976ac349a50c93e080e2a3f",
+    "type": "receive"
+   }
+  },
+  {
+   "id": "0xcd08cae54eb2b01be08ba1e930ffc89366f29d6834a22fef80d68ec603f273ea",
+   "type": "receive",
+   "chainId": "8453",
+   "network": "base",
+   "blockNumber": "61714703",
+   "minedAt": "2026-11-24T15:15:16Z",
+   "status": "confirmed",
+   "hash": "0xcd08cae54eb2b01be08ba1e930ffc89366f29d6834a22fef80d68ec603f273ea",
+   "addressFrom": "0x6969174fd72466430a46e18234d0b530c9fd5f49",
+   "addressTo": "0x4200000000000000000000000000000000000006",
+   "nonce": "330",
+   "changes": [
+    {
+     "asset": {
+      "decimals": 18,
+      "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1668633499/assets/ethereum/0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2.png",
+      "name": "Wrapped Ether",
+      "network": "base",
+      "chainId": "8453",
+      "price": {
+       "value": "1681.84267096",
+       "changedAt": "2026-11-24T15:15:00Z",
+       "relativeChange24h": "0"
+      },
+      "symbol": "WETH",
+      "type": "wrapped-native",
+      "colors": {
+       "primary": "#25292E",
+       "fallback": "#B6B6B7"
+      },
+      "verified": true
+     },
+     "direction": "in",
+     "addressFrom": "0x6969174fd72466430a46e18234d0b530c9fd5f49",
+     "addressTo": "0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
+     "price": "1681.84267096",
+     "quantity": "591617956",
+     "value": "591617956"
+    }
+   ],
+   "fee": {
+    "value": "0",
+    "price": "0"
+   },
+   "meta": {
+    "contractName": "Wrapped Ether",
+    "explorerLabel": "Basescan",
+    "explorerUrl": "https://basescan.org/tx/0xcd08cae54eb2b01be08ba1e930ffc89366f29d6834a22fef80d68ec603f273ea",
+    "type": "receive"
+   }
+  },
+  {
+   "id": "0x6324440d9a4b5ac85f54779be9f6875deae4da18de281caa9c03a2d5b04295a1",
+   "type": "receive",
+   "chainId": "8453",
+   "network": "base",
+   "blockNumber": "61712803",
+   "minedAt": "2026-11-24T15:08:56Z",
+   "status": "confirmed",
+   "hash": "0x6324440d9a4b5ac85f54779be9f6875deae4da18de281caa9c03a2d5b04295a1",
+   "addressFrom": "0x6969174fd72466430a46e18234d0b530c9fd5f49",
+   "addressTo": "0x4200000000000000000000000000000000000006",
+   "nonce": "329",
+   "changes": [
+    {
+     "asset": {
+      "decimals": 18,
+      "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1668633499/assets/ethereum/0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2.png",
+      "name": "Wrapped Ether",
+      "network": "base",
+      "chainId": "8453",
+      "price": {
+       "value": "1680.15855123",
+       "changedAt": "2026-11-24T15:08:00Z",
+       "relativeChange24h": "0"
+      },
+      "symbol": "WETH",
+      "type": "wrapped-native",
+      "colors": {
+       "primary": "#25292E",
+       "fallback": "#B6B6B7"
+      },
+      "verified": true
+     },
+     "direction": "in",
+     "addressFrom": "0x6969174fd72466430a46e18234d0b530c9fd5f49",
+     "addressTo": "0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
+     "price": "1680.15855123",
+     "quantity": "500000000000",
+     "value": "500000000000"
+    }
+   ],
+   "fee": {
+    "value": "0",
+    "price": "0"
+   },
+   "meta": {
+    "contractName": "Wrapped Ether",
+    "explorerLabel": "Basescan",
+    "explorerUrl": "https://basescan.org/tx/0x6324440d9a4b5ac85f54779be9f6875deae4da18de281caa9c03a2d5b04295a1",
+    "type": "receive"
+   }
+  },
+  {
+   "id": "0x6da82c725f1da90334738d6496f05d62e249d00ee63da2dcbe76d5d757a8d903",
+   "type": "receive",
+   "chainId": "8453",
+   "network": "base",
+   "blockNumber": "61712502",
+   "minedAt": "2026-11-24T15:07:56Z",
+   "status": "confirmed",
+   "hash": "0x6da82c725f1da90334738d6496f05d62e249d00ee63da2dcbe76d5d757a8d903",
+   "addressFrom": "0x6969174fd72466430a46e18234d0b530c9fd5f49",
+   "addressTo": "0x4200000000000000000000000000000000000006",
+   "nonce": "328",
+   "changes": [
+    {
+     "asset": {
+      "decimals": 18,
+      "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1668633499/assets/ethereum/0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2.png",
+      "name": "Wrapped Ether",
+      "network": "base",
+      "chainId": "8453",
+      "price": {
+       "value": "1684.98539441",
+       "changedAt": "2026-11-24T15:07:00Z",
+       "relativeChange24h": "0"
+      },
+      "symbol": "WETH",
+      "type": "wrapped-native",
+      "colors": {
+       "primary": "#25292E",
+       "fallback": "#B6B6B7"
+      },
+      "verified": true
+     },
+     "direction": "in",
+     "addressFrom": "0x6969174fd72466430a46e18234d0b530c9fd5f49",
+     "addressTo": "0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
+     "price": "1684.98539441",
+     "quantity": "8000000000000",
+     "value": "8000000000000"
+    }
+   ],
+   "fee": {
+    "value": "0",
+    "price": "0"
+   },
+   "meta": {
+    "contractName": "Wrapped Ether",
+    "explorerLabel": "Basescan",
+    "explorerUrl": "https://basescan.org/tx/0x6da82c725f1da90334738d6496f05d62e249d00ee63da2dcbe76d5d757a8d903",
+    "type": "receive"
+   }
+  },
+  {
+   "id": "0x859af2d9c51af3a7253ec25f4cbaca4ff3ce2e30a6d7af33f69a8ab259bd6c7c",
+   "type": "mint",
+   "chainId": "8453",
+   "network": "base",
+   "blockNumber": "61634190",
+   "minedAt": "2026-11-24T10:46:53Z",
+   "status": "confirmed",
+   "hash": "0x859af2d9c51af3a7253ec25f4cbaca4ff3ce2e30a6d7af33f69a8ab259bd6c7c",
+   "addressFrom": "0x8469b7b08d30c63fea3a248a198de9d634b63d70",
+   "addressTo": "0x28aa49080b332805e5c1fecec92019fd5b3ff151",
+   "nonce": "2718",
+   "changes": [
+    {
+     "asset": {
+      "iconUrl": "https://ndn.p.rainbow.me/upCh5d6NtsvA1HK-dhW9eJeXgoITYXY6EzgISkT2U638ZGSdmxqbLkubLWq2iSNszYbyr4tA5fiIXAAM5fK8EOzdeSVh2MxON_v2KTYuOwEpROs2Lwmyhhy846vskJ8M68iUGzdMtjF2RtzmKLDK1GqPYlluhPhA57i94NRt",
+      "name": "Age of Aquarius II",
+      "network": "base",
+      "chainId": "8453",
+      "price": {
+       "value": "0",
+       "changedAt": "1970-01-01T00:00:00Z",
+       "relativeChange24h": "0"
+      },
+      "symbol": "NFT",
+      "type": "nft",
+      "interface": "ERC1155",
+      "colors": {},
+      "tokenId": "15"
+     },
+     "direction": "in",
+     "addressFrom": "0x0000000000000000000000000000000000000000",
+     "addressTo": "0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
+     "price": "0",
+     "quantity": "2",
+     "value": "2"
+    }
+   ],
+   "fee": {
+    "value": "0",
+    "price": "0"
+   },
+   "meta": {
+    "contractName": "Empress Trash's Full Moon Token",
+    "explorerLabel": "Basescan",
+    "explorerUrl": "https://basescan.org/tx/0x859af2d9c51af3a7253ec25f4cbaca4ff3ce2e30a6d7af33f69a8ab259bd6c7c",
+    "type": "mint"
+   }
+  },
+  {
+   "id": "0x0a6fd03a5470842cacf195ad10487f676099f5c1797a4c593d158d3c995f4dd5",
+   "type": "receive",
+   "chainId": "8453",
+   "network": "base",
+   "blockNumber": "61285183",
+   "minedAt": "2026-11-23T15:23:32Z",
+   "status": "confirmed",
+   "hash": "0x0a6fd03a5470842cacf195ad10487f676099f5c1797a4c593d158d3c995f4dd5",
+   "direction": "in",
+   "addressFrom": "0x4b7fe7d027750bac735e6ef322bded7a7e8dcb15",
+   "addressTo": "0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
+   "nonce": "2",
+   "changes": [
+    {
+     "asset": {
+      "decimals": 18,
+      "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1668565116/assets/ethereum/eth.png",
+      "name": "Ethereum",
+      "network": "base",
+      "chainId": "8453",
+      "price": {
+       "value": "1783.88799184",
+       "changedAt": "2026-11-23T15:23:00Z",
+       "relativeChange24h": "0"
+      },
+      "symbol": "ETH",
+      "type": "native",
+      "colors": {
+       "primary": "#B6B1B6"
+      }
+     },
+     "direction": "in",
+     "addressFrom": "0x4b7fe7d027750bac735e6ef322bded7a7e8dcb15",
+     "addressTo": "0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
+     "price": "1783.88799184",
+     "quantity": "1000000",
+     "value": "1000000"
+    }
+   ],
+   "fee": {
+    "value": "0",
+    "price": "0"
+   },
+   "meta": {
+    "explorerLabel": "Basescan",
+    "explorerUrl": "https://basescan.org/tx/0x0a6fd03a5470842cacf195ad10487f676099f5c1797a4c593d158d3c995f4dd5",
+    "type": "receive"
+   }
+  },
+  {
+   "id": "0x347cb066f6cd0a9f43bb13216d55de8e4981b155ac93a39735785a01adc7e297",
+   "type": "receive",
+   "chainId": "1",
+   "network": "mainnet",
+   "blockNumber": "26470297",
+   "minedAt": "2026-11-22T11:16:23Z",
+   "status": "confirmed",
+   "hash": "0x347cb066f6cd0a9f43bb13216d55de8e4981b155ac93a39735785a01adc7e297",
+   "direction": "in",
+   "addressFrom": "0x235e874b44be6093ef9e6b67e7417cbc79588bb6",
+   "addressTo": "0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
+   "changes": [
+    {
+     "asset": {
+      "decimals": 18,
+      "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1668565116/assets/ethereum/eth.png",
+      "name": "Ethereum",
+      "network": "mainnet",
+      "chainId": "1",
+      "price": {
+       "value": "1708.3923929",
+       "changedAt": "2026-11-22T11:16:00Z",
+       "relativeChange24h": "0"
+      },
+      "symbol": "ETH",
+      "type": "native",
+      "colors": {
+       "primary": "#FFB35A"
+      }
+     },
+     "direction": "in",
+     "addressFrom": "0x235e874b44be6093ef9e6b67e7417cbc79588bb6",
+     "addressTo": "0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
+     "price": "1708.3923929",
+     "quantity": "11710000000000",
+     "value": "11710000000000"
+    }
+   ],
+   "fee": {
+    "value": "0",
+    "price": "0"
+   },
+   "meta": {
+    "explorerLabel": "Etherscan",
+    "explorerUrl": "https://etherscan.io/tx/0x347cb066f6cd0a9f43bb13216d55de8e4981b155ac93a39735785a01adc7e297",
+    "type": "receive"
+   }
+  },
+  {
+   "id": "0x13637e241f17aa2ef5185fb27959c8c52b3606aae4d687d9f651a86dc044fc6e",
+   "type": "execution",
+   "chainId": "1",
+   "network": "mainnet",
+   "blockNumber": "26466835",
+   "minedAt": "2026-11-21T23:42:11Z",
+   "status": "confirmed",
+   "hash": "0x13637e241f17aa2ef5185fb27959c8c52b3606aae4d687d9f651a86dc044fc6e",
+   "direction": "out",
+   "addressFrom": "0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
+   "addressTo": "0xf20784fb0047fe897919b1cd4264dad364c9d5a3",
+   "nonce": "5970",
+   "fee": {
+    "value": "10983121181586",
+    "price": "1680.16273589"
+   },
+   "meta": {
+    "action": "Exec Transaction",
+    "contractName": "GnosisSafe",
+    "fourbyte": "6a761202",
+    "explorerLabel": "Etherscan",
+    "explorerUrl": "https://etherscan.io/tx/0x13637e241f17aa2ef5185fb27959c8c52b3606aae4d687d9f651a86dc044fc6e",
+    "type": "contract_interaction"
+   }
+  },
+  {
+   "id": "0xda7b1223d3bf60b530429adff415aa192ee73c93cd3c1ffd4ed7da1a960c71cb",
+   "type": "receive",
+   "chainId": "1",
+   "network": "mainnet",
+   "blockNumber": "26466045",
+   "minedAt": "2026-11-21T21:03:47Z",
+   "status": "confirmed",
+   "hash": "0xda7b1223d3bf60b530429adff415aa192ee73c93cd3c1ffd4ed7da1a960c71cb",
+   "addressFrom": "0xedef70f7834e06222365fe08453147ce6da4594f",
+   "addressTo": "0x000025b3816630ad283267d4eb3a5fc8b0200000",
+   "nonce": "6",
+   "changes": [
+    {
+     "asset": {
+      "decimals": 6,
+      "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1781302202/assets/ethereum/0x000025b3816630ad283267d4eb3a5fc8b0200000.png",
+      "name": "Matrix",
+      "network": "mainnet",
+      "chainId": "1",
+      "price": {
+       "value": "32.4163032643",
+       "changedAt": "2026-11-21T21:03:00Z",
+       "relativeChange24h": "0"
+      },
+      "symbol": "MTX",
+      "colors": {
+       "primary": "#868686",
+       "fallback": "#B8B8B8"
+      }
+     },
+     "direction": "in",
+     "addressFrom": "0xedef70f7834e06222365fe08453147ce6da4594f",
+     "addressTo": "0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
+     "price": "32.4163032643",
+     "quantity": "30160",
+     "value": "30160"
+    }
+   ],
+   "fee": {
+    "value": "0",
+    "price": "0"
+   },
+   "meta": {
+    "contractName": "Matrix",
+    "explorerLabel": "Etherscan",
+    "explorerUrl": "https://etherscan.io/tx/0xda7b1223d3bf60b530429adff415aa192ee73c93cd3c1ffd4ed7da1a960c71cb",
+    "type": "receive"
+   }
+  }
+ ],
+ "pagination": {
+  "cursor": "MTc5NTI5NTAxNS0xLTI0OQ=="
+ }
+}

@@ -1,3 +1,4 @@
+// Port of src/components/cards/RotatingLearnCard.tsx
 // Sources: src/components/cards/RotatingLearnCard.tsx, LearnCard.tsx,
 // src/components/cards/utils/constants.ts, src/languages/en_US.json (cards.learn).
 // RotatingLearnCard: starts at 0; each press advances after 300 ms, wrapping at 9.

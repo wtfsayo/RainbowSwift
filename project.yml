@@ -39,6 +39,10 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSFaceIDUsageDescription: "Rainbow uses Face ID to secure your wallet."
         NSCameraUsageDescription: "Rainbow uses the camera to scan wallet addresses and QR codes."
+    preBuildScripts:
+      - name: Sync backend env
+        script: "\"$SRCROOT/scripts/sync-env.sh\""
+        basedOnDependencyAnalysis: false
     configFiles:
       Debug: Pods/Target Support Files/Pods-RainbowSwift/Pods-RainbowSwift.debug.xcconfig
       Release: Pods/Target Support Files/Pods-RainbowSwift/Pods-RainbowSwift.release.xcconfig
@@ -46,6 +50,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: me.rainbowswift.app
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
   RainbowSwiftUITests:
     type: bundle.ui-testing
     platform: iOS

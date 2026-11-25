@@ -1,3 +1,4 @@
+// Port of src/components/cards/ReceiveAssetsCard.tsx
 import SwiftUI
 
 // Port of <ReceiveAssetsCard> (src/components/cards/ReceiveAssetsCard.tsx), RECEIVE_CARD_HEIGHT 174.

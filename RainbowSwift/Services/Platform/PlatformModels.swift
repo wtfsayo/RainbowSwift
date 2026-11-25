@@ -1,0 +1,178 @@
+import Foundation
+
+// Wire models for Rainbow's platform API (platform.p.rainbow.me/v1).
+// Sources: src/state/assets/types.ts (GetAssetsResponse, UserAsset, Asset) and
+// src/features/positions/types/generated/transaction/transaction.ts (ListTransactionsResponse, Transaction).
+// The JSON is protobuf-JSON: int64 fields (tx chainId, blockNumber, nonce) arrive as strings,
+// empty fields are omitted, timestamps are RFC 3339 strings. Fixtures: UnitTests/Fixtures/*.json.
+
+// MARK: - Assets
+
+struct GetAssetsResponse: Decodable {
+  struct Metadata: Decodable {
+    let requestId: String?
+    let currency: String?
+    let success: Bool?
+    let chainIdsWithErrors: [LossyInt]?
+  }
+
+  struct ChainError: Decodable {
+    let chainId: LossyInt?
+    let error: String?
+  }
+
+  let metadata: Metadata?
+  /// Keyed by asset unique id. Absent when the server has nothing for the address.
+  let result: [String: UserAsset]?
+  let errors: [ChainError]?
+}
+
+struct UserAsset: Decodable {
+  let asset: PlatformAsset
+  /// Raw integer amount in the asset's smallest unit.
+  let quantity: String
+  let updatedAt: String?
+  /// Native-currency value of the whole balance, decimal string.
+  let value: String
+  let smallBalance: Bool?
+}
+
+struct PlatformAsset: Decodable {
+  struct Colors: Decodable, Hashable {
+    let primary: String?
+    let fallback: String?
+    let shadow: String?
+  }
+
+  struct Price: Decodable, Hashable {
+    let value: Double?
+    let changedAt: String?
+    let relativeChange24h: Double?
+  }
+
+  struct NetworkAddress: Decodable, Hashable {
+    let address: String
+    let decimals: Int?
+  }
+
+  let address: String
+  let chainId: LossyInt
+  let name: String
+  let symbol: String
+  let decimals: Int
+  let type: String?
+  let iconUrl: String?
+  let network: String?
+  let verified: Bool?
+  let transferable: Bool?
+  let probableSpam: Bool?
+  let mainnetAddress: String?
+  let colors: Colors?
+  let price: Price?
+  let networks: [String: NetworkAddress]?
+}
+
+// MARK: - Transactions
+
+struct ListTransactionsResponse: Decodable {
+  struct Pagination: Decodable {
+    let cursor: String?
+  }
+
+  let result: [PlatformTransaction]?
+  let pagination: Pagination?
+  let errors: [String]?
+}
+
+struct PlatformTransaction: Decodable, Identifiable {
+  let id: String
+  let type: String
+  let chainId: LossyInt
+  let network: String?
+  let blockNumber: LossyInt?
+  let minedAt: String?
+  let status: String
+  let hash: String
+  let direction: String?
+  let addressFrom: String?
+  let addressTo: String?
+  let nonce: LossyInt?
+  let changes: [Change]?
+  let fee: Fee?
+  let meta: Meta?
+
+  struct Change: Decodable {
+    let asset: ChangeAsset?
+    let direction: String?
+    let addressFrom: String?
+    let addressTo: String?
+    let price: String?
+    let quantity: String?
+    let value: String?
+  }
+
+  struct ChangeAsset: Decodable {
+    let assetCode: String?
+    let address: String?
+    let chainId: LossyInt?
+    let decimals: Int?
+    let iconUrl: String?
+    let name: String?
+    let network: String?
+    let symbol: String?
+    let type: String?
+    let verified: Bool?
+    let tokenId: String?
+    let colors: PlatformAsset.Colors?
+    let price: ChangePrice?
+  }
+
+  struct ChangePrice: Decodable {
+    let value: LossyDouble?
+    let changedAt: String?
+  }
+
+  struct Fee: Decodable {
+    let value: String?
+    let price: String?
+  }
+
+  struct Meta: Decodable {
+    let action: String?
+    let contractName: String?
+    let contractIconUrl: String?
+    let explorerLabel: String?
+    let explorerUrl: String?
+    let quantity: String?
+    let approvalTo: String?
+    let type: String?
+    let subType: String?
+    let asset: ChangeAsset?
+  }
+}
+
+// MARK: - Lossy numerics (protobuf int64/float may be encoded as JSON strings)
+
+struct LossyInt: Decodable, Hashable {
+  let value: Int
+
+  init(_ value: Int) { self.value = value }
+
+  init(from decoder: Decoder) throws {
+    let c = try decoder.singleValueContainer()
+    if let i = try? c.decode(Int.self) { value = i; return }
+    if let s = try? c.decode(String.self), let i = Int(s) { value = i; return }
+    throw DecodingError.dataCorruptedError(in: c, debugDescription: "expected int or numeric string")
+  }
+}
+
+struct LossyDouble: Decodable, Hashable {
+  let value: Double
+
+  init(from decoder: Decoder) throws {
+    let c = try decoder.singleValueContainer()
+    if let d = try? c.decode(Double.self) { value = d; return }
+    if let s = try? c.decode(String.self), let d = Double(s) { value = d; return }
+    throw DecodingError.dataCorruptedError(in: c, debugDescription: "expected number or numeric string")
+  }
+}

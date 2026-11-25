@@ -1,0 +1,924 @@
+{
+ "metadata": {
+  "requestTime": "2026-11-25T17:34:19.329049977Z",
+  "responseTime": "2026-11-25T17:34:20.448740308Z",
+  "requestId": "7178ec88-dcc4-4bd7-92ff-96b0361c3d7d",
+  "currency": "USD",
+  "success": true
+ },
+ "result": {
+  "eth:1": {
+   "asset": {
+    "address": "eth",
+    "chainId": 1,
+    "name": "Ethereum",
+    "symbol": "ETH",
+    "decimals": 18,
+    "type": "native",
+    "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1668565116/assets/ethereum/eth.png",
+    "network": "mainnet",
+    "mainnetAddress": "eth",
+    "verified": true,
+    "transferable": true,
+    "colors": {
+     "primary": "#808088",
+     "fallback": "#E8EAF5"
+    },
+    "price": {
+     "changedAt": "2026-11-25T17:34:12Z",
+     "relativeChange24h": -1.3813605307180954,
+     "value": 1658.55101337
+    },
+    "networks": {
+     "1": {
+      "address": "eth",
+      "decimals": 18
+     },
+     "10": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "130": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "2741": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "324": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "42161": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "4326": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "4663": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "480": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "534352": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "56": {
+      "address": "0x2170ed0880ac9a755fd29b2688956bd959f933f8",
+      "decimals": 18
+     },
+     "57073": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "59144": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "747474": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "7777777": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "8453": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     }
+    },
+    "bridging": {
+     "bridgeable": true,
+     "networks": {
+      "10": {
+       "bridgeable": true
+      },
+      "130": {
+       "bridgeable": true
+      },
+      "2741": {
+       "bridgeable": true
+      },
+      "324": {
+       "bridgeable": true
+      },
+      "42161": {
+       "bridgeable": true
+      },
+      "4326": {
+       "bridgeable": true
+      },
+      "4663": {
+       "bridgeable": true
+      },
+      "480": {
+       "bridgeable": true
+      },
+      "534352": {
+       "bridgeable": true
+      },
+      "56": {
+       "bridgeable": true
+      },
+      "57073": {
+       "bridgeable": true
+      },
+      "59144": {
+       "bridgeable": true
+      },
+      "747474": {
+       "bridgeable": true
+      },
+      "7777777": {
+       "bridgeable": true
+      },
+      "8453": {
+       "bridgeable": true
+      }
+     }
+    }
+   },
+   "quantity": "9023870937439040534",
+   "updatedAt": "2026-11-25T17:34:20.444421898Z",
+   "value": "14966.55028780961255026620593958"
+  },
+  "0xc18360217d8f7ab5e7c516566761ea12ce7f9d72:1": {
+   "asset": {
+    "address": "0xc18360217d8f7ab5e7c516566761ea12ce7f9d72",
+    "chainId": 1,
+    "name": "Ethereum Name Service",
+    "symbol": "ENS",
+    "decimals": 18,
+    "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1668486691/assets/ethereum/0xc18360217d8f7ab5e7c516566761ea12ce7f9d72.png",
+    "network": "mainnet",
+    "mainnetAddress": "0xc18360217d8f7ab5e7c516566761ea12ce7f9d72",
+    "verified": true,
+    "transferable": true,
+    "creationDate": "2021-11-01T20:55:17Z",
+    "colors": {
+     "primary": "#6E9BF8",
+     "fallback": "#7698F8"
+    },
+    "price": {
+     "changedAt": "2026-11-25T17:33:48Z",
+     "relativeChange24h": -3.103974072360318,
+     "value": 3.37353012844
+    },
+    "networks": {
+     "1": {
+      "address": "0xc18360217d8f7ab5e7c516566761ea12ce7f9d72",
+      "decimals": 18
+     },
+     "10": {
+      "address": "0x65559aa14915a70190438ef90104769e5e890a00",
+      "decimals": 18
+     },
+     "137": {
+      "address": "0xbd7a5cf51d22930b8b3df6d834f9bcef90ee7c4f",
+      "decimals": 18
+     },
+     "42161": {
+      "address": "0xfea31d704deb0975da8e77bf13e04239e70d7c28",
+      "decimals": 18
+     }
+    },
+    "bridging": {
+     "bridgeable": true,
+     "networks": {
+      "10": {
+       "bridgeable": true
+      },
+      "137": {
+       "bridgeable": true
+      }
+     }
+    }
+   },
+   "quantity": "2066423300360520064424",
+   "updatedAt": "2026-11-25T17:34:20.444421898Z",
+   "value": "6971.14126187663395124149379461856"
+  },
+  "0x0000000000000000000000000000000000000000:10": {
+   "asset": {
+    "address": "0x0000000000000000000000000000000000000000",
+    "chainId": 10,
+    "name": "Ethereum",
+    "symbol": "ETH",
+    "decimals": 18,
+    "type": "native",
+    "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1668565116/assets/ethereum/eth.png",
+    "network": "optimism",
+    "mainnetAddress": "eth",
+    "verified": true,
+    "transferable": true,
+    "colors": {
+     "primary": "#808088",
+     "fallback": "#E8EAF5"
+    },
+    "price": {
+     "changedAt": "2026-11-25T17:34:12Z",
+     "relativeChange24h": -1.2884530189195051,
+     "value": 1659.81441664
+    },
+    "networks": {
+     "1": {
+      "address": "eth",
+      "decimals": 18
+     },
+     "10": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "130": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "2741": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "324": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "42161": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "4326": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "4663": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "480": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "534352": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "56": {
+      "address": "0x2170ed0880ac9a755fd29b2688956bd959f933f8",
+      "decimals": 18
+     },
+     "57073": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "59144": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "747474": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "7777777": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     },
+     "8453": {
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18
+     }
+    },
+    "bridging": {
+     "bridgeable": true,
+     "networks": {
+      "1": {
+       "bridgeable": true
+      },
+      "130": {
+       "bridgeable": true
+      },
+      "2741": {
+       "bridgeable": true
+      },
+      "324": {
+       "bridgeable": true
+      },
+      "42161": {
+       "bridgeable": true
+      },
+      "4326": {
+       "bridgeable": true
+      },
+      "4663": {
+       "bridgeable": true
+      },
+      "480": {
+       "bridgeable": true
+      },
+      "534352": {
+       "bridgeable": true
+      },
+      "56": {
+       "bridgeable": true
+      },
+      "57073": {
+       "bridgeable": true
+      },
+      "59144": {
+       "bridgeable": true
+      },
+      "747474": {
+       "bridgeable": true
+      },
+      "7777777": {
+       "bridgeable": true
+      },
+      "8453": {
+       "bridgeable": true
+      }
+     }
+    }
+   },
+   "quantity": "946715301119571814",
+   "updatedAt": "2026-11-25T17:34:20.444421898Z",
+   "value": "1571.37170525194402934099658496"
+  },
+  "0xda10009cbd5d07dd0cecc66161fc93d7c9000da1:10": {
+   "asset": {
+    "address": "0xda10009cbd5d07dd0cecc66161fc93d7c9000da1",
+    "chainId": 10,
+    "name": "Dai",
+    "symbol": "DAI",
+    "decimals": 18,
+    "type": "stablecoin",
+    "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1668633496/assets/ethereum/0x6b175474e89094c44da98b954eedeac495271d0f.png",
+    "network": "optimism",
+    "mainnetAddress": "0x6b175474e89094c44da98b954eedeac495271d0f",
+    "verified": true,
+    "transferable": true,
+    "creationDate": "2021-01-14T03:51:40Z",
+    "colors": {
+     "primary": "#F0B340",
+     "fallback": "#F8D888"
+    },
+    "price": {
+     "changedAt": "2026-11-25T17:33:50Z",
+     "relativeChange24h": -0.05410451669111967,
+     "value": 0.99932100423
+    },
+    "networks": {
+     "1": {
+      "address": "0x6b175474e89094c44da98b954eedeac495271d0f",
+      "decimals": 18
+     },
+     "10": {
+      "address": "0xda10009cbd5d07dd0cecc66161fc93d7c9000da1",
+      "decimals": 18
+     },
+     "137": {
+      "address": "0x84000b263080bc37d1dd73a29d92794a6cf1564e",
+      "decimals": 18
+     },
+     "42161": {
+      "address": "0xda10009cbd5d07dd0cecc66161fc93d7c9000da1",
+      "decimals": 18
+     },
+     "43114": {
+      "address": "0xd586e7f844cea2f87f50152665bcbc2c279d8d70",
+      "decimals": 18
+     },
+     "56": {
+      "address": "0x1af3f329e8be154074d8769d1ffa4ee058b1dbc3",
+      "decimals": 18
+     },
+     "7777777": {
+      "address": "0xd08a2917653d4e460893203471f0000826fb4034",
+      "decimals": 18
+     },
+     "8453": {
+      "address": "0x50c5725949a6f0c72e6c4a641f24049a917db0cb",
+      "decimals": 18
+     }
+    },
+    "bridging": {
+     "bridgeable": true,
+     "networks": {
+      "1": {
+       "bridgeable": true
+      },
+      "42161": {
+       "bridgeable": true
+      },
+      "43114": {
+       "bridgeable": true
+      },
+      "8453": {
+       "bridgeable": true
+      }
+     }
+    }
+   },
+   "quantity": "1213920104222221786510",
+   "updatedAt": "2026-11-25T17:34:20.444421898Z",
+   "value": "1213.0958576063369387769578669373"
+  },
+  "0x423071774c43c0aaf4210b439e7cda8c797e2f26:1": {
+   "asset": {
+    "address": "0x423071774c43c0aaf4210b439e7cda8c797e2f26",
+    "chainId": 1,
+    "name": "GALAXIS Token",
+    "symbol": "GALAXIS",
+    "decimals": 18,
+    "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1790196389/assets/ethereum/0x423071774c43c0aaf4210b439e7cda8c797e2f26.png",
+    "network": "mainnet",
+    "mainnetAddress": "0x423071774c43c0aaf4210b439e7cda8c797e2f26",
+    "transferable": true,
+    "creationDate": "2024-04-29T10:18:23Z",
+    "colors": {
+     "primary": "#F82888",
+     "fallback": "#F886B8"
+    },
+    "price": {
+     "changedAt": "2026-11-25T17:33:50Z",
+     "value": 1.09813711993e-05
+    },
+    "networks": {
+     "1": {
+      "address": "0x423071774c43c0aaf4210b439e7cda8c797e2f26",
+      "decimals": 18
+     },
+     "8453": {
+      "address": "0x2d189eabb667aa1ecfc01963a6a3a5d83960f558",
+      "decimals": 18
+     }
+    },
+    "bridging": {}
+   },
+   "quantity": "95455346550018400000000000",
+   "updatedAt": "2026-11-25T17:34:20.444421898Z",
+   "value": "1048.23059342357267464506712"
+  },
+  "0x5a98fcbea516cf06857215779fd812ca3bef1b32:1": {
+   "asset": {
+    "address": "0x5a98fcbea516cf06857215779fd812ca3bef1b32",
+    "chainId": 1,
+    "name": "Lido DAO",
+    "symbol": "LDO",
+    "decimals": 18,
+    "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1654698145/assets/ethereum/0x5a98fcbea516cf06857215779fd812ca3bef1b32.png",
+    "network": "mainnet",
+    "mainnetAddress": "0x5a98fcbea516cf06857215779fd812ca3bef1b32",
+    "verified": true,
+    "transferable": true,
+    "creationDate": "2020-12-17T21:59:56Z",
+    "colors": {
+     "primary": "#48BDEB",
+     "fallback": "#84A4C5"
+    },
+    "price": {
+     "changedAt": "2026-11-25T17:34:18Z",
+     "relativeChange24h": -1.6576986427597793,
+     "value": 0.227977881433
+    },
+    "networks": {
+     "1": {
+      "address": "0x5a98fcbea516cf06857215779fd812ca3bef1b32",
+      "decimals": 18
+     },
+     "10": {
+      "address": "0xfdb794692724153d1488ccdbe0c56c252596735f",
+      "decimals": 18
+     },
+     "137": {
+      "address": "0xc3c7d422809852031b44ab29eec9f1eff2a58756",
+      "decimals": 18
+     },
+     "42161": {
+      "address": "0x13ad51ed4f1b7e9dc168d8a00cb3f4ddd85efa60",
+      "decimals": 18
+     }
+    },
+    "bridging": {
+     "bridgeable": true,
+     "networks": {
+      "10": {
+       "bridgeable": true
+      },
+      "137": {
+       "bridgeable": true
+      }
+     }
+    }
+   },
+   "quantity": "3435284669406533227988",
+   "updatedAt": "2026-11-25T17:34:20.444421898Z",
+   "value": "783.168921050565234725823021146804"
+  },
+  "0x9bcef72be871e61ed4fbbc7630889bee758eb81d:10": {
+   "asset": {
+    "address": "0x9bcef72be871e61ed4fbbc7630889bee758eb81d",
+    "chainId": 10,
+    "name": "Rocket Pool ETH",
+    "symbol": "rETH",
+    "decimals": 18,
+    "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1693262872/assets/ethereum/0xae78736cd615f374d3085123a210448e74fc6393.png",
+    "network": "optimism",
+    "mainnetAddress": "0xae78736cd615f374d3085123a210448e74fc6393",
+    "verified": true,
+    "transferable": true,
+    "creationDate": "2021-11-16T03:21:18Z",
+    "colors": {
+     "primary": "#F63E26",
+     "fallback": "#F8A66F"
+    },
+    "price": {
+     "changedAt": "2026-11-25T17:33:50Z",
+     "relativeChange24h": -3.5195700516339086,
+     "value": 1914.97730135
+    },
+    "networks": {
+     "1": {
+      "address": "0xae78736cd615f374d3085123a210448e74fc6393",
+      "decimals": 18
+     },
+     "10": {
+      "address": "0x9bcef72be871e61ed4fbbc7630889bee758eb81d",
+      "decimals": 18
+     },
+     "137": {
+      "address": "0x0266f4f08d82372cf0fcbccc0ff74309089c74d1",
+      "decimals": 18
+     },
+     "42161": {
+      "address": "0xec70dcb4a1efa46b8f2d97c310c9c4790ba5ffa8",
+      "decimals": 18
+     },
+     "8453": {
+      "address": "0xb6fe221fe9eef5aba221c348ba20a1bf5e73624c",
+      "decimals": 18
+     }
+    },
+    "bridging": {}
+   },
+   "quantity": "335925967231748838",
+   "updatedAt": "2026-11-25T17:34:20.444421898Z",
+   "value": "643.2906021828429198342383313"
+  },
+  "0x4da27a545c0c5b758a6ba100e3a049001de870f5:1": {
+   "asset": {
+    "address": "0x4da27a545c0c5b758a6ba100e3a049001de870f5",
+    "chainId": 1,
+    "name": "Staked Aave",
+    "symbol": "stAAVE",
+    "decimals": 18,
+    "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1654697838/assets/ethereum/0x4da27a545c0c5b758a6ba100e3a049001de870f5.png",
+    "network": "mainnet",
+    "mainnetAddress": "0x4da27a545c0c5b758a6ba100e3a049001de870f5",
+    "verified": true,
+    "transferable": true,
+    "creationDate": "2020-09-24T18:44:35Z",
+    "colors": {
+     "primary": "#18E0E0",
+     "fallback": "#C8DBE5"
+    },
+    "price": {
+     "changedAt": "2026-11-25T17:33:50Z",
+     "relativeChange24h": -2.9394828038442804,
+     "value": 91.6111732256
+    },
+    "networks": {
+     "1": {
+      "address": "0x4da27a545c0c5b758a6ba100e3a049001de870f5",
+      "decimals": 18
+     }
+    },
+    "bridging": {}
+   },
+   "quantity": "4858746564690978365",
+   "updatedAt": "2026-11-25T17:34:20.444421898Z",
+   "value": "445.115473197194135529556864144"
+  },
+  "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0:1": {
+   "asset": {
+    "address": "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0",
+    "chainId": 1,
+    "name": "Wrapped Staked Ether",
+    "symbol": "wstETH",
+    "decimals": 18,
+    "type": "lido",
+    "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1693263106/assets/ethereum/0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0.png",
+    "network": "mainnet",
+    "mainnetAddress": "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0",
+    "verified": true,
+    "transferable": true,
+    "creationDate": "2021-02-19T16:37:20Z",
+    "colors": {
+     "primary": "#56A0DD",
+     "fallback": "#88D8F8"
+    },
+    "price": {
+     "changedAt": "2026-11-25T17:33:50Z",
+     "relativeChange24h": -1.0791444212583208,
+     "value": 2071.99420893
+    },
+    "networks": {
+     "1": {
+      "address": "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0",
+      "decimals": 18
+     },
+     "10": {
+      "address": "0x1f32b1c2345538c0c6f582fcb022739c4a194ebb",
+      "decimals": 18
+     },
+     "137": {
+      "address": "0x03b54a6e9a984069379fae1a4fc4dbae93b3bccd",
+      "decimals": 18
+     },
+     "42161": {
+      "address": "0x5979d7b546e38e414f7e9822514be443a4800529",
+      "decimals": 18
+     },
+     "8453": {
+      "address": "0xc1cba3fcea344f92d9239c08c0568f6f2f0ee452",
+      "decimals": 18
+     }
+    },
+    "bridging": {
+     "bridgeable": true,
+     "networks": {
+      "10": {
+       "bridgeable": true
+      },
+      "137": {
+       "bridgeable": true
+      }
+     }
+    }
+   },
+   "quantity": "184294587180753166",
+   "updatedAt": "2026-11-25T17:34:20.444421898Z",
+   "value": "381.85731737566557510776297238"
+  },
+  "0x4200000000000000000000000000000000000042:10": {
+   "asset": {
+    "address": "0x4200000000000000000000000000000000000042",
+    "chainId": 10,
+    "name": "Optimism",
+    "symbol": "OP",
+    "decimals": 18,
+    "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1668486694/assets/optimism/0x4200000000000000000000000000000000000042.png",
+    "network": "optimism",
+    "verified": true,
+    "transferable": true,
+    "creationDate": "2022-04-26T13:30:36Z",
+    "colors": {
+     "primary": "#F80820",
+     "fallback": "#F88593"
+    },
+    "price": {
+     "changedAt": "2026-11-25T17:34:02Z",
+     "relativeChange24h": -2.6343421679232786,
+     "value": 0.0678108170121
+    },
+    "networks": {
+     "10": {
+      "address": "0x4200000000000000000000000000000000000042",
+      "decimals": 18
+     }
+    },
+    "bridging": {}
+   },
+   "quantity": "3817202630087597744480",
+   "updatedAt": "2026-11-25T17:34:20.444421898Z",
+   "value": "258.847629046976936444605972868208"
+  },
+  "0xde30da39c46104798bb5aa3fe8b9e0e1f348163f:1": {
+   "asset": {
+    "address": "0xde30da39c46104798bb5aa3fe8b9e0e1f348163f",
+    "chainId": 1,
+    "name": "Gitcoin",
+    "symbol": "GTC",
+    "decimals": 18,
+    "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1654702952/assets/ethereum/0xde30da39c46104798bb5aa3fe8b9e0e1f348163f.png",
+    "network": "mainnet",
+    "mainnetAddress": "0xde30da39c46104798bb5aa3fe8b9e0e1f348163f",
+    "verified": true,
+    "transferable": true,
+    "creationDate": "2021-05-12T21:48:02Z",
+    "colors": {
+     "primary": "#00E0A8",
+     "fallback": "#088378"
+    },
+    "price": {
+     "changedAt": "2026-11-25T17:33:50Z",
+     "relativeChange24h": -1.0876609792096665,
+     "value": 0.11953230255
+    },
+    "networks": {
+     "1": {
+      "address": "0xde30da39c46104798bb5aa3fe8b9e0e1f348163f",
+      "decimals": 18
+     },
+     "10": {
+      "address": "0x1eba7a6a72c894026cd654ac5cdcf83a46445b08",
+      "decimals": 18
+     },
+     "137": {
+      "address": "0xdb95f9188479575f3f718a245eca1b3bf74567ec",
+      "decimals": 18
+     },
+     "42161": {
+      "address": "0x7f9a7db853ca816b9a138aee3380ef34c437dee0",
+      "decimals": 18
+     }
+    },
+    "bridging": {
+     "bridgeable": true,
+     "networks": {
+      "10": {
+       "bridgeable": true
+      },
+      "137": {
+       "bridgeable": true
+      }
+     }
+    }
+   },
+   "quantity": "2000000000022246172720",
+   "updatedAt": "2026-11-25T17:34:20.444421898Z",
+   "value": "239.064605102659136248146596436"
+  },
+  "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:8453": {
+   "asset": {
+    "address": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "chainId": 8453,
+    "name": "USD Coin",
+    "symbol": "USDC",
+    "decimals": 6,
+    "type": "stablecoin",
+    "iconUrl": "https://rainbowme-res.cloudinary.com/image/upload/v1668633498/assets/ethereum/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.png",
+    "network": "base",
+    "mainnetAddress": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    "verified": true,
+    "transferable": true,
+    "creationDate": "2023-08-18T18:36:29Z",
+    "colors": {
+     "primary": "#2775CA",
+     "fallback": "#9ABDE8"
+    },
+    "price": {
+     "changedAt": "2026-11-25T17:34:12Z",
+     "relativeChange24h": -0.0028672203745579885,
+     "value": 0.99989447
+    },
+    "networks": {
+     "1": {
+      "address": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+      "decimals": 6
+     },
+     "10": {
+      "address": "0x0b2c639c533813f4aa9d7837caf62653d097ff85",
+      "decimals": 6
+     },
+     "100": {
+      "address": "0xddafbb505ad214d7b80b1f830fccc89b60fb7a83",
+      "decimals": 6
+     },
+     "130": {
+      "address": "0x078d782b760474a361dda0af3839290b0ef57ad6",
+      "decimals": 6
+     },
+     "137": {
+      "address": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359",
+      "decimals": 6
+     },
+     "143": {
+      "address": "0x754704bc059f8c67012fed69bc8a327a5aafb603",
+      "decimals": 6
+     },
+     "146": {
+      "address": "0x29219dd400f2bf60e5a23d13be72b486d4038894",
+      "decimals": 6
+     },
+     "324": {
+      "address": "0x1d17cbcf0d6d143135ae902365d2e5e2a16538d4",
+      "decimals": 6
+     },
+     "42161": {
+      "address": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+      "decimals": 6
+     },
+     "43114": {
+      "address": "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e",
+      "decimals": 6
+     },
+     "480": {
+      "address": "0x79a02482a880bce3f13e09da970dc34db4cd24d1",
+      "decimals": 6
+     },
+     "534352": {
+      "address": "0x06efdbff2a14a7c8e15944d1f4a48f9f95f663a4",
+      "decimals": 6
+     },
+     "56": {
+      "address": "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d",
+      "decimals": 18
+     },
+     "57073": {
+      "address": "0x2d270e6886d130d724215a266106e6832161eaed",
+      "decimals": 6
+     },
+     "59144": {
+      "address": "0x176211869ca2b568f2a7d4ee941e073a821ee1ff",
+      "decimals": 6
+     },
+     "8453": {
+      "address": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "decimals": 6
+     },
+     "9745": {
+      "address": "0x2d661c89d812261039af9764eceaaee884f5f67f",
+      "decimals": 6
+     },
+     "98866": {
+      "address": "0x222365ef19f7947e5484218551b56bb3965aa7af",
+      "decimals": 6
+     },
+     "999": {
+      "address": "0xb88339cb7199b77e23db6e890353e22632ba630f",
+      "decimals": 6
+     },
+     "99901": {
+      "address": "0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65",
+      "decimals": 6
+     }
+    },
+    "bridging": {
+     "bridgeable": true,
+     "networks": {
+      "1": {
+       "bridgeable": true
+      },
+      "10": {
+       "bridgeable": true
+      },
+      "100": {
+       "bridgeable": true
+      },
+      "130": {
+       "bridgeable": true
+      },
+      "137": {
+       "bridgeable": true
+      },
+      "143": {
+       "bridgeable": true
+      },
+      "146": {
+       "bridgeable": true
+      },
+      "42161": {
+       "bridgeable": true
+      },
+      "43114": {
+       "bridgeable": true
+      },
+      "480": {
+       "bridgeable": true
+      },
+      "534352": {
+       "bridgeable": true
+      },
+      "56": {
+       "bridgeable": true
+      },
+      "57073": {
+       "bridgeable": true
+      },
+      "59144": {
+       "bridgeable": true
+      },
+      "98866": {
+       "bridgeable": true
+      },
+      "999": {
+       "bridgeable": true
+      },
+      "99901": {
+       "bridgeable": true
+      }
+     }
+    }
+   },
+   "quantity": "232256947",
+   "updatedAt": "2026-11-25T17:34:20.444421898Z",
+   "value": "232.23243692438309"
+  }
+ }
+}

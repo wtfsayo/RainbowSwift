@@ -1,3 +1,4 @@
+// Port of src/components/asset-list/RecyclerAssetList2/FastComponents/FastBalanceCoinRow.tsx
 import SwiftUI
 
 // Port of BalanceCoinRow / MemoizedBalanceCoinRow, non-edit mode

@@ -1,3 +1,4 @@
+// Port of src/screens/WalletScreen/WalletScreen.tsx
 import SwiftUI
 import UIKit
 

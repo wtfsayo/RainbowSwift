@@ -1,3 +1,4 @@
+// Port of src/components/asset-list/RecyclerAssetList2/core/DiscoverMoreButton.tsx
 // Sources: src/components/asset-list/RecyclerAssetList2/core/DiscoverMoreButton.tsx,
 // src/components/cards/reusables/TintButton.tsx, src/languages/en_US.json (homepage).
 // TintButton 163×40, radius 99, dark background accent at 10%; press scale 0.92.
