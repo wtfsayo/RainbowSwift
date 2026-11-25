@@ -27,16 +27,28 @@ final class ScreenWalkerUITest: XCTestCase {
 
     app.buttons["I wrote it down"].firstMatch.tap()
 
-    // Sheet dismisses straight into the wallet
-    _ = app.buttons["Receive"].firstMatch.waitForExistence(timeout: 8)
+    // Sheet dismisses straight into the wallet (empty-wallet state for a fresh address)
+    _ = app.buttons["copy-button"].firstMatch.waitForExistence(timeout: 8)
+    usleep(2_000_000) // let price/chart load into the ETH card
     snap("05-wallet-home")
 
-    app.buttons["Receive"].firstMatch.tap()
+    // Copy → toast
+    app.buttons["copy-button"].firstMatch.tap()
+    snap("05b-address-copied")
+
+    // Scroll to the lower empty-wallet cards
+    app.swipeUp()
+    usleep(1_500_000) // let deceleration and the copied toast finish
+    snap("05c-wallet-home-scrolled")
+    app.swipeDown()
+
+    // Receive card QR orb → receive sheet
+    app.buttons["My QR Code"].firstMatch.tap()
     snap("06-receive")
     app.buttons["Close"].firstMatch.tap()
 
     // Send flow
-    app.buttons["Send"].firstMatch.tap()
+    app.buttons["send-button"].firstMatch.tap()
     snap("08-send-token-picker")
 
     // Pick first token (ETH row)
@@ -61,11 +73,11 @@ final class ScreenWalkerUITest: XCTestCase {
     }
 
     // Discover tab
-    app.buttons["Discover"].firstMatch.tap()
+    app.buttons["tab-bar-icon-Discover"].firstMatch.tap()
     snap("14-discover")
 
     // Profile tab
-    app.buttons["Profile"].firstMatch.tap()
+    app.buttons["tab-bar-icon-Profile"].firstMatch.tap()
     snap("15-profile")
   }
 

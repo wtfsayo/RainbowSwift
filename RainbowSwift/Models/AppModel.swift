@@ -25,14 +25,30 @@ struct TokenAsset: Identifiable, Hashable {
   }
 }
 
+/// Rainbow account profile: label/ens/colorIndex/emoji as stored by initializeWalletProfilePreference.
 struct Account: Identifiable, Hashable {
   let id: UUID
-  var label: String
+  var label: String?
+  var ens: String?
   var address: String
   var colorIndex: Int
-  var avatar: String? // emoji
+  var emoji: String
 
+  init(address: String, label: String? = nil, ens: String? = nil) {
+    self.id = UUID()
+    self.address = address
+    self.label = label
+    self.ens = ens
+    self.colorIndex = AccountProfile.addressHashedColorIndex(address)
+    self.emoji = AccountProfile.addressHashedEmoji(address)
+  }
+
+  /// `useAccountAccentColor().accentColor` — avatarBackgrounds[accountColor].
+  /// Dark-mode highContrastAccentColor is identical for every avatar color (verified with chroma-js 2.1.0).
   var accentColor: Color { RColor.avatarPalette[colorIndex % RColor.avatarPalette.count] }
+
+  /// ProfileNameRow name.
+  var displayName: String { AccountProfile.displayName(address: address, label: label, ens: ens) }
 }
 
 // MARK: - App model
@@ -75,14 +91,8 @@ final class AppModel {
   func createWallet() throws {
     let wallet = try walletService.createWallet()
     let address = try walletService.ethereumAddress(wallet: wallet)
-    account = Account(
-      id: UUID(),
-      label: "My Wallet",
-      address: address,
-      colorIndex: Int.random(in: 0..<RColor.avatarPalette.count),
-      avatar: nil
-    )
-    tokens = MockData.otherAssets(ethBalance: 0)
+    account = Account(address: address)
+    tokens = []
     Task { await refreshNetworkState() }
   }
 
@@ -94,14 +104,8 @@ final class AppModel {
   func importWallet(mnemonic: String) throws {
     let wallet = try walletService.importWallet(mnemonic: mnemonic)
     let address = try walletService.ethereumAddress(wallet: wallet)
-    account = Account(
-      id: UUID(),
-      label: "My Wallet",
-      address: address,
-      colorIndex: 1,
-      avatar: nil
-    )
-    tokens = MockData.otherAssets(ethBalance: 0)
+    account = Account(address: address)
+    tokens = []
     Task { await refreshNetworkState() }
   }
 
