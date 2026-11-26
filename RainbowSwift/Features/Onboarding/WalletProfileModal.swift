@@ -1,5 +1,6 @@
 // Port of src/components/expanded-state/profile/ProfileModal.tsx
-// ProfileModalContainer: centered floating panel, max width screen - 110, keyboard padding 80
+// ProfileModalContainer.js:12-22 / KeyboardFixedOpenLayout.tsx:23-39:
+// centered floating panel, max width screen - 110, iOS additional padding 80, bottom 10
 // ├── content: padding top 24, horizontal 19, bottom 30
 // │   ├── AvatarCircle 60x60, bottom 16, address-hashed emoji and color
 // │   ├── ProfileNameInput: centered, heavy, placeholder "Name your wallet"

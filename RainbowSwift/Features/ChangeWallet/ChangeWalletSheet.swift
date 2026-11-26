@@ -15,6 +15,8 @@ struct ChangeWalletSheet: View {
   @State private var removing: Account?
   @State private var error: String?
   @State private var showAdd = false
+  @State private var backupAfterAdd = false
+  @State private var showBackupPrompt = false
   @State private var path: [ImportOrWatchWalletSheet.WalletType] = []
   @State private var balances: [UUID: String] = [:]
 
@@ -73,7 +75,12 @@ struct ChangeWalletSheet: View {
         } onCancel: { editing = nil }
       }
     }
-    .sheet(isPresented: $showAdd) {
+    .sheet(isPresented: $showAdd, onDismiss: {
+      if backupAfterAdd {
+        backupAfterAdd = false
+        showBackupPrompt = true
+      }
+    }) {
       NavigationStack(path: $path) {
         AddWalletSheet(isFirstWallet: false) { path.append($0) }
           .navigationBarTitleDisplayMode(.inline)
@@ -85,9 +92,9 @@ struct ChangeWalletSheet: View {
               }
               .navigationBarHidden(true)
             } else {
-              ImportOrWatchWalletSheet(type: type) {
+              ImportOrWatchWalletSheet(type: type) { completion in
+                backupAfterAdd = completion == .backupCloud
                 showAdd = false
-                dismiss()
               }
               .navigationBarTitleDisplayMode(.inline)
             }
@@ -95,6 +102,9 @@ struct ChangeWalletSheet: View {
       }
       .presentationDragIndicator(.visible)
       .presentationDetents([.large])
+    }
+    .sheet(isPresented: $showBackupPrompt, onDismiss: { BackupsStore.recordPromptDismissal() }) {
+      BackupPrompt(variant: .cloud) { showBackupPrompt = false }
     }
     .confirmationDialog(L.t("wallet.action.remove_confirm"), isPresented: Binding(
       get: { removing != nil }, set: { if !$0 { removing = nil } }

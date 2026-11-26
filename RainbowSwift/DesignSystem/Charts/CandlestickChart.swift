@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // Port of src/features/charts/candlestick and its platform candle endpoint.
 struct CandlestickChart: View {
@@ -12,6 +13,7 @@ struct CandlestickChart: View {
   private let symbol: String
   let accent: Color
   let background: Color
+  private let currency: NativeCurrency?
   @Binding var displayedPrice: Double?
   @Binding var displayedChange: Double?
   @Binding var isInspecting: Bool
@@ -24,7 +26,7 @@ struct CandlestickChart: View {
        displayedPrice: Binding<Double?> = .constant(nil),
        displayedChange: Binding<Double?> = .constant(nil),
        isInspecting: Binding<Bool> = .constant(false),
-       timeframeLabel: Binding<String> = .constant("1H")) {
+       timeframeLabel: Binding<String> = .constant("1H"), currency: NativeCurrency? = nil) {
     self.candles = candles
     self.loading = loading
     self.failed = failed
@@ -35,6 +37,7 @@ struct CandlestickChart: View {
     self.symbol = symbol
     self.accent = accent
     self.background = background
+    self.currency = currency
     self._displayedPrice = displayedPrice
     self._displayedChange = displayedChange
     self._isInspecting = isInspecting
@@ -47,6 +50,7 @@ struct CandlestickChart: View {
   @State private var panStart: CGFloat?
   @State private var selected: Int?
   @State private var crosshairY: CGFloat = 0
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   private let green = Color(red: 0, green: 0.8, blue: 75 / 255)
   private let red = Color(red: 250 / 255, green: 83 / 255, blue: 67 / 255)
   private var grid: Color { accent.opacity(0.12) }
@@ -56,8 +60,10 @@ struct CandlestickChart: View {
       ZStack {
         if let selected, candles.indices.contains(selected) {
           candleCard(candles[selected])
+            .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 1.02)))
         }
       }
+      .animation(reduceMotion ? nil : .timingCurve(0.25, 0.46, 0.45, 0.94, duration: 0.16), value: selected != nil)
       .frame(height: 75)
       .padding(.bottom, 20)
       GeometryReader { geometry in
@@ -73,7 +79,7 @@ struct CandlestickChart: View {
               .simultaneousGesture(zoomGesture(plotWidth: plotWidth))
               .simultaneousGesture(selectionGesture(plotWidth: plotWidth))
               .accessibilityElement(children: .ignore)
-              .accessibilityLabel("\(symbol) candlestick chart")
+              .accessibilityLabel(symbol)
               .accessibilityValue(accessibilityValue)
               .accessibilityAdjustableAction { direction in
                 guard !candles.isEmpty else { return }
@@ -87,21 +93,20 @@ struct CandlestickChart: View {
           } else if loading {
             ProgressView().tint(accent)
           } else if failed {
-            Button("Unable to load chart · Retry", action: onRetry)
+            Button(L.t("expanded_state.chart.no_chart_data") + " · " + L.t("sports.retry"), action: onRetry)
               .font(.system(size: 13, weight: .semibold)).foregroundStyle(accent)
           } else {
-            Text("No chart data").font(.system(size: 13, weight: .semibold)).foregroundStyle(accent.opacity(0.6))
+            RText("􀋪  " + L.t("expanded_state.chart.no_chart_data"), .body17, weight: .heavy, color: RColor.labelQuaternary)
           }
         }
       }
       .frame(height: 260)
-      if historyFailed || refreshFailed {
-        Text(historyFailed ? "Unable to load earlier candles" : "Unable to refresh chart")
-          .font(.system(size: 11)).foregroundStyle(accent.opacity(0.7))
-      }
     }
     .background(background)
-    .onChange(of: selected) { _, _ in publishPrice() }
+    .onChange(of: selected) { old, new in
+      if old != nil && new != nil && old != new { UISelectionFeedbackGenerator().selectionChanged() }
+      publishPrice()
+    }
     .onDisappear { isInspecting = false }
     .onChange(of: candles, initial: true) { old, new in
       if let selected, old.indices.contains(selected) {
@@ -112,23 +117,23 @@ struct CandlestickChart: View {
   }
 
   private var accessibilityValue: String {
-    guard let candle = selected.flatMap({ candles.indices.contains($0) ? candles[$0] : nil }) ?? candles.last else { return "No data" }
-    return "\(candle.date.formatted(date: .abbreviated, time: .shortened)), open \(price(candle.open)), high \(price(candle.high)), low \(price(candle.low)), close \(price(candle.close)), volume \(candle.volume.formatted())"
+    guard let candle = selected.flatMap({ candles.indices.contains($0) ? candles[$0] : nil }) ?? candles.last else { return L.t("expanded_state.chart.no_chart_data") }
+    return "\(candle.date.formatted(date: .abbreviated, time: .shortened)), \(L.t("expanded_state.chart.candlestick.candle_field_labels.o")) \(price(candle.open)), \(L.t("expanded_state.chart.candlestick.candle_field_labels.h")) \(price(candle.high)), \(L.t("expanded_state.chart.candlestick.candle_field_labels.l")) \(price(candle.low)), \(L.t("expanded_state.chart.candlestick.candle_field_labels.c")) \(price(candle.close)), \(L.t("expanded_state.chart.candlestick.candle_field_labels.v")) \(candle.volume.formatted())"
   }
 
   private func candleCard(_ candle: Candle) -> some View {
     HStack(alignment: .top) {
       VStack(alignment: .leading, spacing: 3) {
         Text(candle.date.formatted(date: .abbreviated, time: .shortened).uppercased())
-        Text("OPEN  \(price(candle.open))")
-        Text("CLOSE  \(price(candle.close))  \(candle.open == 0 ? 0 : (candle.close / candle.open - 1) * 100, specifier: "%+.2f")%")
+        Text("\(L.t("expanded_state.chart.candlestick.candle_field_labels.o"))  \(price(candle.open))")
+        Text("\(L.t("expanded_state.chart.candlestick.candle_field_labels.c"))  \(price(candle.close))  \(candle.open == 0 ? 0 : (candle.close / candle.open - 1) * 100, specifier: "%+.2f")%")
           .foregroundStyle(candle.close >= candle.open ? green : red)
       }
       Spacer()
       VStack(alignment: .trailing, spacing: 3) {
-        Text("\(price(candle.high))  HIGH")
-        Text("\(price(candle.low))  LOW")
-        Text("\(candle.volume.formatted(.number.notation(.compactName)))  VOL")
+        Text("\(price(candle.high))  \(L.t("expanded_state.chart.candlestick.candle_field_labels.h"))")
+        Text("\(price(candle.low))  \(L.t("expanded_state.chart.candlestick.candle_field_labels.l"))")
+        Text("\(candle.volume.formatted(.number.notation(.compactName)))  \(L.t("expanded_state.chart.candlestick.candle_field_labels.v"))")
       }
     }
     .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
@@ -193,6 +198,22 @@ struct CandlestickChart: View {
       context.draw(Text(candles[start].date.formatted(date: .abbreviated, time: .shortened)).font(.system(size: 10)).foregroundColor(accent.opacity(0.5)), at: CGPoint(x: 16, y: size.height + 10), anchor: .topLeading)
       context.draw(Text(candles[end].date.formatted(date: .abbreviated, time: .shortened)).font(.system(size: 10)).foregroundColor(accent.opacity(0.5)), at: CGPoint(x: size.width - 16, y: size.height + 10), anchor: .topTrailing)
     }
+    .overlay(alignment: .topLeading) {
+      if let last = candles.last, y(last.close) >= 0, y(last.close) <= size.height {
+        let color = last.close >= last.open ? green : red
+        Text(price(last.close))
+          .font(.system(size: 10, weight: .medium).monospacedDigit())
+          .foregroundStyle(color)
+          .padding(.horizontal, 5)
+          .frame(height: 18)
+          .background(color.opacity(0.24), in: Capsule())
+          .overlay(Capsule().stroke(color.opacity(0.15), lineWidth: 1))
+          .fixedSize()
+          .offset(x: plotWidth + 3, y: y(last.close) - 9)
+          .animation(reduceMotion || AppEnvironment.isTest ? nil : .interpolatingSpring(mass: 0.1, stiffness: 50, damping: 50), value: last.close)
+          .allowsHitTesting(false)
+      }
+    }
   }
 
   private func panGesture(plotWidth: CGFloat) -> some Gesture {
@@ -233,7 +254,8 @@ struct CandlestickChart: View {
 
   private func price(_ value: Double) -> String {
     let digits = abs(value) >= 1 ? 2 : min(10, max(2, Int(-floor(log10(max(abs(value), 0.000000001)))) + 3))
-    return value.formatted(.currency(code: "USD").precision(.fractionLength(2...digits)))
+    let number = abs(value).formatted(.number.grouping(.automatic).precision(.fractionLength(2...digits)))
+    return (currency ?? .selected).symbol + (value < 0 ? "-" : "") + number
   }
 
 

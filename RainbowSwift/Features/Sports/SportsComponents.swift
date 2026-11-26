@@ -16,9 +16,9 @@ struct SportsGameCard: View {
     VStack(spacing: 0) {
       HStack(spacing: 8) {
         if let competition { SportsBadge(scope: competition, size: 28) }
-        RText(competition?.name ?? "", .caption13, weight: .bold, color: RColor.labelSecondary, numberOfLines: 1)
+        if let competition { RText(competition.name, .body17, weight: .heavy, numberOfLines: 1) }
         Spacer(minLength: 4)
-        RText(timeLabel, .mini11, weight: .bold, color: game.status == "GAME_STATUS_LIVE" ? .red50 : RColor.labelSecondary)
+        gameTime
       }
       .padding(.leading, 12).padding(.trailing, 16).frame(height: 48)
       ForEach(Array(game.participants.prefix(2).enumerated()), id: \.offset) { index, participant in
@@ -26,7 +26,7 @@ struct SportsGameCard: View {
         HStack(spacing: 10) {
           SportsImage(url: participant.imageUrl, size: 36, name: participant.name).frame(width: 42)
           let name = sportsParticipantName(participant)
-          VStack(alignment: .leading, spacing: 2) {
+          VStack(alignment: .leading, spacing: 8) {
             if let prefix = name.prefix { RText(prefix, .caption13, weight: .bold, color: RColor.labelTertiary, numberOfLines: 1) }
             RText(name.display, .body17, weight: .bold, numberOfLines: name.prefix == nil ? 2 : 1)
           }
@@ -50,14 +50,20 @@ struct SportsGameCard: View {
       }
       if game.moneyline?.kind == "MONEYLINE_KIND_THREE_WAY" {
         Divider().overlay((colorScheme == .dark ? Color.white : Color.black).opacity(0.05)).frame(height: 2)
-        HStack {
+        HStack(spacing: 4) {
           HStack(spacing: 6) {
-            SportsOdds(price: game.moneyline?.draw?.priceUsd)
-            RText(L.t("sports.chance_of_draw"), .caption13, weight: .bold, color: RColor.labelTertiary)
+            HStack(spacing: 4) {
+              RText(odds(game.moneyline?.draw?.priceUsd), .caption13, weight: .bold, color: RColor.labelTertiary)
+              if let raw = game.moneyline?.draw?.priceUsd, let price = Double(raw), price > 0, price.isFinite {
+                RText(String(format: "%.1fx", 1 / price), .mini11, weight: .bold, color: RColor.labelQuaternary)
+              }
+            }
+            .padding(.horizontal, 5).frame(minWidth: 19).frame(height: 19)
+            .background(colorScheme == .dark ? Color.white.opacity(0.07) : Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            RText(L.t("sports.chance_of_draw"), .caption13, weight: .bold, color: RColor.labelQuaternary)
           }
-          Spacer()
-          Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(RColor.labelTertiary)
-        }.padding(.horizontal, 12).frame(height: 39)
+          Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(RColor.labelQuaternary)
+        }.frame(maxWidth: .infinity).padding(.horizontal, 12).frame(height: 39)
       } else {
         Color.clear.frame(height: 6)
       }
@@ -67,11 +73,34 @@ struct SportsGameCard: View {
     .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.03 : 1), lineWidth: 2))
   }
 
+  @ViewBuilder private var gameTime: some View {
+    if game.status == "GAME_STATUS_LIVE",
+       game.interruption != "GAME_INTERRUPTION_DELAYED",
+       game.interruption != "GAME_INTERRUPTION_SUSPENDED" {
+      HStack(spacing: 6) {
+        if let clock = game.clock, !clock.isEmpty {
+          RText(clock, .caption13, weight: .bold, color: RColor.labelTertiary)
+        }
+        if let period = game.period, !period.isEmpty {
+          RText(period, .caption13, weight: .bold, color: RColor.labelTertiary)
+            .padding(.horizontal, 5).frame(minWidth: 19).frame(height: 19)
+            .background(colorScheme == .dark ? Color.white.opacity(0.07) : Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        if !(game.clock ?? "").isEmpty || !(game.period ?? "").isEmpty {
+          RText("·", .sub15, weight: .bold, color: RColor.labelTertiary.opacity(0.7))
+        }
+        RText(L.t("sports.live").uppercased(), .caption13, weight: .heavy, color: RColor.Legacy.red)
+      }
+    } else {
+      RText(timeLabel, .caption13, weight: .bold, color: RColor.labelTertiary)
+    }
+  }
+
   private var timeLabel: String {
     if game.interruption == "GAME_INTERRUPTION_DELAYED" { return L.t("sports.delayed") }
     if game.interruption == "GAME_INTERRUPTION_SUSPENDED" { return L.t("sports.suspended") }
     switch game.status {
-    case "GAME_STATUS_LIVE": return [L.t("sports.live").uppercased(), game.period, game.clock].compactMap { $0 }.joined(separator: " · ")
+    case "GAME_STATUS_LIVE": return L.t("sports.live").uppercased()
     case "GAME_STATUS_ENDED": return L.t("sports.final")
     case "GAME_STATUS_CANCELLED": return L.t("sports.cancelled")
     case "GAME_STATUS_POSTPONED": return L.t("sports.postponed")
@@ -79,7 +108,13 @@ struct SportsGameCard: View {
       guard let raw = game.startTime else { return "" }
       let date = ISO8601DateFormatter().date(from: raw) ?? ISO8601DateFormatter.fractionalSports.date(from: raw)
       guard let date else { return "" }
-      return Calendar.current.isDateInToday(date) ? date.formatted(date: .omitted, time: .shortened) : date.formatted(.dateTime.month(.abbreviated).day()) + " · " + date.formatted(date: .omitted, time: .shortened)
+      let formatter = DateFormatter()
+      formatter.locale = Locale(identifier: L.shared.language)
+      formatter.setLocalizedDateFormatFromTemplate("jm")
+      let time = formatter.string(from: date)
+      guard !Calendar.current.isDateInToday(date) else { return time }
+      formatter.setLocalizedDateFormatFromTemplate("MMMd")
+      return formatter.string(from: date) + " · " + time
     }
   }
 }

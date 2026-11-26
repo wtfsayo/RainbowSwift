@@ -1,6 +1,6 @@
 // Port of src/screens/WelcomeScreen/WelcomeScreen.tsx
-// Also: WelcomeScreenRainbowButton.tsx, components/rainbows-background/{RainbowsBackground,SingleRainbow}.tsx,
-// components/icons/svg/RainbowText.js. Dark-mode values from src/styles/colors.ts.
+// WelcomeScreen.tsx:43-48, 56-120; WelcomeScreenRainbowButton.tsx:14-62, 73-94;
+// components/rainbows-background/RainbowsBackground.tsx:13-59, SingleRainbow.tsx:18-79.
 //
 // Box absoluteFill, centered, background colors.white (#12131A)
 // ├── RainbowsBackground: 5 images 375×375, centered; each springs (damping 7, stiffness 150) after
@@ -27,6 +27,7 @@ struct WelcomeScreen: View {
   @State private var started = false
   @State private var contentScale: CGFloat = 1
   @State private var buttonScale: CGFloat = 1
+  @State private var animationStart = Date()
 
   private static let animationColors: [Color] = [
     Color(red: 1, green: 73 / 255, blue: 74 / 255),
@@ -88,6 +89,11 @@ struct WelcomeScreen: View {
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("welcome-screen")
     .onAppear(perform: startAnimations)
+    .onDisappear {
+      started = false
+      contentScale = 1
+      buttonScale = 1
+    }
   }
 
   private var termsOfUse: some View {
@@ -107,18 +113,24 @@ struct WelcomeScreen: View {
 
   private func cycleColor(at date: Date) -> Color {
     let colors = Self.animationColors
-    let t = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.5) / 2.5 * 5
+    let t = max(0, date.timeIntervalSince(animationStart)).truncatingRemainder(dividingBy: 2.5) / 2.5 * 5
     let i = min(Int(t), 4)
-    return colors[i].interpolated(to: colors[i + 1], t: t - Double(i))
+    return colors[i].reanimatedInterpolate(to: colors[i + 1], t: t - Double(i))
   }
 
   private func startAnimations() {
+    animationStart = Date()
     started = true
     withAnimation(.timingCurve(0.165, 0.84, 0.44, 1, duration: 0.12)) { contentScale = 1.2 }
-    withAnimation(.interpolatingSpring(stiffness: 250, damping: 7).delay(0.12)) { contentScale = 1 }
-    if !AppEnvironment.isTest {
-      withAnimation(.easeInOut(duration: 1).delay(0.12)) { buttonScale = 1.02 }
-      withAnimation(.easeInOut(duration: 1).repeatForever(autoreverses: true).delay(1.12)) { buttonScale = 0.98 }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+      guard started else { return }
+      withAnimation(.interpolatingSpring(stiffness: 250, damping: 7)) { contentScale = 1 }
+      guard !AppEnvironment.isTest else { return }
+      withAnimation(.easeInOut(duration: 1)) { buttonScale = 1.02 }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+        guard started else { return }
+        withAnimation(.easeInOut(duration: 1).repeatForever(autoreverses: true)) { buttonScale = 0.98 }
+      }
     }
   }
 }

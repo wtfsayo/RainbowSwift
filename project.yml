@@ -40,8 +40,12 @@ targets:
         CFBundleDisplayName: Rainbow
         CFBundleShortVersionString: "0.1.0"
         ITSAppUsesNonExemptEncryption: false
-        NSFaceIDUsageDescription: "Rainbow uses Face ID to secure your wallet."
-        NSCameraUsageDescription: "Rainbow uses the camera to scan wallet addresses and QR codes."
+        # Usage strings copied verbatim from rainbow/ios/Rainbow/Info.plist.
+        NSFaceIDUsageDescription: "Used to sign transactions and access wallet keys"
+        NSCameraUsageDescription: "This lets you scan QR codes for connecting to dApps and discovering wallets"
+        NSBluetoothAlwaysUsageDescription: "This allows Rainbow to find and pair a Ledger Nano X"
+        NSPhotoLibraryAddUsageDescription: "This allows Rainbow to save images to your Camera Roll"
+        NSPhotoLibraryUsageDescription: "This allows Rainbow to display selected photos as avatars across each of your wallet addresses"
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         CFBundleIcons:

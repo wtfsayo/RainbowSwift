@@ -172,7 +172,8 @@ private struct PerpsPriceChart: View {
                                  open: open, high: high, low: low, close: close, volume: volume)
             },
             symbol: symbol, accent: Color(hex: 0x677483), background: perpsBackground,
-            displayedPrice: $displayedPrice, displayedChange: $displayedChange, isInspecting: $inspecting
+            displayedPrice: $displayedPrice, displayedChange: $displayedChange, isInspecting: $inspecting,
+            currency: .usd
           )
         }
       }
@@ -274,28 +275,52 @@ struct PerpsAboutSheet: View {
 
 struct PerpsExplainSheet: View {
   @Environment(\.dismiss) private var dismiss
-  @Environment(\.colorScheme) private var colorScheme
   @State private var step = 0
-  private var titles: [String] {
-    [L.t("perps.explain_sheet.steps.step_1.title_parts.0"),
-     (0..<4).map { L.t("perps.explain_sheet.steps.step_2.title_parts.\($0)") }.joined(separator: " "),
-     L.t("perps.explain_sheet.steps.step_3.title_parts.0")]
-  }
   private var subtitles: [String] {
     (1...3).map { L.t("perps.explain_sheet.steps.step_\($0).subtitle_parts.0") }
   }
   var body: some View {
-    ZStack { (colorScheme == .dark ? Color(hex: 0x171E20) : Color.white).ignoresSafeArea()
+    ZStack { Color(hex: 0x171E20).ignoresSafeArea()
       VStack(spacing: 24) {
         RText(L.t("perps.common.title"), .title20, weight: .black)
-        Spacer()
-        RText(titles[step], .heading44, weight: .heavy, align: .center)
+        GeometryReader { geometry in
+          let width = geometry.size.width
+          ZStack {
+            if step == 0 {
+              Image("PerpsExplainerOrb").resizable().scaledToFit()
+                .frame(width: width, height: width - 28).offset(y: 32)
+              LinearGradient(colors: [Color(hex: 0x171E20), Color(hex: 0x171E20).opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(width: width, height: 100).offset(y: 32 - width / 2 + 50)
+            } else if step == 1 {
+              Image("PerpsExplainerLongShort").resizable().scaledToFit()
+                .frame(width: width + 224, height: 320).offset(y: 36)
+              LinearGradient(colors: [Color(hex: 0x171E20).opacity(0), Color(hex: 0x171E20)], startPoint: .top, endPoint: .bottom)
+                .frame(width: width + 24, height: 150).offset(y: 36 + width / 2 - 75)
+            } else {
+              Image("PerpsExplainerLeverage").resizable().scaledToFit().frame(width: width, height: 240)
+            }
+          }.frame(width: width, height: 280)
+        }.frame(height: 280)
+        if step == 1 {
+          (Text(L.t("perps.explain_sheet.steps.step_2.title_parts.0") + " ").foregroundColor(RColor.label)
+           + Text(L.t("perps.explain_sheet.steps.step_2.title_parts.1") + " ").foregroundColor(.green50)
+           + Text(L.t("perps.explain_sheet.steps.step_2.title_parts.2") + " ").foregroundColor(RColor.label)
+           + Text(L.t("perps.explain_sheet.steps.step_2.title_parts.3")).foregroundColor(.red50))
+            .font(.custom(RainbowWeight.heavy.rawValue, size: 44))
+            .tracking(RainbowType.heading44.tracking)
+            .multilineTextAlignment(.center)
+            .modifier(CapsizeTrim(size: 44, lineHeight: RainbowType.heading44.lineHeight))
+            .frame(maxWidth: 200)
+        } else {
+          RText(L.t("perps.explain_sheet.steps.step_\(step + 1).title_parts.0"), .heading44, weight: .heavy, align: .center)
+        }
         RText(subtitles[step], RainbowType(size: 17, lineHeight: 23, tracking: 0.37, weight: .semibold), color: RColor.labelTertiary, align: .center)
+          .frame(maxWidth: step == 1 ? 260 : 266)
         Spacer()
         HStack(spacing: 6) { ForEach(0..<3) { index in Circle().fill(index == step ? perpsGreen : RColor.labelQuaternary).frame(width: 6, height: 6) } }
-        Button { if step < 2 { step += 1 } else { dismiss() } } label: { RText(L.t(step == 2 ? "perps.explain_sheet.got_it" : "perps.explain_sheet.next"), .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16)) }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+        Button { if step < 2 { step += 1 } else { dismiss() } } label: { RText(L.t(step == 2 ? "perps.explain_sheet.got_it" : "perps.explain_sheet.next"), .title20, weight: .black, color: .black).frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16)) }.buttonStyle(.pressAnimation(scaleTo: 0.96))
       }.padding(24).frame(maxHeight: 675)
-    }
+    }.environment(\.colorScheme, .dark)
   }
 }
 

@@ -305,6 +305,11 @@ private struct TransactionDetailsHeightKey: PreferenceKey {
 // SpeedUpAndCancelSheet: 491/442 high, radius 39; emoji top 30, title and
 // description margins 12/30, divider 24, actions and urgent/custom gas.
 struct PendingSend: Codable, Identifiable {
+  struct Call: Codable {
+    let to: String
+    let value: String
+    let data: Data
+  }
   var hash: String
   var id: String { "\(chainID)-\(hash.lowercased())" }
   let from: String
@@ -322,6 +327,7 @@ struct PendingSend: Codable, Identifiable {
   let action: String
   var maxFee: String
   var priorityFee: String
+  var call: Call? = nil
   var resolution: String? = nil
   var resolvedAt: Date? = nil
 }
@@ -390,7 +396,7 @@ struct ReplacementSheet: View {
         }
       }
       SendGasButton(suggestions: suggestions, speed: $speed, gasLimit: kind == .cancel ? 21000 : pending.gasLimit, customFee: customFee,
-                    ethPrice: app.nativeAssetPrice()) {
+                    ethPrice: app.nativeAssetPrice(chainId: pending.chainID), chainId: pending.chainID) {
         editingGas = true
       }
       Spacer(minLength: 0)
@@ -398,11 +404,16 @@ struct ReplacementSheet: View {
     .padding(.horizontal, 24)
     .background(RColor.surfacePrimary)
     .presentationDetents([.height(kind == .cancel ? 491 : 442)])
-    .task { do { suggestions = try await SendGasSuggestions.fetch() } catch { self.error = error.localizedDescription } }
+    .task {
+      do {
+        guard let network = TransferNetwork.broadcasting(chainId: pending.chainID) else { throw RPCError.badResponse }
+        suggestions = try await SendGasSuggestions.fetch(network: network)
+      } catch { self.error = error.localizedDescription }
+    }
     .sheet(isPresented: $editingGas) {
       if let suggestions {
         CustomGasSheet(suggestions: suggestions, gasLimit: kind == .cancel ? 21000 : pending.gasLimit, initial: customFee,
-                       ethPrice: app.nativeAssetPrice(), speed: $speed) {
+                       ethPrice: app.nativeAssetPrice(chainId: pending.chainID), chainId: pending.chainID, speed: $speed) {
           customFee = $0
           speed = .custom
         }
@@ -427,8 +438,8 @@ struct ReplacementSheet: View {
     sending = true
     defer { sending = false }
     do {
-      let network = TransferNetwork.active
-      guard pending.chainID == network.chainID, app.account?.address.lowercased() == pending.from.lowercased(),
+      guard let network = TransferNetwork.broadcasting(chainId: pending.chainID),
+            pending.chainID == network.chainID, app.account?.address.lowercased() == pending.from.lowercased(),
             try WalletService.shared.ethereumAddress().lowercased() == pending.from.lowercased(),
             try await network.rpc.chainID() == network.chainID else { throw WalletError.noWallet }
       let proposedTip = speed == .custom ? (customFee?.priority ?? 0) : suggestions.priority(for: speed)
@@ -436,22 +447,31 @@ struct ReplacementSheet: View {
       let tip = max(bumped(oldTip), proposedTip)
       let maximum = max(max(bumped(oldMax), proposedMax), tip)
       let fee = TransferSigner.Fee.eip1559(maxFee: AmountFormatting.plainString(maximum), priorityFee: AmountFormatting.plainString(tip))
-      let input: EthereumSigningInput
+      let call: PendingSend.Call
       if kind == .cancel {
-        input = try TransferSigner.nativeInput(to: pending.from, amountUnits: "0", fee: fee, gasLimit: 21000, nonce: pending.nonce, chainId: network.chainID)
+        call = PendingSend.Call(to: pending.from, value: "0", data: Data())
+      } else if let original = pending.call {
+        call = original
       } else if let contract = pending.contract {
-        input = try TransferSigner.tokenInput(contract: contract, to: pending.to, amountUnits: pending.amountUnits, fee: fee, gasLimit: pending.gasLimit, nonce: pending.nonce, chainId: network.chainID)
+        call = PendingSend.Call(to: contract, value: "0", data: try TransferSigner.erc20TransferData(to: pending.to, amountUnits: pending.amountUnits))
       } else {
-        input = try TransferSigner.nativeInput(to: pending.to, amountUnits: pending.amountUnits, fee: fee, gasLimit: pending.gasLimit, nonce: pending.nonce, chainId: network.chainID)
+        call = PendingSend.Call(to: pending.to, value: pending.amountUnits, data: Data())
       }
-      let hash = try await network.rpc.sendRawTransaction(signedHex: TransferSigner.sign(input))
+      let input = try TransferSigner.contractCallInput(to: call.to, valueWei: call.value, data: call.data,
+        fee: fee, gasLimit: kind == .cancel ? 21000 : pending.gasLimit, nonce: pending.nonce, chainId: network.chainID)
+      let signed = try await TransferSigner.sign(input)
+      guard app.account?.address.lowercased() == pending.from.lowercased(),
+            TransferNetwork.broadcasting(chainId: pending.chainID) != nil,
+            try await network.rpc.chainID() == pending.chainID else { throw WalletError.noWallet }
+      let hash = try await network.rpc.sendRawTransaction(signedHex: signed)
       let next = PendingSend(hash: hash, from: pending.from, to: kind == .cancel ? pending.from : pending.to,
                              contract: kind == .cancel ? nil : pending.contract, amountUnits: kind == .cancel ? "0" : pending.amountUnits,
                              gasLimit: kind == .cancel ? 21000 : pending.gasLimit, nonce: pending.nonce, chainID: pending.chainID,
                              symbol: kind == .cancel ? "ETH" : pending.symbol, assetName: kind == .cancel ? "Ethereum" : pending.assetName,
                              iconURL: kind == .cancel ? nil : pending.iconURL, decimals: kind == .cancel ? 18 : pending.decimals,
                              createdAt: Date(), action: kind == .cancel ? "cancel" : "speed_up",
-                             maxFee: AmountFormatting.plainString(maximum), priorityFee: AmountFormatting.plainString(tip))
+                             maxFee: AmountFormatting.plainString(maximum), priorityFee: AmountFormatting.plainString(tip),
+                             call: call)
       PendingSendStore.save(next)
       dismiss()
     } catch { self.error = error.localizedDescription }

@@ -196,13 +196,13 @@ final class AppModel {
   }
 
   /// Watch an address (Rainbow EthereumWalletType.readOnly): no keys are held and sends are blocked.
+  /// Onboarding completion is routed separately (`navigateAfterOnboarding`), as in useImportingWallet.
   func watch(address: String, name: String? = nil) {
     if let existing = wallets.first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame }) {
       select(existing)
     } else {
       appendAndSelect(Account(address: address, label: name, isReadOnly: true))
     }
-    onboardingComplete = true
   }
 
   @MainActor

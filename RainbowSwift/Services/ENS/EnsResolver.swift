@@ -22,6 +22,47 @@ struct EnsResolver {
     guard let address = Self.decodeAddress(result) else { return nil }
     return AddressValidation.checksumAddress(address)
   }
+  struct Configuration {
+    let owner: String?
+    let registrant: String?
+    let resolver: String?
+    let expiry: Date?
+  }
+
+  func configuration(forName name: String) async throws -> Configuration? {
+    guard let node = Self.namehash(name) else { return nil }
+    let ownerResult = try await rpc.ethCall(to: Self.registry, data: "0x02571be3" + node.dropFirst(2))
+    var owner = Self.decodeAddress(ownerResult).map(AddressValidation.checksumAddress)
+    let wrapper = "0xD4416b13d2b3a9aBae7AcD5D6C2BbDBE25686401"
+    var wrappedOwner: String?
+    if owner?.caseInsensitiveCompare(wrapper) == .orderedSame,
+       let result = try? await rpc.ethCall(to: wrapper, data: "0x6352211e" + node.dropFirst(2)) {
+      wrappedOwner = Self.decodeAddress(result).map(AddressValidation.checksumAddress)
+      owner = wrappedOwner
+    }
+    let resolver = (try await self.resolver(for: node)).map(AddressValidation.checksumAddress)
+    var registrant: String?
+    var expiry: Date?
+    if let normalized = AddressValidation.normalizedASCIIName(name) {
+      let labels = normalized.split(separator: ".")
+      if labels.count == 2, labels[1] == "eth" {
+        let registrar = "0x57f1887a8BF19b14fC0dF6Fd9B2acc9Af147eA85"
+        let label = Hash.keccak256(data: Data(labels[0].utf8)).hexString
+        func selector(_ signature: String) -> String {
+          Hash.keccak256(data: Data(signature.utf8)).prefix(4).hexString
+        }
+        if let result = try? await rpc.ethCall(to: registrar, data: "0x" + selector("ownerOf(uint256)") + label) {
+          registrant = Self.decodeAddress(result).map(AddressValidation.checksumAddress)
+          if registrant?.caseInsensitiveCompare(wrapper) == .orderedSame { registrant = wrappedOwner }
+        }
+        if let result = try? await rpc.ethCall(to: registrar, data: "0x" + selector("nameExpires(uint256)") + label),
+           let value = Decimal(hexQuantity: result), value > 0 {
+          expiry = Date(timeIntervalSince1970: NSDecimalNumber(decimal: value).doubleValue)
+        }
+      }
+    }
+    return Configuration(owner: owner, registrant: registrant, resolver: resolver, expiry: expiry)
+  }
 
   /// Reads a text record from the name's configured resolver.
   func text(forName name: String, key: String) async throws -> String? {

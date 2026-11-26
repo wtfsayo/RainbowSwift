@@ -204,10 +204,16 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>This allows Rainbow to find and pair a Ledger Nano X</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Rainbow uses the camera to scan wallet addresses and QR codes.</string>
+	<string>This lets you scan QR codes for connecting to dApps and discovering wallets</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Rainbow uses Face ID to secure your wallet.</string>
+	<string>Used to sign transactions and access wallet keys</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>This allows Rainbow to save images to your Camera Roll</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>This allows Rainbow to display selected photos as avatars across each of your wallet addresses</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>SF-Pro-Rounded-Regular.otf</string>

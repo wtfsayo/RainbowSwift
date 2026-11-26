@@ -47,4 +47,6 @@ enum RemoteConfigDefaults {
   static let polymarket = true
   static let rnbwRewards = false
   static let rnbwMembership = false
+  static let swaggEnabled = true
+  static let f2cEnabled = true
 }

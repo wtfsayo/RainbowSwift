@@ -1,13 +1,14 @@
 // Port of src/features/dapp-request/screens/SignTransactionSheet.tsx
 // Request: radius 39, padding top 32 / horizontal 20 / bottom 24, gap 24
 // |- dapp: 44x44 radius 12, inset 12, gap 12; name 20 heavy, request 15 bold
-// |- simulation: radius card, collapsed height 56; unavailable text on API error
-// |- message or details: gap 14; message header and copy, scroll max 176
+// |- simulation: collapsed 56, auto-expanded up to 176, inset 16, gap 24, animated 300ms
+// |- message or details: gap 14; message header and copy, scroll max 176; detail rows gap 24
 // |- signing account: avatar 44, gap 12, signing with / free to sign
 // `- Cancel / Confirm: height 52, gap 16; transaction gas below, gap 24
 // Connect: src/screens/WalletConnectApprovalSheet.tsx; logo, title, URL, actions, wallet/network.
 import SwiftUI
 import UIKit
+import WalletCore
 
 struct DappRequestSheet: View {
   let request: DappRequest
@@ -25,6 +26,36 @@ struct DappRequestSheet: View {
   @State private var customFee: (base: Decimal, priority: Decimal)?
   @State private var showingCustomGas = false
   @State private var gasError: String?
+  @State private var simulationLoading = false
+  @State private var simulationFailed = false
+  @State private var simulation: DappSimulationResult?
+  @State private var simulationNonce: Int?
+  @State private var detailsContentHeight: CGFloat = 56
+  @State private var simulationContentHeight: CGFloat = 56
+  @State private var balanceWei: Decimal?
+  @State private var network: BackendNetwork?
+  @State private var methodName: String?
+  @State private var externalAssets: [String: DappExternalAsset] = [:]
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.openURL) private var openURL
+
+  private var chainID: Int { TransferNetwork.active.chainID }
+  private var hasEnoughBalance: Bool? {
+    guard case .sendTransaction(let transaction) = request.kind else { return true }
+    guard let balanceWei, let gasLimit, let suggestions else { return nil }
+    let fee = gasSpeed == .custom ? customFee.map { $0.base + $0.priority } : suggestions.maxFee(for: gasSpeed)
+    guard let fee else { return nil }
+    let value = transaction.value.flatMap(Decimal.init(hexQuantity:)) ?? 0
+    return balanceWei >= value + fee * Decimal(gasLimit)
+  }
+  private var nativeSymbol: String { network?.nativeAsset?.symbol ?? nativeAsset?.symbol ?? "ETH" }
+
+  private var noChanges: Bool {
+    guard let result = simulation, result.error == nil, result.scanning?.result == "OK",
+          result.simulation != nil else { return false }
+    return (result.simulation?.approvals ?? []).isEmpty &&
+      (result.simulation?.out ?? []).isEmpty && (result.simulation?.inbound ?? []).isEmpty
+  }
 
   private var host: String { request.origin.host ?? request.origin.absoluteString }
   private var isConnect: Bool { if case .connect = request.kind { return true }; return false }
@@ -72,9 +103,11 @@ struct DappRequestSheet: View {
       Button(L.t("button.ok"), role: .cancel) { error = nil }
     } message: { Text(error ?? "") }
     .task(id: request.id) { await loadGas() }
+    .task(id: request.id) { await loadSimulation() }
+    .task(id: request.id) { await loadRequestMetadata() }
     .sheet(isPresented: $showingCustomGas) {
       if let suggestions {
-        CustomGasSheet(suggestions: suggestions, gasLimit: gasLimit, initial: customFee, ethPrice: nativeAsset?.priceUSD, speed: $gasSpeed) { fee in
+        CustomGasSheet(suggestions: suggestions, gasLimit: gasLimit, initial: customFee, ethPrice: app.nativeAssetPrice(chainId: chainID), chainId: chainID, speed: $gasSpeed) { fee in
           customFee = fee
           gasSpeed = .custom
         }
@@ -114,7 +147,7 @@ struct DappRequestSheet: View {
       .background(colorScheme == .dark ? Color(hex: 0x191A1C) : RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 39, style: .continuous))
       if case .sendTransaction = request.kind {
         VStack(spacing: 4) {
-          SendGasButton(suggestions: suggestions, speed: $gasSpeed, gasLimit: gasLimit, customFee: customFee, ethPrice: nativeAsset?.priceUSD) {
+          SendGasButton(suggestions: suggestions, speed: $gasSpeed, gasLimit: gasLimit, customFee: customFee, ethPrice: app.nativeAssetPrice(chainId: chainID), chainId: chainID) {
             showingCustomGas = true
           }
           if let gasError {
@@ -127,16 +160,92 @@ struct DappRequestSheet: View {
   }
 
   private var simulationCard: some View {
-    VStack(alignment: .leading, spacing: 20) {
+    let scan = simulation?.scanning?.result
+    let insufficient = !simulationLoading && hasEnoughBalance == false
+    let expanded = !simulationLoading && !isPersonalSign && (insufficient || simulationFailed || simulation?.error != nil || (simulation?.simulation != nil && !noChanges))
+    let title: String = {
+      if simulationLoading { return "simulating" }
+      if insufficient { return "not_enough_native_balance" }
+      if isPersonalSign || simulationFailed || (isMessage && simulation == nil) { return "simulation_unavailable" }
+      if scan == "WARNING" { return "proceed_carefully" }
+      if scan == "MALICIOUS" { return "suspicious_transaction" }
+      if simulation?.error != nil { return "likely_to_fail" }
+      return "simulation_result"
+    }()
+    let color: Color = insufficient ? .blue50 : scan == "WARNING" ? RColor.Legacy.orange :
+      (scan == "MALICIOUS" || simulation?.error != nil ? RColor.negative :
+        (noChanges || simulationFailed || isPersonalSign || (isMessage && simulation == nil) ? RColor.labelQuaternary : RColor.label))
+    return ScrollView {
+    VStack(alignment: .leading, spacing: 24) {
       HStack(spacing: 12) {
-        Image(systemName: "sparkles").frame(width: 24, height: 24)
-        RText(L.t("walletconnect.simulation.simulation_card.titles.simulation_unavailable"), .body17, weight: .bold, color: RColor.labelQuaternary)
+        if simulationLoading { ProgressView().frame(width: 24, height: 24) }
+        else { Image(systemName: scan == "WARNING" || scan == "MALICIOUS" || simulation?.error != nil ? "exclamationmark.triangle.fill" : "sparkles").frame(width: 24, height: 24) }
+        RText(insufficient ? L.t("walletconnect.simulation.simulation_card.titles.not_enough_native_balance", ["symbol": nativeSymbol]) : noChanges ? L.t("walletconnect.simulation.simulation_card.messages.no_changes") : L.t("walletconnect.simulation.simulation_card.titles.\(title)"), .body17, weight: .bold, color: color)
         Spacer()
       }
-      RText(L.t(isPersonalSign ? "walletconnect.simulation.simulation_card.messages.unavailable_personal_sign" : "walletconnect.simulation.simulation_card.messages.tx_api_error"), .caption13, weight: .semibold, color: RColor.labelQuaternary)
-        .opacity(isPersonalSign ? 0.6 : 1)
+      if expanded {
+        if insufficient {
+          RText(L.t("walletconnect.simulation.simulation_card.messages.need_more_native", ["symbol": nativeSymbol, "network": network?.label ?? TransferNetwork.active.name]), .caption13, weight: .semibold, color: RColor.labelQuaternary)
+        } else if simulationFailed {
+          simulationMessage("tx_api_error")
+        } else if simulation?.error != nil {
+          simulationMessage("failed_to_simulate")
+        } else if scan == "WARNING" {
+          simulationMessage("warning")
+        } else if scan == "MALICIOUS" {
+          simulationMessage("malicious")
+        }
+        if !insufficient, let changes = simulation?.simulation {
+          ForEach(Array((changes.approvals ?? []).enumerated()), id: \.offset) { _, change in
+            simulationRow("approve", amount: change.quantityAllowed, asset: change.asset, price: nil)
+          }
+          ForEach(Array((changes.out ?? []).enumerated()), id: \.offset) { _, change in
+            simulationRow("send", amount: change.quantity, asset: change.asset, price: change.price)
+          }
+          ForEach(Array((changes.inbound ?? []).enumerated()), id: \.offset) { _, change in
+            simulationRow("receive", amount: change.quantity, asset: change.asset, price: change.price)
+          }
+        }
+      }
     }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-      .frame(minHeight: 56).background(RColor.fill.opacity(0.5), in: RoundedRectangle(cornerRadius: 20))
+      .background(GeometryReader { proxy in
+        Color.clear.onAppear { simulationContentHeight = proxy.size.height }
+          .onChange(of: proxy.size.height) { _, height in simulationContentHeight = height }
+      })
+    }
+    .frame(height: expanded ? min(176, max(56, simulationContentHeight)) : 56)
+    .scrollIndicators(.hidden)
+    .background(RColor.fill.opacity(0.5), in: RoundedRectangle(cornerRadius: 20))
+    .animation(reduceMotion ? nil : .timingCurve(0.2, 0, 0, 1, duration: 0.3), value: expanded)
+  }
+
+  private func simulationMessage(_ key: String) -> some View {
+    RText(L.t("walletconnect.simulation.simulation_card.messages.\(key)"), .caption13, weight: .semibold, color: RColor.labelQuaternary)
+  }
+
+  private func simulationRow(_ type: String, amount: String?, asset: DappSimulationAsset?, price: Double?) -> some View {
+    let resolved = asset?.assetCode.flatMap { externalAssets[$0.lowercased()] }
+    let nft = asset?.type == "NFT"
+    let symbol = nft ? (asset?.name ?? asset?.symbol ?? ((Decimal(string: amount ?? "") ?? 0) > 1 ? "NFTs" : "NFT")) : (asset?.symbol ?? asset?.name ?? "")
+    let shortSymbol = symbol.count > 12 ? String(symbol.prefix(12)).trimmingCharacters(in: .whitespaces) + "…" : symbol
+    let quantity = amount ?? ""
+    let display = quantity == "UNLIMITED"
+      ? L.t("walletconnect.simulation.simulation_card.event_row.unlimited") + " " + (asset?.symbol ?? "")
+      : asset?.decimals == 0 ? quantity + (shortSymbol.isEmpty ? "" : " " + shortSymbol)
+      : quantity.isEmpty ? shortSymbol : AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: quantity, decimals: asset?.decimals ?? 18), decimals: asset?.decimals ?? 18, symbol: shortSymbol)
+    return HStack(spacing: 12) {
+      Image(systemName: type == "send" ? "arrow.up.circle.fill" : type == "receive" ? "arrow.down.circle.fill" : "checkmark.circle.fill")
+      RText(L.t("walletconnect.simulation.simulation_card.event_row.types.\(type)"), .body17, weight: .bold)
+      if let price, price != 0 { RText(AmountFormatting.nativeDisplay(Decimal(price)), .caption13, weight: .bold, color: RColor.labelQuaternary) }
+      Spacer(minLength: 0)
+      if nft {
+        AsyncImage(url: asset?.iconURL.flatMap(URL.init(string:))) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
+          .frame(width: 16, height: 16).clipShape(RoundedRectangle(cornerRadius: 4.5))
+      } else {
+        RainbowCoinIcon(icon: (resolved?.iconUrl ?? asset?.iconURL).flatMap(URL.init(string:)), symbol: resolved?.symbol ?? symbol, color: resolved?.color.flatMap { UInt32($0.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16).map(Color.init(hex:)) }, size: 16)
+      }
+      RText((type == "send" ? "−" : type == "receive" ? "+" : "") + display, .body17, weight: .bold, color: type == "receive" ? RColor.positive : RColor.label, numberOfLines: 1)
+    }
   }
   private var isPersonalSign: Bool { if case .personalSign = request.kind { return true }; return false }
 
@@ -160,33 +269,61 @@ struct DappRequestSheet: View {
   }
 
   @ViewBuilder private var transactionCard: some View {
-    if case .sendTransaction(let transaction) = request.kind {
+    if case .sendTransaction(let transaction) = request.kind, hasEnoughBalance != false || simulationLoading {
+      ScrollView {
       VStack(alignment: .leading, spacing: 24) {
-        Button { detailsExpanded.toggle() } label: {
+        Button { withAnimation(reduceMotion ? nil : .timingCurve(0.2, 0, 0, 1, duration: 0.3)) { detailsExpanded = true } } label: {
           HStack(spacing: 12) {
             Image(systemName: "list.bullet.rectangle").frame(width: 24, height: 24)
-            RText(L.t("walletconnect.simulation.details_card.title"), .body17, weight: .bold, color: detailsExpanded ? RColor.label : .blue50)
+            RText(L.t("walletconnect.simulation.details_card.title"), .body17, weight: .bold, color: detailsExpanded || noChanges ? RColor.label : .blue50)
             Spacer()
-            Image(systemName: detailsExpanded ? "chevron.up" : "chevron.down").foregroundStyle(Color.blue50)
           }
-        }.buttonStyle(.pressAnimation(scaleTo: 0.96))
-        if detailsExpanded {
-          detail(L.t("walletconnect.simulation.details_card.types.chain"), TransferNetwork.active.name)
-          if let to = transaction.to { detail(L.t("walletconnect.simulation.details_card.types.to"), to) }
-          if let value = transaction.value { detail("Value", value) }
-          if let data = transaction.data, data != "0x" { detail("Data", data) }
-          if let gas = transaction.gas { detail("Gas", gas) }
+        }.buttonStyle(.pressAnimation(scaleTo: 0.96)).disabled(simulationLoading)
+        if detailsExpanded || noChanges {
+          detail("chain", network?.label ?? TransferNetwork.active.name, icon: "network")
+          if let to = simulation?.simulation?.meta?.to?.address ?? transaction.to ?? simulation?.simulation?.meta?.transferTo?.address {
+            let target = simulation?.simulation?.meta?.to
+            let contract = target?.function != nil || methodName != nil || target?.created != nil || target?.sourceCodeStatus != nil
+            detail(contract ? "contract" : "to", target?.name ?? AccountProfile.abbreviateAddress(to, truncationLength: 4, firstSectionLength: 6), icon: contract ? "doc.text" : "person", address: to)
+          }
+          if let function = methodName ?? simulation?.simulation?.meta?.to?.function {
+            detail("function", function, icon: "function", badge: true)
+          }
+          if let status = simulation?.simulation?.meta?.to?.sourceCodeStatus {
+            detail("source_code", status, icon: "checkmark.shield", badge: true)
+          }
+          if let created = simulation?.simulation?.meta?.to?.created {
+            detail("contract_created", formattedDate(created), icon: "calendar")
+          }
+          if let nonce = simulationNonce { detail("nonce", String(nonce), icon: "number") }
         }
       }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        .background(GeometryReader { proxy in
+          Color.clear.onAppear { detailsContentHeight = proxy.size.height }
+            .onChange(of: proxy.size.height) { _, height in detailsContentHeight = height }
+        })
+      }
+      .frame(height: detailsExpanded || noChanges ? min(176, max(56, detailsContentHeight)) : 56)
+      .scrollIndicators(.hidden)
+      .animation(reduceMotion ? nil : .timingCurve(0.2, 0, 0, 1, duration: 0.3), value: detailsExpanded || noChanges)
         .background(RColor.fill.opacity(0.5), in: RoundedRectangle(cornerRadius: 20))
     }
   }
-  private func detail(_ title: String, _ value: String) -> some View {
-    HStack(alignment: .top) {
-      RText(title, .sub15, color: RColor.labelTertiary)
+  private func detail(_ key: String, _ value: String, icon: String, address: String? = nil, badge: Bool = false) -> some View {
+    HStack(spacing: 12) {
+      Image(systemName: icon).font(.system(size: 13, weight: .bold)).foregroundStyle(RColor.labelQuaternary).frame(width: 24)
+      RText(L.t("walletconnect.simulation.details_card.types.\(key)"), .sub15, weight: .semibold, color: RColor.labelTertiary, numberOfLines: 1)
       Spacer(minLength: 12)
-      RText(value, .sub15, weight: .bold, align: .trailing).textSelection(.enabled)
-    }
+      RText(key == "source_code" ? (value == "VERIFIED" ? "Verified" : value == "UNVERIFIED" ? "Unverified" : L.t("walletconnect.simulation.details_card.unknown")) : value,
+            .sub15, weight: .semibold, color: badge ? (value == "VERIFIED" ? RColor.positive : value == "UNVERIFIED" ? RColor.negative : RColor.labelQuaternary) : RColor.labelTertiary, numberOfLines: 1, align: .trailing)
+        .padding(.horizontal, badge ? 6 : 0).frame(minHeight: badge ? 24 : 10)
+        .background(badge && value == "VERIFIED" ? RColor.positive.opacity(0.05) : badge && value == "UNVERIFIED" ? RColor.negative.opacity(0.05) : .clear, in: RoundedRectangle(cornerRadius: 10))
+        .overlay { if badge { RoundedRectangle(cornerRadius: 10).strokeBorder(RColor.separator, lineWidth: 1.25) } }
+      if let address, let base = network?.defaultExplorer?.url, let url = URL(string: base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/address/" + address) {
+        Button { openURL(url) } label: { Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(RColor.labelQuaternary).frame(width: 16, height: 24) }
+          .buttonStyle(.pressAnimation())
+      }
+    }.frame(minHeight: 10)
   }
 
   private var connectContent: some View {
@@ -230,10 +367,10 @@ struct DappRequestSheet: View {
         .disabled(submitting)
       Button { Task { await approve() } } label: {
         if submitting { ProgressView().tint(.white) }
-        else { Text(confirmLabel).font(.custom(RainbowWeight.heavy.rawValue, size: 17)) }
+        else { Text(isTransaction && !simulationLoading && hasEnoughBalance == false ? L.t("walletconnect.simulation.buttons.buy_native_token", ["symbol": nativeSymbol]) : confirmLabel).font(.custom(RainbowWeight.heavy.rawValue, size: 17)) }
       }.foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 52)
         .background(isConnect ? (app.account?.accentColor ?? .blue50) : RColor.Legacy.appleBlue, in: RoundedRectangle(cornerRadius: 26))
-        .disabled(submitting || (isTransaction && (suggestions == nil || gasLimit == nil)))
+        .disabled(submitting || (isTransaction && (suggestions == nil || gasLimit == nil || hasEnoughBalance != true)))
     }.font(.custom(RainbowWeight.bold.rawValue, size: 17)).buttonStyle(.pressAnimation(scaleTo: 0.94))
   }
   private func siteIcon(size: CGFloat) -> some View {
@@ -271,11 +408,145 @@ struct DappRequestSheet: View {
     request.reject()
     queue.finishCurrent()
   }
+  @MainActor private func loadRequestMetadata() async {
+    network = try? await BackendNetworksClient().fetchNetworks().first { $0.id == chainID }
+    guard case .sendTransaction(let transaction) = request.kind else { return }
+    guard let data = transaction.data, data.count >= 10 else { return }
+    let selector = String(data.prefix(10))
+    let response = try? await graph(
+      "query getContractFunction($chainID: Int!, $hex: String!) { contractFunction(chainID: $chainID, hex: $hex) { text } }",
+      variables: ["chainID": chainID, "hex": selector]
+    )
+    var signature = (response?["contractFunction"] as? [String: Any])?["text"] as? String
+    if signature?.isEmpty != false {
+      let registrySelector = Hash.keccak256(data: Data("entries(bytes4)".utf8)).prefix(4).hexString
+      let input = "0x" + registrySelector + String(selector.dropFirst(2)) + String(repeating: "0", count: 56)
+      if let hex = try? await TransferNetwork.active.rpc.ethCall(to: "0x44691B39d1a75dC4E0A0346CBB15E310e6ED1E86", data: input),
+         let bytes = Data(hexString: hex.hasPrefix("0x") ? String(hex.dropFirst(2)) : hex), bytes.count >= 64,
+         bytes.prefix(31).allSatisfy({ $0 == 0 }), bytes[31] == 32,
+         bytes[32..<56].allSatisfy({ $0 == 0 }) {
+        let length = bytes[56..<64].reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+        if length <= UInt64(bytes.count - 64) {
+          signature = String(data: bytes.subdata(in: 64..<(64 + Int(length))), encoding: .utf8)
+        }
+      }
+    }
+    guard let signature, let end = signature.firstIndex(of: "(") else { return }
+    let name = String(signature[..<end])
+    guard let first = name.first else { return }
+    methodName = String(first).uppercased() + name.dropFirst().map { $0.isUppercase ? " \($0)" : String($0) }.joined()
+  }
+
+  private func formattedDate(_ value: String) -> String {
+    let formatter = ISO8601DateFormatter()
+    let date = formatter.date(from: value) ?? {
+      formatter.formatOptions.insert(.withFractionalSeconds)
+      return formatter.date(from: value)
+    }()
+    guard let date else { return value }
+    let days = Int(ceil(abs(date.timeIntervalSinceNow) / 86400))
+    let key: String
+    let count: Int
+    if days <= 1 { return L.t("walletconnect.simulation.formatted_dates.today") }
+    if days < 7 { key = "days_ago"; count = days }
+    else if days < 14 { key = "week_ago"; count = 1 }
+    else if Double(days) < 30.44 { key = "weeks_ago"; count = days / 7 }
+    else if Double(days) < 60.88 { key = "month_ago"; count = 1 }
+    else if Double(days) < 365.25 { key = "months_ago"; count = Int(Double(days) / 30.44) }
+    else {
+      let display = DateFormatter()
+      display.setLocalizedDateFormatFromTemplate("MMM yyyy")
+      return display.string(from: date)
+    }
+    return "\(count) \(L.t("walletconnect.simulation.formatted_dates.\(key)"))"
+  }
+
+  private func graph(_ query: String, variables: [String: Any]) async throws -> [String: Any] {
+    guard let url = URL(string: Env.metadataGraphQLURL) else { throw RPCError.badResponse }
+    var request = URLRequest(url: url)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
+    request.httpBody = try JSONSerialization.data(withJSONObject: ["query": query, "variables": variables])
+    let (data, response) = try await URLSession.shared.data(for: request)
+    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+          let envelope = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let result = envelope["data"] as? [String: Any] else { throw RPCError.badResponse }
+    return result
+  }
+
+  @MainActor private func resolveAssets(_ result: DappSimulationResult) async {
+    guard let changes = result.simulation else { return }
+    let assets = (changes.inbound ?? []).compactMap(\.asset) + (changes.out ?? []).compactMap(\.asset) + (changes.approvals ?? []).compactMap(\.asset)
+    let networks = (try? await BackendNetworksClient().fetchNetworks()) ?? []
+    for asset in assets where asset.type != "NFT" {
+      guard let address = asset.assetCode, externalAssets[address.lowercased()] == nil else { continue }
+      let id = networks.first { $0.name.caseInsensitiveCompare(asset.network ?? "") == .orderedSame }?.id ?? chainID
+      guard let response = try? await graph(
+        "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { iconUrl symbol colors { primary fallback } } }",
+        variables: ["address": address, "chainId": id, "currency": NativeCurrency.selected.code.lowercased()]
+      ), let token = response["token"] as? [String: Any] else { continue }
+      let colors = token["colors"] as? [String: String]
+      externalAssets[address.lowercased()] = DappExternalAsset(iconUrl: token["iconUrl"] as? String, symbol: token["symbol"] as? String, color: colors?["primary"] ?? colors?["fallback"])
+    }
+  }
+  @MainActor private func loadSimulation() async {
+    let variables: [String: Any]
+    let query: String
+    let operation: String
+    switch request.kind {
+    case .sendTransaction(let transaction):
+      var input: [String: String] = [
+        "from": transaction.from, "data": transaction.data ?? "0x", "value": transaction.value ?? "0x0"
+      ]
+      if let to = transaction.to { input["to"] = to }
+      variables = ["chainId": TransferNetwork.active.chainID, "transactions": [input],
+                   "domain": request.origin.absoluteString, "currency": NativeCurrency.selected.code.lowercased()]
+      query = DappSimulationResult.query
+      operation = "simulateTransactions"
+    case .signTypedData(let json, let address):
+      variables = ["address": address, "chainId": TransferNetwork.active.chainID,
+                   "message": ["method": "eth_signTypedData_v4", "params": [json]],
+                   "domain": request.origin.absoluteString]
+      query = DappSimulationResult.messageQuery
+      operation = "simulateMessage"
+    default: return
+    }
+    simulationLoading = true
+    simulationFailed = false
+    defer { simulationLoading = false }
+    do {
+      if case .sendTransaction(let transaction) = request.kind {
+        simulationNonce = try? await TransferNetwork.active.rpc.nonce(address: transaction.from)
+      }
+      guard let url = URL(string: Env.metadataGraphQLURL) else { throw RPCError.badResponse }
+      var urlRequest = URLRequest(url: url)
+      urlRequest.httpMethod = "POST"
+      urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      urlRequest.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
+      urlRequest.httpBody = try JSONSerialization.data(withJSONObject: [
+        "query": query,
+        "operationName": operation,
+        "variables": variables
+      ])
+      let (data, response) = try await URLSession.shared.data(for: urlRequest)
+      guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw RPCError.badResponse }
+      let payload = try JSONDecoder().decode(DappSimulationEnvelope.self, from: data).data
+      guard let result = operation == "simulateMessage" ? payload?.simulateMessage : payload?.simulateTransactions?.first ?? nil else {
+        throw RPCError.badResponse
+      }
+      simulation = result
+      await resolveAssets(result)
+    } catch {
+      simulationFailed = true
+    }
+  }
   @MainActor private func loadGas() async {
     guard case .sendTransaction(let transaction) = request.kind else { return }
     gasError = nil
     do {
       guard try await TransferNetwork.active.rpc.chainID() == TransferNetwork.active.chainID else { throw RPCError.badResponse }
+      balanceWei = try await TransferNetwork.active.rpc.balance(address: transaction.from)
       async let fetchedSuggestions = SendGasSuggestions.fetch()
       let limit: Decimal
       if let gas = transaction.gas, let supplied = Decimal(hexQuantity: gas) { limit = supplied }
@@ -292,4 +563,90 @@ struct DappRequestSheet: View {
       gasError = error.localizedDescription
     }
   }
+}
+
+private struct DappSimulationEnvelope: Decodable {
+  struct Payload: Decodable {
+    let simulateTransactions: [DappSimulationResult?]?
+    let simulateMessage: DappSimulationResult?
+  }
+  let data: Payload?
+}
+
+private struct DappExternalAsset {
+  let iconUrl: String?
+  let symbol: String?
+  let color: String?
+}
+
+private struct DappSimulationAsset: Decodable {
+  let assetCode: String?
+  let network: String?
+  let type: String?
+  let decimals: Int?
+  let iconURL: String?
+  let name: String?
+  let symbol: String?
+}
+
+private struct DappSimulationResult: Decodable {
+  struct Failure: Decodable { let type: String? }
+  struct Scan: Decodable { let result: String? }
+  struct Target: Decodable {
+    let address: String?
+    let name: String?
+    let function: String?
+    let created: String?
+    let sourceCodeStatus: String?
+  }
+  struct Change: Decodable {
+    let asset: DappSimulationAsset?
+    let quantity: String?
+    let price: Double?
+  }
+  struct Approval: Decodable {
+    let asset: DappSimulationAsset?
+    let quantityAllowed: String?
+  }
+  struct Changes: Decodable {
+    struct Meta: Decodable { let to: Target?; let transferTo: Target? }
+    let inbound: [Change]?
+    let out: [Change]?
+    let approvals: [Approval]?
+    let meta: Meta?
+    enum CodingKeys: String, CodingKey { case inbound = "in", out, approvals, meta }
+  }
+  let error: Failure?
+  let scanning: Scan?
+  let simulation: Changes?
+
+  static let query = """
+    query simulateTransactions($chainId: Int!, $transactions: [Transaction!], $domain: String, $currency: String) {
+      simulateTransactions(chainID: $chainId, transactions: $transactions, domain: $domain, currency: $currency) {
+        error { type }
+        scanning { result description }
+        simulation {
+          in { asset { assetCode decimals iconURL name network symbol type } quantity price }
+          out { asset { assetCode decimals iconURL name network symbol type } quantity price }
+          approvals { asset { assetCode decimals iconURL name network symbol type } quantityAllowed }
+          meta { to { address name function created sourceCodeStatus } transferTo { address } }
+        }
+      }
+    }
+    """
+
+  static let messageQuery = """
+    query simulateMessage($address: String!, $chainId: Int!, $message: Message!, $domain: String!) {
+      simulateMessage(address: $address, chainID: $chainId, message: $message, domain: $domain) {
+        error { type }
+        scanning { result description }
+        simulation {
+          in { asset { assetCode decimals iconURL name network symbol type } quantity price }
+          out { asset { assetCode decimals iconURL name network symbol type } quantity price }
+          approvals { asset { assetCode decimals iconURL name network symbol type } quantityAllowed }
+          meta { to { address name function created sourceCodeStatus } }
+        }
+      }
+    }
+    """
 }

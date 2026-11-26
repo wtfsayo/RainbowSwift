@@ -8,6 +8,18 @@ struct SendPrefill: Equatable {
   var chainId: Int?
   /// Token amount in display units (EIP-681 `value` already converted by the caller).
   var amount: Decimal?
+  var nft: UniqueToken?
+
+  static func == (lhs: SendPrefill, rhs: SendPrefill) -> Bool {
+    lhs.recipient == rhs.recipient && lhs.assetAddress == rhs.assetAddress &&
+      lhs.chainId == rhs.chainId && lhs.amount == rhs.amount && lhs.nft?.id == rhs.nft?.id
+  }
+}
+
+/// Swap screen params (RN `navigateToSwaps({ inputAsset, outputAsset })` from the expanded asset sheet and other entry points).
+struct SwapPrefill: Equatable {
+  var inputAsset: WalletAsset?
+  var outputAsset: WalletAsset?
 }
 
 /// App-level modal routes (RN `Routes.*` that any screen can navigate to). MainTabView presents them.
@@ -57,6 +69,16 @@ final class AppRouter {
   }
 
   func clearSendPrefill() { sendPrefill = nil }
+
+  /// Consumed by SwapScreen when `.swap` is presented.
+  private(set) var swapPrefill: SwapPrefill?
+
+  func presentSwap(_ prefill: SwapPrefill?) {
+    swapPrefill = prefill
+    sheet = .swap
+  }
+
+  func clearSwapPrefill() { swapPrefill = nil }
 
   /// SwipeNavigator focused route. Lives here (Observation) so the tab bar, the scene switcher and any screen that
   /// navigates to a tab route (e.g. "Discover more") all observe one value.

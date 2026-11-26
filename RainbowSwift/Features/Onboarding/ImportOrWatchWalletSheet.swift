@@ -3,16 +3,18 @@
 // ├── header: top 38, horizontal 20, title 26 bold; import description 15/135% semibold, gap 20
 // ├── centered multiline input: width 232, 17/135% semibold, purple60 when valid
 // ├── bottom-right: inset 20, Paste / Continue pill 88x36, purple60 or white20
-// └── busy overlay; profile modal after address resolution / key derivation
-// useImportingWallet: sanitize, resolve ENS, validate checksum, derive key, then import profile.
+// └── busy overlay; modal route for profile with 80pt additional keyboard padding
+// ImportOrWatchWalletSheet.tsx:39-59: focus after 500ms, dismiss on blur, refocus once.
+// useImportingWallet.ts:98-111,317-350: profile route, dismiss navigator, then onboarding navigation.
 import SwiftUI
 import UIKit
 import WalletCore
 
 struct ImportOrWatchWalletSheet: View {
   enum WalletType: Hashable { case `import`, watch, create }
+  enum ImportCompletion { case imported, backupCloud }
   let type: WalletType
-  var onComplete: () -> Void = {}
+  let onComplete: (ImportCompletion) -> Void
 
   @Environment(AppModel.self) private var app
   @State private var input = ""
@@ -22,10 +24,16 @@ struct ImportOrWatchWalletSheet: View {
   @State private var alertTitle = ""
   @State private var alertMessage = ""
   @State private var showingAlert = false
+  @State private var wasOnboarding = false
+  @State private var didCaptureFlowContext = false
+  @State private var completion: ImportCompletion?
+  @State private var hasRefocused = false
+  @State private var isVisible = false
   @FocusState private var inputFocused: Bool
 
-  private struct PendingProfile {
+  private struct PendingProfile: Identifiable {
     enum Source { case address(String), mnemonic(String), privateKey(String) }
+    let id = UUID()
     let address: String
     let name: String
     let source: Source
@@ -93,24 +101,49 @@ struct ImportOrWatchWalletSheet: View {
           .padding(.top, 19).padding(.horizontal, 19).padding(.bottom, 22)
           .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
       }
-      if let profile {
-        WalletProfileModal(address: profile.address, initialName: profile.name, additionalKeyboardPadding: true, onAvatarChange: { emoji, color in
-          pendingAvatar = (emoji, color)
-        }) { name in
-          finish(profile, name: name)
-        } onCancel: {
-          self.profile = nil
-          pendingAvatar = nil
-          inputFocused = true
-        }
+    }
+    .fullScreenCover(item: $profile, onDismiss: {
+      if let completion { onComplete(completion) }
+    }) { profile in
+      WalletProfileModal(address: profile.address, initialName: profile.name, additionalKeyboardPadding: true, onAvatarChange: { emoji, color in
+        pendingAvatar = (emoji, color)
+      }) { name in
+        finish(profile, name: name)
+      } onCancel: {
+        self.profile = nil
+        pendingAvatar = nil
       }
+      .presentationBackground(.clear)
     }
     .alert(alertTitle, isPresented: $showingAlert) {
       Button(L.t("button.ok"), role: .cancel) {}
     } message: {
       if !alertMessage.isEmpty { Text(alertMessage) }
     }
-    .onAppear { inputFocused = true }
+    .onAppear {
+      isVisible = true
+      if !didCaptureFlowContext {
+        wasOnboarding = !app.onboardingComplete
+        didCaptureFlowContext = true
+      }
+    }
+    .task(id: profile?.id) {
+      guard profile == nil, completion == nil else { return }
+      do {
+        try await Task.sleep(for: .milliseconds(500))
+        inputFocused = true
+      } catch {}
+    }
+    .onChange(of: inputFocused) { _, focused in
+      if !focused && isVisible && !hasRefocused && !busy && profile == nil && completion == nil {
+        hasRefocused = true
+        inputFocused = true
+      }
+    }
+    .onDisappear {
+      isVisible = false
+      inputFocused = false
+    }
   }
 
   private func begin() {
@@ -133,7 +166,15 @@ struct ImportOrWatchWalletSheet: View {
             showAlert(L.t("wallet.sorry_cannot_add_ens"))
           }
         case .unstoppable:
-          showAlert(L.t("wallet.sorry_cannot_add_unstoppable"))
+          do {
+            guard let address = try await UnstoppableResolver().address(forName: value) else {
+              showAlert(L.t("wallet.sorry_cannot_add_unstoppable"))
+              return
+            }
+            profile = PendingProfile(address: address, name: value, source: .address(address))
+          } catch {
+            showAlert(L.t("wallet.sorry_cannot_add_unstoppable"))
+          }
         }
       } else if AddressValidation.isValidAddress(value) {
         let name = (try? await EnsResolver().name(forAddress: value)) ?? ""
@@ -170,8 +211,14 @@ struct ImportOrWatchWalletSheet: View {
         app.account?.emoji = pendingAvatar.emoji
         app.account?.colorIndex = pendingAvatar.colorIndex
       }
-      app.completeOnboarding()
-      onComplete()
+      let isSecret: Bool
+      switch profile.source {
+      case .address: isSecret = false
+      case .mnemonic, .privateKey: isSecret = true
+      }
+      completion = !wasOnboarding && isSecret && !AppEnvironment.isTest && BackupsStore.backupProvider == .cloud
+        ? .backupCloud : .imported
+      self.profile = nil
     } catch {
       self.profile = nil
       showAlert(L.t("wallet.new.alert.oops"), message: error.localizedDescription)

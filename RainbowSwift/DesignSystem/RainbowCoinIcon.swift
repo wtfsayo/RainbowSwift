@@ -20,7 +20,7 @@ struct RainbowCoinIcon: View {
   var body: some View {
     let chainSize = size / 2
     FastFallbackCoinIconImage(icon: icon, size: size) {
-      FallbackIcon(color: color ?? Color(hex: 0xFF007A), size: size, symbol: symbol)
+      FallbackIcon(color: color ?? RColor.Legacy.purpleUniswap, size: size, symbol: symbol)
     }
     .overlay(alignment: .bottomLeading) {
       if let chainBadge {
@@ -84,8 +84,10 @@ private struct FallbackIcon: View {
 
   /// formatSymbol: alphanumerics only, max 5 chars (1 when width < 30), uppercased.
   private var formattedSymbol: String {
-    let alnum = symbol.filter { $0.isLetter || $0.isNumber }
-    return String(alnum.prefix(size < 30 ? 1 : 5)).uppercased()
+    let alnum = symbol.unicodeScalars.filter {
+      (65...90).contains($0.value) || (97...122).contains($0.value) || (48...57).contains($0.value)
+    }
+    return String(String.UnicodeScalarView(alnum.prefix(size < 30 ? 1 : 5))).uppercased()
   }
 
   /// buildFallbackFontSize × 1.6 when height > 80.

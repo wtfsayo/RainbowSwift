@@ -3,6 +3,7 @@
 // └── 56pt CoinRow: horizontal 20, icon 36, gap 10, name 17, subtitle 13
 //     ├── sell: balance and native balance pill
 //     └── buy: info and favorite actions, 12pt leading gap
+// └── ListEmpty: centered ghost 26, gap 16, title 20, liquidity description 14; horizontal 44.
 import SwiftUI
 import UIKit
 
@@ -79,6 +80,7 @@ struct SwapTokenList: View {
         }.buttonStyle(.pressAnimation())
         Spacer()
       }
+      GeometryReader { geometry in
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 0) {
           if side == .sell {
@@ -93,11 +95,21 @@ struct SwapTokenList: View {
             section(L.t("token_search.section_header.unverified"), symbol: "exclamationmark.triangle.fill", color: Color(hex: 0xFFDA24), tokens: results.filter { !$0.isVerified && !$0.isNativeAsset })
           }
           if !store.isLoading && (side == .sell ? held.isEmpty : bridge == nil && recent.isEmpty && favorites.isEmpty && results.isEmpty) {
-            RText(L.t("token_search.nothing_found"), .body17Semibold, color: RColor.labelSecondary)
-              .frame(maxWidth: .infinity).padding(.top, 40)
+            VStack(spacing: 16) {
+              Text("👻").font(.system(size: 26))
+              RText(L.t("token_search.nothing_found"), .title20, weight: .semibold, color: RColor.labelTertiary, align: .center)
+              RText(
+                L.t(side == .buy && store.selectedChain.map { $0 != 1 && !(store.networks[$0]?.testnet ?? false) } == true
+                    ? "swap.tokens_input.nothing_found_description_l2" : "swap.tokens_input.nothing_found_description",
+                    ["action": L.t("button.swap").lowercased()]),
+                .deprecated14, weight: .regular, color: RColor.labelQuaternary, align: .center
+              )
+            }
+            .padding(.horizontal, 44).frame(maxWidth: .infinity, minHeight: max(0, geometry.size.height - 28))
           }
         }.padding(.bottom, 28)
       }.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively)
+      }
     }
     .background(RColor.surfacePrimary.ignoresSafeArea())
     .sheet(isPresented: $showingNetworks) {

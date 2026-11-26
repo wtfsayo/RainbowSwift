@@ -1,10 +1,11 @@
 // Port of src/screens/ChooseWalletGroup.tsx
+// ChooseWalletGroup.tsx:31-73,128-174,216-255
 // surfaceSecondary, gap 20, horizontal 24
-// ├── back: top 24, bottom 12, 20x20, scale .9
-// ├── title 22 heavy; description 15 semibold; separator
-// └── scroll: top 20, horizontal 24, bottom 64, gap 16
-//     ├── new group: 60 high, radius 30, inset 12, icon 36, scale .95
-//     └── groups: inset 12, gap 16; avatar grid 40, names 15/13
+// +-- back: top 24, bottom 12, 20x20, scale .9
+// +-- title 22 heavy; description 15 semibold; separatorTertiary
+// +-- scroll: top 20, horizontal 24, bottom 64, gap 16
+//     +-- new group: height 60, radius 30, inset 12, icon 36, scale .95
+//     +-- mnemonic groups: inset 12, gap 16; avatar grid 40, names 15/13
 import SwiftUI
 
 struct ChooseWalletGroup: View {
@@ -17,6 +18,9 @@ struct ChooseWalletGroup: View {
   @State private var error: String?
   @State private var backupGroup: UUID?
   @State private var showingBackup = false
+  @State private var isCreating = false
+  @State private var profileEmoji: String?
+  @State private var profileColor: Int?
 
   private var groups: [[Account]] {
     var result: [[Account]] = []
@@ -37,14 +41,14 @@ struct ChooseWalletGroup: View {
         HStack {
           Button { dismiss() } label: {
             Image(systemName: "chevron.left").font(.system(size: 22, weight: .bold))
-              .foregroundStyle(Color.blue50).frame(width: 20, height: 20)
+              .foregroundStyle(RColor.blue).frame(width: 20, height: 20)
               .contentShape(Rectangle())
           }.buttonStyle(.pressAnimation(scaleTo: 0.9))
           Spacer()
         }.padding(.top, 24).padding(.bottom, 12)
         RText(L.t("wallet.new.choose_wallet_group.title"), .heading22, weight: .heavy, align: .center)
         RText(L.t("wallet.new.choose_wallet_group.description"), .sub15, weight: .semibold, color: RColor.labelQuaternary, align: .center)
-        RColor.separator.frame(height: 1 / UIScreen.main.scale)
+        RColor.separatorTertiary.frame(height: 1 / UIScreen.main.scale)
       }.padding(.horizontal, 24)
       ScrollView {
         VStack(spacing: 16) {
@@ -54,13 +58,13 @@ struct ChooseWalletGroup: View {
             HStack(spacing: 10) {
               Image("CreateNewWallet").resizable().frame(width: 36, height: 36).clipShape(Circle())
               VStack(alignment: .leading, spacing: 10) {
-                RText(L.t("wallet.new.new_wallet_group.title"), .body17, weight: .heavy, color: .blue50)
+                RText(L.t("wallet.new.new_wallet_group.title"), .body17, weight: .heavy, color: RColor.blue)
                 RText(L.t("wallet.new.new_wallet_group.description"), .caption13, weight: .bold, color: RColor.labelQuaternary)
               }
               Spacer()
             }.padding(.horizontal, 12).frame(height: 60)
-              .background(Color.blue50.opacity(0.05), in: RoundedRectangle(cornerRadius: 30))
-              .overlay(RoundedRectangle(cornerRadius: 30).stroke(Color.blue50.opacity(0.06), lineWidth: 1))
+              .background(RColor.blue.opacity(0.05), in: RoundedRectangle(cornerRadius: 30))
+              .overlay(RoundedRectangle(cornerRadius: 30).stroke(RColor.blue.opacity(0.06), lineWidth: 1))
           }.buttonStyle(.pressAnimation(scaleTo: 0.95))
           VStack(spacing: 16) {
             ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
@@ -103,7 +107,10 @@ struct ChooseWalletGroup: View {
         WalletProfileModal(address: "", initialName: "",
                            submitTitle: creatingNew ? L.t("wallet.action.create_wallet_group") : L.t("wallet.new.create_wallet"),
                            placeholder: creatingNew ? L.t("wallet.action.create_wallet_group_placeholder", ["numWalletGroups": groups.count + 1]) : L.t("wallet.new.name_wallet"),
-                           showsAvatar: false) { name in
+                           showsAvatar: !creatingNew, onAvatarChange: { emoji, color in
+          profileEmoji = emoji
+          profileColor = color
+        }) { name in
           showingName = false
           Task { await create(name: name) }
         } onCancel: {
@@ -111,32 +118,14 @@ struct ChooseWalletGroup: View {
         }
       }
     }
-    .sheet(isPresented: $showingBackup, onDismiss: onComplete) {
-      if let backupGroup {
-        NavigationStack {
-          VStack(spacing: 0) {
-            RText(L.t("back_up.cloud.how_would_you_like_to_backup"), .heading26, weight: .bold, align: .center)
-              .padding(.horizontal, 24).padding(.bottom, 44)
-            RColor.separatorSecondary.frame(height: 1)
-            NavigationLink {
-              WalletBackupFlow(groupID: backupGroup)
-            } label: {
-              HStack(alignment: .center, spacing: 16) {
-                Image("ManuallyBackedUp").resizable().frame(width: 48, height: 48)
-                VStack(alignment: .leading, spacing: 8) {
-                  RText(L.t("back_up.cloud.manual_backup"), .body17, weight: .heavy)
-                  RText(L.t("back_up.cloud.choose_backup_manual_description"), .caption14, weight: .semibold, color: RColor.labelTertiary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(RColor.labelTertiary)
-              }.padding(.vertical, 24)
-            }.buttonStyle(.pressAnimation(scaleTo: 0.95))
-          }
-          .padding(.horizontal, 24).padding(.vertical, 44)
-          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-          .background(RColor.surfaceSecondary)
-          .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(L.t("button.done")) { showingBackup = false } } }
-        }
+    .sheet(isPresented: $showingBackup, onDismiss: {
+      BackupsStore.recordPromptDismissal()
+      onComplete()
+    }) {
+      if BackupsStore.backupProvider == .cloud {
+        BackupPrompt(variant: .cloud) { showingBackup = false }
+      } else {
+        BackupChoicePrompt { showingBackup = false }
       }
     }
     .alert(L.t("wallet.new.alert.oops"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
@@ -145,6 +134,9 @@ struct ChooseWalletGroup: View {
   }
 
   private func create(name: String) async {
+    guard !isCreating else { return }
+    isCreating = true
+    defer { isCreating = false }
     do {
       if creatingNew {
         let defaultName = L.t("wallet.action.create_wallet_group_placeholder", ["numWalletGroups": groups.count + 1])
@@ -156,6 +148,10 @@ struct ChooseWalletGroup: View {
       } else if let selectedGroup {
         try await app.createAccount(inGroup: selectedGroup)
         if let account = app.account, !name.isEmpty { app.rename(account, label: name) }
+        if let emoji = profileEmoji { app.account?.emoji = emoji }
+        if let color = profileColor { app.account?.colorIndex = color }
+        profileEmoji = nil
+        profileColor = nil
         onComplete()
       }
     } catch {

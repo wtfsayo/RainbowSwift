@@ -73,11 +73,11 @@ struct SettingsSheet: View {
           case .backup: backup.navigationTitle(L.t("settings.backup"))
           case .walletBackup: walletBackup.navigationTitle(backupAccount?.displayName ?? L.t("wallet.wallet_title"))
           case .manualBackup:
-            ManualBackupPrompt(onBackup: {
+            BackupPrompt(variant: .manual, onDone: { path.removeLast() }, onBackup: {
               secretKind = .phrase
               isBackingUp = true
               path.append(.warning)
-            }, onAlreadyBackedUp: { path.removeLast() })
+            })
               .navigationTitle(backupAccount?.displayName ?? L.t("wallet.wallet_title"))
           case .currency: currency.navigationTitle(L.t("settings.currency.title"))
           case .language: language.navigationTitle(L.t("settings.language"))
@@ -568,6 +568,7 @@ struct SettingsSheet: View {
             TintButton(title: L.t(secretKind == .phrase ? "back_up.manual.seed.confirm_save" : "back_up.manual.pkey.confirm_save"), accent: RColor.Legacy.appleBlue, height: 52) {
               guard let account = backupAccount else { return }
               UserDefaults.standard.set(true, forKey: "manualBackup.\((account.groupID ?? account.id).uuidString)")
+              BackupsStore.backupProvider = .manual
               backupRevision += 1
               self.secret = nil
               isBackingUp = false

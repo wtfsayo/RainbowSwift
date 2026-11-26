@@ -4,14 +4,36 @@
 // `- Search: bottom bar 88; account, address input height 48 radius 18, tab controls
 import SwiftUI
 
+private enum BrowserSession {
+  static var restored = false
+  static let key = "browserOpenTabs"
+}
+
+private struct SavedBrowserTab: Codable, Equatable {
+  let url: String?
+  let isHome: Bool
+  var screenshot: String? = nil
+  var title: String? = nil
+  var favicon: String? = nil
+  var screenshotURL: String? = nil
+}
+
+private struct SavedBrowserSession: Codable, Equatable {
+  let tabs: [SavedBrowserTab]
+  let activeIndex: Int
+}
+
 struct DappBrowserScreen: View {
   @Environment(AppModel.self) private var app
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.scenePhase) private var scenePhase
   private var browserBackground: Color { colorScheme == .dark ? .black : Color(hex: 0xF7F7F9) }
   @State private var store = BrowserStore.shared
   @State private var address = ""
   @State private var showingTabs = false
   @State private var showingControlPanel = false
+  @State private var screenshotPaths: [UUID: String] = [:]
+  @State private var screenshotURLs: [UUID: String] = [:]
   @FocusState private var addressFocused: Bool
 
   var body: some View {
@@ -45,7 +67,10 @@ struct DappBrowserScreen: View {
       toolbar
     }
     .background(browserBackground.ignoresSafeArea())
-    .onAppear { DappProvider.shared.updateAccount(app.account) }
+    .onAppear {
+      DappProvider.shared.updateAccount(app.account)
+      restoreTabs()
+    }
     .onChange(of: app.account) { _, account in DappProvider.shared.updateAccount(account) }
     .task {
       async let trending: Void = store.fetchTrending()
@@ -57,6 +82,14 @@ struct DappBrowserScreen: View {
     }
     .onChange(of: store.activeID) { _, _ in syncAddress() }
     .onChange(of: store.active.url) { _, _ in if !addressFocused { syncAddress() } }
+    .onChange(of: savedSession) { _, session in
+      if BrowserSession.restored, let data = try? JSONEncoder().encode(session) {
+        UserDefaults.standard.set(data, forKey: BrowserSession.key)
+      }
+    }
+    .onChange(of: scenePhase) { _, phase in
+      if phase != .active { captureScreenshot(store.active) }
+    }
     .onChange(of: addressFocused) { _, focused in
       if focused, !store.active.isHome, let url = store.active.url { address = url.absoluteString }
       else if !focused { syncAddress() }
@@ -106,10 +139,7 @@ struct DappBrowserScreen: View {
           .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(RColor.fillSecondary))
           .accessibilityLabel(L.t("dapp_browser.address_bar.input_placeholder"))
         iconButton("Tabs", image: "square.on.square") {
-          if !store.active.isHome {
-            let tab = store.active
-            tab.webView.takeSnapshot(with: nil) { image, _ in tab.screenshot = image }
-          }
+          captureScreenshot(store.active)
           showingTabs = true
         }
       }
@@ -144,8 +174,7 @@ struct DappBrowserScreen: View {
             let index = store.tabs.firstIndex(where: { $0.id == store.activeID }) else { return }
       let next = index + (value.translation.width < 0 ? 1 : -1)
       guard store.tabs.indices.contains(next) else { return }
-      let tab = store.active
-      if !tab.isHome { tab.webView.takeSnapshot(with: nil) { image, _ in tab.screenshot = image } }
+      captureScreenshot(store.active)
       store.activeID = store.tabs[next].id
     })
   }
@@ -240,7 +269,7 @@ struct DappBrowserScreen: View {
                 }
                 RText(tab.isHome ? L.t("dapp_browser.menus.home") : (tab.title.isEmpty ? tab.url?.host ?? "" : tab.title), .caption13, weight: .bold, numberOfLines: 1)
                 Spacer(minLength: 0)
-                Button { store.closeTab(tab.id) } label: {
+                Button { closeTab(tab) } label: {
                   Image(systemName: "xmark.circle.fill").frame(width: 32, height: 32)
                 }.accessibilityLabel(L.t("dapp_browser.menus.close_tab"))
               }
@@ -263,7 +292,7 @@ struct DappBrowserScreen: View {
               .buttonStyle(.pressAnimation(scaleTo: 0.95))
               .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
                 if value.translation.width < -80 || value.predictedEndTranslation.width < -140 {
-                  store.closeTab(tab.id)
+                  closeTab(tab)
                 }
               })
             }
@@ -280,6 +309,72 @@ struct DappBrowserScreen: View {
       }.padding(16)
     }
     .background(RColor.surfacePrimary.ignoresSafeArea())
+  }
+
+  private var savedSession: SavedBrowserSession {
+    SavedBrowserSession(
+      tabs: store.tabs.map { SavedBrowserTab(url: $0.url?.absoluteString, isHome: $0.isHome,
+        screenshot: screenshotPaths[$0.id], title: $0.title, favicon: $0.favicon,
+        screenshotURL: screenshotURLs[$0.id]) },
+      activeIndex: store.tabs.firstIndex(where: { $0.id == store.activeID }) ?? 0
+    )
+  }
+
+  private func restoreTabs() {
+    guard !BrowserSession.restored else { return }
+    defer { BrowserSession.restored = true }
+    guard let data = UserDefaults.standard.data(forKey: BrowserSession.key),
+          let session = try? JSONDecoder().decode(SavedBrowserSession.self, from: data),
+          !session.tabs.isEmpty else { return }
+    for (index, saved) in session.tabs.enumerated() {
+      if index > 0 { store.newTab() }
+      if !saved.isHome, let url = saved.url { store.open(url) }
+      let tab = store.active
+      tab.title = saved.title ?? ""
+      tab.favicon = saved.favicon
+      if let name = saved.screenshot, saved.screenshotURL == saved.url {
+        let file = Self.screenshotDirectory.appendingPathComponent(name)
+        tab.screenshot = UIImage(contentsOfFile: file.path)
+        if tab.screenshot != nil {
+          screenshotPaths[tab.id] = name
+          screenshotURLs[tab.id] = saved.screenshotURL
+        }
+      }
+    }
+    store.activeID = store.tabs[min(max(session.activeIndex, 0), store.tabs.count - 1)].id
+    syncAddress()
+  }
+
+  private static var screenshotDirectory: URL {
+    FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("BrowserScreenshots", isDirectory: true)
+  }
+
+  private func captureScreenshot(_ tab: BrowserTab) {
+    guard !tab.isHome, let url = tab.url?.absoluteString else { return }
+    tab.webView.takeSnapshot(with: nil) { image, _ in
+      guard let image, tab.url?.absoluteString == url, !tab.isHome,
+            store.tabs.contains(where: { $0.id == tab.id }),
+            let data = image.jpegData(compressionQuality: 0.8) else { return }
+      do {
+        try FileManager.default.createDirectory(at: Self.screenshotDirectory, withIntermediateDirectories: true)
+        let name = screenshotPaths[tab.id] ?? "screenshot-\(UUID().uuidString).jpg"
+        try data.write(to: Self.screenshotDirectory.appendingPathComponent(name), options: .atomic)
+        tab.screenshot = image
+        screenshotPaths[tab.id] = name
+        screenshotURLs[tab.id] = url
+      } catch {
+        tab.screenshot = image
+      }
+    }
+  }
+
+  private func closeTab(_ tab: BrowserTab) {
+    if let name = screenshotPaths.removeValue(forKey: tab.id) {
+      try? FileManager.default.removeItem(at: Self.screenshotDirectory.appendingPathComponent(name))
+    }
+    screenshotURLs.removeValue(forKey: tab.id)
+    store.closeTab(tab.id)
   }
 
   private func syncAddress() {

@@ -1,0 +1,242 @@
+// Port of src/features/transfer/components/SendAssetFormCollectible.js
+// SendAssetList -> family header 49, collectible row 59, artwork 40
+// SendAssetFormCollectible -> selected row 70, centered artwork, horizontal inset 19
+// SendConfirmationSheet -> inset 24, artwork 50, recipient, hold-to-send 56
+import SwiftUI
+import UIKit
+
+struct SendNFTPicker: View {
+  let store: NFTStore
+  let onSelect: (UniqueToken) -> Void
+  @State private var open: Set<String> = []
+
+  var body: some View {
+    VStack(spacing: 0) {
+      ForEach(store.collections.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) { collection in
+        let key = collection.id.lowercased()
+        let tokens = (store.tokens[key] ?? []).filter { $0.isSendable == true }
+        if !tokens.isEmpty {
+          Button {
+            if open.contains(key) { open.remove(key) } else { open.insert(key) }
+          } label: {
+            HStack(spacing: 10) {
+              RainbowCoinIcon(icon: collection.imageUrl.flatMap(URL.init(string:)), symbol: collection.name, size: 30)
+              RText(collection.name, .sub15Semibold, numberOfLines: 1)
+              Spacer()
+              RText(String(tokens.count), .sub15, color: RColor.labelSecondary)
+              Image(systemName: "chevron.right").rotationEffect(.degrees(open.contains(key) ? 90 : 0))
+            }.frame(height: 49).contentShape(Rectangle())
+          }.buttonStyle(.pressAnimation(scaleTo: 1.05))
+          if open.contains(key) {
+            ForEach(tokens) { token in
+              Button { onSelect(token) } label: {
+                HStack(spacing: 12) {
+                  NFTArtworkImage(uri: token.images.lowResUrl ?? token.images.highResUrl) { $0.resizable().scaledToFill() } placeholder: { _ in RColor.fill }
+                    .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10))
+                  VStack(alignment: .leading, spacing: 4) {
+                    RText(token.name ?? "#\(token.tokenId)", .sub15Semibold, numberOfLines: 1)
+                    RText(token.collectionName ?? "", .caption13, color: RColor.labelSecondary, numberOfLines: 1)
+                  }
+                  Spacer()
+                }.frame(height: 59).contentShape(Rectangle())
+              }.buttonStyle(.pressAnimation(scaleTo: 0.98))
+            }
+          }
+        }
+      }
+    }
+    .task(id: store.collections.count) {
+      for collection in store.collections { await store.loadCollection(collection) }
+      if store.nextPageKey != nil { await store.loadNextPage() }
+    }
+  }
+}
+
+struct SendNFTFlow: View {
+  let token: UniqueToken
+  let recipient: String?
+  let recipientLabel: String
+  let clear: () -> Void
+  let refresh: () async -> Void
+  @Environment(AppModel.self) private var app
+  @Environment(\.dismiss) private var dismiss
+  @State private var networks: [BackendNetwork] = []
+  @State private var confirmation = false
+  @State private var sending = false
+  @State private var error: String?
+  @State private var quote: Quote?
+  @State private var suggestions: SendGasSuggestions?
+  @State private var speed: SendGasSpeed = .normal
+  @State private var customFee: (base: Decimal, priority: Decimal)?
+  @State private var editingGas = false
+
+  private struct Quote {
+    let recipient: String
+    let owner: String
+    let network: TransferNetwork
+    let gasLimit: Int
+    let maxFee: Decimal
+    let priority: Decimal
+    let l1Fee: Decimal
+    let data: Data
+  }
+
+  private var network: BackendNetwork? {
+    networks.first { String($0.id) == token.network || $0.name.caseInsensitiveCompare(token.network ?? "") == .orderedSame || ($0.id == 1 && ["mainnet", "ethereum"].contains(token.network?.lowercased() ?? "")) }
+  }
+  private var title: String { token.name ?? "\(token.collectionName ?? "NFT") #\(token.tokenId)" }
+
+  var body: some View {
+    VStack(spacing: 15) {
+      Button(action: clear) {
+        HStack(spacing: 12) {
+          artwork.frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10))
+          VStack(alignment: .leading) {
+            RText(title, .sub15Semibold, numberOfLines: 1)
+            if let collection = token.collectionName { RText(collection, .caption13, color: RColor.labelSecondary, numberOfLines: 1) }
+          }
+          Spacer()
+          Image(systemName: "chevron.down").foregroundStyle(RColor.secondary60)
+        }.frame(height: 70).contentShape(Rectangle())
+      }.buttonStyle(.pressAnimation(scaleTo: 0.98))
+      Spacer(minLength: 20)
+      artwork.aspectRatio(1, contentMode: .fit).frame(maxWidth: 280).clipShape(RoundedRectangle(cornerRadius: 20))
+      Spacer(minLength: 20)
+      SendGasButton(suggestions: suggestions, speed: $speed, gasLimit: quote?.gasLimit, customFee: customFee,
+                    ethPrice: network.flatMap { app.nativeAssetPrice(chainId: $0.id) }, l1Fee: quote?.l1Fee,
+                    networkName: network?.label ?? "Ethereum") { editingGas = true }
+      Button(L.t("button.confirm_exchange.review")) { Task { await prepare() } }
+        .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
+        .foregroundStyle(RColor.label).frame(maxWidth: .infinity).frame(height: 60)
+        .background(Color.blue50, in: RoundedRectangle(cornerRadius: 20))
+        .buttonStyle(.pressAnimation(scaleTo: 0.96))
+        .disabled(recipient == nil || sending)
+    }
+    .padding(.horizontal, 19).padding(.bottom, 24)
+    .task { networks = (try? await BackendNetworksClient().fetchNetworks()) ?? [] }
+    .task(id: network?.id) {
+      guard let id = network?.id, let network = TransferNetwork.broadcasting(chainId: id) else { return }
+      while !Task.isCancelled {
+        suggestions = try? await SendGasSuggestions.fetch(network: network)
+        try? await Task.sleep(for: .seconds(15))
+      }
+    }
+    .sheet(isPresented: $editingGas) {
+      if let suggestions {
+        CustomGasSheet(suggestions: suggestions, gasLimit: quote?.gasLimit, initial: customFee,
+                       ethPrice: network.flatMap { app.nativeAssetPrice(chainId: $0.id) }, l1Fee: quote?.l1Fee, speed: $speed) { customFee = $0 }
+      }
+    }
+    .alert("Unable to send", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+      Button("OK", role: .cancel) { error = nil }
+    } message: { Text(error ?? "") }
+    .sheet(isPresented: $confirmation) {
+      if let quote {
+        SendConfirmation(nft: token, chainId: quote.network.chainID, badgeURL: network?.icons?.badgeURL.flatMap(URL.init(string:)),
+                         recipient: recipientLabel.isEmpty ? quote.recipient : recipientLabel, recipientAddress: quote.recipient,
+                         from: app.account?.displayName ?? "", fromAddress: quote.owner,
+                         isOwnWallet: app.wallets.contains { $0.address.caseInsensitiveCompare(quote.recipient) == .orderedSame && !$0.isReadOnly },
+                         fee: AmountFormatting.plainString((quote.maxFee * Decimal(quote.gasLimit) + quote.l1Fee) / pow(10, 18)),
+                         sending: sending, networkName: network?.label ?? quote.network.name) {
+          Task { await broadcast(quote) }
+        }.presentationDetents(quote.network.chainID == 8453 ? [.large] : [.medium, .large])
+      }
+    }
+  }
+
+  private var artwork: some View {
+    NFTArtworkImage(uri: token.images.highResUrl ?? token.images.lowResUrl) { $0.resizable().scaledToFit() } placeholder: { _ in RColor.fill }
+  }
+
+  @MainActor private func prepare() async {
+    guard let account = app.account, !account.isReadOnly, let recipient, let chainId = network?.id,
+          let network = TransferNetwork.broadcasting(chainId: chainId), let contract = token.contractAddress,
+          token.isSendable == true else { error = "Enter a valid recipient and select a supported NFT."; return }
+    do {
+      let data = try SendNFTCalldata.transfer(token: token, from: account.address, to: recipient)
+      let suggestions = try await SendGasSuggestions.fetch(network: network)
+      async let estimate = network.rpc.estimateGas(from: account.address, to: contract, value: 0, data: data)
+      async let balance = network.rpc.balance(address: account.address)
+      let (gas, funds) = try await (estimate, balance)
+      guard gas > 0, gas < Decimal(Int.max / 2) else { throw RPCError.badResponse }
+      var buffered = gas * Decimal(11) / 10
+      var rounded = Decimal(); NSDecimalRound(&rounded, &buffered, 0, .up)
+      let limit = NSDecimalNumber(decimal: rounded).intValue
+      let l1Fee = try await SendSheet.calculateL1Fee(network: network, from: account.address, to: contract, value: 0, data: data, gasLimit: limit)
+      let fee = speed == .custom ? (customFee.map { $0.base + $0.priority } ?? suggestions.maxFee(for: .normal)) : suggestions.maxFee(for: speed)
+      let priority = speed == .custom ? (customFee?.priority ?? suggestions.priority(for: .normal)) : suggestions.priority(for: speed)
+      guard funds >= fee * Decimal(limit) + l1Fee else { error = "Insufficient ETH for the network fee."; return }
+      guard app.account?.address == account.address, self.recipient == recipient else { return }
+      self.suggestions = suggestions
+      quote = Quote(recipient: recipient, owner: account.address, network: network, gasLimit: limit, maxFee: fee, priority: priority, l1Fee: l1Fee, data: data)
+      confirmation = true
+    } catch { self.error = error.localizedDescription }
+  }
+
+  @MainActor private func broadcast(_ quote: Quote) async {
+    guard !sending, let contract = token.contractAddress, recipient == quote.recipient,
+          app.account?.address == quote.owner, app.account?.isReadOnly == false else { return }
+    sending = true
+    defer { sending = false }
+    do {
+      let rpc = quote.network.rpc
+      async let nonce = rpc.nonce(address: quote.owner)
+      async let chain = rpc.chainID()
+      let (n, c) = try await (nonce, chain)
+      guard c == quote.network.chainID, TransferNetwork.broadcasting(chainId: c) != nil,
+            try WalletService.shared.ethereumAddress().lowercased() == quote.owner.lowercased() else { throw WalletError.noWallet }
+      let input = try TransferSigner.contractCallInput(to: contract, valueWei: "0", data: quote.data,
+        fee: .eip1559(maxFee: AmountFormatting.plainString(quote.maxFee), priorityFee: AmountFormatting.plainString(quote.priority)),
+        gasLimit: quote.gasLimit, nonce: n, chainId: c)
+      let signed = try await TransferSigner.sign(input)
+      guard app.account?.address == quote.owner, recipient == quote.recipient,
+            TransferNetwork.broadcasting(chainId: c) != nil,
+            try await rpc.chainID() == c else { throw WalletError.noWallet }
+      let hash = try await rpc.sendRawTransaction(signedHex: signed)
+      PendingSendStore.save(PendingSend(hash: hash, from: quote.owner, to: quote.recipient, contract: contract,
+                                        amountUnits: "1", gasLimit: quote.gasLimit, nonce: n, chainID: c,
+                                        symbol: token.collectionName ?? "NFT", assetName: title,
+                                        iconURL: (token.images.lowResUrl ?? token.images.highResUrl).flatMap(URL.init(string:)),
+                                        decimals: 0, createdAt: Date(), action: "send",
+                                        maxFee: AmountFormatting.plainString(quote.maxFee), priorityFee: AmountFormatting.plainString(quote.priority),
+                                        call: PendingSend.Call(to: contract, value: "0", data: quote.data)))
+      await refresh()
+      confirmation = false
+      dismiss()
+    } catch { confirmation = false; self.error = error.localizedDescription }
+  }
+}
+
+enum SendNFTCalldata {
+  static func transfer(token: UniqueToken, from: String, to: String) throws -> Data {
+    func address(_ value: String) throws -> Data {
+      guard AddressValidation.isValidAddress(value), let data = Data(hexString: String(value.dropFirst(2))), data.count == 20 else { throw WalletError.invalidAddress }
+      return Data(repeating: 0, count: 12) + data
+    }
+    let raw = token.tokenId
+    let id: Data
+    if raw.lowercased().hasPrefix("0x") {
+      var hex = String(raw.dropFirst(2))
+      guard !hex.isEmpty, hex.allSatisfy({ $0.isHexDigit }) else { throw TransferError.invalidAmount }
+      if hex.count % 2 != 0 { hex = "0" + hex }
+      guard let value = Data(hexString: hex) else { throw TransferError.invalidAmount }
+      id = value
+    } else {
+      guard !raw.isEmpty, raw.allSatisfy({ $0 >= "0" && $0 <= "9" }) else { throw TransferError.invalidAmount }
+      id = Data.bigEndianDecimal(raw)
+    }
+    guard id.count <= 32 else { throw TransferError.invalidAmount }
+    let tokenID = Data(repeating: 0, count: 32 - id.count) + id
+    let standard = (token.standard ?? "").lowercased().filter { $0.isLetter || $0.isNumber }
+    let prefix: Data
+    let suffix: Data
+    switch standard {
+    case "erc721": prefix = Data([0x42, 0x84, 0x2e, 0x0e]); suffix = Data()
+    case "erc1155":
+      prefix = Data([0xf2, 0x42, 0x43, 0x2a])
+      suffix = Data(repeating: 0, count: 31) + Data([1]) + Data(repeating: 0, count: 31) + Data([160]) + Data(repeating: 0, count: 32)
+    default: throw TransferError.invalidAmount
+    }
+    return prefix + (try address(from)) + (try address(to)) + tokenID + suffix
+  }
+}

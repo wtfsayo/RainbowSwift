@@ -222,15 +222,23 @@ struct PolymarketExplainSheet: View {
   var body: some View {
     VStack(spacing: 24) {
       RText(L.t("predictions.explain_sheet.title"), .title20, weight: .black)
-      Spacer()
+      Image("PolymarketExplainer\(step + 1)")
+        .resizable().scaledToFit().frame(width: 332, height: 280)
       RText(titles[step], .heading34, weight: .heavy, align: .center)
-      RText(subtitles[step], .body17, color: RColor.labelTertiary, align: .center)
+      RText(subtitles[step], RainbowType(size: 17, lineHeight: 23, tracking: 0.37, weight: .medium), color: RColor.labelTertiary, align: .center)
+        .padding(.horizontal, step == 0 ? 20 : 0)
       Spacer()
       HStack(spacing: 6) { ForEach(0..<3) { index in Circle().fill(index == step ? RColor.label : RColor.labelTertiary).frame(width: 6, height: 6) } }
       Button(L.t(step == 2 ? "predictions.explain_sheet.get_started" : "predictions.explain_sheet.next")) { if step == 2 { dismiss() } else { step += 1 } }
         .font(.custom(RainbowWeight.heavy.rawValue, size: 20)).frame(maxWidth: .infinity).frame(height: 56)
         .background(RColor.fill, in: Capsule()).buttonStyle(.pressAnimation())
     }.padding(24).frame(height: 625).frame(maxWidth: .infinity)
-      .background(RColor.surfacePrimary.ignoresSafeArea())
+      .background {
+        ZStack {
+          Color.black
+          LinearGradient(colors: [.white.opacity(0.08), .clear], startPoint: .top, endPoint: .bottom)
+        }.ignoresSafeArea()
+      }
+      .environment(\.colorScheme, .dark)
   }
 }

@@ -79,7 +79,17 @@ struct BrowserWebView: UIViewRepresentable {
         guard let self, let webView, webView.url == url else { return }
         let image = result as? String
         self.tab.favicon = image
-        self.store.updateMetadata(url: url, title: webView.title, image: image)
+        var historyURL = url
+        if url.host == "e.spindlembed.com", url.path == "/v1/redirect",
+           let redirect = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "redirect_url" })?.value,
+           let destination = URL(string: redirect.removingPercentEncoding ?? redirect) {
+          historyURL = destination
+        }
+        if historyURL.query == nil, !historyURL.absoluteString.hasSuffix("/"),
+           let normalized = URL(string: historyURL.absoluteString + "/") {
+          historyURL = normalized
+        }
+        self.store.updateMetadata(url: historyURL, title: webView.title, image: image)
       }
       webView.takeSnapshot(with: nil) { [weak self, weak webView] image, _ in
         guard webView?.url == url else { return }

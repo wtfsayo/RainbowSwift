@@ -5,6 +5,7 @@
 // Open family: two square NFT cards, inset 19, gap 15, radius 20, bottom 15;
 // card press scale 0.96, inner border 0.5 at 4% opacity, then family space 5.
 import SwiftUI
+import UIKit
 
 struct CollectiblesSection: View {
   let address: String
@@ -29,6 +30,7 @@ struct NFTFamilies: View {
   let address: String
   let onSelect: ((UniqueToken) -> Void)?
   @State private var open: Set<String> = []
+  @State private var selectedToken: UniqueToken?
 
   var body: some View {
     LazyVStack(spacing: 0) {
@@ -40,7 +42,9 @@ struct NFTFamilies: View {
             if let tokens = store.tokens[key] {
               LazyVGrid(columns: [GridItem(.flexible(), spacing: 15), GridItem(.flexible(), spacing: 15)], spacing: 15) {
                 ForEach(tokens) { token in
-                  NFTCard(token: token, onSelect: onSelect)
+                  NFTCard(token: token, onSelect: { token in
+                    if let onSelect { onSelect(token) } else { selectedToken = token }
+                  })
                 }
               }
               .padding(.horizontal, 19)
@@ -67,6 +71,9 @@ struct NFTFamilies: View {
       }
     }
     .onChange(of: address) { _, _ in open = [] }
+    .sheet(item: $selectedToken) { token in
+      UniqueTokenExpandedSheet(token: token, ownerAddress: address)
+    }
   }
 
   private func familyHeader(_ collection: NFTCollection, key: String) -> some View {
@@ -115,8 +122,8 @@ private struct NFTCard: View {
     return "\(token.contractAddress ?? "")_\(token.tokenId)"
   }
 
-  private var imageURL: URL? {
-    (token.images.lowResUrl ?? token.images.highResUrl ?? token.images.animatedUrl).flatMap(URL.init(string:))
+  private var imageURI: String? {
+    token.images.lowResUrl ?? token.images.highResUrl ?? token.images.animatedUrl
   }
 
   var body: some View {
@@ -135,12 +142,10 @@ private struct NFTCard: View {
     GeometryReader { geometry in
       ZStack {
         RColor.fill
-        AsyncImage(url: imageURL) { phase in
-          if let image = phase.image {
-            image.resizable().scaledToFill().frame(width: geometry.size.width, height: geometry.size.width).clipped()
-          } else if phase.error != nil || imageURL == nil {
-            RText(title, .sub15, align: .center).padding(12)
-          }
+        NFTArtworkImage(uri: imageURI) { image in
+          image.resizable().scaledToFill().frame(width: geometry.size.width, height: geometry.size.width).clipped()
+        } placeholder: { failed in
+          if failed { RText(title, .sub15, align: .center).padding(12) }
         }
       }
       .frame(width: geometry.size.width, height: geometry.size.width)
@@ -148,5 +153,70 @@ private struct NFTCard: View {
       .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Color.white.opacity(0.04), lineWidth: 0.5))
     }
     .aspectRatio(1, contentMode: .fit)
+  }
+}
+
+// The source's SVG conversion endpoint receives the original URL and a pixel width.
+struct NFTArtworkImage<Content: View, Placeholder: View>: View {
+  let uri: String?
+  @ViewBuilder let content: (Image) -> Content
+  @ViewBuilder let placeholder: (Bool) -> Placeholder
+
+  private var dataImage: UIImage? {
+    guard let uri, uri.lowercased().hasPrefix("data:image/"),
+          let comma = uri.firstIndex(of: ",") else { return nil }
+    let metadata = uri[..<comma].lowercased()
+    guard !metadata.hasPrefix("data:image/svg") else { return nil }
+    let payload = String(uri[uri.index(after: comma)...])
+    let bytes = Array(payload.utf8)
+    var decoded = [UInt8]()
+    decoded.reserveCapacity(bytes.count)
+    var index = 0
+    while index < bytes.count {
+      if bytes[index] == 37, index + 2 < bytes.count,
+         let value = UInt8(String(decoding: bytes[(index + 1)...(index + 2)], as: UTF8.self), radix: 16) {
+        decoded.append(value)
+        index += 3
+      } else {
+        decoded.append(bytes[index])
+        index += 1
+      }
+    }
+    let data = metadata.contains(";base64") ? Data(base64Encoded: Data(decoded), options: .ignoreUnknownCharacters) : Data(decoded)
+    return data.flatMap(UIImage.init(data:))
+  }
+
+  private var remoteURL: URL? {
+    guard let uri, !uri.isEmpty else { return nil }
+    let lower = uri.lowercased()
+    let isSVG = lower.hasPrefix("data:image/svg") ||
+      URLComponents(string: uri)?.path.lowercased().hasSuffix(".svg") == true ||
+      lower.range(of: #"https://metadata\.ens\.domains/\w+/0x[0-9a-f]*/(?:0x)?[0-9a-f]+/image"#, options: .regularExpression) != nil
+    if isSVG {
+      var components = URLComponents(string: "https://images.rainbow.me/svg2png")
+      let width = min(2000, Int((UIScreen.main.bounds.width * UIScreen.main.scale / 2).rounded()))
+      let allowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=?#"))
+      guard let encoded = uri.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+      components?.percentEncodedQuery = "url=\(encoded)&w=\(width)"
+      return components?.url
+    }
+    guard !lower.hasPrefix("data:") else { return nil }
+    return URL(string: uri)
+  }
+
+  var body: some View {
+    if let dataImage {
+      content(Image(uiImage: dataImage))
+    } else if let remoteURL {
+      AsyncImage(url: remoteURL) { phase in
+        if let image = phase.image {
+          content(image)
+        } else {
+          placeholder(phase.error != nil)
+        }
+      }
+    } else {
+      placeholder(true)
+    }
   }
 }

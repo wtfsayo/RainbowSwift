@@ -62,7 +62,7 @@ struct ExplainSheet: View {
       let key = name.lowercased().replacingOccurrences(of: " ", with: "")
       let known = ["arbitrum", "apechain", "avalanche", "base", "blast", "bsc", "degen", "gravity", "gnosis", "ink", "linea", "opmainnet", "polygon", "scroll", "sanko", "zksync", "zora"]
       let prefix = known.contains(key) ? "explain.\(key)" : "explain.default_network_explainer"
-      return .init(emoji: "", title: L.t("\(prefix).title", ["chainName": name]), text: L.t("\(prefix).text", ["chainName": name]))
+      return .init(emoji: "", title: L.t("\(prefix).title", ["chainName": name]), text: L.t("\(prefix).text", ["chainName": name]), extraHeight: 120, link: URL(string: "https://learn.rainbow.me/layer-2-and-layer-3-networks?utm_medium=referral&utm_source=rainbow-app&campaign=explain"))
     case let .availableNetworks(symbol, networks):
       let names = networks.map(\.name).joined(separator: ", ")
       let title = networks.count > 1
@@ -206,6 +206,7 @@ struct ExplainSheet: View {
   private func bodyText(_ text: String) -> some View {
     Text((try? AttributedString(markdown: text)) ?? AttributedString(text)).font(.custom(RainbowWeight.medium.rawValue, size: 17)).tracking(0.6)
       .foregroundStyle(RColor.secondary60).multilineTextAlignment(.center)
+      .tint(RColor.Legacy.appleBlue)
       .padding(.horizontal, 23).padding(.bottom, 15).frame(maxWidth: 376)
   }
 }

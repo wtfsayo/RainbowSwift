@@ -17,7 +17,10 @@ struct RainbowSwiftApp: App {
       // A reinstall also drops every persisted preference (language, theme, pinned coins…); launch arguments live in
       // the argument domain and survive this.
       if let domain = Bundle.main.bundleIdentifier { defaults.removePersistentDomain(forName: domain) }
-      if let address = defaults.string(forKey: "UITestWatchAddress") { model.watch(address: address) }
+      if let address = defaults.string(forKey: "UITestWatchAddress") {
+        model.watch(address: address)
+        model.completeOnboarding()
+      }
     }
     _app = State(initialValue: model)
   }
@@ -37,6 +40,7 @@ struct RainbowSwiftApp: App {
 struct RootView: View {
   @Environment(ActivityStore.self) private var activity
   @Environment(AppModel.self) private var app
+  @AppStorage("onboarding.notification.pending") private var notificationPending = false
 
   var body: some View {
     Group {
@@ -47,6 +51,26 @@ struct RootView: View {
       }
     }
     .animation(.easeInOut(duration: 0.3), value: app.onboardingComplete)
+    .overlay {
+      GeometryReader { geometry in
+        if notificationPending {
+          ZStack(alignment: .top) {
+            Color.black.ignoresSafeArea()
+            NotificationPermissionScreen {
+              app.completeOnboarding()
+              notificationPending = false
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 39, style: .continuous))
+            .padding(.top, geometry.safeAreaInsets.top)
+          }
+          .ignoresSafeArea()
+          .transition(.move(edge: .bottom))
+          .zIndex(1)
+        }
+      }
+      .animation(.spring(response: 0.3, dampingFraction: 1), value: notificationPending)
+      .allowsHitTesting(notificationPending)
+    }
     .task(id: app.account?.address) {
       guard let address = app.account?.address else { return }
       await activity.refresh(address: address)

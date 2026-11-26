@@ -39,13 +39,6 @@ struct LogSheet: View {
       .padding(.horizontal, 28).padding(.top, 40).padding(.bottom, 44)
     }
     .background(RColor.surfacePrimaryElevated)
-    .safeAreaInset(edge: .bottom) {
-      ShareLink(item: displayedSections.map { "\($0.title)\n\($0.message)" }.joined(separator: "\n\n")) {
-        Label("Share logs", systemImage: "square.and.arrow.up")
-          .frame(maxWidth: .infinity).frame(height: 44)
-      }
-      .disabled(displayedSections.isEmpty)
-    }
     .onAppear { entries = Log.snapshot() }
     .presentationDragIndicator(.visible)
   }

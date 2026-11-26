@@ -38,6 +38,12 @@ private enum SwapEntry { case inputAmount, inputNative, outputAmount, outputNati
 
 struct SwapScreen: View {
   @Environment(AppModel.self) private var app
+  @Environment(AppRouter.self) private var router
+  /// Explicit params when pushed over another sheet (expanded asset); app-level presentations use `router.swapPrefill`.
+  private let prefill: SwapPrefill?
+
+  init(prefill: SwapPrefill? = nil) { self.prefill = prefill }
+
   @Environment(\.dismiss) private var dismiss
   @State private var sell: SwapAsset?
   @State private var buy: SwapAsset?
@@ -249,6 +255,12 @@ struct SwapScreen: View {
       catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
     .onDisappear { deleteTask?.cancel() }
+    .onAppear {
+      guard let prefill = self.prefill ?? router.swapPrefill else { return }
+      sell = prefill.inputAsset.map(SwapAsset.init)
+      buy = prefill.outputAsset.map(SwapAsset.init)
+      router.clearSwapPrefill()
+    }
     .sheet(isPresented: $reviewing) { review }
     .explainSheet(item: $explain)
     .accessibilityIdentifier("swap-screen")

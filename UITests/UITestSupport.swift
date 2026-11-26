@@ -35,4 +35,15 @@ extension XCUIApplication {
     sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.01))
       .press(forDuration: 0.1, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
   }
+
+  /// e2e/utils/HandleOptionalNotificationPermission.yaml: onboarding may show the full-screen notification permission
+  /// screen before the wallet; dismiss it when present. Returns whether it was shown.
+  @discardableResult
+  func handleOptionalNotificationPermission(in testCase: XCTestCase, snapName: String? = nil) -> Bool {
+    let screen = descendants(matching: .any)["notification-permission-screen"].firstMatch
+    guard screen.waitForExistence(timeout: 30) else { return false }
+    if let snapName { snap(snapName, in: testCase) }
+    buttons["notification-permission-dismiss-button"].tap()
+    return true
+  }
 }

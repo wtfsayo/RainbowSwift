@@ -49,6 +49,8 @@ struct WalletView: View {
   @State private var showWalletError = false
   @State private var restoreAfterError = false
   @State private var showRestore = false
+  @State private var backupAfterRestore = false
+  @State private var showBackupPrompt = false
   @State private var avatarEmoji = ""
   @State private var avatarColor = 0
   @State private var ownsENS = false
@@ -138,7 +140,20 @@ struct WalletView: View {
     }) {
       WalletErrorSheet(onRestore: { restoreAfterError = true })
     }
-    .sheet(isPresented: $showRestore) { ImportOrWatchWalletSheet(type: .import) }
+    .sheet(isPresented: $showRestore, onDismiss: {
+      if backupAfterRestore {
+        backupAfterRestore = false
+        showBackupPrompt = true
+      }
+    }) {
+      ImportOrWatchWalletSheet(type: .import) { completion in
+        backupAfterRestore = completion == .backupCloud
+        showRestore = false
+      }
+    }
+    .sheet(isPresented: $showBackupPrompt, onDismiss: { BackupsStore.recordPromptDismissal() }) {
+      BackupPrompt(variant: .cloud) { showBackupPrompt = false }
+    }
     .confirmationDialog("", isPresented: $showAvatarMenu, titleVisibility: .hidden) {
       if ownsENS {
         if canEditProfile { Button(L.t("profiles.profile_avatar.edit_profile")) { showRegistration = true } }

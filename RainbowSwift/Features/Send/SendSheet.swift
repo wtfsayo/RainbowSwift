@@ -11,9 +11,16 @@ struct SendSheet: View {
   @Environment(AppModel.self) private var app
   @Environment(\.dismiss) private var dismiss
   @Environment(AppRouter.self) private var router
+  /// Explicit params when pushed over another sheet (expanded asset / NFT); app-level presentations use `router.sendPrefill`.
+  private let prefill: SendPrefill?
+
+  init(prefill: SendPrefill? = nil) { self.prefill = prefill }
+
   @State private var recipient = ""
   @State private var resolved: String?
   @State private var selected: WalletAsset?
+  @State private var selectedNFT: UniqueToken?
+  @State private var nftStore = NFTStore()
   @State private var amount = ""
   @State private var usd = ""
   @State private var gasPrice: Decimal?
@@ -63,7 +70,11 @@ struct SendSheet: View {
         }
       }.padding(.horizontal, 19).padding(.vertical, 19)
       Rectangle().fill(RColor.separator).frame(height: 1).padding(.horizontal, 19)
-      if let asset = selected {
+      if let nft = selectedNFT {
+        SendNFTFlow(token: nft, recipient: resolved, recipientLabel: recipient, clear: { selectedNFT = nil }) {
+          if let address = app.account?.address { await nftStore.load(address: address) }
+        }
+      } else if let asset = selected {
         ScrollView {
           VStack(spacing: 15) {
             SendAssetRow(asset: asset) { selected = nil; gasLimit = nil }
@@ -72,7 +83,7 @@ struct SendSheet: View {
             amountField(title: "USD", value: $usd, changed: updateAmount)
             Spacer(minLength: 35)
             SendGasButton(suggestions: gasSuggestions, speed: $gasSpeed, gasLimit: gasLimit, customFee: customFee,
-                          ethPrice: app.nativeAssetPrice(chainId: asset.chainId), l1Fee: l1Fee,
+                          ethPrice: app.nativeAssetPrice(chainId: asset.chainId), l1Fee: l1Fee, chainId: asset.chainId,
                           networkName: asset.chainName ?? "Ethereum") {
               editingGas = true
             }
@@ -135,11 +146,15 @@ struct SendSheet: View {
             ForEach(app.userAssets ?? []) { asset in
               SendAssetRow(asset: asset) { selected = asset; amount = ""; usd = ""; gasLimit = nil }
             }
+            SendNFTPicker(store: nftStore) { token in selectedNFT = token }
           }.padding(.horizontal, 19)
         }
       }
     }
     .background(RColor.surfacePrimary)
+    .task(id: app.account?.address) {
+      if let address = app.account?.address { await nftStore.load(address: address) }
+    }
     .task(id: recipient) { await resolveRecipient() }
     .task(id: selected?.id) {
       gasSuggestions = nil
@@ -167,7 +182,7 @@ struct SendSheet: View {
         let destination = asset.isNativeAsset ? to : asset.address
         let transferValue = asset.isNativeAsset ? amountUnits : 0
         let limit = try await estimateGas(rpc: network.rpc, from: account.address, to: destination, value: transferValue, data: data)
-        let fee = try await calculateL1Fee(network: network, from: account.address, to: destination, value: transferValue, data: data, gasLimit: limit)
+        let fee = try await Self.calculateL1Fee(network: network, from: account.address, to: destination, value: transferValue, data: data, gasLimit: limit)
         if !Task.isCancelled { gasLimit = limit; l1Fee = fee }
       } catch {}
     }
@@ -204,7 +219,8 @@ struct SendSheet: View {
     .sheet(isPresented: $editingGas) {
       if let suggestions = gasSuggestions {
         CustomGasSheet(suggestions: suggestions, gasLimit: gasLimit, initial: customFee,
-                       ethPrice: selected.flatMap { app.nativeAssetPrice(chainId: $0.chainId) }, l1Fee: l1Fee, speed: $gasSpeed) { fee in
+                       ethPrice: selected.flatMap { app.nativeAssetPrice(chainId: $0.chainId) }, l1Fee: l1Fee,
+                       chainId: selected?.chainId ?? TransferNetwork.active.chainID, speed: $gasSpeed) { fee in
           customFee = fee
         }
       }
@@ -264,7 +280,8 @@ struct SendSheet: View {
 
   /// Seeds recipient / asset / amount from RN-style SEND_SHEET params (scanner EIP-681, asset sheet send).
   private func applyPrefill() {
-    guard let prefill = router.sendPrefill else { return }
+    guard let prefill = self.prefill ?? router.sendPrefill else { return }
+    selectedNFT = prefill.nft
     if let recipient = prefill.recipient { self.recipient = recipient }
     if let address = prefill.assetAddress?.lowercased() {
       selected = app.userAssets?.first { $0.address.lowercased() == address && (prefill.chainId == nil || $0.chainId == prefill.chainId) }
@@ -279,10 +296,14 @@ struct SendSheet: View {
     let query = recipient.trimmingCharacters(in: .whitespacesAndNewlines)
     resolved = nil
     if AddressValidation.isValidAddress(query) { resolved = query; return }
-    guard AddressValidation.getNameService(query) == .ens else { return }
+    guard let service = AddressValidation.getNameService(query) else { return }
     do {
       try await Task.sleep(for: .milliseconds(300))
-      let result = try await EnsResolver().address(forName: query)
+      let result: String?
+      switch service {
+      case .ens: result = try await EnsResolver().address(forName: query)
+      case .unstoppable: result = try await UnstoppableResolver().address(forName: query)
+      }
       guard !Task.isCancelled, recipient.trimmingCharacters(in: .whitespacesAndNewlines) == query else { return }
       resolved = result
     } catch { if !Task.isCancelled { resolved = nil } }
@@ -302,7 +323,7 @@ struct SendSheet: View {
       let price = gasSpeed == .custom ? (customFee.map { $0.base + $0.priority } ?? suggestions.maxFee(for: .normal)) : suggestions.maxFee(for: gasSpeed)
       let balance = try await network.rpc.balance(address: account.address)
       let estimate = try await estimateGas(rpc: network.rpc, from: account.address, to: address, value: 0, data: Data())
-      let fee = try await calculateL1Fee(network: network, from: account.address, to: address, value: balance, data: Data(), gasLimit: estimate)
+      let fee = try await Self.calculateL1Fee(network: network, from: account.address, to: address, value: balance, data: Data(), gasLimit: estimate)
       gasPrice = price; gasLimit = estimate; l1Fee = fee
       amount = AmountFormatting.plainString(max(0, balance - price * Decimal(estimate) - fee) / pow(10, 18))
       updateUSD(amount)
@@ -333,7 +354,7 @@ struct SendSheet: View {
       async let limit = estimateGas(rpc: network.rpc, from: account.address, to: destination, value: transferValue, data: data)
       async let balance = network.rpc.balance(address: account.address)
       let (l, b) = try await (limit, balance)
-      let fee = try await calculateL1Fee(network: network, from: account.address, to: destination, value: transferValue, data: data, gasLimit: l)
+      let fee = try await Self.calculateL1Fee(network: network, from: account.address, to: destination, value: transferValue, data: data, gasLimit: l)
       let p = speed == .custom ? (customFee.map { $0.base + $0.priority } ?? suggestions.maxFee(for: .normal)) : suggestions.maxFee(for: speed)
       let priority = speed == .custom ? (customFee?.priority ?? suggestions.priority(for: .normal)) : suggestions.priority(for: speed)
       guard app.account?.address == account.address, selected?.id == asset.id, resolved == to, Decimal(string: amount) == value, gasSpeed == speed else { return }
@@ -358,17 +379,21 @@ struct SendSheet: View {
       guard c == network.chainID, c == asset.chainId, app.account?.address == account.address,
             try WalletService.shared.ethereumAddress().lowercased() == account.address.lowercased() else { throw WalletError.noWallet }
       let units = Units.baseUnits(value, decimals: asset.decimals)
+      let call = PendingSend.Call(to: asset.isNativeAsset ? to : asset.address,
+                                  value: asset.isNativeAsset ? units : "0",
+                                  data: asset.isNativeAsset ? Data() : try TransferSigner.erc20TransferData(to: to, amountUnits: units))
       let fee = TransferSigner.Fee.eip1559(maxFee: AmountFormatting.plainString(price), priorityFee: AmountFormatting.plainString(priority))
       let input = try asset.isNativeAsset
         ? TransferSigner.nativeInput(to: to, amountUnits: units, fee: fee, gasLimit: limit, nonce: n, chainId: c)
-        : TransferSigner.tokenInput(contract: asset.address, to: to, amountUnits: units, fee: fee, gasLimit: limit, nonce: n, chainId: c)
+        : TransferSigner.contractCallInput(to: call.to, valueWei: call.value, data: call.data, fee: fee, gasLimit: limit, nonce: n, chainId: c)
       let signed = try await TransferSigner.sign(input)
       let hash = try await rpc.sendRawTransaction(signedHex: signed)
       PendingSendStore.save(PendingSend(hash: hash, from: account.address, to: to, contract: asset.isNativeAsset ? nil : asset.address,
                                         amountUnits: units, gasLimit: limit, nonce: n, chainID: c,
                                         symbol: asset.symbol, assetName: asset.name, iconURL: asset.iconURL, decimals: asset.decimals,
                                         createdAt: Date(), action: "send",
-                                        maxFee: AmountFormatting.plainString(price), priorityFee: AmountFormatting.plainString(priority)))
+                                        maxFee: AmountFormatting.plainString(price), priorityFee: AmountFormatting.plainString(priority),
+                                        call: call))
       confirmation = false
       dismiss()
       await app.refreshUserAssets()
@@ -384,7 +409,7 @@ struct SendSheet: View {
     return NSDecimalNumber(decimal: rounded).intValue
   }
 
-  private func calculateL1Fee(network: TransferNetwork, from: String, to: String, value: Decimal, data: Data, gasLimit: Int) async throws -> Decimal {
+  static func calculateL1Fee(network: TransferNetwork, from: String, to: String, value: Decimal, data: Data, gasLimit: Int) async throws -> Decimal {
     guard network.chainID == 8453 else { return 0 }
     guard let address = Data(hexString: String(to.dropFirst(2))), address.count == 20, value >= 0 else { throw RPCError.badResponse }
     let nonce = try await network.rpc.nonce(address: from)
@@ -403,12 +428,12 @@ struct SendSheet: View {
     return fee
   }
 
-  private func rlpBytes(_ bytes: Data) -> Data {
+  private static func rlpBytes(_ bytes: Data) -> Data {
     if bytes.count == 1, let byte = bytes.first, byte < 0x80 { return bytes }
     return rlpPrefix(length: bytes.count, short: 0x80, long: 0xb7) + bytes
   }
 
-  private func rlpPrefix(length: Int, short: UInt8, long: UInt8) -> Data {
+  private static func rlpPrefix(length: Int, short: UInt8, long: UInt8) -> Data {
     if length < 56 { return Data([short + UInt8(length)]) }
     let bytes = Data.bigEndianInt(length)
     return Data([long + UInt8(bytes.count)]) + bytes

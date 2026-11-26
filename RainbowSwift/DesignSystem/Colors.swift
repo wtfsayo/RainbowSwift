@@ -102,18 +102,23 @@ enum RColor {
 
   static let separator = themed(0x09111F, 0xF5F8FF, lightAlpha: 0.05, darkAlpha: 0.12)
   static let separatorSecondary = themed(0x09111F, 0xF5F8FF, lightAlpha: 0.05, darkAlpha: 0.06)
+  static let separatorTertiary = themed(0x09111F, 0xF5F8FF, lightAlpha: 0.02, darkAlpha: 0.02)
   static let fill = themed(0x10151F, 0xF5F8FF, lightAlpha: 0.1, darkAlpha: 0.16)
   static let fillSecondary = themed(0x09111F, 0xF5F8FF, lightAlpha: 0.05, darkAlpha: 0.12)
   static let fillTertiary = themed(0x09111F, 0xF5F8FF, lightAlpha: 0.05, darkAlpha: 0.08)
 
   static let positive = themed(0x1DB847, 0x1DB847)
   static let negative = themed(0xFA423C, 0xFA423C)
+  /// palettes.ts foreground 'blue': blue60 light, blue50 dark.
+  static let blue = themed(0x0E76FD, 0x3898FF)
 
   enum Gradients {
     static let searchBar: [Color] = [
       themed(0xFCFDFE, 0x1F222A, darkAlpha: 0.4),
       themed(0xF0F2F5, 0x1F222A),
     ]
+    /// colors.ts gradients.appleBlueTintToAppleBlue: ['#15B1FE', appleBlue] light, ['#2FC3FF', appleBlue] dark.
+    static let appleBlueTintToAppleBlue: [Color] = [themed(0x15B1FE, 0x2FC3FF), Legacy.appleBlue]
   }
 
   /// Legacy theme colors — src/styles/colors.ts (dark mode overrides), used by
@@ -133,6 +138,8 @@ enum RColor {
     static let blueGreyDarkLight = themed(0xF3F4F5, 0x1E2027)
     static let skeleton = themed(0xF6F7F8, 0x191B21)
     static let shimmer = themed(0xEDEEF1, 0x1F2229)
+    /// colors.ts globalColors.dpiMid; no dark override.
+    static let dpiMid = Color(hex: 0x8E62E9)
   }
 
   /// Per-account avatar palette — exact 23 colors from src/styles/colors.ts
@@ -161,7 +168,7 @@ extension Color {
 }
 
 extension Color {
-  /// Linear RGBA interpolation (reanimated `interpolateColor` in RGB space); `t` is clamped to 0...1.
+  /// Linear RGBA interpolation; `t` is clamped to 0...1.
   func interpolated(to other: Color, t: Double) -> Color {
     let t = min(max(t, 0), 1)
     var (r1, g1, b1, a1): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
@@ -170,5 +177,19 @@ extension Color {
     UIColor(other).getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
     let lerp = { (a: CGFloat, b: CGFloat) in Double(a + (b - a) * CGFloat(t)) }
     return Color(.sRGB, red: lerp(r1, r2), green: lerp(g1, g2), blue: lerp(b1, b2), opacity: lerp(a1, a2))
+  }
+
+  /// Reanimated interpolateColor's default RGB interpolation (gamma 2.2).
+  func reanimatedInterpolate(to other: Color, t: Double) -> Color {
+    let t = min(max(t, 0), 1)
+    var (r1, g1, b1, a1): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+    var (r2, g2, b2, a2): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+    UIColor(self).getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+    UIColor(other).getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+    func channel(_ a: CGFloat, _ b: CGFloat) -> Double {
+      pow(pow(Double(a), 2.2) * (1 - t) + pow(Double(b), 2.2) * t, 1 / 2.2)
+    }
+    return Color(.sRGB, red: channel(r1, r2), green: channel(g1, g2), blue: channel(b1, b2),
+                 opacity: Double(a1) * (1 - t) + Double(a2) * t)
   }
 }
