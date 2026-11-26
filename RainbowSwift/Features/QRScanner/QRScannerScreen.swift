@@ -60,9 +60,10 @@ struct QRScannerScreen: View {
             Button { torch.toggle() } label: {
               Image(systemName: torch ? "bolt.fill" : "bolt.slash.fill")
                 .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(torch ? Color(hex: 0xFFDA24) : RColor.label)
+                .rainbowForeground(torch ? .accent : .label)
                 .frame(width: 44, height: 44)
             }
+            .rainbowAccentColor(Color(hex: 0xFFDA24))
             .accessibilityLabel(torch ? "Turn flashlight off" : "Turn flashlight on")
           }
           .foregroundStyle(RColor.label)
@@ -71,6 +72,7 @@ struct QRScannerScreen: View {
         }
       }
     }
+    .rainbowColorMode(.darkTinted)
     .preferredColorScheme(.dark)
     .task { await requestPermission() }
     .onChange(of: scenePhase) { _, phase in
@@ -103,7 +105,7 @@ struct QRScannerScreen: View {
       Text(L.t("wallet.qr.camera_access_needed"))
         .font(.custom(RainbowWeight.semibold.rawValue, size: 15))
         .tracking(0.6)
-        .foregroundStyle(RColor.secondary60)
+        .rainbowForeground(.secondary60)
         .multilineTextAlignment(.center)
       Button {
         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }

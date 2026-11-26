@@ -19,7 +19,7 @@ enum RShadow {
   private static let far = Color(uiColor: UIColor { traits in
     traits.userInterfaceStyle == .dark
       ? UIColor.black.withAlphaComponent(0.24)
-      : UIColor(red: 37 / 255, green: 41 / 255, blue: 46 / 255, alpha: 0.08)
+      : UIColor(rnRed: 37, green: 41, blue: 46, alpha: 0.08)
   })
   static let s12: [ShadowLayer] = [
     ShadowLayer(x: 0, y: 4, blur: 12, color: far, opacity: 1),

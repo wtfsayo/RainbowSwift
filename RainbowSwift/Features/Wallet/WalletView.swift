@@ -2,6 +2,16 @@
 // Port of WalletScreen → RecyclerAssetList2 (src/components/asset-list/RecyclerAssetList2/index.tsx),
 // laid out from the cell sequence in src/helpers/buildWalletSections.tsx (withBriefBalanceSection)
 // and heights in core/ViewDimensions.tsx.
+// ProfileAvatarRow.tsx:30-57,167-180; useAccountAccentColor.ts:14-25: image avatar and its dominant accent.
+// usePersistentDominantColorFromImage.ts:13-32; imgix.ts:61-80,125-134: sign at 40pt or fall back to the original URL.
+// ProfileNameRow.tsx:113, CaretDownIcon.tsx:8-14: 22×9 stroked caret.
+// useShowSportsTab.ts:4-5: activity button only with Polymarket outside test mode.
+// buildWalletSections.tsx:424-431,500-509; helpers/assets.ts:270-283: loading and collectibles sections.
+// useWalletSummaryStore.ts:15-27 and useWalletSectionsData.ts:101-109,138-139:
+// summary availability controls row presence; useLiveWalletBalance.ts:16-53 supplies the displayed value.
+// buildWalletSections.tsx:424-431,500-509: NFT-only wallets show only the ETH card.
+// EthCard.tsx:142,257-273: the buy button follows f2c_enabled.
+// ProfileActionButtonsRow.tsx:160,178 and useAddCashRoute.ts: watching actions route through the router.
 //
 // Profile rows are wrapped in ProfileRowWrapper (marginTop -ProfileStickyHeaderHeight 52), which cancels
 // the leading 52pt PROFILE_STICKY_HEADER cell. Content origin is the safe-area top, so the visual
@@ -33,10 +43,16 @@ struct WalletView: View {
   var onOpenActivity: () -> Void
 
   @Environment(AppModel.self) private var app
+  @Environment(RemoteConfigStore.self) private var remoteConfig
   @Environment(\.colorScheme) private var colorScheme
   @State private var scrollY: CGFloat = 0
   @State private var toastVisible = false
   @State private var ethCard = EthCardLoader()
+  @State private var ethBadgeURL: URL?
+  @State private var nftStore = NFTStore()
+  @State private var summaryBalance: Decimal?
+  @State private var balancePositions = PositionsStore()
+  @State private var balanceClaimables = ClaimablesStore()
   @State private var smallBalancesOpen = false
   @State private var coinPreferences = CoinListPreferences()
   @State private var selectedAsset: WalletAsset?
@@ -98,6 +114,7 @@ struct WalletView: View {
           onSelectQRCode: { router.present(.receive) },
           onPressActivity: onOpenActivity,
           onPressSettings: { router.present(.settings) },
+          onPressConnectedApps: { router.present(.connectedApps) },
           onPressProfile: { router.present(.changeWallet) }
         )
 
@@ -106,12 +123,16 @@ struct WalletView: View {
           AvatarBuilder(emoji: $avatarEmoji, colorIndex: $avatarColor, onChange: { emoji, color in
             app.account?.emoji = emoji
             app.account?.colorIndex = color
+            app.account?.avatarURL = nil
           }, onClose: { showAvatarBuilder = false })
         }
       }
       .background(RColor.surfacePrimary.ignoresSafeArea())
     }
-    .sheet(item: $selectedAsset, onDismiss: {
+    // WalletScreen.tsx:87 testID="wallet-screen"
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("wallet-screen")
+    .expandedAssetSheet(item: $selectedAsset, onDismiss: {
       if sendAfterAssetDismissal {
         sendAfterAssetDismissal = false
         router.presentSend(assetSendPrefill)
@@ -170,6 +191,9 @@ struct WalletView: View {
     .task(id: "\(app.account?.address ?? "")|\(app.account?.ens ?? "")") {
       await loadAvatarProfile()
     }
+    .task(id: "\(app.account?.id.uuidString ?? "")|\(app.account?.avatarURL?.absoluteString ?? "")") {
+      await app.loadAccountAccent()
+    }
     .fullScreenCover(isPresented: $showScanner, onDismiss: {
       if scannedProfile != nil { showProfile = true }
       else if let url = scanEthereumURL {
@@ -190,15 +214,39 @@ struct WalletView: View {
     } message: {
       Text(paymentError ?? "")
     }
-    .task { await ethCard.load() }
     .task(id: "\(app.account?.address ?? "")|\(currencyCode)") {
+      summaryBalance = nil
+      guard let address = app.account?.address else { return }
+      let balance = try? await WalletSummaryClient().balance(address: address, addresses: app.wallets.map(\.address), currency: currencyCode)
+      guard !Task.isCancelled, app.account?.address == address else { return }
+      summaryBalance = balance
+    }
+    .task(id: "\(app.account?.address ?? "")|\(currencyCode)") {
+      guard let address = app.account?.address,
+            let chains = try? await WalletSummaryClient().supportedChains(),
+            !Task.isCancelled else { return }
+      async let positions: Void = balancePositions.load(address: address, currency: currencyCode, chainIds: chains.positions)
+      async let claimables: Void = balanceClaimables.load(address: address, currency: currencyCode, chainIds: chains.all)
+      _ = await (positions, claimables)
+    }
+    .task(id: app.account?.address ?? "") {
+      guard let address = app.account?.address else { return }
+      await nftStore.load(address: address)
+    }
+    .task(id: currencyCode) {
+      async let networks = try? BackendNetworksClient().fetchNetworks()
+      await ethCard.load()
+      let loadedNetworks = await networks
+      ethBadgeURL = loadedNetworks?.first { $0.id == 1 }?.icons?.badgeURL.flatMap(URL.init(string:))
+    }
+    .task(id: "\(app.account?.address ?? "")|\(currencyCode)|\(remoteConfig.bool("perps_enabled"))|\(remoteConfig.bool("polymarket_enabled"))") {
       coinPreferences.load(address: app.account?.address ?? "")
       smallBalancesOpen = false
       await app.refreshUserAssets()
-      if !AppEnvironment.isTest, RemoteConfigDefaults.perps, let address = app.account?.address {
+      if !AppEnvironment.isTest, remoteConfig.bool("perps_enabled"), let address = app.account?.address {
         await perps.refresh(address: address)
       }
-      if !AppEnvironment.isTest && RemoteConfigDefaults.polymarket, let address = app.account?.address {
+      if !AppEnvironment.isTest && remoteConfig.bool("polymarket_enabled"), let address = app.account?.address {
         await polymarketWallet.loadWallet(owner: address)
         await polymarket.loadPositions(address: polymarketWallet.walletAddress)
       }
@@ -216,7 +264,7 @@ struct WalletView: View {
         if hasENSAvatar && app.account?.ens != nil { showProfile = true }
         else { showAvatarMenu = true }
       } label: {
-        ProfileAvatarRow(accent: accent, emoji: app.account?.emoji ?? "")
+        ProfileAvatarRow(accent: accent, emoji: app.account?.emoji ?? "", imageURL: app.account?.avatarURL)
       }
         .buttonStyle(.pressAnimation())
         .opacity(1 - collapse)
@@ -228,17 +276,15 @@ struct WalletView: View {
         .frame(height: 16)
       Color.clear.frame(height: 19)
       if showsBalanceRow {
-        ProfileBalanceRow(balance: app.userAssets.map { assets in
-          AmountFormatting.nativeDisplay(assets.filter { !coinPreferences.hidden.contains($0.id) }.reduce(Decimal.zero) { $0 + $1.nativeValue })
-        })
+        ProfileBalanceRow(balance: liveBalanceDisplay)
           .frame(height: 24)
         Color.clear.frame(height: 24)
       }
       ProfileActionButtonsRow(
         accent: accent,
-        onBuy: isDamagedWallet ? { showWalletError = true } : nil,
-        onSwap: nil,
-        onSend: { router.present(.send) },
+        onBuy: { if isDamagedWallet { showWalletError = true } else { router.presentBuy() } },
+        onSwap: { router.presentSwap(nil) },
+        onSend: { router.presentSend(nil) },
         onCopy: copyAddress
       )
       .frame(height: 80)
@@ -250,7 +296,7 @@ struct WalletView: View {
 
   @ViewBuilder
   private var content: some View {
-    if !AppEnvironment.isTest && (rewardsEnabled || RemoteConfigDefaults.rnbwRewards) && !dismissedRnbwCard {
+    if !AppEnvironment.isTest && (rewardsEnabled || remoteConfig.bool("rnbw_rewards_enabled")) && !dismissedRnbwCard {
       Color.clear.frame(height: 16)
       rnbwFeatureCard
       Color.clear.frame(height: 24)
@@ -285,45 +331,58 @@ struct WalletView: View {
     } else if isLoadingUserAssets {
       ForEach(0..<5, id: \.self) { _ in AssetListItemSkeleton() }
     } else {
-      CardRowWrapper {
-        ReceiveAssetsCard(accent: accent, onPressQRCode: { router.present(.receive) }, onPressCopy: copyAddress)
+      if nftStore.collections.isEmpty {
+        CardRowWrapper {
+          ReceiveAssetsCard(accent: accent, onPressQRCode: { router.present(.receive) }, onPressCopy: copyAddress)
+        }
+        .recyclerCell(height: 174)
+        Color.clear.frame(height: 20)
       }
-      .recyclerCell(height: 174)
-      Color.clear.frame(height: 20)
       CardRowWrapper {
         EthCard(
           price: ethCard.price,
           priceChange24h: ethCard.priceChange24h,
           chartPoints: ethCard.chartPoints,
           accent: accent,
-          addCashEnabled: isDamagedWallet,
-          onPressBuy: { if isDamagedWallet { showWalletError = true } }
+          chainBadgeURL: ethBadgeURL,
+          addCashEnabled: remoteConfig.bool("f2c_enabled"),
+          onPressAsset: {
+            if let price = ethCard.price {
+              selectedAsset = WalletAsset(externalETHPrice: price, change: ethCard.priceChange24h)
+            }
+          },
+          onPressBuy: { if isDamagedWallet { showWalletError = true } else { router.presentBuy() } }
         )
       }
       .recyclerCell(height: 284.3)
-      Color.clear.frame(height: 20)
-      CardRowWrapper {
-        RotatingLearnCard { url in openURL(url) }
+      if nftStore.collections.isEmpty {
+        Color.clear.frame(height: 20)
+        CardRowWrapper {
+          RotatingLearnCard { url in openURL(url) }
+        }
+        .recyclerCell(height: 185)
+        Color.clear.frame(height: 32)
+        CardRowWrapper {
+          DiscoverMoreButton(accent: accent, discoverEnabled: remoteConfig.bool("discover_enabled"),
+                             onPress: { router.selectedTab = .discover })
+        }
+        .recyclerCell(height: 40)
       }
-      .recyclerCell(height: 185)
-      Color.clear.frame(height: 32)
-      CardRowWrapper {
-        // handlePressDiscover: navigate(Routes.DISCOVER_SCREEN) when discover_enabled (default true).
-        DiscoverMoreButton(accent: accent, discoverEnabled: RemoteConfigDefaults.discover,
-                           onPress: { router.selectedTab = .discover })
-      }
-      .recyclerCell(height: 40)
     }
-    if !hasPerpsContent && !AppEnvironment.isTest && RemoteConfigDefaults.perps && perps.accountValue != nil {
+    if !hasPerpsContent && !AppEnvironment.isTest && remoteConfig.bool("perps_enabled") && perps.accountValue != nil {
       perpsSection
     }
-    if !AppEnvironment.isTest && RemoteConfigDefaults.polymarket && (!hasPerpsContent || !hasPolymarketContent) {
+    if !AppEnvironment.isTest && remoteConfig.bool("polymarket_enabled") && (!hasPerpsContent || !hasPolymarketContent) {
       polymarketSection
     }
-    if !coinPreferences.isEditing, !isLoadingUserAssets, let address = app.account?.address {
-      ClaimablesSection(address: address)
-      PositionsSection(address: address)
-      CollectiblesSection(address: address)
+    if !coinPreferences.isEditing, let address = app.account?.address {
+      if !isLoadingUserAssets {
+        ClaimablesSection(address: address)
+        PositionsSection(address: address)
+      }
+      if !nftStore.collections.isEmpty {
+        CollectiblesSection(address: address, store: nftStore)
+      }
     }
   }
 
@@ -334,12 +393,12 @@ struct WalletView: View {
   }
 
   private var hasPerpsContent: Bool {
-    !AppEnvironment.isTest && RemoteConfigDefaults.perps &&
+    !AppEnvironment.isTest && remoteConfig.bool("perps_enabled") &&
       ((perps.accountValue ?? 0) > 0 || !perpsPositions.isEmpty)
   }
 
   private var hasPolymarketContent: Bool {
-    !AppEnvironment.isTest && RemoteConfigDefaults.polymarket && ((polymarketWallet.collateralBalance ?? 0) > 0 || !polymarket.positions.isEmpty)
+    !AppEnvironment.isTest && remoteConfig.bool("polymarket_enabled") && ((polymarketWallet.collateralBalance ?? 0) > 0 || !polymarket.positions.isEmpty)
   }
 
   private var polymarketSection: some View {
@@ -375,7 +434,7 @@ struct WalletView: View {
             }
             VStack(alignment: .leading, spacing: 4) {
               RText(position.slug, .body17Semibold, numberOfLines: 1)
-              RText(position.outcome, .caption13, color: RColor.labelSecondary)
+              RText(position.outcome, .caption13, token: .labelSecondary)
             }
             Spacer()
             RText(AmountFormatting.nativeDisplay(Decimal(position.currentValue)), .body17Semibold)
@@ -413,7 +472,7 @@ struct WalletView: View {
             HStack {
               VStack(alignment: .leading, spacing: 4) {
                 RText(position.coin, .body17Semibold)
-                RText("\(position.leverage.value)× \(position.leverage.type)", .caption13, color: RColor.labelSecondary)
+                RText("\(position.leverage.value)× \(position.leverage.type)", .caption13, token: .labelSecondary)
               }
               Spacer()
               RText(AmountFormatting.nativeDisplay(Decimal(string: position.positionValue) ?? 0), .body17Semibold)
@@ -428,18 +487,18 @@ struct WalletView: View {
     CardRowWrapper {
       ZStack(alignment: .topTrailing) {
         Button {
-          router.present(membershipEnabled || RemoteConfigDefaults.rnbwMembership ? .membership : .rewards)
+          router.present(membershipEnabled || remoteConfig.bool("rnbw_membership_enabled") ? .membership : .rewards)
         } label: {
           HStack(spacing: 12) {
             Image("RnbwCoin").resizable().frame(width: 52, height: 52)
             VStack(alignment: .leading, spacing: 14) {
-              RText(L.t("rnbw_rewards.introduction.introducing").uppercased(), .caption13, weight: .heavy, color: colorScheme == .dark ? RColor.labelQuaternary : RColor.labelSecondary)
+              RText(L.t("rnbw_rewards.introduction.introducing").uppercased(), .caption13, weight: .heavy, resolvedColor: { [self] mode, contextAccent in colorScheme == .dark ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) })
               HStack(spacing: 6) {
                 RText(L.t("rnbw_rewards.introduction.rainbow_token"), .heading22, weight: .heavy)
                 Text("\u{100BFB}").font(.custom(RainbowWeight.heavy.rawValue, size: 13))
                   .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.3) : RColor.labelQuaternary)
               }
-              RText(L.t("rnbw_rewards.feature_card.subtitle"), .sub15, weight: .semibold, color: colorScheme == .dark ? RColor.labelTertiary : RColor.labelSecondary)
+              RText(L.t("rnbw_rewards.feature_card.subtitle"), .sub15, weight: .semibold, resolvedColor: { [self] mode, contextAccent in colorScheme == .dark ? RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) : RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) })
             }.frame(maxWidth: 192, alignment: .leading)
             Spacer(minLength: 0)
           }.padding(.leading, 18).frame(maxWidth: .infinity, minHeight: 131)
@@ -501,7 +560,7 @@ struct WalletView: View {
 
   // MARK: - State
 
-  private var accent: Color { app.account?.accentColor ?? .blue50 }
+  private var accent: Color { app.accentColor }
 
   private var ownedAssets: [WalletAsset] { app.userAssets ?? [] }
 
@@ -538,8 +597,20 @@ struct WalletView: View {
 
   private var hasTokens: Bool { !ownedAssets.isEmpty }
   private var isLoadingUserAssets: Bool { app.userAssets == nil }
-  /// shouldHideBalanceRow = !isLoadingUserAssets && !isLoadingBalance && !hasTokens
-  private var showsBalanceRow: Bool { hasTokens || isLoadingUserAssets }
+  private var showsBalanceRow: Bool { hasTokens || isLoadingUserAssets || summaryBalance == nil }
+
+  private var liveBalanceDisplay: String? {
+    let assets = ownedAssets.reduce(Decimal.zero) { $0 + $1.nativeValue }
+    if assets == 0 && isLoadingUserAssets { return nil }
+    let totals = balancePositions.positions?.totals
+    let positions = max(0, (Decimal(string: totals?.total.amount ?? "") ?? 0) -
+                           (Decimal(string: totals?.locked.amount ?? "") ?? 0))
+    let claimables = (balanceClaimables.claimables ?? []).reduce(Decimal.zero) { $0 + $1.totalValue }
+    let perpsValue = perps.accountValue ?? 0
+    let polymarketValue = (polymarketWallet.collateralBalance ?? 0) +
+      Decimal(polymarket.positions.reduce(0) { $0 + $1.currentValue })
+    return AmountFormatting.nativeDisplay(assets + positions + claimables + perpsValue + polymarketValue)
+  }
 
   private var canEditProfile: Bool {
     guard let account = app.account, !account.isReadOnly else { return false }
@@ -661,12 +732,24 @@ private struct ScrollOffsetReader: ViewModifier {
 struct ProfileAvatarRow: View {
   let accent: Color
   let emoji: String
+  var imageURL: URL? = nil
 
   var body: some View {
     ZStack {
-      Circle().fill(accent)
-      Text(emoji.uppercased()).font(.system(size: 48))
+      if let imageURL {
+        AsyncImage(url: imageURL) { image in
+          image.resizable().scaledToFill()
+        } placeholder: {
+          RColor.Legacy.skeleton
+        }
+        .clipShape(Circle())
+      } else {
+        Circle().fill(accent)
+        Text(emoji.uppercased()).font(.system(size: 48))
+      }
     }
+    .rainbowColorMode(RAccentColor(accent).mode)
+    .rainbowAccentColor(accent)
     .frame(width: 80, height: 80)
     .rainbowShadow([
       ShadowLayer(x: 0, y: 2, blur: 8, color: .black, opacity: 0.08),
@@ -695,9 +778,8 @@ struct ProfileNameRow: View {
           .lineLimit(1)
           .truncationMode(.middle)
           .modifier(CapsizeTrim(size: 22, lineHeight: 28))
-        Image(systemName: "chevron.down")
-          .font(.system(size: 9, weight: .heavy))
-          .foregroundColor(RColor.secondary60)
+        ProfileNameCaret()
+          .stroke(RColor.secondary60, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
           .frame(width: 22, height: 9)
       }
     }
@@ -707,6 +789,18 @@ struct ProfileNameRow: View {
     .onLongPressGesture(perform: onLongPress)
     .padding(-16)
     .accessibilityIdentifier("profile-name-\(name)")
+  }
+}
+
+private struct ProfileNameCaret: Shape {
+  func path(in rect: CGRect) -> Path {
+    var path = Path()
+    path.move(to: CGPoint(x: rect.width * 2 / 22, y: rect.height * 1.48 / 9))
+    path.addLine(to: CGPoint(x: rect.width * 9.312 / 22, y: rect.height * 7.167 / 9))
+    path.addQuadCurve(to: CGPoint(x: rect.width * 12.688 / 22, y: rect.height * 7.167 / 9),
+                      control: CGPoint(x: rect.midX, y: rect.height * 8.48 / 9))
+    path.addLine(to: CGPoint(x: rect.width * 20 / 22, y: rect.height * 1.48 / 9))
+    return path
   }
 }
 
@@ -722,7 +816,7 @@ struct ProfileBalanceRow: View {
       let type: RainbowType = balance.count > 14
         ? RainbowType(size: 26, lineHeight: 32, tracking: 0.36, weight: .heavy)
         : RainbowType(size: 34, lineHeight: 41, tracking: 0.38, weight: .heavy)
-      RText(balance, type, weight: .heavy, color: RColor.label, align: .center)
+      RText(balance, type, weight: .heavy, token: .label, align: .center)
         .contentTransition(.numericText())
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 36)
@@ -753,8 +847,9 @@ struct ProfileActionButtonsRow: View {
       ActionButton(icon: "\u{10004C}", title: L.t("wallet.buy"), accent: accent, onPress: onBuy)
       ActionButton(icon: "\u{100585}", title: L.t("button.swap"), accent: accent, onPress: onSwap)
       ActionButton(icon: "\u{10021F}", title: L.t("button.send"), accent: accent, onPress: onSend)
-      ActionButton(icon: "\u{100405}", title: L.t("wallet.copy"), accent: accent, onPress: onCopy)
+      ActionButton(icon: "\u{100405}", title: L.t("wallet.copy"), accent: accent, onPress: onCopy, identifier: "receive-button")
     }
+    .rainbowAccentColor(accent)
     .padding(.horizontal, 17)
   }
 }
@@ -764,6 +859,7 @@ private struct ActionButton: View {
   let title: String
   let accent: Color
   let onPress: (() -> Void)?
+  var identifier: String?
 
   private static let iconType = RainbowType(size: 23, lineHeight: 27, tracking: 0, weight: .bold)
   private static let labelType = RainbowType(size: 14, lineHeight: 19, tracking: 0.6, weight: .medium)
@@ -773,27 +869,29 @@ private struct ActionButton: View {
       VStack(spacing: 10) {
         ZStack {
           Circle().fill(accent)
-          RText(icon, Self.iconType, weight: .bold, color: RColor.label, align: .center)
+          RText(icon, Self.iconType, weight: .bold, token: .label, align: .center)
         }
+        .rainbowColorMode(RAccentColor(accent).mode)
         .frame(width: 60, height: 60)
         .rainbowShadow([
           ShadowLayer(x: 0, y: 8, blur: 24, color: .black, opacity: 0.3),
           ShadowLayer(x: 0, y: 2, blur: 6, color: .black, opacity: 0.04),
         ])
-        RText(title, Self.labelType, weight: .medium, color: RColor.secondary80, align: .center)
+        RText(title, Self.labelType, weight: .medium, token: .secondary80, align: .center)
       }
       .frame(maxWidth: .infinity)
     }
     .buttonStyle(.pressAnimation())
     .disabled(onPress == nil)
     .accessibilityLabel(title)
-    .accessibilityIdentifier("\(title.lowercased())-button")
+    .accessibilityIdentifier(identifier ?? "\(title.lowercased())-button")
   }
 }
 
 // MARK: - NavbarOverlay (RecyclerAssetList2/index.tsx) + Navbar + NavbarTextIcon
 
 private struct NavbarOverlay: View {
+  @Environment(RemoteConfigStore.self) private var remoteConfig
   let accent: Color
   let name: String
   let scrollY: CGFloat
@@ -804,6 +902,7 @@ private struct NavbarOverlay: View {
   /// handleNavigateToActivity → Routes.PROFILE_SCREEN (shown while the sports tab replaces Activity)
   let onPressActivity: () -> Void
   let onPressSettings: () -> Void
+  let onPressConnectedApps: () -> Void
   let onPressProfile: () -> Void
 
   var body: some View {
@@ -827,22 +926,23 @@ private struct NavbarOverlay: View {
           Spacer()
           // showSportsTab: Box flexDirection row, gap 12 → [settings DropdownMenu, ActivityIcon]
           HStack(spacing: 12) {
-            // Connected Apps is unavailable until its subsystem is ported.
+            // Navbar.tsx settings dropdown uses monochrome SF Symbols and enables Connected Apps.
             Menu {
               Button(L.t("settings.label"), systemImage: "gear", action: onPressSettings)
               Button(L.t("button.my_qr_code"), systemImage: "qrcode", action: onSelectQRCode)
-              Button(L.t("wallet.connected_apps"), systemImage: "app.badge.checkmark") {}
-                .disabled(true)
+              Button(L.t("wallet.connected_apps"), systemImage: "app.badge.checkmark", action: onPressConnectedApps)
             } label: {
               NavbarTextIcon(icon: "\u{100360}", color: accent)
             }
+            .tint(RColor.label)
             .accessibilityIdentifier("settings-menu")
 
-            // ActivityIcon with no pending transactions: Navbar.TextIcon U+10042B
-            Button(action: onPressActivity) { NavbarTextIcon(icon: "\u{10042B}", color: accent) }
-              .buttonStyle(.pressAnimation())
-              .accessibilityLabel("Activity")
-              .accessibilityIdentifier("activity-button")
+            if !AppEnvironment.isTest && remoteConfig.bool("polymarket_enabled") {
+              Button(action: onPressActivity) { NavbarTextIcon(icon: "\u{10042B}", color: accent) }
+                .buttonStyle(.pressAnimation())
+                .accessibilityLabel("Activity")
+                .accessibilityIdentifier("activity-button")
+            }
           }
         }
         .padding(.horizontal, 20)
@@ -872,3 +972,4 @@ private struct NavbarTextIcon: View {
     .frame(width: 36, height: 36)
   }
 }
+

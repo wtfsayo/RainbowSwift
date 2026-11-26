@@ -12,10 +12,17 @@ import SwiftUI
 
 private let perpsBackground = Color(uiColor: UIColor { traits in
   traits.userInterfaceStyle == .dark
-    ? UIColor(red: 21 / 255, green: 23 / 255, blue: 26 / 255, alpha: 1)
-    : UIColor(white: 250 / 255, alpha: 1)
+    ? UIColor(rnRed: 21, green: 23, blue: 26)
+    : UIColor(rnRed: 250, green: 250, blue: 250)
 })
-private let perpsGreen = Color(hex: 0x3ECFAD)
+/// context/PerpsAccentColorContext.tsx:8-9,18: HYPERLIQUID_GREEN (#3ECFAD) dark, HYPERLIQUID_GREEN_LIGHT (#31C8A4) light.
+let perpsGreen = Color(uiColor: UIColor { traits in
+  UIColor(rnHex: traits.userInterfaceStyle == .dark ? 0x3ECFAD : 0x31C8A4)
+})
+/// PerpDetailScreen.tsx:35 NeutralPill: ETH_COLOR_DARK (#677483) @ 0.16 dark, #09111F @ 0.04 light.
+private let perpsNeutralPill = Color(uiColor: UIColor { traits in
+  traits.userInterfaceStyle == .dark ? UIColor(rnHex: 0x677483, alpha: 0.16) : UIColor(rnHex: 0x09111F, alpha: 0.04)
+})
 
 struct PerpsDetailScreen: View {
   @Environment(\.colorScheme) private var colorScheme
@@ -44,7 +51,7 @@ struct PerpsDetailScreen: View {
             VStack(alignment: .leading, spacing: 20) {
               marketIcon(market, size: 44)
               HStack(spacing: 8) {
-                RText(market.metadata?.name ?? symbol, .heading22, weight: .heavy, color: RColor.labelSecondary)
+                RText(market.metadata?.name ?? symbol, .heading22, weight: .heavy, token: .labelSecondary)
                 pill(L.t("perps.about.perp"))
                 if let position { pill("\(position.leverage.value)x"); pill(L.t((Double(position.szi) ?? 0) >= 0 ? "perps.position_side.long" : "perps.position_side.short")) }
               }
@@ -84,7 +91,7 @@ struct PerpsDetailScreen: View {
             sectionHeader(L.t("perps.history.title"), expanded: $historyExpanded)
             if historyExpanded {
               if let historyError { RText(historyError, .caption13, color: RColor.negative) }
-              else if trades.isEmpty { RText(L.t("perps.history.no_trades"), .body17, weight: .heavy, color: RColor.labelQuaternary).frame(maxWidth: .infinity).padding(.vertical, 28) }
+              else if trades.isEmpty { RText(L.t("perps.history.no_trades"), .body17, weight: .heavy, token: .labelQuaternary).frame(maxWidth: .infinity).padding(.vertical, 28) }
               else {
                 VStack(spacing: 0) {
                   ForEach(Array((showAll ? trades : Array(trades.prefix(10))).enumerated()), id: \.element.id) { index, fill in
@@ -107,7 +114,7 @@ struct PerpsDetailScreen: View {
             .frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16))
         }.buttonStyle(.pressAnimation(scaleTo: 0.96)).padding(.horizontal, 24).padding(.bottom, 12).background(perpsBackground)
       } else if store.isLoading { ProgressView().tint(RColor.label) }
-      else { RText(store.error ?? "Market unavailable", .body17, color: RColor.labelSecondary) }
+      else { RText(store.error ?? "Market unavailable", .body17, token: .labelSecondary) }
     }
     .sheet(item: $selectedFill) { fill in PerpsTradeDetailsSheet(fill: fill, order: order(for: fill)) }
     .sheet(isPresented: $showNewPosition) { PerpsNewPositionScreen(symbol: symbol) }
@@ -122,6 +129,7 @@ struct PerpsDetailScreen: View {
 }
 
 private struct PerpsPriceChart: View {
+  @Environment(\.colorScheme) private var colorScheme
   let symbol: String
   let price: String
   @Environment(PerpsStore.self) private var store
@@ -154,13 +162,13 @@ private struct PerpsPriceChart: View {
         RText(displayedPrice.map { AmountFormatting.nativeDisplay(Decimal($0)) } ?? usd(price), .heading34, weight: .heavy)
         if let change = displayedChange {
           RText(String(format: "%+.2f%%  %@", change, range.rawValue), .title20, weight: .heavy,
-                color: change >= 0 ? RColor.Legacy.green : .red50)
+                color: change >= 0 ? RColor.Legacy.green : RColor.Legacy.red)
         }
       }.padding(.horizontal, 24)
       Group {
         if loading { ProgressView().tint(RColor.label).frame(maxWidth: .infinity, maxHeight: .infinity) }
-        else if let error { RText(error, .caption13, color: RColor.labelTertiary).frame(maxWidth: .infinity, maxHeight: .infinity) }
-        else if candles.isEmpty { RText(L.t("expanded_state.chart.no_chart_data"), .caption13, color: RColor.labelTertiary).frame(maxWidth: .infinity, maxHeight: .infinity) }
+        else if let error { RText(error, .caption13, token: .labelTertiary).frame(maxWidth: .infinity, maxHeight: .infinity) }
+        else if candles.isEmpty { RText(L.t("expanded_state.chart.no_chart_data"), .caption13, token: .labelTertiary).frame(maxWidth: .infinity, maxHeight: .infinity) }
         else {
           CandlestickChart(
             candles: candles.compactMap { candle in
@@ -171,7 +179,7 @@ private struct PerpsPriceChart: View {
               return ChartCandle(date: Date(timeIntervalSince1970: Double(candle.t) / 1000),
                                  open: open, high: high, low: low, close: close, volume: volume)
             },
-            symbol: symbol, accent: Color(hex: 0x677483), background: perpsBackground,
+            symbol: symbol, accent: colorScheme == .dark ? Color(hex: 0x677483) : RColor.labelSecondary, background: perpsBackground,
             displayedPrice: $displayedPrice, displayedChange: $displayedChange, isInspecting: $inspecting,
             currency: .usd
           )
@@ -179,7 +187,7 @@ private struct PerpsPriceChart: View {
       }
       ScrollView(.horizontal, showsIndicators: false) {
         HStack { ForEach(ChartRange.allCases, id: \.self) { item in
-          Button { range = item } label: { RText(item.rawValue, .caption13, weight: .heavy, color: range == item ? perpsGreen : RColor.labelQuaternary).frame(minWidth: 44, minHeight: 44) }.buttonStyle(.plain)
+          Button { range = item } label: { RText(item.rawValue, .caption13, weight: .heavy, resolvedColor: { [self] mode, contextAccent in range == item ? perpsGreen : RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) }).frame(minWidth: 44, minHeight: 44) }.buttonStyle(.plain)
         }}
       }.padding(.horizontal, 16)
     }.task(id: "\(symbol):\(range.rawValue)") {
@@ -202,11 +210,11 @@ struct PerpsTradeHistoryScreen: View {
     ZStack { perpsBackground.ignoresSafeArea()
       VStack(spacing: 12) {
         RText(L.t("perps.common.title") + " " + L.t("perps.activity.title"), .title20, weight: .heavy)
-        RText(L.t("perps.activity.trades_count", ["count": matchedTrades(store).count]), .mini11, weight: .heavy, color: RColor.labelQuaternary)
+        RText(L.t("perps.activity.trades_count", ["count": matchedTrades(store).count]), .mini11, weight: .heavy, token: .labelQuaternary)
         separator.padding(.top, 8)
         if loading { ProgressView().tint(RColor.label).padding(.vertical, 40) }
         else if let error { RText(error, .body17, color: RColor.negative).padding(.vertical, 40) }
-        else if matchedTrades(store).isEmpty { RText(L.t("perps.activity.no_previous_trades"), .title20, weight: .heavy, color: RColor.labelSecondary).padding(.vertical, 60) }
+        else if matchedTrades(store).isEmpty { RText(L.t("perps.activity.no_previous_trades"), .title20, weight: .heavy, token: .labelSecondary).padding(.vertical, 60) }
         else { ScrollView { LazyVStack(spacing: 0) {
           ForEach(matchedTrades(store)) { fill in
             Button { selectedFill = fill } label: { PerpsTradeRow(fill: fill, order: order(for: fill), market: store.markets.first { $0.symbol == fill.coin }, showIcon: true) }.buttonStyle(.pressAnimation(scaleTo: 0.94))
@@ -267,7 +275,7 @@ struct PerpsAboutSheet: View {
       VStack(alignment: .leading, spacing: 20) {
         RainbowCoinIcon(icon: iconURL, symbol: symbol, size: 44)
         RText(name ?? symbol, .heading26)
-        if let description { RText(description, .body17, weight: .medium, color: RColor.labelTertiary) }
+        if let description { RText(description, .body17, weight: .medium, token: .labelTertiary) }
       }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.vertical, 36)
     }.presentationDetents([.medium, .large])
   }
@@ -314,13 +322,13 @@ struct PerpsExplainSheet: View {
         } else {
           RText(L.t("perps.explain_sheet.steps.step_\(step + 1).title_parts.0"), .heading44, weight: .heavy, align: .center)
         }
-        RText(subtitles[step], RainbowType(size: 17, lineHeight: 23, tracking: 0.37, weight: .semibold), color: RColor.labelTertiary, align: .center)
+        RText(subtitles[step], RainbowType(size: 17, lineHeight: 23, tracking: 0.37, weight: .semibold), token: .labelTertiary, align: .center)
           .frame(maxWidth: step == 1 ? 260 : 266)
         Spacer()
         HStack(spacing: 6) { ForEach(0..<3) { index in Circle().fill(index == step ? perpsGreen : RColor.labelQuaternary).frame(width: 6, height: 6) } }
         Button { if step < 2 { step += 1 } else { dismiss() } } label: { RText(L.t(step == 2 ? "perps.explain_sheet.got_it" : "perps.explain_sheet.next"), .title20, weight: .black, color: .black).frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16)) }.buttonStyle(.pressAnimation(scaleTo: 0.96))
       }.padding(24).frame(maxHeight: 675)
-    }.environment(\.colorScheme, .dark)
+    }.environment(\.colorScheme, .dark).rainbowColorMode(.dark)
   }
 }
 
@@ -333,7 +341,7 @@ private struct PerpsTradeRow: View {
     HStack(spacing: 10) {
       if showIcon { if let market { marketIcon(market, size: 36) } else { RainbowCoinIcon(icon: nil, symbol: fill.coin, size: 36) } }
       VStack(spacing: 12) {
-        HStack { RText(tradeDescription(fill, order), .caption13, weight: .semibold, color: RColor.labelTertiary); Spacer(); RText(tradeDate(fill.time), .caption13, color: RColor.labelQuaternary) }
+        HStack { RText(tradeDescription(fill, order), .caption13, weight: .semibold, token: .labelTertiary); Spacer(); RText(tradeDate(fill.time), .caption13, token: .labelQuaternary) }
         HStack { RText("\(AmountFormatting.nativeDisplay(decimal(fill.sz) * decimal(fill.px))) @ \(usd(fill.px))", .body17, weight: .semibold); Spacer(); if decimal(fill.closedPnl) != 0 { RText(AmountFormatting.nativeDisplay(decimal(fill.closedPnl) - decimal(fill.fee)), .body17, weight: .semibold, color: decimal(fill.closedPnl) >= 0 ? RColor.positive : RColor.negative) } }
       }.padding(.vertical, 16)
     }
@@ -355,9 +363,9 @@ private func tradeDescription(_ fill: PerpsFill, _ order: PerpsHistoricalOrder.O
 }
 private func marketIcon(_ market: PerpsMarket, size: CGFloat) -> some View { RainbowCoinIcon(icon: market.metadata?.iconUrl.flatMap(URL.init(string:)), symbol: market.symbol, size: size) }
 private var separator: some View { Rectangle().fill(RColor.separatorSecondary).frame(height: 1) }
-private func pill(_ text: String) -> some View { RText(text, .sub15, weight: .heavy, color: RColor.labelTertiary).padding(.horizontal, 6).frame(height: 24).background(RColor.Legacy.dark.opacity(0.16), in: RoundedRectangle(cornerRadius: 10)) }
+private func pill(_ text: String) -> some View { RText(text, .sub15, weight: .heavy, token: .labelTertiary).padding(.horizontal, 6).frame(height: 24).background(perpsNeutralPill, in: RoundedRectangle(cornerRadius: 10)) }
 private func sectionHeader(_ title: String, expanded: Binding<Bool>) -> some View { Button { expanded.wrappedValue.toggle() } label: { HStack { RText(title, .title20, weight: .heavy); Spacer(); Image(systemName: expanded.wrappedValue ? "chevron.up" : "chevron.down").foregroundStyle(perpsGreen) } }.buttonStyle(.pressAnimation(scaleTo: 0.98)) }
-private func stat(_ title: String, _ value: String, highlighted: Bool = false) -> some View { HStack { RText(title, .body17, weight: .semibold, color: RColor.labelSecondary); Spacer(); RText(value, .body17, weight: .medium) }.padding(.horizontal, 10).frame(height: 36).background(highlighted ? perpsGreen.opacity(0.03) : .clear, in: RoundedRectangle(cornerRadius: 14)) }
+private func stat(_ title: String, _ value: String, highlighted: Bool = false) -> some View { HStack { RText(title, .body17, weight: .semibold, token: .labelSecondary); Spacer(); RText(value, .body17, weight: .medium) }.padding(.horizontal, 10).frame(height: 36).background(highlighted ? perpsGreen.opacity(0.03) : .clear, in: RoundedRectangle(cornerRadius: 14)) }
 private func decimal(_ value: String) -> Decimal { Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")) ?? 0 }
 private func usd(_ value: String) -> String { AmountFormatting.nativeDisplay(decimal(value)) }
 private func usdProduct(_ a: String, _ b: String) -> String { AmountFormatting.nativeDisplay(decimal(a) * decimal(b)) }

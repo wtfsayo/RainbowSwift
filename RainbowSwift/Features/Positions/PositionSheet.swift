@@ -49,8 +49,9 @@ struct PositionSheet: View {
       .padding(20)
       .padding(.bottom, 30)
     }
+    .rainbowBackgroundMode(.surfaceSecondary)
     .background(RColor.surfaceSecondaryElevated.ignoresSafeArea())
-    .sheet(item: $selectedAsset) { asset in
+    .expandedAssetSheet(item: $selectedAsset) { asset in
       ExpandedAssetSheet(asset: asset) { selectedAsset = nil; router.present(.send) }
     }
   }
@@ -90,9 +91,9 @@ struct PositionSheet: View {
         }
         HStack {
           let quantity = item.underlying.first?.quantity ?? item.quantity
-          RText(AmountFormatting.balanceDisplay(Decimal(string: quantity) ?? 0, decimals: asset.decimals, symbol: asset.symbol), .caption13, weight: .semibold, color: RColor.labelTertiary, numberOfLines: 1)
+          RText(AmountFormatting.balanceDisplay(Decimal(string: quantity) ?? 0, decimals: asset.decimals, symbol: asset.symbol), .caption13, weight: .semibold, token: .labelTertiary, numberOfLines: 1)
           Spacer(minLength: 0)
-          RText(AmountFormatting.percentChange(asset.price?.relativeChange24h ?? 0), .caption13, weight: .medium, color: (asset.price?.relativeChange24h ?? 0) < 0 ? RColor.labelTertiary : RColor.Legacy.green)
+          RText(AmountFormatting.percentChange(asset.price?.relativeChange24h ?? 0), .caption13, weight: .medium, resolvedColor: { [self] mode, contextAccent in (asset.price?.relativeChange24h ?? 0) < 0 ? RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) : RColor.Legacy.green })
         }
       }
     }
@@ -123,12 +124,12 @@ struct PositionSheet: View {
           RText(item.value.display, .body17, weight: .medium, numberOfLines: 1)
         }
         HStack(spacing: 6) {
-          Circle().fill(item.rangeStatus == "out_of_range" ? RColor.negative : RColor.Legacy.green)
+          Circle().fill(item.rangeStatus == "out_of_range" ? RColor.Legacy.red : RColor.Legacy.green)
             .frame(width: 7, height: 7)
-          RText(range, .caption13, weight: .semibold, color: RColor.labelTertiary)
+          RText(range, .caption13, weight: .semibold, token: .labelTertiary)
           Spacer(minLength: 0)
           if let allocation = item.allocationDisplay {
-            RText(allocation, .caption13, weight: .medium, color: RColor.labelSecondary)
+            RText(allocation, .caption13, weight: .medium, token: .labelSecondary)
           }
         }
       }

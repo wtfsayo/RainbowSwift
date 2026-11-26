@@ -97,12 +97,12 @@ struct SwapTokenList: View {
           if !store.isLoading && (side == .sell ? held.isEmpty : bridge == nil && recent.isEmpty && favorites.isEmpty && results.isEmpty) {
             VStack(spacing: 16) {
               Text("👻").font(.system(size: 26))
-              RText(L.t("token_search.nothing_found"), .title20, weight: .semibold, color: RColor.labelTertiary, align: .center)
+              RText(L.t("token_search.nothing_found"), .title20, weight: .semibold, token: .labelTertiary, align: .center)
               RText(
                 L.t(side == .buy && store.selectedChain.map { $0 != 1 && !(store.networks[$0]?.testnet ?? false) } == true
                     ? "swap.tokens_input.nothing_found_description_l2" : "swap.tokens_input.nothing_found_description",
                     ["action": L.t("button.swap").lowercased()]),
-                .deprecated14, weight: .regular, color: RColor.labelQuaternary, align: .center
+                .deprecated14, weight: .regular, token: .labelQuaternary, align: .center
               )
             }
             .padding(.horizontal, 44).frame(maxWidth: .infinity, minHeight: max(0, geometry.size.height - 28))
@@ -146,10 +146,10 @@ struct SwapTokenList: View {
         RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, size: 36, chainBadge: asset.chainId == 1 ? nil : asset.chainBadgeURL)
         VStack(alignment: .leading, spacing: 10) {
           RText(asset.name, .body17Semibold, numberOfLines: 1)
-          RText(asset.balanceDisplay, .caption13Semibold, color: RColor.labelTertiary, numberOfLines: 1)
+          RText(asset.balanceDisplay, .caption13Semibold, token: .labelTertiary, numberOfLines: 1)
         }
         Spacer(minLength: 0)
-        RText(asset.nativeDisplay, .caption13Semibold, color: RColor.labelSecondary)
+        RText(asset.nativeDisplay, .caption13Semibold, token: .labelSecondary)
           .padding(.horizontal, 10).padding(.vertical, 7).background(RColor.fillSecondary, in: Capsule())
       }.padding(.horizontal, 20).frame(height: 56).contentShape(Rectangle())
     }.buttonStyle(.pressAnimation(scaleTo: 0.95))
@@ -180,7 +180,7 @@ struct SwapTokenList: View {
             chainBadge: token.chainId == 1 ? nil : store.networks[token.chainId]?.icons?.badgeURL.flatMap(URL.init(string:)))
           VStack(alignment: .leading, spacing: 10) {
             RText(token.name, .body17Semibold, numberOfLines: 1)
-            RText(token.symbol, .caption13Semibold, color: RColor.labelTertiary, numberOfLines: 1)
+            RText(token.symbol, .caption13Semibold, token: .labelTertiary, numberOfLines: 1)
           }
           Spacer(minLength: 0)
         }.contentShape(Rectangle())

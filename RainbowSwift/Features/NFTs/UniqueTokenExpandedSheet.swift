@@ -26,7 +26,8 @@ struct UniqueTokenExpandedSheet: View {
     token.type == "ens" && app.account?.isReadOnly == false &&
       ensConfiguration?.owner?.caseInsensitiveCompare(app.account?.address ?? "") == .orderedSame
   }
-  private var actionColor: Color { dominantColor ?? RColor.Legacy.sky }
+  /// UniqueTokenExpandedState.tsx:307 `usePersistentDominantColorFromImage(...) ?? colors.paleBlue` (colors.ts:131, '#579DFF').
+  private var actionColor: Color { dominantColor ?? Color(hex: 0x579DFF) }
   private var actionTextColor: Color {
     var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
     UIColor(actionColor).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
@@ -115,7 +116,7 @@ struct UniqueTokenExpandedSheet: View {
                   NFTArtworkImage(uri: uri) { $0.resizable().scaledToFill() } placeholder: { _ in Color.clear }
                     .frame(width: 30, height: 30).clipShape(Circle())
                 }
-                RText(collection, .deprecated16, weight: .bold, color: RColor.labelSecondary)
+                RText(collection, .deprecated16, weight: .bold, token: .labelSecondary)
               }
             }
           }
@@ -143,7 +144,7 @@ struct UniqueTokenExpandedSheet: View {
           }
           if let expiry = ensConfiguration?.expiry {
             HStack {
-              RText(L.t("expanded_state.unique_expanded.expires_on"), .sub15, color: RColor.labelSecondary)
+              RText(L.t("expanded_state.unique_expanded.expires_on"), .sub15, token: .labelSecondary)
               Spacer()
               RText(expiry.formatted(date: .abbreviated, time: .omitted), .sub15Semibold)
             }
@@ -156,7 +157,7 @@ struct UniqueTokenExpandedSheet: View {
               LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                 ForEach(Array(traits.enumerated()), id: \.offset) { _, trait in
                   VStack(alignment: .leading, spacing: 6) {
-                    RText(trait.0, .caption13, color: RColor.labelSecondary)
+                    RText(trait.0, .caption13, token: .labelSecondary)
                     RText(trait.1, .sub15Semibold)
                   }.frame(maxWidth: .infinity, alignment: .leading).padding(12).background(RColor.fillSecondary, in: RoundedRectangle(cornerRadius: 12))
                 }
@@ -165,7 +166,7 @@ struct UniqueTokenExpandedSheet: View {
           }
           if case .number(let floorPrice) = token.floorPrice {
             HStack {
-              RText(L.t("nfts.sort.floor_price"), .sub15, color: RColor.labelSecondary)
+              RText(L.t("nfts.sort.floor_price"), .sub15, token: .labelSecondary)
               Spacer()
               RText("\(floorPrice.formatted()) ETH", .sub15Semibold)
             }
@@ -174,7 +175,7 @@ struct UniqueTokenExpandedSheet: View {
             section(L.t("expanded_state.unique_expanded.profile_info"), emoji: "🤿") {
               VStack(alignment: .leading, spacing: 15) {
                 ForEach(Array(ensRecords.enumerated()), id: \.offset) { _, record in
-                  VStack(alignment: .leading, spacing: 4) { RText(record.0, .caption13, color: RColor.labelSecondary); RText(record.1, .sub15) }
+                  VStack(alignment: .leading, spacing: 4) { RText(record.0, .caption13, token: .labelSecondary); RText(record.1, .sub15) }
                 }
               }
             }
@@ -188,14 +189,14 @@ struct UniqueTokenExpandedSheet: View {
                 }
                 if let registrant = config.registrant {
                   HStack {
-                    RText(L.t("expanded_state.unique_expanded.owner"), .sub15, color: RColor.labelSecondary)
+                    RText(L.t("expanded_state.unique_expanded.owner"), .sub15, token: .labelSecondary)
                     Spacer()
                     RText(AccountProfile.abbreviateAddress(registrant, truncationLength: 4, firstSectionLength: 6), .sub15Semibold)
                   }
                 }
                 if let owner = config.owner {
                   HStack {
-                    RText(L.t("expanded_state.unique_expanded.manager"), .sub15, color: RColor.labelSecondary)
+                    RText(L.t("expanded_state.unique_expanded.manager"), .sub15, token: .labelSecondary)
                     Spacer()
                     RText(AccountProfile.abbreviateAddress(owner, truncationLength: 4, firstSectionLength: 6), .sub15Semibold)
                   }
@@ -216,6 +217,8 @@ struct UniqueTokenExpandedSheet: View {
       }
       .padding(.horizontal, 24)
     }
+    .rainbowColorMode(.darkTinted)
+    .rainbowAccentColor(actionColor)
     .background {
       GeometryReader { geometry in
         NFTArtworkImage(uri: token.images.highResUrl ?? token.images.lowResUrl) {
@@ -235,8 +238,8 @@ struct UniqueTokenExpandedSheet: View {
     }
     .task {
       networks = (try? await BackendNetworksClient().fetchNetworks()) ?? []
-      if let raw = token.images.lowResUrl ?? token.images.highResUrl, let url = URL(string: raw) {
-        dominantColor = await AssetColor.dominantColor(imageURL: url)
+      if let raw = token.images.lowResUrl, let url = URL(string: raw) {
+        dominantColor = await AssetColor.persistentDominantColor(imageURL: url)
       }
       if token.type == "ens", let name = token.name {
         let resolver = EnsResolver()

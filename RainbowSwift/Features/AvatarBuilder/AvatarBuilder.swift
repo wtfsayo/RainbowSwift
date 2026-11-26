@@ -66,7 +66,7 @@ struct AvatarBuilder: View {
               ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                   if Self.emojis.isEmpty {
-                    RText("Unable to load emoji", .sub15, color: RColor.labelSecondary).padding(20)
+                    RText("Unable to load emoji", .sub15, token: .labelSecondary).padding(20)
                   }
                   ForEach(sections.indices, id: \.self) { index in
                     Section {
@@ -83,7 +83,7 @@ struct AvatarBuilder: View {
                         Color.clear.preference(key: AvatarSectionPositions.self, value: [index: position.frame(in: .named("emojiScroll")).minY])
                       })
                     } header: {
-                      RText(sections[index].0, .caption13, weight: .bold, color: RColor.labelTertiary)
+                      RText(sections[index].0, .caption13, weight: .bold, token: .labelTertiary)
                         .frame(maxWidth: .infinity, alignment: .leading).frame(height: 35)
                         .background(RColor.surfacePrimary).id(index)
                     }

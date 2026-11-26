@@ -52,6 +52,8 @@ struct MembershipAirdrop: Decodable {
 
 private struct MembershipResponse<T: Decodable>: Decodable { let result: T }
 
+// useRnbwStakingBalance.ts:18-20, useRnbwStakingEarnings.ts:18-20, and
+// useMembershipTierInfo.ts:23-25 derive defaults without replacing missing position data.
 @MainActor @Observable
 final class MembershipStore {
   private(set) var position: MembershipPosition?
@@ -102,6 +104,7 @@ final class MembershipStore {
       guard generation == requestGeneration else { return }
       self.error = error
     }
+    isLoading = false
     do {
       let response: MembershipResponse<MembershipRewards> = try await client.get("/rewards/GetRewardsBalance", query: base)
       guard generation == requestGeneration else { return }

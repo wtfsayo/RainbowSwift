@@ -51,7 +51,7 @@ struct NetworkSelector: View {
             .frame(width: 36, height: 36)
             .background(Color(hex: 0x268FFF).opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
           VStack(alignment: .leading, spacing: 10) {
-            RText(L.t("network_selector.customize_networks_banner.title"), .sub15, weight: .heavy, color: RColor.secondary80)
+            RText(L.t("network_selector.customize_networks_banner.title"), .sub15, weight: .heavy, token: .secondary80)
             (Text(L.t("network_selector.customize_networks_banner.tap_the") + " ")
              + Text(L.t("network_selector.edit")).foregroundColor(Color(hex: 0x268FFF))
              + Text(" " + L.t("network_selector.customize_networks_banner.button_to_set_up")))
@@ -84,7 +84,7 @@ struct NetworkSelector: View {
             grid(pinnedNetworks)
             if !unpinnedNetworks.isEmpty || editing {
               if editing {
-                RText(L.t("network_selector.drag_to_rearrange"), .body17Semibold, weight: .bold, color: RColor.labelTertiary)
+                RText(L.t("network_selector.drag_to_rearrange"), .body17Semibold, weight: .bold, token: .labelTertiary)
                   .frame(maxWidth: .infinity).frame(height: 68)
               } else {
                 Button { expanded.toggle() } label: {
@@ -96,7 +96,7 @@ struct NetworkSelector: View {
               if expanded || editing {
                 grid(unpinnedNetworks)
                 if editing && unpinnedNetworks.isEmpty {
-                  RText(L.t("network_selector.drop_here_to_unpin"), .body17Semibold, weight: .bold, color: RColor.labelTertiary)
+                  RText(L.t("network_selector.drop_here_to_unpin"), .body17Semibold, weight: .bold, token: .labelTertiary)
                     .frame(maxWidth: .infinity).frame(height: 48)
                     .background(RColor.fill, in: Capsule())
                     .onDrop(of: [.plainText], delegate: NetworkDropDelegate(target: nil, pinnedSection: false, pinned: $pinned, dragging: $dragging))

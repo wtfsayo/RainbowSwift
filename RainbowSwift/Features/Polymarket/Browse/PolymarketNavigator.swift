@@ -19,26 +19,29 @@ struct PolymarketNavigator: View {
 
   private enum Page { case browse, portfolio, search }
   private struct EventLink: Identifiable, Hashable { let id: String }
+  /// polymarket/constants.ts:96-212 CATEGORIES `color.dark` / `color.light`; PolymarketEventCategorySelector.tsx:88 picks by mode.
   private struct Category: Identifiable {
     let id: String
     let label: String
     let symbol: String
-    let color: Color
+    let dark: UInt32
+    let light: UInt32
+    func color(dark isDark: Bool) -> Color { Color(hex: isDark ? dark : light) }
   }
   private let categories: [Category] = [
-    .init(id: "trending", label: "Trending", symbol: "flame.fill", color: Color(hex: 0xC863E8)),
-    .init(id: "sports", label: "Sports", symbol: "sportscourt.fill", color: Color(hex: 0x61D36E)),
-    .init(id: "politics", label: "Politics", symbol: "building.columns.fill", color: Color(hex: 0xF8A24B)),
-    .init(id: "finance", label: "Finance", symbol: "chart.bar.fill", color: Color(hex: 0x4F60FF)),
-    .init(id: "crypto", label: "Crypto", symbol: "bitcoinsign.circle.fill", color: Color(hex: 0xAA75FF)),
-    .init(id: "geopolitics", label: "Geopolitics", symbol: "globe", color: Color(hex: 0xEEA929)),
-    .init(id: "earnings", label: "Earnings", symbol: "dollarsign.circle.fill", color: Color(hex: 0xBAE447)),
-    .init(id: "tech", label: "Tech", symbol: "desktopcomputer", color: Color(hex: 0x438DFB)),
-    .init(id: "pop-culture", label: "Culture", symbol: "star.fill", color: Color(hex: 0xF54F4F)),
-    .init(id: "world", label: "World", symbol: "globe.americas.fill", color: Color(hex: 0x6BBDFF)),
-    .init(id: "economy", label: "Economy", symbol: "chart.line.uptrend.xyaxis", color: Color(hex: 0x43D4C8)),
-    .init(id: "elections", label: "Elections", symbol: "checkmark.seal.fill", color: Color(hex: 0x479DE4)),
-    .init(id: "mention-markets", label: "Mentions", symbol: "quote.bubble.fill", color: Color(hex: 0xF262E3))
+    .init(id: "trending", label: "Trending", symbol: "flame.fill", dark: 0xC863E8, light: 0xE445D3),
+    .init(id: "sports", label: "Sports", symbol: "sportscourt.fill", dark: 0x61D36E, light: 0x1DB847),
+    .init(id: "politics", label: "Politics", symbol: "building.columns.fill", dark: 0xF8A24B, light: 0xF8A24B),
+    .init(id: "finance", label: "Finance", symbol: "chart.bar.fill", dark: 0x4F60FF, light: 0x4F60FF),
+    .init(id: "crypto", label: "Crypto", symbol: "bitcoinsign.circle.fill", dark: 0xAA75FF, light: 0x8943F8),
+    .init(id: "geopolitics", label: "Geopolitics", symbol: "globe", dark: 0xEEA929, light: 0xD39013),
+    .init(id: "earnings", label: "Earnings", symbol: "dollarsign.circle.fill", dark: 0xBAE447, light: 0x92BF16),
+    .init(id: "tech", label: "Tech", symbol: "desktopcomputer", dark: 0x438DFB, light: 0x438DFB),
+    .init(id: "pop-culture", label: "Culture", symbol: "star.fill", dark: 0xF54F4F, light: 0xF54F4F),
+    .init(id: "world", label: "World", symbol: "globe.americas.fill", dark: 0x6BBDFF, light: 0x6BBDFF),
+    .init(id: "economy", label: "Economy", symbol: "chart.line.uptrend.xyaxis", dark: 0x43D4C8, light: 0x43D4C8),
+    .init(id: "elections", label: "Elections", symbol: "checkmark.seal.fill", dark: 0x479DE4, light: 0x479DE4),
+    .init(id: "mention-markets", label: "Mentions", symbol: "quote.bubble.fill", dark: 0xF262E3, light: 0xF54F4F)
   ]
   private let accent = Color(hex: 0xC863E8)
   private var background: Color { colorScheme == .dark ? Color(hex: 0x0C060D) : RColor.surfaceSecondary }
@@ -103,11 +106,11 @@ struct PolymarketNavigator: View {
           } label: {
             HStack(spacing: 6) {
               Image(systemName: item.symbol)
-              RText(item.label, .sub15, weight: .bold, color: category == item.id ? item.color : RColor.labelSecondary)
+              RText(item.label, .sub15, weight: .bold, resolvedColor: { [self] mode, contextAccent in category == item.id ? item.color(dark: colorScheme == .dark) : RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) })
             }
-            .foregroundStyle(category == item.id ? item.color : RColor.labelSecondary)
+            .foregroundStyle(category == item.id ? item.color(dark: colorScheme == .dark) : RColor.labelSecondary)
             .padding(.horizontal, 12).frame(height: 40)
-            .background(category == item.id ? item.color.opacity(0.16) : Color.clear, in: Capsule())
+            .background(category == item.id ? item.color(dark: colorScheme == .dark).opacity(0.16) : Color.clear, in: Capsule())
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))
         }
       }.padding(.horizontal, 16)
@@ -126,7 +129,7 @@ struct PolymarketNavigator: View {
       if loading { ProgressView().padding(20) }
       if error != nil {
         VStack(spacing: 12) {
-          RText(L.t("predictions.errors.failed_to_load"), .body17, weight: .bold, color: RColor.labelSecondary)
+          RText(L.t("predictions.errors.failed_to_load"), .body17, weight: .bold, token: .labelSecondary)
           Button(L.t("sports.retry")) { Task { await loadMore() } }.foregroundStyle(accent).frame(height: 44)
         }.padding(20)
       }
@@ -146,7 +149,7 @@ struct PolymarketNavigator: View {
           if index > 0 { Rectangle().fill(accent.opacity(0.08)).frame(height: 1) }
           HStack(spacing: 5) {
             RText(outcome.0, .caption13, weight: .heavy, color: accent)
-            RText(outcome.1, .caption13, weight: index == 0 ? .heavy : .bold, color: index == 0 ? RColor.label : RColor.labelSecondary, numberOfLines: 1)
+            RText(outcome.1, .caption13, weight: index == 0 ? .heavy : .bold, resolvedColor: { [self] mode, contextAccent in index == 0 ? RForeground.label.resolve(mode: mode, accent: contextAccent) : RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) }, numberOfLines: 1)
             Spacer(minLength: 0)
           }.padding(.horizontal, 12).frame(height: 32)
         }
@@ -180,18 +183,18 @@ struct PolymarketNavigator: View {
       VStack(alignment: .leading, spacing: 20) {
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
         VStack(alignment: .leading, spacing: 16) {
-          RText(L.t("perps.positions.open_positions"), .body17, weight: .heavy, color: store.positions.isEmpty ? RColor.labelQuaternary : RColor.labelTertiary)
+          RText(L.t("perps.positions.open_positions"), .body17, weight: .heavy, resolvedColor: { [self] mode, contextAccent in store.positions.isEmpty ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
           if store.positionsLoading { ProgressView() }
           else if store.positionsError == nil {
-            RText(store.positions.reduce(0) { $0 + $1.currentValue }.formatted(.currency(code: "USD")), .heading30, weight: .heavy, color: store.positions.isEmpty ? RColor.labelQuaternary : RColor.label)
+            RText(store.positions.reduce(0) { $0 + $1.currentValue }.formatted(.currency(code: "USD")), .heading30, weight: .heavy, resolvedColor: { [self] mode, contextAccent in store.positions.isEmpty ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : RForeground.label.resolve(mode: mode, accent: contextAccent) })
           }
           if store.positionsError != nil {
-            RText(L.t("predictions.errors.failed_to_load"), .body17, weight: .bold, color: RColor.labelSecondary)
+            RText(L.t("predictions.errors.failed_to_load"), .body17, weight: .bold, token: .labelSecondary)
             Button(L.t("sports.retry")) { Task { await store.loadPositions(address: app.account?.address) } }.foregroundStyle(accent)
           } else if !store.positionsLoading && store.positions.isEmpty {
             VStack(spacing: 20) {
               Image(systemName: "sparkles").font(.system(size: 34, weight: .heavy)).foregroundStyle(accent)
-              RText(L.t("predictions.position.no_open_positions"), .title20, weight: .heavy, color: RColor.labelSecondary)
+              RText(L.t("predictions.position.no_open_positions"), .title20, weight: .heavy, token: .labelSecondary)
             }.frame(maxWidth: .infinity).frame(height: 124)
           } else {
             ForEach(store.positions) { position in
@@ -201,7 +204,7 @@ struct PolymarketNavigator: View {
                     .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 9))
                   VStack(alignment: .leading, spacing: 6) {
                     RText(position.slug.replacingOccurrences(of: "-", with: " "), .sub15, weight: .bold, numberOfLines: 2)
-                    RText(position.outcome, .caption13, weight: .bold, color: RColor.labelSecondary)
+                    RText(position.outcome, .caption13, weight: .bold, token: .labelSecondary)
                   }
                   Spacer()
                   RText(position.currentValue.formatted(.currency(code: "USD")), .body17, weight: .heavy)
@@ -215,7 +218,7 @@ struct PolymarketNavigator: View {
   }
 
   private func emptyMessage(_ text: String) -> some View {
-    VStack { RText(text, .body17, weight: .bold, color: RColor.labelSecondary, align: .center).padding(.top, 100); Spacer() }.frame(maxWidth: .infinity)
+    VStack { RText(text, .body17, weight: .bold, token: .labelSecondary, align: .center).padding(.top, 100); Spacer() }.frame(maxWidth: .infinity)
   }
 
   private var footer: some View {
@@ -237,7 +240,7 @@ struct PolymarketNavigator: View {
 
   private func tab(_ label: String, symbol: String, selected: Bool, action: @escaping () -> Void) -> some View {
     Button(action: action) {
-      HStack(spacing: 6) { Image(systemName: symbol); RText(label, .caption13, weight: .bold, color: selected ? RColor.label : RColor.labelSecondary) }
+      HStack(spacing: 6) { Image(systemName: symbol); RText(label, .caption13, weight: .bold, resolvedColor: { [self] mode, contextAccent in selected ? RForeground.label.resolve(mode: mode, accent: contextAccent) : RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) }) }
         .foregroundStyle(selected ? RColor.label : RColor.labelSecondary)
         .frame(width: 106, height: 54).background(selected ? RColor.fill : Color.clear, in: Capsule())
     }.buttonStyle(.pressAnimation(scaleTo: 0.96))

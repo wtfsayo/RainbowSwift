@@ -22,7 +22,7 @@ struct WalletErrorSheet: View {
         RText(passcodeEnabled
               ? L.t("wallet_error_sheet.cause_switched_devices") + " " + L.t("wallet_error_sheet.resolution_restore_backup")
               : L.t("wallet_error_sheet.cause_passcode_disabled") + " " + L.t("wallet_error_sheet.resolution_enable_passcode"),
-              .sub15, weight: .semibold, color: RColor.labelTertiary, align: .center)
+              .sub15, weight: .semibold, token: .labelTertiary, align: .center)
       }
       .padding(.top, 36).padding(.horizontal, 40).padding(.bottom, 40)
       if passcodeEnabled {
@@ -34,12 +34,13 @@ struct WalletErrorSheet: View {
       }
       RColor.separator.frame(height: 1)
       Button { dismiss() } label: {
-        RText(L.t("wallet_error_sheet.dismiss"), .title20, weight: .bold, color: RColor.labelSecondary)
+        RText(L.t("wallet_error_sheet.dismiss"), .title20, weight: .bold, token: .labelSecondary)
           .frame(maxWidth: .infinity).padding(21)
       }.buttonStyle(.pressAnimation())
       RColor.separator.frame(height: 1)
       Spacer(minLength: 0)
     }
+    .rainbowBackgroundMode(.surfaceSecondary)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .background(RColor.surfaceSecondaryElevated)
     .presentationDetents([.height(370)])

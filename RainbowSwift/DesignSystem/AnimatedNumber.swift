@@ -2,15 +2,20 @@ import SwiftUI
 import UIKit
 
 // Port of src/components/animated-number/AnimatedNumber.tsx.
+// AnimatedNumber.tsx:59-62 and animationConfigs.ts:78-80 make the number transition immediate in IS_TEST.
 struct AnimatedNumber: View {
   let value: String
   let type: RainbowType
   var weight: RainbowWeight = .heavy
-  var color: Color = RColor.label
+  var color: Color?
   var disabled = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.colorMode) private var colorMode
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.rainbowAccentColor) private var accent
 
   var body: some View {
+    let color = color ?? RForeground.label.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light), accent: accent)
     if disabled || reduceMotion || AppEnvironment.isTest {
       RText(value, type, weight: weight, color: color, numberOfLines: 1)
     } else {

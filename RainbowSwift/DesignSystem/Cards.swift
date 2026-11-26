@@ -10,6 +10,9 @@ import UIKit
 //     borderRadius 24, padding 20 (default), shadow "18px" / "18px accent" unless ignoreShadow,
 //     borderWidth 1 when borderColor.
 struct GenericCard<Content: View>: View {
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.colorMode) private var colorMode
+  @Environment(\.rainbowAccentColor) private var inheritedAccent
   enum CardType { case square, stretch }
 
   let type: CardType
@@ -41,6 +44,8 @@ struct GenericCard<Content: View>: View {
         alignment: .topLeading
       )
       .frame(maxWidth: type == .stretch ? .infinity : nil, alignment: .topLeading)
+      .environment(\.colorMode, color.map { RAccentColor($0).mode } ?? ((colorMode?.isDark ?? (colorScheme == .dark)) ? .dark : .light))
+      .environment(\.rainbowAccentColor, color.map { RAccentColor($0) } ?? inheritedAccent)
       .background {
         RoundedRectangle(cornerRadius: 24, style: .continuous)
           .fill(color ?? RColor.surfacePrimaryElevated)
@@ -77,8 +82,10 @@ struct IconOrb: View {
   var body: some View {
     ZStack {
       Circle().fill(color)
-      RText(icon, textType, weight: textWeight, color: RColor.label, align: .center)
+      RText(icon, textType, weight: textWeight, align: .center)
     }
+    .rainbowColorMode(RAccentColor(color).mode)
+    .rainbowAccentColor(color)
     .frame(width: Self.size, height: Self.size)
     .overlay {
       if let borderColor { Circle().strokeBorder(borderColor, lineWidth: borderWidth) }
@@ -89,22 +96,27 @@ struct IconOrb: View {
 
 // MARK: - TintButton (src/components/cards/reusables/TintButton.tsx)
 //
-// Dark mode: background = accent @ 0.1, text color = accent; light: background accent, text label.
+// Dark-tinted accents use accent @ 0.1 and accent text; light-tinted accents use label on accent.
 // ButtonPressAnimation scaleTo 0.92, borderRadius 99, height custom, width full unless given,
 // Text 15pt bold centered.
 struct TintButton: View {
+  enum Style { case tint, translucent, solid }
   let title: String
   let accent: Color
   let height: CGFloat
+  var style: Style = .tint
   var width: CGFloat?
   let onPress: () -> Void
 
   var body: some View {
+    let accentMode = RAccentColor(accent).mode
+    let darkAccent = style == .translucent || accentMode.isDark
     Button(action: onPress) {
-      RText(title, .sub15, weight: .bold, color: accent, align: .center)
+      RText(title, .sub15, weight: .bold, color: style == .solid ? .white : darkAccent ? accent : RForeground.label.resolve(mode: accentMode), align: .center)
         .frame(maxWidth: width == nil ? .infinity : nil)
         .frame(width: width, height: height)
-        .background(RoundedRectangle(cornerRadius: 99, style: .continuous).fill(accent.opacity(0.1)))
+        .rainbowColorMode(darkAccent ? RAccentColor(accent.opacity(0.1)).mode : accentMode)
+        .background(RoundedRectangle(cornerRadius: 99, style: .continuous).fill(style == .solid ? accent : darkAccent ? accent.opacity(0.1) : accent))
     }
     .buttonStyle(.pressAnimation(scaleTo: 0.92))
   }

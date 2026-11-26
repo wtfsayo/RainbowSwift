@@ -38,7 +38,7 @@ struct RestoreSheet: View {
           }
         }.padding(.horizontal, 19).padding(.top, 12)
       }
-      .background(RColor.surfaceSecondary)
+      .rainbowBackground(.surfaceSecondary)
       .navigationBarTitleDisplayMode(.inline)
       .task { await refresh() }
     }
@@ -46,7 +46,7 @@ struct RestoreSheet: View {
 
   private func menuRow(_ title: String) -> some View {
     HStack {
-      RText(title, RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .semibold), color: RColor.secondary60)
+      RText(title, RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .semibold), token: .secondary60)
       Spacer()
     }
     .padding(.horizontal, 16).frame(height: 52)

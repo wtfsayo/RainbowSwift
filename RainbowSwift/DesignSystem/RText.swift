@@ -37,10 +37,15 @@ struct CapsizeTrim: ViewModifier {
 
 /// `<Text size weight color align numberOfLines>` from the design system.
 struct RText: View {
+  @Environment(\.colorMode) private var colorMode
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.rainbowAccentColor) private var accent
   let text: String
   let type: RainbowType
   var weight: RainbowWeight?
-  var color: Color = RColor.label
+  private var color: Color?
+  private var token: RForeground
+  private var resolvedColor: ((RColorMode, RAccentColor?) -> Color)?
   var numberOfLines: Int?
   var align: TextAlignment = .leading
 
@@ -48,7 +53,25 @@ struct RText: View {
     _ text: String,
     _ type: RainbowType,
     weight: RainbowWeight? = nil,
-    color: Color = RColor.label,
+    token: RForeground = .label,
+    numberOfLines: Int? = nil,
+    align: TextAlignment = .leading
+  ) {
+    self.text = text
+    self.type = type
+    self.weight = weight
+    self.token = token
+    self.color = nil
+    self.resolvedColor = nil
+    self.numberOfLines = numberOfLines
+    self.align = align
+  }
+
+  init(
+    _ text: String,
+    _ type: RainbowType,
+    weight: RainbowWeight? = nil,
+    color: Color,
     numberOfLines: Int? = nil,
     align: TextAlignment = .leading
   ) {
@@ -56,6 +79,26 @@ struct RText: View {
     self.type = type
     self.weight = weight
     self.color = color
+    self.token = .label
+    self.resolvedColor = nil
+    self.numberOfLines = numberOfLines
+    self.align = align
+  }
+
+  init(
+    _ text: String,
+    _ type: RainbowType,
+    weight: RainbowWeight? = nil,
+    resolvedColor: @escaping (RColorMode, RAccentColor?) -> Color,
+    numberOfLines: Int? = nil,
+    align: TextAlignment = .leading
+  ) {
+    self.text = text
+    self.type = type
+    self.weight = weight
+    self.color = nil
+    self.token = .label
+    self.resolvedColor = resolvedColor
     self.numberOfLines = numberOfLines
     self.align = align
   }
@@ -64,7 +107,7 @@ struct RText: View {
     Text(text)
       .font(.custom((weight ?? type.weight).rawValue, size: type.size))
       .tracking(type.tracking)
-      .foregroundColor(color)
+      .foregroundColor(color ?? resolvedColor?(colorMode ?? (colorScheme == .dark ? .dark : .light), accent) ?? token.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light), accent: accent))
       .lineLimit(numberOfLines)
       .truncationMode(.tail)
       .multilineTextAlignment(align)

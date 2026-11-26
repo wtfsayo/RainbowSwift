@@ -149,6 +149,8 @@ struct ActivitySection: Identifiable {
   private var minedPendingIDs: Set<String> = []
   private var pendingIndex = 0
 
+  var hasNextPage: Bool { cursor?.isEmpty == false }
+
   var sections: [ActivitySection] {
     let calendar = Calendar.current
     let now = Date()

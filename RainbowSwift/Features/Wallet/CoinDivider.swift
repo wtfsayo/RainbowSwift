@@ -40,7 +40,7 @@ struct CoinDivider: View {
           .padding(.leading, 10)
           .padding(.trailing, isOpen ? 15 : 10)
           .frame(height: 30)
-          .background(RColor.Legacy.sky.opacity(0.06), in: RoundedRectangle(cornerRadius: 15))
+          .background(RColor.Legacy.blueGreyDark.opacity(0.06), in: RoundedRectangle(cornerRadius: 15))
         }
         .buttonStyle(.pressAnimation(scaleTo: 0.9))
         .padding(.leading, 17)

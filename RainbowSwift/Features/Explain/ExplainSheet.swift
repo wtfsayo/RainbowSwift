@@ -152,7 +152,7 @@ struct ExplainSheet: View {
         if isUnverified || isL2 {
           Button(L.t("button.go_back_lowercase")) { dismiss() }.font(.custom(RainbowWeight.heavy.rawValue, size: 17))
             .foregroundStyle(RColor.Legacy.appleBlue).frame(maxWidth: .infinity).frame(height: 60)
-            .background(RColor.Legacy.appleBlue.opacity(0.1), in: RoundedRectangle(cornerRadius: 18)).buttonStyle(.pressAnimation())
+            .background(RColor.Legacy.appleBlue.opacity(0.06), in: RoundedRectangle(cornerRadius: 18)).buttonStyle(.pressAnimation())
         }
       }.padding(19).frame(maxWidth: .infinity)
     }
@@ -194,13 +194,15 @@ struct ExplainSheet: View {
       .frame(width: 40, height: 40).clipShape(Circle())
   }
 
+  // ExplainSheet.tsx:668-674 GAS_TRENDS (features/gas/utils/gas.ts:70-96) reads `@/styles/colors`' default export, which spreads
+  // the light palette once at import, so these stay light-theme values in dark mode (yellowFavorite is identical in both).
   private func trendInfo(_ trend: ExplainType.BaseFeeTrend) -> (label: String, color: Color) {
     switch trend {
     case .stable: return ("􀆮  " + L.t("gas.card.stable"), RColor.Legacy.yellowFavorite)
-    case .falling: return ("􀄱 " + L.t("gas.card.falling"), RColor.Legacy.green)
-    case .rising: return ("􀰾  " + L.t("gas.card.rising"), RColor.Legacy.orange)
-    case .surging: return ("􀇿  " + L.t("gas.card.surging"), RColor.Legacy.red)
-    case .none: return ("", RColor.Legacy.appleBlue)
+    case .falling: return ("􀄱 " + L.t("gas.card.falling"), .green60)
+    case .rising: return ("􀰾  " + L.t("gas.card.rising"), .orange60)
+    case .surging: return ("􀇿  " + L.t("gas.card.surging"), .red60)
+    case .none: return ("", .blue60)
     }
   }
   private func bodyText(_ text: String) -> some View {

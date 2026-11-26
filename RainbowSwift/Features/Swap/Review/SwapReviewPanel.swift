@@ -75,7 +75,7 @@ struct SwapReviewPanel: View {
     HStack(spacing: 12) {
       Image(systemName: icon).font(.system(size: 13, weight: .bold))
         .foregroundStyle(RColor.labelTertiary).frame(width: 16, height: 9)
-      RText(title, .sub15, weight: .semibold, color: RColor.labelTertiary)
+      RText(title, .sub15, weight: .semibold, token: .labelTertiary)
     }
   }
 
@@ -90,8 +90,8 @@ struct SwapReviewPanel: View {
   private func stepButton(_ icon: String, action: @escaping () -> Void) -> some View {
     Button(action: action) {
       Image(systemName: icon).font(.system(size: 10, weight: .black))
-        .foregroundStyle(RColor.labelTertiary).frame(width: 20, height: 16)
-        .background(RColor.fillSecondary, in: RoundedRectangle(cornerRadius: 8))
+        .rainbowForeground(.labelTertiary).frame(width: 20, height: 16)
+        .rainbowBackground(.fillSecondary, in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(RColor.separator.opacity(0.06), lineWidth: 1))
         .frame(width: 44, height: 44).contentShape(Rectangle())
     }.buttonStyle(.plain).accessibilityLabel(icon == "plus" ? "Increase slippage" : "Decrease slippage")
@@ -112,11 +112,11 @@ struct SwapPriceImpactWarning: View {
         Image(systemName: "exclamationmark.triangle.fill")
         VStack(alignment: .leading, spacing: 4) {
           RText("\(L.t("exchange.price_impact.you_are_losing_prefix")) \(AmountFormatting.nativeDisplay(loss))", .sub15, weight: .bold,
-                color: impact >= Decimal(string: "0.1")! ? RColor.Legacy.red : RColor.Legacy.orange)
-          RText(L.t("exchange.price_impact.small_market_try_smaller_amount"), .caption13, weight: .medium, color: RColor.labelTertiary)
+                token: impact >= Decimal(string: "0.1")! ? .red : .orange)
+          RText(L.t("exchange.price_impact.small_market_try_smaller_amount"), .caption13, weight: .medium, token: .labelTertiary)
         }
       }
-      .foregroundStyle(impact >= Decimal(string: "0.1")! ? RColor.Legacy.red : RColor.Legacy.orange)
+      .rainbowForeground(impact >= Decimal(string: "0.1")! ? .red : .orange)
     }
   }
 }
@@ -163,7 +163,7 @@ struct SwapGasPanel: View {
           HStack {
             VStack(alignment: .leading, spacing: 8) {
               explainLabel(L.t("gas.max_base_fee"), type: .maxBaseFee)
-              if let warning { RText(warning, .caption13, weight: .medium, color: RColor.Legacy.orange) }
+              if let warning { RText(warning, .caption13, weight: .medium, token: .orange) }
             }
             Spacer()
             input(base) { updated in customFee = (updated, priority); speed = .custom }
@@ -184,7 +184,7 @@ struct SwapGasPanel: View {
         }
         Rectangle().fill(RColor.separator.opacity(0.03)).frame(height: 1)
         HStack {
-          RText(L.t("gas.max_transaction_fee"), .sub15, weight: .semibold, color: RColor.labelTertiary)
+          RText(L.t("gas.max_transaction_fee"), .sub15, weight: .semibold, token: .labelTertiary)
           Spacer()
           if let gasLimit, let ethPrice {
             value(AmountFormatting.nativeDisplay(maxFee * Decimal(gasLimit) / pow(10, 18) * Decimal(ethPrice)))
@@ -199,13 +199,13 @@ struct SwapGasPanel: View {
   }
 
   private func value(_ text: String) -> some View {
-    RText(text, .sub15, weight: .heavy, color: RColor.labelSecondary)
+    RText(text, .sub15, weight: .heavy, token: .labelSecondary)
   }
 
   private func explainLabel(_ title: String, type: ExplainType) -> some View {
     Button { explanation = type } label: {
       HStack(spacing: 4) {
-        RText(title, .sub15, weight: .semibold, color: RColor.labelTertiary)
+        RText(title, .sub15, weight: .semibold, token: .labelTertiary)
         Image(systemName: "questionmark.circle.fill").font(.system(size: 13, weight: .bold))
           .foregroundStyle(RColor.labelTertiary)
       }
@@ -215,7 +215,7 @@ struct SwapGasPanel: View {
   private func input(_ amount: Decimal, set: @escaping (Decimal) -> Void) -> some View {
     HStack(spacing: 6) {
       stepButton("minus") { set(max(0, amount - step)) }
-      RText(AmountFormatting.plainString(amount / pow(10, 9)), .sub15, weight: .bold, color: RColor.labelSecondary)
+      RText(AmountFormatting.plainString(amount / pow(10, 9)), .sub15, weight: .bold, token: .labelSecondary)
         .monospacedDigit()
       stepButton("plus") { set(amount + step) }
       value("Gwei")

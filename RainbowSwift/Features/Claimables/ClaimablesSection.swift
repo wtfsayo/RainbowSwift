@@ -54,7 +54,7 @@ struct ClaimablesSection: View {
         .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 11))
       VStack(alignment: .leading, spacing: 11) {
         RText(claimable.displayName, .body17, weight: .semibold, numberOfLines: 1)
-        RText(claimable.amountDisplay, .caption13, weight: .semibold, color: RColor.labelTertiary, numberOfLines: 1)
+        RText(claimable.amountDisplay, .caption13, weight: .semibold, token: .labelTertiary, numberOfLines: 1)
       }
       Spacer(minLength: 0)
       RText(AmountFormatting.nativeDisplay(claimable.totalValue), .body17, weight: .semibold)

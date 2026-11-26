@@ -46,7 +46,7 @@ struct SportsScreen: View {
             VStack(alignment: .leading, spacing: 12) {
               HStack(spacing: 8) {
                 RText(section.name, .heading22, weight: .heavy)
-                RText(String(section.games.count), .mini11, weight: .bold, color: RColor.labelSecondary)
+                RText(String(section.games.count), .mini11, weight: .bold, token: .labelSecondary)
               }.padding(.horizontal, 20).padding(.top, 16)
               if !searching && store.destination == "live" {
                 GeometryReader { geometry in
@@ -91,11 +91,11 @@ struct SportsScreen: View {
             ProgressView().frame(maxWidth: .infinity).padding(16)
           } else if store.error != nil {
             VStack(spacing: 12) {
-              RText(L.t("sports.error"), .sub15, color: RColor.labelSecondary, align: .center)
+              RText(L.t("sports.error"), .sub15, token: .labelSecondary, align: .center)
               Button(L.t("sports.retry")) { Task { if searching { await store.search(query) } else { await store.load(store.destination) } } }
             }.frame(maxWidth: .infinity).padding(24)
           } else if sections.isEmpty && directory.isEmpty && (!searching || !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
-            RText(L.t(searching ? "sports.search_empty" : "sports.empty"), .sub15, color: RColor.labelSecondary)
+            RText(L.t(searching ? "sports.search_empty" : "sports.empty"), .sub15, token: .labelSecondary)
               .frame(maxWidth: .infinity).padding(.top, 36)
           }
         }.padding(.bottom, TabBarMetrics.height + 80) // contentContainerStyle paddingBottom: bottomInset + 80
@@ -207,7 +207,7 @@ struct SportsScreen: View {
       else if store.destination == "live" { Circle().fill(Color.red50).frame(width: 10, height: 10) }
       VStack(alignment: .leading, spacing: 10) {
         if let parent = store.catalog?.parent(store.destination) {
-          RText(parent.name, .sub15, weight: .semibold, color: RColor.labelSecondary, numberOfLines: 1)
+          RText(parent.name, .sub15, weight: .semibold, token: .labelSecondary, numberOfLines: 1)
         }
         RText(currentScope?.name ?? L.t(store.destination == "live" ? "sports.live" : "sports.all_sports"), currentScope == nil ? .heading30 : .title20, weight: .heavy, numberOfLines: 1)
       }
@@ -245,7 +245,7 @@ struct SportsScreen: View {
       path = []
       navigate(id)
     } label: {
-      RText(title, .caption13, weight: .bold, color: category == id ? RColor.label : RColor.labelSecondary)
+      RText(title, .caption13, weight: .bold, resolvedColor: { [self] mode, contextAccent in category == id ? RForeground.label.resolve(mode: mode, accent: contextAccent) : RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) })
         .padding(.horizontal, 14).frame(height: 38)
         .background(category == id ? RColor.fillSecondary : Color.clear, in: Capsule())
     }.buttonStyle(.pressAnimation(scaleTo: 0.98))

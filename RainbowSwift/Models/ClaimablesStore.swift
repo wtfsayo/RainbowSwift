@@ -41,8 +41,7 @@ struct AddysClaimable: Decodable, Identifiable {
     let asset: Asset
     let amount: String
     let usdValue: Decimal
-    let value: String
-    enum CodingKeys: String, CodingKey { case asset, amount, usdValue = "usd_value", value }
+    enum CodingKeys: String, CodingKey { case asset, amount, usdValue = "usd_value" }
   }
   struct Action: Decodable {
     let addressTo: String?

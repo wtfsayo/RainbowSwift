@@ -1,29 +1,31 @@
 // Port of src/screens/AddWalletSheet.tsx
-// AddWalletSheet.tsx:163-175 / AddWalletRow.tsx:44-78: inset 28, top 36,
-// stack 24 + separators; 64pt icons with -12 margins, text gap 16, caret 30.
+// AddWalletSheet.tsx:163-175 / AddWalletRow.tsx:41-78: inset 28, top 36,
+// text width screen - 2 * 24 - 30; 64pt icons with -12 margins, text gap 16.
+// AddWalletList.tsx:14 / Separator.tsx:16-25: divider60, 2pt thick, stack 24.
 // First wallet: cloud, seed, hardware (experimental flag), watch; press scale .9.
 import SwiftUI
 
 struct AddWalletSheet: View {
   var isFirstWallet = true
   var onSelect: (ImportOrWatchWalletSheet.WalletType) -> Void
+  /// AddWalletSheet.tsx:95-105: `replace(PAIR_HARDWARE_WALLET_NAVIGATOR)`; the host navigator swaps itself out.
+  var onPairHardware: () -> Void
   @Environment(\.openURL) private var openURL
   @State private var cloudUnavailable = false
   @State private var showRestore = false
-  @State private var showHardware = false
   @AppStorage("experimental.Hardware Wallets") private var hardwareEnabled = true
 
   var body: some View {
     VStack(spacing: 24) {
       if !isFirstWallet {
         row(image: "CreateNewWallet", title: L.t("wallet.new.add_wallet_sheet.options.create_new.title"), description: L.t("wallet.new.add_wallet_sheet.options.create_new.description"), type: .create)
-        RColor.separator.frame(height: 1 / UIScreen.main.scale)
+        Capsule().rainbowForeground(.divider60).frame(height: 2)
       }
       if isFirstWallet {
         actionRow(image: "WalletsAndBackup",
                   title: L.t("wallet.new.add_wallet_sheet.options.cloud.title", ["platform": "iCloud"]),
                   description: L.t("wallet.new.add_wallet_sheet.options.cloud.description_restore_sheet", ["cloudPlatform": "iCloud"]),
-                  descriptionColor: RColor.Legacy.appleBlue) {
+                  descriptionToken: .blue) {
           Task {
             let available = await Task.detached {
               FileManager.default.ubiquityIdentityToken != nil &&
@@ -32,18 +34,18 @@ struct AddWalletSheet: View {
             if available { showRestore = true } else { cloudUnavailable = true }
           }
         }
-        RColor.separator.frame(height: 1 / UIScreen.main.scale)
+        Capsule().rainbowForeground(.divider60).frame(height: 2)
       }
       row(image: "ImportSecretPhraseOrPrivateKey", title: L.t("wallet.new.add_wallet_sheet.options.seed.title"), description: L.t("wallet.new.add_wallet_sheet.options.seed.description"), type: .import)
-      RColor.separator.frame(height: 1 / UIScreen.main.scale)
+      Capsule().rainbowForeground(.divider60).frame(height: 2)
       if hardwareEnabled {
         actionRow(image: "PairHardwareWallet",
                   title: L.t("wallet.new.add_wallet_sheet.options.hardware_wallet.title"),
                   description: L.t("wallet.new.add_wallet_sheet.options.hardware_wallet.description"),
                   testID: "connect-hardware-wallet-button") {
-          showHardware = true
+          onPairHardware()
         }
-        RColor.separator.frame(height: 1 / UIScreen.main.scale)
+        Capsule().rainbowForeground(.divider60).frame(height: 2)
       }
       row(image: "WatchWallet", title: L.t("wallet.new.add_wallet_sheet.options.watch.title"), description: L.t("wallet.new.add_wallet_sheet.options.watch.description"), type: .watch)
       Spacer(minLength: 0)
@@ -55,7 +57,6 @@ struct AddWalletSheet: View {
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("add-wallet-sheet")
     .sheet(isPresented: $showRestore) { RestoreSheet() }
-    .sheet(isPresented: $showHardware) { PairHardwareWalletSheet() }
     .alert(L.t("modal.back_up.alerts.cloud_not_enabled.label"), isPresented: $cloudUnavailable) {
       Button(L.t("modal.back_up.alerts.cloud_not_enabled.show_me")) {
         if let url = URL(string: "https://support.apple.com/en-us/HT204025") { openURL(url) }
@@ -77,7 +78,7 @@ struct AddWalletSheet: View {
   }
 
   private func actionRow(image: String, title: String, description: String,
-                         descriptionColor: Color = RColor.labelTertiary, testID: String? = nil,
+                         descriptionToken: RForeground = .labelTertiary, testID: String? = nil,
                          action: @escaping () -> Void) -> some View {
     Button(action: action) {
       HStack(alignment: .center, spacing: 0) {
@@ -85,12 +86,12 @@ struct AddWalletSheet: View {
           Image(image).resizable().frame(width: 64, height: 64)
             .padding(-12)
           RText(title, .title20, weight: .heavy)
-          RText(description, .sub15, weight: .semibold, color: descriptionColor)
+          RText(description, .sub15, weight: .semibold, token: descriptionToken)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         Image("Caret").renderingMode(.template).resizable().frame(width: 9, height: 21)
           .foregroundStyle(RColor.labelQuaternary).padding(.bottom, 5.25)
-          .frame(width: 30, alignment: .trailing)
+          .frame(width: 22, alignment: .trailing)
       }
       .contentShape(Rectangle())
     }

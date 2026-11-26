@@ -39,7 +39,7 @@ struct ContactProfileSheet: View {
       Button {
         UIPasteboard.general.string = address
       } label: {
-        RText(AccountProfile.abbreviateAddress(address, truncationLength: 4, firstSectionLength: 4), .deprecated16, weight: .bold, color: RColor.secondary60)
+        RText(AccountProfile.abbreviateAddress(address, truncationLength: 4, firstSectionLength: 4), .deprecated16, weight: .bold, token: .secondary60)
       }
       .accessibilityLabel(L.t("wallet.settings.copy_address"))
       .padding(.top, 6)

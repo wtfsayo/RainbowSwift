@@ -25,9 +25,9 @@ struct RewardsScreen: View {
             VStack(spacing: 24) {
               VStack(spacing: 16) {
                 RText(AmountFormatting.nativeDisplay(Decimal(string: balance.claimableValueInCurrency) ?? 0), .heading54,
-                      color: balance.hasClaimableRewards ? RColor.label : RColor.labelSecondary, align: .center)
+                      token: balance.hasClaimableRewards ? .label : .labelSecondary, align: .center)
                 RText("\(balance.tokenAmount) RNBW", .body17, weight: .bold,
-                      color: balance.hasClaimableRewards ? RColor.label : RColor.labelSecondary, align: .center)
+                      token: balance.hasClaimableRewards ? .label : .labelSecondary, align: .center)
               }
               if balance.hasClaimableRewards {
                 Button(L.t("button.hold_to_authorize.hold_to_claim")) { showClaim = true }
@@ -43,7 +43,7 @@ struct RewardsScreen: View {
               RText(L.t("rnbw_rewards.how_to_earn.earn_rewards"), .heading26, weight: .heavy, align: .center)
               RText(L.t("rnbw_rewards.how_to_earn.description"),
                     RainbowType(size: 17, lineHeight: 23, tracking: 0.37, weight: .semibold),
-                    color: RColor.labelSecondary, align: .center)
+                    token: .labelSecondary, align: .center)
             }
             .padding(.top, 56)
             .padding(.horizontal, 36)
@@ -86,6 +86,7 @@ struct RewardsScreen: View {
         Spacer()
       }
     }
+    .rainbowColorMode(.dark)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background {
       GeometryReader { geometry in
@@ -139,7 +140,7 @@ struct RewardsClaimSheet: View {
         Image("RnbwCoin").resizable().frame(width: 80, height: 80)
         VStack(spacing: 12) {
           RText(AmountFormatting.nativeDisplay(Decimal(string: balance.claimableValueInCurrency) ?? 0), .heading44, weight: .heavy, align: .center)
-          RText("\(balance.tokenAmount) RNBW", .body17, weight: .bold, color: RColor.labelTertiary, align: .center)
+          RText("\(balance.tokenAmount) RNBW", .body17, weight: .bold, token: .labelTertiary, align: .center)
         }
       }
       Button(L.t("button.hold_to_authorize.hold_to_claim")) { showUnavailable = true }

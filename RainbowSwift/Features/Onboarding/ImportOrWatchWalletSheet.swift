@@ -4,8 +4,8 @@
 // ├── centered multiline input: width 232, 17/135% semibold, purple60 when valid
 // ├── bottom-right: inset 20, Paste / Continue pill 88x36, purple60 or white20
 // └── busy overlay; modal route for profile with 80pt additional keyboard padding
-// ImportOrWatchWalletSheet.tsx:39-59: focus after 500ms, dismiss on blur, refocus once.
-// useImportingWallet.ts:98-111,317-350: profile route, dismiss navigator, then onboarding navigation.
+// ImportOrWatchWalletSheet.tsx:30-35,66-106: purple60 valid text, centered multiline input, keyboard traits.
+// useImportingWallet.ts:98-108,146-155,214-233,270-282: resolve ENS avatar for the profile.
 import SwiftUI
 import UIKit
 import WalletCore
@@ -17,6 +17,7 @@ struct ImportOrWatchWalletSheet: View {
   let onComplete: (ImportCompletion) -> Void
 
   @Environment(AppModel.self) private var app
+  @Environment(\.colorScheme) private var colorScheme
   @State private var input = ""
   @State private var busy = false
   @State private var profile: PendingProfile?
@@ -29,13 +30,14 @@ struct ImportOrWatchWalletSheet: View {
   @State private var completion: ImportCompletion?
   @State private var hasRefocused = false
   @State private var isVisible = false
-  @FocusState private var inputFocused: Bool
+  @State private var inputFocused = false
 
   private struct PendingProfile: Identifiable {
     enum Source { case address(String), mnemonic(String), privateKey(String) }
     let id = UUID()
     let address: String
     let name: String
+    let avatarURL: URL?
     let source: Source
   }
 
@@ -49,26 +51,29 @@ struct ImportOrWatchWalletSheet: View {
       VStack(spacing: 20) {
         RText(title, .heading26, weight: .bold, align: .center)
         if type == .import {
-          RText(L.t("wallet.new.import_or_watch_wallet_sheet.import.description"), .sub15, weight: .semibold, color: RColor.labelTertiary, align: .center)
+          RText(L.t("wallet.new.import_or_watch_wallet_sheet.import.description"), .sub15, weight: .semibold, token: .labelTertiary, align: .center)
         }
         Spacer()
       }
       .padding(.top, 38).padding(.horizontal, 20)
-      TextField("", text: $input, prompt: Text(placeholder).foregroundColor(RColor.labelTertiary), axis: .vertical)
-        .font(.custom(RainbowWeight.semibold.rawValue, size: 17))
-        .tracking(RainbowType.body17Semibold.tracking)
-        .foregroundStyle(valid ? Color.purple60 : RColor.label)
-        .multilineTextAlignment(.center)
-        .textInputAutocapitalization(.never)
-        .autocorrectionDisabled()
-        .tint(.purple60)
-        .lineLimit(3...10)
-        .frame(width: 232)
-        .offset(y: -8.5)
-        .focused($inputFocused)
-        .submitLabel(.done)
-        .onSubmit { if valid { begin() } }
-        .accessibilityIdentifier("import-sheet-input")
+      ImportWalletInput(text: $input, focused: $inputFocused, placeholder: placeholder, valid: valid) {
+        if valid { begin() }
+      }
+      .frame(width: 232)
+      .accessibilityIdentifier("import-sheet-input")
+      .overlay {
+        if input.isEmpty {
+          Text(placeholder)
+            .font(.custom(RainbowWeight.semibold.rawValue, size: 17))
+            .tracking(RainbowType.body17Semibold.tracking)
+            .foregroundStyle(RColor.labelTertiary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+      }
+      .offset(y: -8.5)
       VStack {
         Spacer()
         HStack {
@@ -83,8 +88,10 @@ struct ImportOrWatchWalletSheet: View {
             HStack(spacing: 3) {
               if input.isEmpty { Image(systemName: "doc.on.clipboard") }
               RText(L.t(input.isEmpty ? "wallet.new.import_or_watch_wallet_sheet.paste" : "wallet.new.import_or_watch_wallet_sheet.continue"), .sub15, weight: .bold,
-                    color: !input.isEmpty && !valid ? RColor.labelSecondary : (input.isEmpty ? .purple60 : RColor.label))
+                    resolvedColor: { [self] mode, contextAccent in !input.isEmpty && !valid ? RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) : (input.isEmpty ? .purple60 : RForeground.label.resolve(mode: mode, accent: contextAccent)) })
             }
+            .rainbowColorMode(valid && !input.isEmpty ? RAccentColor(.purple60).mode : (colorScheme == .dark ? .dark : .light))
+            .rainbowAccentColor(Color.purple60.opacity(input.isEmpty ? 0.1 : 1))
             .frame(width: 88, height: 36)
             .background(input.isEmpty ? Color.purple60.opacity(0.1) : (valid ? Color.purple60 : RColor.fillSecondary), in: Capsule())
           }
@@ -97,7 +104,7 @@ struct ImportOrWatchWalletSheet: View {
       if busy {
         Color.black.opacity(0.7).ignoresSafeArea()
         ProgressView()
-          .tint(RColor.Legacy.dark)
+          .tint(RColor.Legacy.blueGreyDark)
           .padding(.top, 19).padding(.horizontal, 19).padding(.bottom, 22)
           .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
       }
@@ -105,7 +112,7 @@ struct ImportOrWatchWalletSheet: View {
     .fullScreenCover(item: $profile, onDismiss: {
       if let completion { onComplete(completion) }
     }) { profile in
-      WalletProfileModal(address: profile.address, initialName: profile.name, additionalKeyboardPadding: true, onAvatarChange: { emoji, color in
+      WalletProfileModal(address: profile.address, initialName: profile.name, initialAvatarURL: profile.avatarURL, additionalKeyboardPadding: true, onAvatarChange: { emoji, color in
         pendingAvatar = (emoji, color)
       }) { name in
         finish(profile, name: name)
@@ -161,7 +168,8 @@ struct ImportOrWatchWalletSheet: View {
               showAlert(L.t("wallet.invalid_ens_name"))
               return
             }
-            profile = PendingProfile(address: address, name: value, source: .address(address))
+            let avatarURL = await ensAvatarURL(for: value)
+            profile = PendingProfile(address: address, name: value, avatarURL: avatarURL, source: .address(address))
           } catch {
             showAlert(L.t("wallet.sorry_cannot_add_ens"))
           }
@@ -171,14 +179,15 @@ struct ImportOrWatchWalletSheet: View {
               showAlert(L.t("wallet.sorry_cannot_add_unstoppable"))
               return
             }
-            profile = PendingProfile(address: address, name: value, source: .address(address))
+            profile = PendingProfile(address: address, name: value, avatarURL: nil, source: .address(address))
           } catch {
             showAlert(L.t("wallet.sorry_cannot_add_unstoppable"))
           }
         }
       } else if AddressValidation.isValidAddress(value) {
         let name = (try? await EnsResolver().name(forAddress: value)) ?? ""
-        profile = PendingProfile(address: value, name: name, source: .address(value))
+        let avatarURL = await ensAvatarURL(for: name)
+        profile = PendingProfile(address: value, name: name, avatarURL: avatarURL, source: .address(value))
       } else if AddressValidation.looksLikeAddress(value) {
         showAlert(L.t("wallet.invalid_address_title"), message: L.t("wallet.invalid_address_message"))
       } else if AddressValidation.isValidSeedPhrase(value),
@@ -186,17 +195,24 @@ struct ImportOrWatchWalletSheet: View {
         let key = wallet.getKey(coin: .ethereum, derivationPath: WalletService.evmDerivationPath)
         let address = CoinType.ethereum.deriveAddress(privateKey: key)
         let name = (try? await EnsResolver().name(forAddress: address)) ?? ""
-        profile = PendingProfile(address: address, name: name, source: .mnemonic(value))
+        let avatarURL = await ensAvatarURL(for: name)
+        profile = PendingProfile(address: address, name: name, avatarURL: avatarURL, source: .mnemonic(value))
       } else if AddressValidation.isValidPrivateKey(value),
                 let data = Data(hexString: value.hasPrefix("0x") ? String(value.dropFirst(2)) : value),
                 let key = PrivateKey(data: data) {
         let address = CoinType.ethereum.deriveAddress(privateKey: key)
         let name = (try? await EnsResolver().name(forAddress: address)) ?? ""
-        profile = PendingProfile(address: address, name: name, source: .privateKey(value))
+        let avatarURL = await ensAvatarURL(for: name)
+        profile = PendingProfile(address: address, name: name, avatarURL: avatarURL, source: .privateKey(value))
       } else {
         showAlert(L.t("wallet.new.alert.oops"), message: "Unable to import this wallet.")
       }
     }
+  }
+
+  private func ensAvatarURL(for name: String) async -> URL? {
+    guard !name.isEmpty, let record = try? await EnsResolver().text(forName: name, key: "avatar") else { return nil }
+    return try? await EnsResolver().imageURL(record: record)
   }
 
   private func finish(_ profile: PendingProfile, name: String) {
@@ -210,6 +226,9 @@ struct ImportOrWatchWalletSheet: View {
       if let pendingAvatar {
         app.account?.emoji = pendingAvatar.emoji
         app.account?.colorIndex = pendingAvatar.colorIndex
+        app.account?.avatarURL = nil
+      } else {
+        app.account?.avatarURL = profile.avatarURL
       }
       let isSecret: Bool
       switch profile.source {
@@ -229,5 +248,62 @@ struct ImportOrWatchWalletSheet: View {
     alertTitle = title
     alertMessage = message
     showingAlert = true
+  }
+}
+
+private struct ImportWalletInput: UIViewRepresentable {
+  @Binding var text: String
+  @Binding var focused: Bool
+  let placeholder: String
+  let valid: Bool
+  let onSubmit: () -> Void
+
+  func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+  func makeUIView(context: Context) -> UITextView {
+    let view = UITextView()
+    view.delegate = context.coordinator
+    view.backgroundColor = .clear
+    view.font = UIFont(name: RainbowWeight.semibold.rawValue, size: 17)
+    view.textAlignment = .center
+    view.textContainerInset = .zero
+    view.textContainer.lineFragmentPadding = 0
+    view.isScrollEnabled = false
+    view.autocapitalizationType = .none
+    view.autocorrectionType = .no
+    view.spellCheckingType = .no
+    view.enablesReturnKeyAutomatically = true
+    view.returnKeyType = .done
+    view.tintColor = UIColor(Color.purple60)
+    return view
+  }
+
+  func updateUIView(_ view: UITextView, context: Context) {
+    context.coordinator.parent = self
+    if view.text != text { view.text = text }
+    view.textColor = UIColor(valid ? Color.purple60 : RColor.label)
+    view.accessibilityLabel = placeholder
+    if focused && !view.isFirstResponder { view.becomeFirstResponder() }
+    if !focused && view.isFirstResponder { view.resignFirstResponder() }
+  }
+
+  func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+    let width = proposal.width ?? 232
+    return CGSize(width: width, height: max(23, uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height))
+  }
+
+  final class Coordinator: NSObject, UITextViewDelegate {
+    var parent: ImportWalletInput
+    init(_ parent: ImportWalletInput) { self.parent = parent }
+    func textViewDidChange(_ textView: UITextView) { parent.text = textView.text }
+    func textViewDidBeginEditing(_ textView: UITextView) { parent.focused = true }
+    func textViewDidEndEditing(_ textView: UITextView) { parent.focused = false }
+    func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+      if text == "\n" {
+        parent.onSubmit()
+        return false
+      }
+      return true
+    }
   }
 }

@@ -4,6 +4,7 @@
 // ├── divider; masthead: vertical 10, two 135-high radius-30 tiles, gap 9, center chevrons 32
 // ├── divider; value and network fee: vertical 20, rows gap 20, icons 40
 // └── divider; hash row vertical 12; actions gap 8, bottom 20
+// TransactionDetailsValueAndFeeSection.tsx:61-67 and TransactionDetailsSymbol.tsx:15-20: blue gas symbol.
 import SwiftUI
 import UIKit
 import WalletCore
@@ -12,12 +13,15 @@ struct TransactionDetailsSheet: View {
   let row: ActivityRowModel
 
   var body: some View {
-    switch row.source {
-    case .platform(let platform):
-      PlatformTransactionDetailsSheet(row: platform)
-    case .pending(let pending):
-      PendingTransactionDetailsSheet(pending: pending)
+    Group {
+      switch row.source {
+      case .platform(let platform):
+        PlatformTransactionDetailsSheet(row: platform)
+      case .pending(let pending):
+        PendingTransactionDetailsSheet(pending: pending)
+      }
     }
+    .presentationCornerRadius(39)
   }
 }
 
@@ -30,9 +34,15 @@ private struct PlatformTransactionDetailsSheet: View {
   @State private var replacement: ReplacementKind?
 
   @State private var contentHeight: CGFloat = 0
+  @State private var statusIconHidden = false
   private var transaction: PlatformTransaction { row.transaction }
-  private var statusColor: Color {
-    transaction.status == "failed" ? RColor.negative : transaction.status == "pending" ? RColor.labelSecondary : RColor.Legacy.appleBlue
+  // getIconColorAndGradientForTransactionStatus.ts: icon/title use the 'labelSecondary' / 'red' / 'blue' foreground tokens;
+  // the gradient uses legacy colors.gradients.transparentToLightGrey / transparentToRed / transparentToAppleBlue.
+  private var statusToken: RForeground {
+    transaction.status == "failed" ? .red : transaction.status == "pending" ? .labelSecondary : .blue
+  }
+  private var statusGradientColor: Color {
+    transaction.status == "failed" ? RColor.Legacy.red : transaction.status == "pending" ? RColor.Legacy.blueGreyDark : RColor.Legacy.appleBlue
   }
   private var explorerURL: URL? {
     if let value = transaction.meta?.explorerUrl, let url = URL(string: value), url.scheme == "https" { return url }
@@ -55,7 +65,11 @@ private struct PlatformTransactionDetailsSheet: View {
           }.padding(.vertical, 16)
           divider
         }
-        masthead.padding(.vertical, 10)
+        VStack(spacing: 19) {
+          Rectangle().fill(RColor.separatorSecondary).frame(height: 2)
+          masthead
+          Rectangle().fill(RColor.separatorSecondary).frame(height: 2)
+        }.padding(.vertical, 10)
         if showValue || showFee {
           divider
           VStack(spacing: 20) {
@@ -69,8 +83,8 @@ private struct PlatformTransactionDetailsSheet: View {
               let decimals = nativeAsset.decimals
               let amount = AmountFormatting.decimalAmount(raw: raw, decimals: decimals)
               detailRow(title: L.t("transaction_details.network_fee"), value: AmountFormatting.balanceDisplay(amount, decimals: decimals, symbol: nativeAsset.symbol), secondary: fee.price.flatMap { Decimal(string: $0) }.flatMap { $0 > 0 ? AmountFormatting.nativeDisplay(amount * $0) : nil }) {
-                Image(systemName: "network").font(.system(size: 20, weight: .bold)).foregroundStyle(RColor.labelTertiary)
-                  .frame(width: 40, height: 40).background(RColor.fill, in: Circle())
+                RText("􀵟", .body17, weight: .bold, token: .label)
+                  .frame(width: 40, height: 40).rainbowBackground(.blue, in: Circle())
               }
             }
           }.padding(.vertical, 20)
@@ -80,17 +94,22 @@ private struct PlatformTransactionDetailsSheet: View {
           hashActions.padding(.top, 8).padding(.bottom, 20)
         }
       }
+      .fixedSize(horizontal: false, vertical: true)
       .padding(.horizontal, 20)
       .padding(.bottom, 20)
       .background(GeometryReader { geometry in
         Color.clear.preference(key: TransactionDetailsHeightKey.self, value: geometry.size.height)
       })
     }
+    .rainbowBackgroundMode(.surfacePrimaryElevated)
     .background(RColor.surfacePrimaryElevated.ignoresSafeArea())
     .presentationBackground(RColor.surfacePrimaryElevated)
     .presentationDragIndicator(.visible)
-    .onPreferenceChange(TransactionDetailsHeightKey.self) { contentHeight = $0 }
-    .presentationDetents([.height(min(max(contentHeight, 400), UIScreen.main.bounds.height - 80))])
+    .onPreferenceChange(TransactionDetailsHeightKey.self) { height in
+      contentHeight = height
+      if height > UIScreen.main.bounds.height { statusIconHidden = true }
+    }
+    .presentationDetents([.height(min(contentHeight > 0 ? contentHeight : UIScreen.main.bounds.height, UIScreen.main.bounds.height))])
     .onDisappear { toastTask?.cancel() }
     .overlay { Toast(text: toast ?? "", isVisible: toast != nil) }
     .sheet(item: $replacement) { kind in
@@ -112,14 +131,16 @@ private struct PlatformTransactionDetailsSheet: View {
     VStack(spacing: 0) {
       Color.clear.frame(height: 40)
       VStack(spacing: 16) {
-        Image(systemName: transaction.status == "failed" ? "xmark" : transaction.status == "pending" ? "clock" : "checkmark")
-          .font(.system(size: 30, weight: .heavy)).foregroundStyle(statusColor)
-          .frame(width: 60, height: 60)
-          .background(RadialGradient(colors: [statusColor.opacity(0.18), statusColor.opacity(0.02)], center: .center, startRadius: 0, endRadius: 30), in: Circle())
+        if !statusIconHidden {
+          Image(systemName: transaction.status == "failed" ? "xmark" : transaction.status == "pending" ? "clock" : "checkmark")
+            .font(.system(size: 30, weight: .heavy)).rainbowForeground(statusToken)
+            .frame(width: 60, height: 60)
+            .background(RadialGradient(colors: [statusGradientColor.opacity(0.18), statusGradientColor.opacity(0.02)], center: .center, startRadius: 0, endRadius: 30), in: Circle())
+        }
         VStack(spacing: 24) {
-          RText(row.title, .heading22, weight: .heavy, color: statusColor)
+          RText(row.title, .heading22, weight: .heavy, token: statusToken)
           if let date = row.date {
-            RText(date.formatted(.dateTime.month(.abbreviated).day().year()) + " at " + date.formatted(.dateTime.hour().minute()), .body17, weight: .bold, color: RColor.labelTertiary)
+            RText(date.formatted(.dateTime.month(.abbreviated).day().year()) + " at " + date.formatted(.dateTime.hour().minute()), .body17, weight: .bold, token: .labelTertiary)
           }
         }
       }.padding(.bottom, 24)
@@ -137,8 +158,8 @@ private struct PlatformTransactionDetailsSheet: View {
       tile(address: rightAddress, change: ["swap", "bridge"].contains(row.type) ? incoming : nil, approval: row.type == "approve")
     }
     .overlay {
-      Image(systemName: "chevron.right.2").font(.system(size: 14, weight: .semibold)).foregroundStyle(RColor.secondary60)
-        .frame(width: 32, height: 32).background(RColor.surfacePrimary, in: Circle())
+      Image(systemName: "chevron.right.2").font(.system(size: 14, weight: .semibold)).rainbowForeground(.secondary60)
+        .frame(width: 32, height: 32).rainbowBackground(.body, in: Circle())
     }
   }
 
@@ -173,11 +194,11 @@ private struct PlatformTransactionDetailsSheet: View {
     HStack(spacing: 10) {
       icon()
       VStack(alignment: .leading, spacing: 10) {
-        RText(title, .caption13, weight: .semibold, color: RColor.labelTertiary, numberOfLines: 1)
+        RText(title, .caption13, weight: .semibold, token: .labelTertiary, numberOfLines: 1)
         HStack {
-          RText(value, .body17, weight: .semibold, color: RColor.label, numberOfLines: 1)
+          RText(value, .body17, weight: .semibold, token: .label, numberOfLines: 1)
           Spacer(minLength: 4)
-          if let secondary { RText(secondary, .body17, weight: .medium, color: RColor.labelTertiary, numberOfLines: 1) }
+          if let secondary { RText(secondary, .body17, weight: .medium, token: .labelTertiary, numberOfLines: 1) }
         }
       }
     }
@@ -187,10 +208,10 @@ private struct PlatformTransactionDetailsSheet: View {
     VStack(spacing: 20) {
       Button { copy(transaction.hash, message: L.t("transaction_details.hash_copied")) } label: {
         HStack(spacing: 10) {
-          Image(systemName: "number").font(.system(size: 20, weight: .bold)).foregroundStyle(RColor.labelTertiary).frame(width: 40)
-          RText(L.t("transaction_details.hash"), .body17, weight: .semibold, color: RColor.label)
+          Image(systemName: "number").font(.system(size: 20, weight: .bold)).foregroundStyle(RColor.label).frame(width: 40)
+          RText(L.t("transaction_details.hash"), .body17, weight: .semibold, token: .label)
           Spacer()
-          RText("\(transaction.hash.prefix(6))...\(transaction.hash.suffix(6))", .body17, weight: .medium, color: RColor.labelTertiary, numberOfLines: 1)
+          RText("\(transaction.hash.prefix(6))...\(transaction.hash.suffix(6))", .body17, weight: .medium, token: .labelTertiary, numberOfLines: 1)
         }.padding(.vertical, 12)
       }.buttonStyle(.pressAnimation(scaleTo: 0.96))
       if let url = explorerURL {
@@ -249,15 +270,15 @@ private struct TransactionIdentityTile: View {
     VStack(spacing: 10) {
       if let asset {
         RainbowCoinIcon(icon: asset.iconUrl.flatMap(URL.init(string:)), symbol: asset.symbol ?? "", color: assetColor, size: 40, chainBadge: chainBadge)
-      } else if let url = imageURL ?? ensImage {
+      } else if let url = imageURL ?? account?.avatarURL ?? ensImage {
         AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { avatar }
           .frame(width: 40, height: 40).clipShape(Circle())
       } else {
         avatar
       }
       VStack(spacing: 10) {
-        RText(title ?? name, .deprecated16, weight: .semibold, color: RColor.label, numberOfLines: 1, align: .center)
-        RText(title == nil && name != short ? short : (subtitle ?? ""), .deprecated14, weight: .semibold, color: RColor.labelSecondary, numberOfLines: 1, align: .center)
+        RText(title ?? name, .deprecated16, weight: .semibold, token: .label, numberOfLines: 1, align: .center)
+        RText(title == nil && name != short || (title != nil && asset == nil) ? short : (subtitle ?? ""), .deprecated14, weight: .semibold, token: .labelSecondary, numberOfLines: 1, align: .center)
       }
     }
     .frame(maxWidth: .infinity).frame(height: 135)
@@ -381,9 +402,9 @@ struct ReplacementSheet: View {
   var body: some View {
     VStack(spacing: 0) {
       Text(kind == .cancel ? "☠️" : "🚀").font(.system(size: 48)).padding(.top, 30).padding(.bottom, 12)
-      RText(L.t(kind == .cancel ? "wallet.transaction.speed_up.cancel_tx_title" : "wallet.transaction.speed_up.speed_up_title"), .heading22, weight: .heavy, color: RColor.label)
+      RText(L.t(kind == .cancel ? "wallet.transaction.speed_up.cancel_tx_title" : "wallet.transaction.speed_up.speed_up_title"), .heading22, weight: .heavy, token: .label)
         .padding(.bottom, 12)
-      RText(L.t(kind == .cancel ? "wallet.transaction.speed_up.cancel_tx_text" : "wallet.transaction.speed_up.speed_up_text"), .body17, color: RColor.secondary60, align: .center)
+      RText(L.t(kind == .cancel ? "wallet.transaction.speed_up.cancel_tx_text" : "wallet.transaction.speed_up.speed_up_text"), .body17, token: .secondary60, align: .center)
         .padding(.horizontal, 42).padding(.bottom, 30)
       Rectangle().fill(RColor.separator).frame(width: 100, height: 1).padding(.bottom, 24)
       if kind == .cancel {
@@ -498,10 +519,10 @@ private struct PendingTransactionDetailsSheet: View {
       VStack(spacing: 0) {
         Color.clear.frame(height: 40)
         Image(systemName: pending.resolution == nil ? "clock" : pending.resolution == "failed" ? "xmark" : "checkmark")
-          .font(.system(size: 30, weight: .heavy)).foregroundStyle(statusColor)
+          .font(.system(size: 30, weight: .heavy)).rainbowForeground(statusToken)
           .frame(width: 60, height: 60)
-          .background(RadialGradient(colors: [statusColor.opacity(0.18), statusColor.opacity(0.02)], center: .center, startRadius: 0, endRadius: 30), in: Circle())
-        RText(L.t("transactions.type.\(pending.action == "speed_up" ? "speed_up" : pending.action == "cancel" ? "cancel" : "send").\(pending.resolution == "confirmed" ? "confirmed" : pending.resolution == "failed" ? "failed" : "pending")"), .heading22, weight: .heavy, color: statusColor)
+          .background(RadialGradient(colors: [statusGradientColor.opacity(0.18), statusGradientColor.opacity(0.02)], center: .center, startRadius: 0, endRadius: 30), in: Circle())
+        RText(L.t("transactions.type.\(pending.action == "speed_up" ? "speed_up" : pending.action == "cancel" ? "cancel" : "send").\(pending.resolution == "confirmed" ? "confirmed" : pending.resolution == "failed" ? "failed" : "pending")"), .heading22, weight: .heavy, token: statusToken)
           .padding(.top, 16).padding(.bottom, 24)
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
         HStack(spacing: 9) {
@@ -518,15 +539,15 @@ private struct PendingTransactionDetailsSheet: View {
           HStack(spacing: 10) {
             RainbowCoinIcon(icon: pending.iconURL, symbol: pending.symbol, size: 40)
             VStack(alignment: .leading, spacing: 10) {
-              RText(L.t("transaction_details.value"), .caption13, weight: .semibold, color: RColor.labelTertiary)
-              RText(AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: pending.amountUnits, decimals: pending.decimals), decimals: pending.decimals, symbol: pending.symbol), .body17, weight: .semibold, color: RColor.label)
+              RText(L.t("transaction_details.value"), .caption13, weight: .semibold, token: .labelTertiary)
+              RText(AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: pending.amountUnits, decimals: pending.decimals), decimals: pending.decimals, symbol: pending.symbol), .body17, weight: .semibold, token: .label)
             }
             Spacer()
           }.padding(.vertical, 20)
           Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
         }
         HStack {
-          RText(L.t("transaction_details.hash"), .body17, weight: .semibold, color: RColor.label)
+          RText(L.t("transaction_details.hash"), .body17, weight: .semibold, token: .label)
           Spacer()
           Button(AccountProfile.abbreviateAddress(pending.hash, truncationLength: 6, firstSectionLength: 6)) {
             copy(pending.hash, message: L.t("transaction_details.hash_copied"))
@@ -585,8 +606,11 @@ private struct PendingTransactionDetailsSheet: View {
     }
   }
 
-  private var statusColor: Color {
-    pending.resolution == nil ? RColor.labelSecondary : pending.resolution == "failed" ? RColor.negative : RColor.Legacy.appleBlue
+  private var statusToken: RForeground {
+    pending.resolution == nil ? .labelSecondary : pending.resolution == "failed" ? .red : .blue
+  }
+  private var statusGradientColor: Color {
+    pending.resolution == nil ? RColor.Legacy.blueGreyDark : pending.resolution == "failed" ? RColor.Legacy.red : RColor.Legacy.appleBlue
   }
 
   private var explorerURL: URL? {

@@ -1,10 +1,11 @@
-// Port of src/screens/SettingsSheet/components/SettingsSection.tsx
-// SettingsSheet / SimpleSheet (surfaceSecondary, iOS top inset 12)
-// └── MenuContainer (horizontal 19, stack 36, footer top 32)
-//     ├── Menu (card radius 18, shadow 12, separator)
-//     │   ├── Wallets & Backup / Currency / Theme / Privacy / App Icon (height 60)
-//     │   └── ImageIcon 60, left slot 46, horizontal inset 16, arrow 7×16
-//     ├── Menu (radius 18): Support / Share / Learn / X / Review (height 52)
+// Port of src/screens/SettingsSheet/SettingsSheet.tsx
+// SettingsSection.tsx:151-235,277-285; MenuItem.tsx:23-34,190-247.
+// NotificationsSection.tsx:60-158,302-405; WalletNotificationsSettings.tsx:28-77,223-249.
+// MenuContainer.tsx:16-37; Separator.tsx:16-29; navigation/config.tsx:756-796.
+// SheetHandle.tsx:9-24; SheetHandleFixedToTop.tsx:9-17; ModalHeaderButton.js:22-40.
+// Main menu: 60pt icon rows, 52pt support rows, 2pt separators, 19pt inset, 36pt spacing.
+// Notification preferences are local; RN's FCM publishing is unavailable in this build.
+// Wallet and backup settings retain their existing layout.
 //     └── AppVersionStamp (14/19 bold)
 // CurrencySection: MenuItem height 52, flags and selected checkmark.
 // SecretWarning: inset 24, top 104, heading gap 20, warning rows gap 36;
@@ -14,6 +15,7 @@
 // AppVersionStamp: 15 presses, reset after 3 seconds without a press.
 import SwiftUI
 import UIKit
+import UserNotifications
 
 import UniformTypeIdentifiers
 struct SettingsSheet: View {
@@ -41,16 +43,30 @@ struct SettingsSheet: View {
   @State private var versionLastTap: Date?
   @State private var backupRevision = 0
   @State private var experimentalRevision = 0
-  @AppStorage("languageSettings") private var languageSettings = true
+  @AppStorage("experimental.languageSettings") private var languageSettings = true
   @AppStorage("doNotTrack") private var doNotTrack = false
   @AppStorage("RPC_FORK") private var rpcFork = false
   @AppStorage("nativeCurrency") private var currencyCode = "USD"
   @AppStorage("theme") private var theme = "system"
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.colorScheme) private var colorScheme
+  @State private var notificationAuthorization: UNAuthorizationStatus = .notDetermined
+  @State private var notificationRevision = 0
+  @AppStorage("notificationGroup.owner") private var ownerNotifications = true
+  @AppStorage("notificationGroup.watcher") private var watcherNotifications = false
+  @AppStorage("experimental.Notifications") private var notificationsEnabled = true
+  @AppStorage("dev_section_enabled") private var developerEnabled = SettingsSheet.developerDefault
 
-  private enum Page: Hashable { case backup, walletBackup, manualBackup, currency, language, warning, secret, privacy, appIcon, developer, network, support, supportCategories }
+  private enum Page: Hashable { case backup, walletBackup, manualBackup, currency, language, warning, secret, privacy, appIcon, developer, network, support, supportCategories, notifications, notificationWallet(Account) }
   private enum SecretKind { case phrase, key }
   private let itemType = RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .semibold)
+  private static var developerDefault: Bool {
+    #if DEBUG
+    return !AppEnvironment.isTest
+    #else
+    return false
+    #endif
+  }
 
   var body: some View {
     NavigationStack(path: $path) {
@@ -63,9 +79,10 @@ struct SettingsSheet: View {
       }
         .navigationTitle(backupGroupID == nil ? L.t("settings.label") : (backupAccount?.displayName ?? L.t("wallet.wallet_title")))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(path.isEmpty && backupGroupID == nil ? .hidden : .visible, for: .navigationBar)
         .toolbar {
           ToolbarItem(placement: .topBarTrailing) {
-            Button(L.t("settings.done")) { dismiss() }.fontWeight(.semibold)
+            Button(L.t("settings.done")) { dismiss() }.fontWeight(.semibold).buttonStyle(.plain)
           }
         }
         .navigationDestination(for: Page.self) { page in
@@ -88,11 +105,14 @@ struct SettingsSheet: View {
           case .developer: developer.navigationTitle(L.t("settings.developer"))
           case .network: network.navigationTitle(L.t("settings.network"))
           case .support: support.navigationTitle(L.t("settings.support.title"))
+          case .notifications: notifications.navigationTitle(L.t("settings.notifications"))
+          case .notificationWallet(let account): walletNotifications(account).navigationTitle(account.displayName)
           case .supportCategories: supportCategories.navigationTitle(L.t("settings.support.entry.contact_support"))
           }
         }
     }
     .tint(RColor.Legacy.appleBlue)
+    .presentationDragIndicator(path.isEmpty && backupGroupID == nil ? .hidden : .visible)
     .sheet(isPresented: $diagnosticsPresented) { WalletDiagnosticsSheet() }
     .onAppear {
       guard let backupGroupID, let account = app.wallets.first(where: { $0.id == backupGroupID }) else { return }
@@ -100,6 +120,7 @@ struct SettingsSheet: View {
       hasPhrase = account.groupID != nil
     }
     .onChange(of: scenePhase) { _, phase in
+      if phase == .active { Task { await refreshNotificationAuthorization() } }
       if phase != .active { secret = nil; if path.last == .secret { path.removeLast() } }
     }
     .alert("Unable to change app icon", isPresented: $iconError) { Button(L.t("button.ok"), role: .cancel) {} }
@@ -113,12 +134,19 @@ struct SettingsSheet: View {
   }
 
   private var menu: some View {
-    ScrollView {
+    VStack(spacing: 0) {
+      settingsHeader
+      ScrollView {
+        VStack(spacing: 0) {
       VStack(spacing: 36) {
         group {
           row(L.t("settings.backup"), image: "WalletsAndBackup", warning: hasUnbackedWallets, arrow: true, height: 60) { path.append(.backup) }
+          if notificationsEnabled {
+            separator
+            row(L.t("settings.notifications"), image: colorScheme == .dark ? "settingsNotificationsDark" : "settingsNotifications", arrow: true, height: 60) { path.append(.notifications) }
+          }
           separator
-          row(L.t("settings.currency.title"), image: "settingsCurrencyDark", selection: currencyCode, arrow: true, height: 60) { path.append(.currency) }
+          row(L.t("settings.currency.title"), image: colorScheme == .dark ? "settingsCurrencyDark" : "settingsCurrency", selection: currencyCode, arrow: true, height: 60) { path.append(.currency) }
           separator
           Menu {
             Picker(L.t("settings.theme"), selection: $theme) {
@@ -127,20 +155,18 @@ struct SettingsSheet: View {
               Label(L.t("settings.theme_section.dark"), systemImage: "moon").tag("dark")
             }
           } label: {
-            rowContents(L.t("settings.theme"), image: "settingsDarkModeDark", selection: L.t("settings.theme_section.\(theme)"), chevron: true, height: 60)
+            rowContents(L.t("settings.theme"), image: colorScheme == .dark ? "settingsDarkModeDark" : "settingsDarkMode", selection: L.t("settings.theme_section.\(theme)"), chevron: true, height: 60)
           }
           if app.account?.isReadOnly == false {
             separator
-            row(L.t("settings.privacy"), image: "settingsPrivacyDark", arrow: true, height: 60) { path.append(.privacy) }
+            row(L.t("settings.privacy"), image: colorScheme == .dark ? "settingsPrivacyDark" : "settingsPrivacy", arrow: true, height: 60) { path.append(.privacy) }
           }
           if languageSettings {
             separator
-            row(L.t("settings.language"), emoji: "🌐", selection: L.languages.first(where: { $0.code == L.shared.language })?.label ?? "", arrow: true, height: 60) { path.append(.language) }
+            row(L.t("settings.language"), image: colorScheme == .dark ? "settingsLanguageDark" : "settingsLanguage", selection: L.languages.first(where: { $0.code == L.shared.language })?.label ?? "", arrow: true, height: 60) { path.append(.language) }
           }
           separator
-          row(L.t("settings.app_icon"), image: "settingsAppIconDark", arrow: true, height: 60) { path.append(.appIcon) }
-          separator
-          row(L.t("settings.developer"), emoji: "🛠️", arrow: true, height: 60) { path.append(.developer) }
+          row(L.t("settings.app_icon"), image: colorScheme == .dark ? "settingsAppIconDark" : "settingsAppIcon", arrow: true, height: 60) { path.append(.appIcon) }
         }
         group {
           row(L.t("settings.support.title"), emoji: "💬", arrow: true, height: 52) { path.append(.support) }
@@ -154,6 +180,10 @@ struct SettingsSheet: View {
           row(L.t("settings.follow_us_on_twitter"), emoji: "𝕏", height: 52) { open("https://x.com/rainbowdotme") }
           separator
           row(L.t("settings.review"), emoji: "❤️", height: 52) { open("itms-apps://itunes.apple.com/us/app/appName/id1457119021?mt=8&action=write-review") }
+          if developerEnabled {
+            separator
+            row(L.t("settings.developer"), emoji: "🚧", height: 52) { path.append(.developer) }
+          }
         }
       }
       .padding(.horizontal, 19)
@@ -172,11 +202,182 @@ struct SettingsSheet: View {
           diagnosticsPresented = true
         }
       } label: {
-        RText("\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") · internal", .deprecated14, color: RColor.secondary60.opacity(0.5))
-          .padding(.horizontal, 40).padding(.vertical, 10).contentShape(Rectangle())
-      }.buttonStyle(.plain).padding(.top, 22).padding(.bottom, 14)
+        RText("\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") · internal", .deprecated14, weight: .bold, resolvedColor: { [self] mode, contextAccent in RForeground.secondary60.resolve(mode: mode, accent: contextAccent).opacity(0.5) })
+          .padding(.horizontal, 40).contentShape(Rectangle())
+      }.buttonStyle(.plain).padding(.top, 32).padding(.bottom, 14)
+        }
+      }
+    }
+    .accessibilityIdentifier("settings-menu-container")
+    .rainbowBackground(.surfaceSecondary)
+  }
+
+  private var settingsHeader: some View {
+    ZStack(alignment: .top) {
+      Capsule().fill(RColor.Legacy.blueGreyDark30).frame(width: 36, height: 5).padding(.top, 6)
+      ZStack {
+        RText(L.t("settings.label"), itemType, weight: .heavy, color: RColor.Legacy.dark)
+        HStack {
+          Spacer()
+          Button { dismiss() } label: {
+            RText(L.t("settings.done"), itemType, weight: .semibold, color: RColor.Legacy.appleBlue)
+              .frame(minWidth: 44, minHeight: 44)
+          }.buttonStyle(.plain)
+        }.padding(.trailing, 20)
+      }.frame(height: 60)
+    }.frame(height: 60).background(RColor.surfaceSecondary)
+  }
+
+  private let notificationTopics: [(key: String, symbol: String, color: Color)] = [
+    ("sent", "arrow.up.right", RColor.Legacy.appleBlue),
+    ("received", "arrow.down.left", .green),
+    ("purchased", "bag.fill", .pink),
+    ("sold", "tag.fill", .orange),
+    ("minted", "sparkles", .yellow),
+    ("swapped", "arrow.left.arrow.right", .purple),
+    ("approvals", "checkmark.seal.fill", .green),
+    ("other", "ellipsis.circle.fill", RColor.secondary60)
+  ]
+
+  private func notificationKey(_ account: Account, _ setting: String) -> String {
+    "notifications.\(account.address.lowercased()).\(setting)"
+  }
+
+  private func notificationValue(_ account: Account, _ setting: String) -> Bool {
+    _ = notificationRevision
+    return UserDefaults.standard.object(forKey: notificationKey(account, setting)) as? Bool ?? !account.isReadOnly
+  }
+
+  private func setNotificationValue(_ account: Account, _ setting: String, _ value: Bool) {
+    UserDefaults.standard.set(value, forKey: notificationKey(account, setting))
+    notificationRevision += 1
+  }
+
+  private func setWalletNotifications(_ account: Account, enabled: Bool) {
+    setNotificationValue(account, "enabled", enabled)
+    for topic in notificationTopics { setNotificationValue(account, topic.key, enabled) }
+  }
+
+  @MainActor private func refreshNotificationAuthorization() async {
+    notificationAuthorization = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+  }
+
+  private var notifications: some View {
+    ScrollView {
+      VStack(spacing: 36) {
+        if notificationAuthorization == .notDetermined || notificationAuthorization == .denied {
+          VStack(alignment: .leading, spacing: 17) {
+            group {
+              Button {
+                if notificationAuthorization == .notDetermined {
+                  Task {
+                    let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+                    await refreshNotificationAuthorization()
+                    if !granted, let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                  }
+                } else if let url = URL(string: UIApplication.openSettingsURLString) {
+                  openURL(url)
+                }
+              } label: {
+                HStack(spacing: 12) {
+                  Image(systemName: notificationAuthorization == .notDetermined ? "bell.badge.fill" : "gear")
+                    .frame(width: 28)
+                  RText(L.t(notificationAuthorization == .notDetermined ? "settings.notifications_section.first_time_allow_notifications" : "settings.notifications_section.open_system_settings"), itemType, weight: .bold, token: .action)
+                  Spacer()
+                }.padding(.horizontal, 16).frame(height: 52).contentShape(Rectangle())
+              }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+            }
+            RText(L.t(notificationAuthorization == .notDetermined ? "settings.notifications_section.no_first_time_permissions" : "settings.notifications_section.no_permissions"), .deprecated14, token: .secondary60)
+              .padding(.horizontal, 16)
+          }
+        }
+        notificationGroup(readOnly: false)
+        notificationGroup(readOnly: true)
+      }.padding(.horizontal, 19).padding(.top, 12)
     }
     .background(RColor.surfacePrimary)
+    .task { await refreshNotificationAuthorization() }
+  }
+
+  private func notificationGroup(readOnly: Bool) -> some View {
+    let wallets = app.wallets.filter { $0.isReadOnly == readOnly }
+    let enabled = readOnly ? watcherNotifications : ownerNotifications
+    return VStack(alignment: .leading, spacing: 17) {
+      group {
+        HStack {
+          RText(L.t(readOnly ? "settings.notifications_section.watched_wallets" : "settings.notifications_section.my_wallets"), itemType, weight: .bold)
+          Spacer()
+          Toggle("", isOn: Binding(get: { enabled }, set: { value in
+            if readOnly { watcherNotifications = value } else { ownerNotifications = value }
+            for wallet in wallets { setWalletNotifications(wallet, enabled: value) }
+          }))
+          .labelsHidden().disabled(wallets.isEmpty)
+        }.padding(.horizontal, 16).frame(height: 52)
+        ForEach(wallets) { wallet in
+          separator
+          Button { path.append(.notificationWallet(wallet)) } label: {
+            HStack(spacing: 0) {
+              Text(wallet.emoji).font(.system(size: 18)).frame(width: 46)
+                .opacity(enabled && notificationValue(wallet, "enabled") ? 1 : 0.25)
+              VStack(alignment: .leading, spacing: 2) {
+                RText(wallet.displayName, itemType, numberOfLines: 1)
+                RText(notificationSummary(wallet, groupEnabled: enabled), .deprecated14, token: .secondary60, numberOfLines: 1)
+              }
+              Spacer(minLength: 8)
+              Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(RColor.secondary60)
+            }.padding(.horizontal, 16).frame(height: 52).contentShape(Rectangle())
+          }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+        }
+      }
+      if wallets.isEmpty {
+        RText(L.t(readOnly ? "settings.notifications_section.no_watched_wallets" : "settings.notifications_section.no_owned_wallets"), .deprecated14, token: .secondary60)
+          .padding(.horizontal, 16)
+      }
+    }
+  }
+
+  private func notificationSummary(_ account: Account, groupEnabled: Bool) -> String {
+    let enabled = notificationTopics.filter { notificationValue(account, $0.key) }
+    guard groupEnabled, notificationValue(account, "enabled"), !enabled.isEmpty else {
+      return L.t("settings.notifications_section.off")
+    }
+    if enabled.count == notificationTopics.count { return L.t("settings.notifications_section.all") }
+    let limit = UIScreen.main.bounds.width > 400 ? 3 : 2
+    let names = enabled.prefix(limit).map { L.t("settings.notifications_section.\($0.key)") }.joined(separator: ", ")
+    return enabled.count > limit ? names + " " + L.t("settings.notifications_section.plus_n_more", ["n": String(enabled.count - limit)]) : names
+  }
+
+  private func walletNotifications(_ account: Account) -> some View {
+    let enabled = notificationValue(account, "enabled")
+    return ScrollView {
+      VStack(spacing: 36) {
+        group {
+          HStack {
+            RText(L.t("settings.notifications_section.allow_notifications"), itemType, weight: .bold)
+            Spacer()
+            Toggle("", isOn: Binding(get: { enabled }, set: { value in
+              setWalletNotifications(account, enabled: value)
+              let anyEnabled = app.wallets.filter { $0.isReadOnly == account.isReadOnly }.contains { notificationValue($0, "enabled") }
+              if account.isReadOnly { watcherNotifications = anyEnabled } else { ownerNotifications = anyEnabled }
+            })).labelsHidden()
+          }.padding(.horizontal, 16).frame(height: 52)
+        }
+        if enabled {
+          group {
+            ForEach(Array(notificationTopics.enumerated()), id: \.element.key) { index, topic in
+              if index > 0 { separator }
+              HStack(spacing: 0) {
+                Image(systemName: topic.symbol).font(.system(size: 18, weight: .semibold))
+                  .foregroundStyle(topic.color).frame(width: 34)
+                RText(L.t("settings.notifications_section.\(topic.key)"), itemType)
+                Spacer()
+                Toggle("", isOn: Binding(get: { notificationValue(account, topic.key) }, set: { setNotificationValue(account, topic.key, $0) })).labelsHidden()
+              }.padding(.horizontal, 16).frame(height: 52)
+            }
+          }
+        }
+      }.padding(.horizontal, 19).padding(.top, 12)
+    }.background(RColor.surfacePrimary)
   }
 
   private var backup: some View {
@@ -210,7 +411,7 @@ struct SettingsSheet: View {
               }
               RText(L.t(backedUp ? "wallet.back_ups.backed_up_manually" : "wallet.back_ups.not_backed_up"), itemType, weight: .heavy, align: .center)
               RText(L.t(backedUp ? "wallet.back_ups.backed_up_message" : "wallet.back_ups.not_backed_up_message", ["backupType": kind]),
-                    .caption14, color: RColor.secondary60, align: .center)
+                    .caption14, token: .secondary60, align: .center)
             }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 24)
           }.padding(.horizontal, 19).padding(.top, 12)
         }
@@ -250,7 +451,7 @@ struct SettingsSheet: View {
           } label: {
             HStack(spacing: 0) {
               Text(currency.emoji).font(.system(size: 18)).frame(width: 46, alignment: .leading).padding(.leading, 7)
-              RText(currency.label, itemType, color: RColor.Legacy.sky, numberOfLines: 1)
+              RText(currency.label, itemType, token: .primary, numberOfLines: 1)
               Spacer(minLength: 8)
               if currency.code == currencyCode { Image(systemName: "checkmark.circle.fill").foregroundStyle(RColor.Legacy.appleBlue) }
             }.padding(.horizontal, 16).frame(height: 52).contentShape(Rectangle())
@@ -269,7 +470,7 @@ struct SettingsSheet: View {
             L.shared.language = item.code
           } label: {
             HStack {
-              RText(item.label, itemType, color: RColor.Legacy.sky, numberOfLines: 1)
+              RText(item.label, itemType, token: .primary, numberOfLines: 1)
               Spacer()
               if item.code == L.shared.language {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(RColor.Legacy.appleBlue)
@@ -302,10 +503,10 @@ struct SettingsSheet: View {
       VStack(alignment: .leading, spacing: 12) {
         group {
           Toggle(isOn: Binding(get: { !doNotTrack }, set: { doNotTrack = !$0 })) {
-            RText(L.t("settings.privacy_section.analytics_toggle"), itemType, color: RColor.Legacy.sky)
+            RText(L.t("settings.privacy_section.analytics_toggle"), itemType, token: .primary)
           }.tint(.green).padding(.horizontal, 16).frame(height: 52)
         }
-        RText(L.t("settings.privacy_section.analytics_toggle_description"), .caption13, color: RColor.labelSecondary)
+        RText(L.t("settings.privacy_section.analytics_toggle_description"), .caption13, token: .labelSecondary)
           .padding(.horizontal, 16)
       }.padding(.horizontal, 19).padding(.top, 12)
     }.background(RColor.surfacePrimary)
@@ -329,7 +530,7 @@ struct SettingsSheet: View {
               if let image = UIImage(named: icon) {
                 Image(uiImage: image).resizable().frame(width: 36, height: 36).clipShape(RoundedRectangle(cornerRadius: 8))
               }
-              RText(icon == "og" ? "OG" : "Pixel", itemType, color: RColor.Legacy.sky)
+              RText(icon == "og" ? "OG" : "Pixel", itemType, token: .primary)
               Spacer()
               if (selectedIcon ?? "og") == icon {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(RColor.Legacy.appleBlue)
@@ -347,7 +548,7 @@ struct SettingsSheet: View {
       VStack(alignment: .leading, spacing: 24) {
         group {
           Toggle(isOn: $rpcFork) {
-            RText("Mainnet fork via anvil", itemType, color: RColor.Legacy.sky)
+            RText("Mainnet fork via anvil", itemType, token: .primary)
           }
           .tint(.green).padding(.horizontal, 16).frame(height: 52)
           .onChange(of: rpcFork) { _, _ in restartNotice = true }
@@ -359,7 +560,7 @@ struct SettingsSheet: View {
             experimentalRevision += 1
           }
         }
-        RText(L.t("developer_settings.headers.feature_flags"), .sub15Semibold, color: RColor.labelSecondary).padding(.horizontal, 16)
+        RText(L.t("developer_settings.headers.feature_flags"), .sub15Semibold, token: .labelSecondary).padding(.horizontal, 16)
         group {
         ForEach(Array(ExperimentalFlags.Flag.allCases.filter(\.visible).sorted { $0.rawValue < $1.rawValue }.enumerated()), id: \.element) { index, flag in
           if index > 0 { separator }
@@ -369,7 +570,7 @@ struct SettingsSheet: View {
             if flag.needsRestart { restartNotice = true }
           } label: {
             HStack {
-              RText(flag.rawValue, itemType, color: RColor.Legacy.sky)
+              RText(flag.rawValue, itemType, token: .primary)
               Spacer()
               if ExperimentalFlags.isOn(flag) {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(RColor.Legacy.appleBlue)
@@ -394,7 +595,7 @@ struct SettingsSheet: View {
             }
           } label: {
             HStack {
-              RText(fork ? TransferNetwork.localFork.name : TransferNetwork.sepolia.name, itemType, color: RColor.Legacy.sky)
+              RText(fork ? TransferNetwork.localFork.name : TransferNetwork.sepolia.name, itemType, token: .primary)
               Spacer()
               if rpcFork == fork { Image(systemName: "checkmark.circle.fill").foregroundStyle(RColor.Legacy.appleBlue) }
             }.padding(.horizontal, 16).frame(height: 52).contentShape(Rectangle())
@@ -413,12 +614,12 @@ struct SettingsSheet: View {
               Text("🙋").font(.system(size: 20))
               RText(L.t("settings.support.entry.contact_support"), .title20, weight: .heavy)
             }
-            RText(L.t("settings.support.entry.contact_support_description"), .sub15, color: RColor.labelTertiary, align: .center)
-            RText(L.t("settings.support.entry.get_started") + "  →", .body17Semibold, color: RColor.Legacy.appleBlue)
+            RText(L.t("settings.support.entry.contact_support_description"), .sub15, token: .labelTertiary, align: .center)
+            RText(L.t("settings.support.entry.get_started") + "  →", .body17Semibold, token: .blue)
               .padding(.vertical, 12).padding(.horizontal, 16)
               .background(RColor.Legacy.appleBlue.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
           }.frame(maxWidth: .infinity).padding(20)
-            .background(RColor.surfaceSecondaryElevated, in: RoundedRectangle(cornerRadius: 18))
+            .rainbowBackground(.surfaceSecondaryElevated, in: RoundedRectangle(cornerRadius: 18))
         }.buttonStyle(.pressAnimation(scaleTo: 0.98))
         group {
           row(L.t("settings.support.entry.share_feedback"), emoji: "💡", height: 60) { sendMail(category: nil) }
@@ -442,7 +643,7 @@ struct SettingsSheet: View {
     ]
     return ScrollView {
       VStack(alignment: .leading, spacing: 12) {
-        RText(L.t("settings.support.entry.category_picker_description"), .sub15Semibold, color: RColor.labelSecondary)
+        RText(L.t("settings.support.entry.category_picker_description"), .sub15Semibold, token: .labelSecondary)
           .padding(.horizontal, 16)
         group {
           ForEach(Array(categories.enumerated()), id: \.offset) { index, category in
@@ -451,8 +652,8 @@ struct SettingsSheet: View {
               HStack(spacing: 0) {
                 Text(category.0).font(.system(size: 18)).frame(width: 46, alignment: .leading)
                 VStack(alignment: .leading, spacing: 2) {
-                  RText(category.1, itemType, color: RColor.Legacy.sky, numberOfLines: 1)
-                  RText(category.2, .caption13, color: RColor.labelSecondary, numberOfLines: 1)
+                  RText(category.1, itemType, token: .primary, numberOfLines: 1)
+                  RText(category.2, .caption13, token: .labelSecondary, numberOfLines: 1)
                 }
                 Spacer(minLength: 0)
               }.padding(.horizontal, 16).frame(height: 60).contentShape(Rectangle())
@@ -494,7 +695,7 @@ struct SettingsSheet: View {
           }
         }.padding(.horizontal, 24).padding(.top, 104)
       }
-      TintButton(title: L.t("back_up.warning.button", ["typeName": kindName]), accent: .red50, height: 52) { Task { await reveal() } }
+      TintButton(title: L.t("back_up.warning.button", ["typeName": kindName]), accent: .red50, height: 52, style: .solid) { Task { await reveal() } }
         .padding(.horizontal, 24).padding(.bottom, 20)
     }
     .background(RColor.surfacePrimary)
@@ -508,7 +709,7 @@ struct SettingsSheet: View {
   private func warningRow(_ icon: String, color: Color, text: String) -> some View {
     HStack(alignment: .top, spacing: 13) {
       Image(systemName: icon).font(.system(size: 20, weight: .bold)).foregroundStyle(color).frame(width: 50)
-      RText(text, .sub15Semibold, color: RColor.labelSecondary).frame(maxWidth: .infinity, alignment: .leading)
+      RText(text, .sub15Semibold, token: .labelSecondary).frame(maxWidth: .infinity, alignment: .leading)
     }
   }
 
@@ -544,10 +745,10 @@ struct SettingsSheet: View {
           Image(systemName: secretKind == .phrase ? "eye.slash.fill" : "key.fill")
             .font(.system(size: 34, weight: .bold)).foregroundStyle(Color.orange50)
           RText(L.t("back_up.manual.with_your_label", ["typeName": kindName]), .title20, align: .center)
-          RText(L.t(secretKind == .phrase ? "back_up.manual.seed.description" : "back_up.manual.pkey.description"), .sub15Semibold, color: RColor.labelTertiary, align: .center)
+          RText(L.t(secretKind == .phrase ? "back_up.manual.seed.description" : "back_up.manual.pkey.description"), .sub15Semibold, token: .labelTertiary, align: .center)
             .padding(.top, 16)
           Button { UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: secret]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(60)]) } label: {
-            RText("􀐅 " + L.t("back_up.secret.copy_to_clipboard"), .deprecated16, weight: .bold, color: RColor.Legacy.appleBlue)
+            RText("􀐅 " + L.t("back_up.secret.copy_to_clipboard"), .deprecated16, weight: .bold, token: .action)
           }.buttonStyle(.pressAnimation(scaleTo: 0.96)).padding(.vertical, 16)
           Group {
             if secretKind == .phrase {
@@ -564,8 +765,10 @@ struct SettingsSheet: View {
           .frame(maxWidth: .infinity).frame(height: secretKind == .phrase ? 240 : 120)
           .padding(.horizontal, 24)
           .background(RoundedRectangle(cornerRadius: 25).fill(RColor.surfaceSecondaryElevated))
+          .rainbowBackgroundMode(.card)
           if isBackingUp {
-            TintButton(title: L.t(secretKind == .phrase ? "back_up.manual.seed.confirm_save" : "back_up.manual.pkey.confirm_save"), accent: RColor.Legacy.appleBlue, height: 52) {
+            // SecretDisplaySection.tsx:227 passes the CSS keyword color="blue" to SheetActionButton as its backgroundColor: RN renders it as #0000FF (Display P3).
+            TintButton(title: L.t(secretKind == .phrase ? "back_up.manual.seed.confirm_save" : "back_up.manual.pkey.confirm_save"), accent: Color(hex: 0x0000FF), height: 52, style: .solid) {
               guard let account = backupAccount else { return }
               UserDefaults.standard.set(true, forKey: "manualBackup.\((account.groupID ?? account.id).uuidString)")
               BackupsStore.backupProvider = .manual
@@ -589,8 +792,8 @@ struct SettingsSheet: View {
     VStack(alignment: .leading, spacing: 9) {
       ForEach(start..<end, id: \.self) { index in
         HStack(spacing: 6) {
-          RText(String(format: "%02d", index + 1), RainbowType(size: 12, lineHeight: 16, tracking: 0.5, weight: .medium), color: RColor.labelTertiary)
-          RText(words[index], .sub15, color: RColor.label)
+          RText(String(format: "%02d", index + 1), RainbowType(size: 12, lineHeight: 16, tracking: 0.5, weight: .medium), token: .labelTertiary)
+          RText(words[index], .sub15, token: .label)
         }
       }
     }.frame(maxWidth: .infinity, alignment: .leading)
@@ -599,9 +802,10 @@ struct SettingsSheet: View {
   private func group<Content: View>(@ViewBuilder content: () -> Content) -> some View {
     VStack(spacing: 0, content: content)
       .background(RoundedRectangle(cornerRadius: 18).fill(RColor.surfaceSecondaryElevated).rainbowShadow(RShadow.s12))
+      .rainbowBackgroundMode(.card)
   }
 
-  private var separator: some View { RColor.separatorSecondary.frame(height: 1 / UIScreen.main.scale) }
+  private var separator: some View { Rectangle().rainbowForeground(.divider60).frame(height: 2) }
 
   private func row(_ title: String, image: String? = nil, emoji: String? = nil, selection: String? = nil, warning: Bool = false, arrow: Bool = false, chevron: Bool = false, height: CGFloat, action: (() -> Void)?) -> some View {
     Group {
@@ -617,13 +821,13 @@ struct SettingsSheet: View {
   private func rowContents(_ title: String, image: String? = nil, emoji: String? = nil, selection: String? = nil, warning: Bool = false, arrow: Bool = false, chevron: Bool = false, height: CGFloat) -> some View {
     HStack(spacing: 0) {
       if let image {
-        Image(image).resizable().frame(width: 60, height: 60).offset(x: -12, y: 8).frame(width: 46, alignment: .leading)
+        Image(image).resizable().frame(width: 60, height: 60).offset(x: -12, y: 4).frame(width: 46, alignment: .leading)
       } else if let emoji {
-        Text(emoji).font(.system(size: 18)).padding(.leading, 7).frame(width: 46, alignment: .leading)
+        Text(emoji).font(.system(size: emoji == "𝕏" ? 22 : 18)).padding(.leading, 7).frame(width: 46, alignment: .leading)
       }
-      RText(title, itemType, color: RColor.Legacy.sky, numberOfLines: 1)
+      RText(title, itemType, token: .primary, numberOfLines: 1)
       Spacer(minLength: 8)
-      if let selection { RText(selection, itemType, color: RColor.secondary60) }
+      if let selection { RText(selection, itemType, token: .secondary60) }
       if warning {
         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.red50)
           .frame(width: 44, height: 44).accessibilityLabel(L.t("wallet.back_ups.not_backed_up"))

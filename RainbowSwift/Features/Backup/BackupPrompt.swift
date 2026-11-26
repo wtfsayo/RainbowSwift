@@ -46,12 +46,12 @@ struct BackupPrompt: View {
             if let onBackup { onBackup() }
             else if let account = app.account, !account.isReadOnly { showingBackup = true }
           } label: {
-            RText(L.t("back_up.manual.back_up_now"), .title20, weight: .bold, color: RColor.Legacy.appleBlue)
+            RText(L.t("back_up.manual.back_up_now"), .title20, weight: .bold, token: .action)
               .frame(maxWidth: .infinity).padding(.vertical, 24).contentShape(Rectangle())
           }.buttonStyle(.pressAnimation(scaleTo: 0.95))
           RColor.separatorSecondary.frame(height: 1).padding(.horizontal, -24)
           Button(action: onDone) {
-            RText(L.t("back_up.manual.already_backed_up"), .title20, weight: .bold, color: RColor.labelSecondary)
+            RText(L.t("back_up.manual.already_backed_up"), .title20, weight: .bold, token: .labelSecondary)
               .frame(maxWidth: .infinity).padding(.vertical, 24).contentShape(Rectangle())
           }.buttonStyle(.pressAnimation(scaleTo: 0.95))
           RColor.separatorSecondary.frame(height: 1).padding(.horizontal, -24)
@@ -68,13 +68,13 @@ struct BackupPrompt: View {
           Button { cloudUnavailable = true } label: {
             HStack(spacing: 5) {
               Image(systemName: "icloud.and.arrow.up")
-              RText(L.t("back_up.cloud.back_to_cloud_platform_now", ["cloudPlatform": "iCloud"]), .title20, weight: .bold, color: RColor.Legacy.appleBlue)
-            }.foregroundStyle(RColor.Legacy.appleBlue)
+              RText(L.t("back_up.cloud.back_to_cloud_platform_now", ["cloudPlatform": "iCloud"]), .title20, weight: .bold, token: .action)
+            }.rainbowForeground(.action)
               .frame(maxWidth: .infinity).padding(.vertical, 24).contentShape(Rectangle())
           }.buttonStyle(.pressAnimation(scaleTo: 0.95))
           RColor.separatorSecondary.frame(height: 1).padding(.horizontal, -24)
           Button(action: onDone) {
-            RText(L.t("back_up.cloud.mayber_later"), .title20, weight: .bold, color: RColor.labelSecondary)
+            RText(L.t("back_up.cloud.mayber_later"), .title20, weight: .bold, token: .labelSecondary)
               .frame(maxWidth: .infinity).padding(.vertical, 24).contentShape(Rectangle())
           }.buttonStyle(.pressAnimation(scaleTo: 0.95))
           RColor.separatorSecondary.frame(height: 1).padding(.horizontal, -24)
@@ -83,6 +83,7 @@ struct BackupPrompt: View {
         .background(RColor.surfaceSecondary)
       }
     }
+    .rainbowBackgroundMode(.surfaceSecondary)
     .sheet(isPresented: $showingBackup, onDismiss: onDone) {
       if let account = app.account {
         WalletBackupFlow(groupID: account.groupID ?? account.id)
@@ -117,7 +118,7 @@ struct BackupChoicePrompt: View {
           VStack(alignment: .leading, spacing: 12) {
             Image("WalletsAndBackup").resizable().frame(width: 72, height: 72).padding(.bottom, -8)
             RText(L.t("back_up.cloud.cloud_backup"), RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .heavy), weight: .heavy)
-            RText(L.t("back_up.cloud.recommended_for_beginners") + " " + L.t("back_up.cloud.choose_backup_cloud_description", ["cloudPlatform": "iCloud"]), .deprecated14, weight: .medium, color: RColor.labelSecondary)
+            RText(L.t("back_up.cloud.recommended_for_beginners") + " " + L.t("back_up.cloud.choose_backup_cloud_description", ["cloudPlatform": "iCloud"]), .deprecated14, weight: .medium, token: .labelSecondary)
           }
           Spacer(minLength: 0)
           Image(systemName: "chevron.right").foregroundStyle(RColor.Legacy.dark)
@@ -131,7 +132,7 @@ struct BackupChoicePrompt: View {
           VStack(alignment: .leading, spacing: 12) {
             Image("ManuallyBackedUp").resizable().frame(width: 72, height: 72).padding(.bottom, -8)
             RText(L.t("back_up.cloud.manual_backup"), RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .heavy), weight: .heavy)
-            RText(L.t("back_up.cloud.choose_backup_manual_description"), .deprecated14, weight: .medium, color: RColor.labelSecondary)
+            RText(L.t("back_up.cloud.choose_backup_manual_description"), .deprecated14, weight: .medium, token: .labelSecondary)
           }
           Spacer(minLength: 0)
           Image(systemName: "chevron.right").foregroundStyle(RColor.Legacy.dark)

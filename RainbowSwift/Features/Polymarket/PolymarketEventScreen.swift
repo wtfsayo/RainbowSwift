@@ -33,7 +33,7 @@ struct PolymarketEventScreen: View {
           }
           if let event = store.event {
             if event.closed == true {
-              RText(L.t("predictions.event.market_resolved"), .caption13, weight: .heavy, color: RColor.labelSecondary)
+              RText(L.t("predictions.event.market_resolved"), .caption13, weight: .heavy, token: .labelSecondary)
             }
             if game == nil { header(event) }
             if event.closed != true && game == nil {
@@ -45,7 +45,7 @@ struct PolymarketEventScreen: View {
               RText(L.t("predictions.event.about"), .title20, weight: .heavy)
               Button { showRules = true } label: {
                 VStack(alignment: .leading, spacing: 16) {
-                  RText(description, .body17, color: RColor.labelSecondary, numberOfLines: 4)
+                  RText(description, .body17, token: .labelSecondary, numberOfLines: 4)
                   RText(L.t("predictions.event.show_rules"), .body17, weight: .bold)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
                   .background(RColor.fill, in: RoundedRectangle(cornerRadius: 20))
@@ -56,10 +56,12 @@ struct PolymarketEventScreen: View {
               .frame(height: 100)
           } else if store.error != nil {
             VStack(spacing: 20) {
-              RText(L.t("sports.event_error"), .body17, weight: .bold, color: RColor.labelSecondary, align: .center)
-              Button(L.t("sports.retry")) { Task { await store.load(eventId: eventId) } }
-                .frame(height: 44).padding(.horizontal, 20)
-                .background(RColor.fill, in: RoundedRectangle(cornerRadius: 22))
+              RText(L.t("sports.event_error"), .body17, weight: .bold, token: .labelSecondary, align: .center)
+              Button { Task { await store.load(eventId: eventId) } } label: {
+                RText(L.t("sports.retry"), .body17, weight: .bold, token: .accent)
+                  .frame(height: 44).padding(.horizontal, 20)
+                  .rainbowBackground(.fillTertiary, in: RoundedRectangle(cornerRadius: 22))
+              }
             }.frame(maxWidth: .infinity).padding(.vertical, 28)
           }
         }.padding(.horizontal, 24).padding(.top, 96).padding(.bottom, 24)
@@ -112,7 +114,7 @@ struct PolymarketEventScreen: View {
       VStack(alignment: .leading, spacing: 16) {
         RText(game.participants.map { sportsParticipantName($0).display }.joined(separator: " \(L.t("predictions.sports.vs")) "), .heading26, weight: .heavy)
         if let volume = store.event?.volume ?? game.volumeUsd.flatMap(Double.init) {
-          RText("\(volume.formatted(.currency(code: "USD").precision(.fractionLength(0)))) \(L.t("market_data.vol"))", .sub15, weight: .bold, color: RColor.labelQuaternary)
+          RText("\(volume.formatted(.currency(code: "USD").precision(.fractionLength(0)))) \(L.t("market_data.vol"))", .sub15, weight: .bold, token: .labelQuaternary)
         }
       }
       VStack(spacing: 12) {
@@ -120,10 +122,10 @@ struct PolymarketEventScreen: View {
           if game.status == "GAME_STATUS_LIVE" && game.interruption != "GAME_INTERRUPTION_DELAYED" && game.interruption != "GAME_INTERRUPTION_SUSPENDED" {
             Circle().fill(Color.red50).frame(width: 8, height: 8)
           }
-          RText(gameStatus(game), .sub15, weight: .heavy, color: game.status == "GAME_STATUS_LIVE" && game.interruption != "GAME_INTERRUPTION_DELAYED" && game.interruption != "GAME_INTERRUPTION_SUSPENDED" ? .red50 : RColor.labelTertiary)
+          RText(gameStatus(game), .sub15, weight: .heavy, resolvedColor: { [self] mode, contextAccent in game.status == "GAME_STATUS_LIVE" && game.interruption != "GAME_INTERRUPTION_DELAYED" && game.interruption != "GAME_INTERRUPTION_SUSPENDED" ? .red50 : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
           if game.status == "GAME_STATUS_LIVE" {
-            if let period = game.period { RText(period, .sub15, weight: .bold, color: RColor.labelTertiary) }
-            if let clock = game.clock { RText(clock, .sub15, weight: .bold, color: RColor.labelTertiary).monospacedDigit() }
+            if let period = game.period { RText(period, .sub15, weight: .bold, token: .labelTertiary) }
+            if let clock = game.clock { RText(clock, .sub15, weight: .bold, token: .labelTertiary).monospacedDigit() }
           }
         }.frame(maxWidth: .infinity)
         if !game.scoreColumns.isEmpty {
@@ -242,7 +244,7 @@ struct PolymarketEventScreen: View {
     HStack(alignment: .top, spacing: 16) {
       VStack(alignment: .leading, spacing: 20) {
         RText(event.title, .heading30, weight: .heavy)
-        if let volume = event.volume { RText("\(volume.formatted(.currency(code: "USD").precision(.fractionLength(0)))) \(L.t("market_data.vol"))", .caption13, weight: .bold, color: RColor.labelSecondary) }
+        if let volume = event.volume { RText("\(volume.formatted(.currency(code: "USD").precision(.fractionLength(0)))) \(L.t("market_data.vol"))", .caption13, weight: .bold, token: .labelSecondary) }
       }.frame(maxWidth: .infinity, alignment: .leading)
       AsyncImage(url: event.icon.flatMap(URL.init(string:))) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
         .frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 9))

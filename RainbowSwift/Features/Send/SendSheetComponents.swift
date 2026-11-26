@@ -227,16 +227,22 @@ struct CustomGasSheet: View {
   @State private var explanation: ExplainType?
   @State private var network: BackendNetwork?
   @State private var keyboardHeight: CGFloat = 0
+  // GasSpeedButton.tsx:179,489: the Done border is makeColorMoreChill(useColorForAsset(asset, fallbackColor, false, true), shadowBlack) || colors.appleBlue.
+  private let asset: WalletAsset?
+  private let fallbackColor: String?
+  @State private var doneColor: Color?
   private enum FeeField: Hashable { case base, priority }
   @FocusState private var focusedFee: FeeField?
 
   init(suggestions: SendGasSuggestions, gasLimit: Int?, initial: (base: Decimal, priority: Decimal)?, ethPrice: Double?,
-       l1Fee: Decimal? = 0, chainId: Int = TransferNetwork.active.chainID, speed: Binding<SendGasSpeed>, save: @escaping ((base: Decimal, priority: Decimal)) -> Void) {
+       l1Fee: Decimal? = 0, chainId: Int = TransferNetwork.active.chainID, asset: WalletAsset? = nil, fallbackColor: String? = nil, speed: Binding<SendGasSpeed>, save: @escaping ((base: Decimal, priority: Decimal)) -> Void) {
     self.suggestions = suggestions
     self.gasLimit = gasLimit
     self.ethPrice = ethPrice
     self.l1Fee = l1Fee
     self.chainId = chainId
+    self.asset = asset
+    self.fallbackColor = fallbackColor
     self._speed = speed
     self._selectedSpeed = State(initialValue: speed.wrappedValue)
     self.save = save
@@ -274,12 +280,14 @@ struct CustomGasSheet: View {
     }
   }
 
+  // FeesPanel.tsx:550 GAS_TRENDS[...].color (features/gas/utils/gas.ts:70-96) reads `@/styles/colors`' default export,
+  // which spreads the light palette once at import, so these stay light-theme values in dark mode (yellowFavorite is identical in both).
   private var trendDisplay: (String, String, Color)? {
     switch suggestions.data.baseFeeTrend {
-    case -1: return ("arrow.down", L.t("gas.card.falling"), RColor.Legacy.green)
+    case -1: return ("arrow.down", L.t("gas.card.falling"), .green60)
     case 0: return ("equal", L.t("gas.card.stable"), RColor.Legacy.yellowFavorite)
-    case 1: return ("arrow.up", L.t("gas.card.rising"), RColor.Legacy.orange)
-    case 2: return ("exclamationmark.triangle", L.t("gas.card.surging"), RColor.Legacy.red)
+    case 1: return ("arrow.up", L.t("gas.card.rising"), .orange60)
+    case 2: return ("exclamationmark.triangle", L.t("gas.card.surging"), .red60)
     default: return nil
     }
   }
@@ -287,7 +295,7 @@ struct CustomGasSheet: View {
   var body: some View {
     VStack(spacing: 0) {
       VStack(spacing: 0) {
-      Capsule().fill(RColor.Legacy.blueGreyDark.opacity(0.2)).frame(width: 36, height: 5).padding(.top, 6)
+      Capsule().fill(RColor.Legacy.blueGreyDark30).frame(width: 36, height: 5).padding(.top, 6)
       VStack(spacing: 16) {
         if let (_, text, color) = trendDisplay {
           Button {
@@ -302,18 +310,18 @@ struct CustomGasSheet: View {
           Button {
             explanation = .currentBaseFee(trend: trend, value: AmountFormatting.plainString(AmountFormatting.round(current / pow(10, 9), places: 0)))
           } label: {
-            RText(L.t("gas.current_base_fee"), .deprecated16, weight: .heavy, color: RColor.label)
+            RText(L.t("gas.current_base_fee"), .deprecated16, weight: .heavy, token: .label)
           }
           Spacer()
-          RText(current < pow(10, 9) ? "< 1 \(L.t("cards.gas.gwei"))" : "\(AmountFormatting.plainString(AmountFormatting.round(current / pow(10, 9), places: 0))) \(L.t("cards.gas.gwei"))", .deprecated16, weight: .heavy, color: RColor.label)
+          RText(current < pow(10, 9) ? "< 1 \(L.t("cards.gas.gwei"))" : "\(AmountFormatting.plainString(AmountFormatting.round(current / pow(10, 9), places: 0))) \(L.t("cards.gas.gwei"))", .deprecated16, weight: .heavy, token: .label)
         }.padding(.bottom, 14)
         feeRow(L.t("gas.max_base_fee"), value: $base, warning: baseWarning, isTip: false)
         feeRow(L.t("gas.miner_tip"), value: $priority, warning: priorityWarning, isTip: true)
         HStack {
-          RText(L.t("gas.max_transaction_fee"), .deprecated16, weight: .heavy, color: RColor.label)
+          RText(L.t("gas.max_transaction_fee"), .deprecated16, weight: .heavy, token: .label)
           Spacer()
           if let baseWei, let priorityWei, let gasLimit, let ethPrice, let l1Fee {
-            RText(AmountFormatting.nativeDisplay(((baseWei + priorityWei) * Decimal(gasLimit) + l1Fee) / pow(10, 18) * Decimal(ethPrice)), .deprecated16, weight: .heavy, color: RColor.label)
+            RText(AmountFormatting.nativeDisplay(((baseWei + priorityWei) * Decimal(gasLimit) + l1Fee) / pow(10, 18) * Decimal(ethPrice)), .deprecated16, weight: .heavy, token: .label)
           }
         }.padding(.top, 14)
       }.padding(.horizontal, 24).padding(.top, 29)
@@ -324,8 +332,9 @@ struct CustomGasSheet: View {
             selectSpeed(option)
           } label: {
             RText(L.t("gas.speeds.\(option.rawValue)"), .deprecated16, weight: .heavy,
-                  color: option == selectedSpeed ? RColor.label : Color.blue50.opacity(0.9))
+                  color: option == selectedSpeed ? .white : Color.blue50.opacity(0.9))
               .padding(.horizontal, 10).frame(height: 30)
+              .rainbowColorMode(RAccentColor(option == selectedSpeed ? Color.blue50 : Color.blue50.opacity(0.06)).mode)
               .background(option == selectedSpeed ? Color.blue50 : Color.blue50.opacity(0.06), in: Capsule())
           }
           .buttonStyle(.pressAnimation(scaleTo: 0.8))
@@ -376,7 +385,7 @@ struct CustomGasSheet: View {
         .font(.custom(RainbowWeight.heavy.rawValue, size: 16))
         .foregroundStyle(RColor.label)
         .padding(.horizontal, 10).frame(height: 30)
-        .overlay(Capsule().stroke(RColor.Legacy.appleBlue, lineWidth: 2))
+        .overlay(Capsule().stroke(doneColor ?? RColor.Legacy.appleBlue, lineWidth: 2))
         .buttonStyle(.pressAnimation(scaleTo: 0.8))
         .disabled(baseWei == nil || priorityWei == nil)
         .accessibilityIdentifier("gas-speed-done-button")
@@ -389,6 +398,9 @@ struct CustomGasSheet: View {
     .ignoresSafeArea(.keyboard, edges: .bottom)
     .presentationDetents([.height(421 + keyboardHeight)])
     .presentationBackground(.clear)
+    .task(id: asset?.id) {
+      doneColor = await AssetColor.gasChillColor(for: asset, fallbackColor: fallbackColor)
+    }
     .task(id: chainId) {
       network = try? await BackendNetworksClient().fetchNetworks().first { $0.id == chainId }
     }
@@ -414,7 +426,7 @@ struct CustomGasSheet: View {
     HStack {
       VStack(alignment: .leading, spacing: 8) {
         Button { explanation = isTip ? .minerTip : .maxBaseFee } label: {
-          RText(label, .deprecated16, weight: .heavy, color: RColor.label)
+          RText(label, .deprecated16, weight: .heavy, token: .label)
         }
         if selectedSpeed == .custom, let warning {
           let parts = warning.split(separator: "·", maxSplits: 1).map(String.init)
@@ -438,7 +450,7 @@ struct CustomGasSheet: View {
             if focusedFee == (isTip ? .priority : .base) { selectedSpeed = .custom }
           }
         if !AppEnvironment.isTest {
-          RText(L.t("cards.gas.gwei"), .deprecated16, weight: .heavy, color: RColor.Legacy.sky)
+          RText(L.t("cards.gas.gwei"), .deprecated16, weight: .heavy, token: .primary)
         }
       }
       .padding(.horizontal, 12).frame(height: 40)
@@ -546,11 +558,11 @@ struct SendAssetRow: View {
       HStack(spacing: 10) {
         RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: nil, size: 40, chainBadge: asset.chainBadgeURL)
         VStack(alignment: .leading, spacing: 5) {
-          RText(asset.name, .deprecated16, weight: .semibold, color: RColor.label)
-          RText(asset.balanceDisplay, .deprecated14, weight: .bold, color: RColor.secondary60)
+          RText(asset.name, .deprecated16, weight: .semibold, token: .label)
+          RText(asset.balanceDisplay, .deprecated14, weight: .bold, token: .secondary60)
         }
         Spacer()
-        RText(asset.nativeDisplay, .deprecated16, weight: .bold, color: RColor.label)
+        RText(asset.nativeDisplay, .deprecated16, weight: .bold, token: .label)
       }
       .frame(minHeight: 59)
       .contentShape(Rectangle())
@@ -583,6 +595,7 @@ struct SendConfirmation: View {
   @State private var interactionCounts: (total: Int, chain: Int)?
   @State private var historyLoading = false
   @State private var supportsNetwork = false
+  @State private var tokenColor: Color = RColor.Legacy.blueGreyDark
 
   private var requiresNetworkCheck: Bool {
     chainId == 8453 && !isOwnWallet && (interactionCounts?.chain ?? 0) < 3
@@ -594,11 +607,8 @@ struct SendConfirmation: View {
   private var chainName: String { asset?.chainName ?? networkName }
 
 
-  private var assetColor: Color {
-    guard let value = asset?.primaryColor ?? nft?.backgroundColor, value.hasPrefix("#"),
-          let hex = UInt32(value.dropFirst(), radix: 16), value.count == 7 else { return RColor.Legacy.appleBlue }
-    return Color(hex: hex)
-  }
+  // SendConfirmationSheet.tsx:352-356: useColorForAsset(asset), overridden by colors.appleBlue for NFTs.
+  private var assetColor: Color { asset == nil ? RColor.Legacy.appleBlue : tokenColor }
 
   init(asset: WalletAsset, amount: String, recipient: String, recipientAddress: String, from: String, fromAddress: String, isOwnWallet: Bool, fee: String, sending: Bool, networkName: String, send: @escaping () -> Void) {
     self.asset = asset
@@ -636,13 +646,13 @@ struct SendConfirmation: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      RText(L.t("wallet.transaction.sending_title"), .heading22, weight: .heavy, color: RColor.label)
+      RText(L.t("wallet.transaction.sending_title"), .heading22, weight: .heavy, token: .label)
         .frame(maxWidth: .infinity).padding(.top, 17)
       HStack {
         if let asset {
           VStack(alignment: .leading, spacing: 12) {
             if let price = asset.priceUSD, let value = Decimal(string: amount) {
-              RText(AmountFormatting.nativeDisplay(value * Decimal(price)), .heading26, weight: .heavy, color: RColor.label)
+              RText(AmountFormatting.nativeDisplay(value * Decimal(price)), .heading26, weight: .heavy, token: .label)
             }
             RText("\(amount) \(asset.symbol)", .deprecated16, weight: .heavy, color: assetColor)
           }
@@ -659,28 +669,28 @@ struct SendConfirmation: View {
         }
       }.padding(.top, 24)
       HStack {
-        RText(L.t("account.tx_to_lowercase"), .deprecated16, weight: .heavy, color: RColor.secondary60)
+        RText(L.t("account.tx_to_lowercase"), .deprecated16, weight: .heavy, token: .secondary60)
           .padding(.horizontal, 10).frame(height: 30).background(RColor.fill, in: Capsule())
         Spacer()
         Image(systemName: "chevron.down").foregroundStyle(RColor.secondary60)
       }.padding(.vertical, 19)
       HStack {
-        RText(AddressValidation.looksLikeAddress(recipient) ? AccountProfile.abbreviateAddress(recipient, truncationLength: 4, firstSectionLength: 8) : recipient, .heading26, weight: .heavy, color: RColor.label, numberOfLines: 1)
+        RText(AddressValidation.looksLikeAddress(recipient) ? AccountProfile.abbreviateAddress(recipient, truncationLength: 4, firstSectionLength: 8) : recipient, .heading26, weight: .heavy, token: .label, numberOfLines: 1)
         Spacer()
         Text(AccountProfile.addressHashedEmoji(recipientAddress))
           .frame(width: 50, height: 50)
           .background(RColor.avatarPalette[AccountProfile.addressHashedColorIndex(recipientAddress)], in: Circle())
       }
       if isOwnWallet {
-        RText(L.t("wallet.transaction.you_own_this_wallet"), .deprecated16, weight: .bold, color: RColor.secondary60).padding(.top, 12)
+        RText(L.t("wallet.transaction.you_own_this_wallet"), .deprecated16, weight: .bold, token: .secondary60).padding(.top, 12)
       } else if historyLoading {
         Skeleton { FakeText(width: 140, height: 18) }.frame(width: 140, height: 18).padding(.top, 12)
       } else if let counts = interactionCounts {
         RText(counts.total == 0 ? L.t("wallet.transaction.first_time_send") : L.t(counts.total == 1 ? "wallet.transaction.previous_send" : "wallet.transaction.previous_sends", ["number": counts.total]),
-              .deprecated16, weight: .bold, color: RColor.secondary60).padding(.top, 12)
+              .deprecated16, weight: .bold, token: .secondary60).padding(.top, 12)
       }
-      RText("From: \(from) · \(networkName)", .deprecated14, weight: .bold, color: RColor.secondary60).padding(.top, 12)
-      RText("Network fee: \(fee) ETH", .deprecated14, weight: .bold, color: RColor.secondary60).padding(.top, 8)
+      RText("From: \(from) · \(networkName)", .deprecated14, weight: .bold, token: .secondary60).padding(.top, 12)
+      RText("Network fee: \(fee) ETH", .deprecated14, weight: .bold, token: .secondary60).padding(.top, 8)
       Rectangle().fill(RColor.separator).frame(height: 1).padding(.vertical, 30)
       if chainId == 8453 {
         Button {
@@ -709,7 +719,7 @@ struct SendConfirmation: View {
               .overlay(RoundedRectangle(cornerRadius: 7).stroke(supportsNetwork ? assetColor : RColor.secondary60, lineWidth: 2))
               .overlay { if supportsNetwork { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.white) } }
             RText(L.t("wallet.transaction.checkboxes.has_a_wallet_that_supports", ["networkName": networkName]), .sub15, weight: .bold,
-                  color: supportsNetwork ? assetColor : RColor.secondary80)
+                  resolvedColor: { [self] mode, contextAccent in supportsNetwork ? assetColor : RForeground.secondary80.resolve(mode: mode, accent: contextAccent) })
             Spacer()
           }.contentShape(Rectangle()).frame(minHeight: 44)
         }
@@ -780,6 +790,9 @@ struct SendConfirmation: View {
     .background(RColor.surfacePrimary)
     .explainSheet(item: $explanation)
     .task { await loadInteractionHistory() }
+    .task(id: asset?.id) {
+      if let asset { tokenColor = await AssetColor.color(for: asset) }
+    }
   }
   @MainActor private func loadInteractionHistory() async {
     guard !isOwnWallet, !fromAddress.isEmpty else { return }

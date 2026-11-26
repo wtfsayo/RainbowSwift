@@ -3,13 +3,13 @@
 // ├── Get a new wallet -> initialize first wallet -> notification permission or wallet
 // └── I already have one -> AddWalletSheet -> ImportOrWatchWalletSheet -> notification permission or wallet
 // LoadingOverlay.tsx:22-55: black 70% fade, centered blurred radius-20 panel; spinner 25, gap 8, 20pt semibold.
+// navigation/config.tsx:63-67,398-405: add-wallet cool modal uses an opaque black backdrop.
 import SwiftUI
 import OSLog
 
 struct OnboardingFlow: View {
   @Environment(AppModel.self) private var app
   @State private var showingWalletSheet = false
-  @State private var path: [ImportOrWatchWalletSheet.WalletType] = []
   @State private var errorMessage: String?
   @State private var isCreatingWallet = false
   @State private var importedWallet = false
@@ -30,8 +30,12 @@ struct OnboardingFlow: View {
         }
       }
     } onAlreadyHaveWallet: {
-      path = []
       showingWalletSheet = true
+    }
+    .overlay {
+      if showingWalletSheet {
+        Color.black.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+      }
     }
     .overlay {
       if isCreatingWallet {
@@ -65,19 +69,10 @@ struct OnboardingFlow: View {
         app.navigateAfterOnboarding()
       }
     }) {
-      NavigationStack(path: $path) {
-        AddWalletSheet { path.append($0) }
-          .navigationBarTitleDisplayMode(.inline)
-          .navigationDestination(for: ImportOrWatchWalletSheet.WalletType.self) { type in
-            ImportOrWatchWalletSheet(type: type, onComplete: { _ in
-              importedWallet = true
-              showingWalletSheet = false
-            })
-              .navigationBarTitleDisplayMode(.inline)
-          }
+      AddWalletNavigator(isFirstWallet: true) { _ in
+        importedWallet = true
+        showingWalletSheet = false
       }
-      .presentationDragIndicator(.visible)
-      .presentationDetents([.large])
     }
     .alert("Error creating wallet", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
       Button(L.t("button.ok"), role: .cancel) { errorMessage = nil }

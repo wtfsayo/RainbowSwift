@@ -32,7 +32,7 @@ struct PerpsAccountScreen: View {
   @Environment(AppModel.self) private var app
   @Environment(\.colorScheme) private var colorScheme
   @State private var sort = 0
-  private let accent = Color(hex: 0x3ECFAD)
+  private let accent = perpsGreen
 
   private var positions: [PerpsClearinghouse.PositionEntry.Position] {
     store.accounts.values.flatMap(\.assetPositions).map(\.position).filter { (Double($0.szi) ?? 0) != 0 }
@@ -80,7 +80,7 @@ struct PerpsAccountScreen: View {
     HStack(spacing: 12) {
       RainbowCoinIcon(icon: URL(string: "https://rainbowme-res.cloudinary.com/image/upload/v1668633498/assets/ethereum/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.png"), symbol: "USDC", size: 40)
       VStack(alignment: .leading, spacing: 10) {
-        RText(L.t("perps.account.available_balance").uppercased(), .mini11, weight: .heavy, color: RColor.labelSecondary)
+        RText(L.t("perps.account.available_balance").uppercased(), .mini11, weight: .heavy, token: .labelSecondary)
         if let balance = store.availableBalance {
           RText(AmountFormatting.nativeDisplay(balance), .body17, weight: .heavy, color: accent.opacity(balance == 0 ? 0.4 : 1))
         } else {
@@ -98,7 +98,7 @@ struct PerpsAccountScreen: View {
     VStack(spacing: 24) {
       VStack(spacing: 16) {
         HStack {
-          RText(L.t("perps.positions.open_positions"), .body17, weight: .heavy, color: positions.isEmpty ? RColor.labelQuaternary : RColor.labelTertiary)
+          RText(L.t("perps.positions.open_positions"), .body17, weight: .heavy, resolvedColor: { [self] mode, contextAccent in positions.isEmpty ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
           Spacer()
           if !positions.isEmpty {
             let margin = positions.reduce(Decimal.zero) { $0 + (Decimal(string: $1.marginUsed) ?? 0) }
@@ -109,7 +109,7 @@ struct PerpsAccountScreen: View {
           }
         }
         HStack {
-          RText(AmountFormatting.nativeDisplay(equity), .heading30, weight: .heavy, color: positions.isEmpty ? RColor.labelQuaternary : RColor.label)
+          RText(AmountFormatting.nativeDisplay(equity), .heading30, weight: .heavy, resolvedColor: { [self] mode, contextAccent in positions.isEmpty ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : RForeground.label.resolve(mode: mode, accent: contextAccent) })
           Spacer()
           if !positions.isEmpty { RText(AmountFormatting.nativeDisplay(pnl), .heading22, weight: .heavy, color: pnl >= 0 ? RColor.positive : RColor.negative) }
         }
@@ -117,7 +117,7 @@ struct PerpsAccountScreen: View {
       if positions.isEmpty {
         VStack(spacing: 20) {
           Image(systemName: "infinity").font(.system(size: 28, weight: .heavy)).foregroundStyle(accent)
-          RText(L.t("perps.positions.no_open_positions"), .title20, weight: .heavy, color: RColor.labelSecondary)
+          RText(L.t("perps.positions.no_open_positions"), .title20, weight: .heavy, token: .labelSecondary)
         }.frame(height: 124).padding(.bottom, 24)
       } else {
         VStack(spacing: 20) {
@@ -126,7 +126,7 @@ struct PerpsAccountScreen: View {
               HStack {
                 VStack(alignment: .leading, spacing: 12) {
                   RText(position.coin, .body17, weight: .heavy)
-                  RText("\(position.leverage.value)x \(L.t((Double(position.szi) ?? 0) >= 0 ? "perps.position_side.long" : "perps.position_side.short"))", .sub15, weight: .bold, color: RColor.labelSecondary)
+                  RText("\(position.leverage.value)x \(L.t((Double(position.szi) ?? 0) >= 0 ? "perps.position_side.long" : "perps.position_side.short"))", .sub15, weight: .bold, token: .labelSecondary)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 12) {
@@ -149,12 +149,12 @@ struct PerpsAccountScreen: View {
         }.buttonStyle(.pressAnimation())
         Spacer()
         NavigationLink { PerpsSearchScreen() } label: {
-          Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .heavy)).foregroundStyle(RColor.labelTertiary).frame(width: 28, height: 28).background(RColor.fill, in: Circle())
+          Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .heavy)).rainbowForeground(.labelTertiary).frame(width: 28, height: 28).rainbowBackground(.fillTertiary, in: Circle())
         }.buttonStyle(.pressAnimation())
         Menu {
           Button(L.t("perps.sort.by_volume")) { sort = 0 }; Button(L.t("perps.sort.by_change")) { sort = 1 }; Button(L.t("perps.sort.by_price")) { sort = 2 }
         } label: {
-          HStack(spacing: 5) { RText(L.t(["perps.sort.by_volume", "perps.sort.by_change", "perps.sort.by_price"][sort]), .sub15, weight: .heavy, color: RColor.labelTertiary); Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)).foregroundStyle(RColor.labelQuaternary) }
+          HStack(spacing: 5) { RText(L.t(["perps.sort.by_volume", "perps.sort.by_change", "perps.sort.by_price"][sort]), .sub15, weight: .heavy, token: .labelTertiary); Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)).foregroundStyle(RColor.labelQuaternary) }
             .padding(.horizontal, 11).frame(height: 28).overlay(Capsule().strokeBorder(RColor.separatorSecondary, lineWidth: 2))
         }
       }.padding(.leading, 4)

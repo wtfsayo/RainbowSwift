@@ -51,8 +51,8 @@ struct CandlestickChart: View {
   @State private var selected: Int?
   @State private var crosshairY: CGFloat = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  private let green = Color(red: 0, green: 0.8, blue: 75 / 255)
-  private let red = Color(red: 250 / 255, green: 83 / 255, blue: 67 / 255)
+  private let green = Color(rnRed: 0, green: 204, blue: 75)
+  private let red = Color(rnRed: 250, green: 83, blue: 67)
   private var grid: Color { accent.opacity(0.12) }
   private var volume: Color { accent.opacity(0.24) }
   var body: some View {
@@ -96,7 +96,7 @@ struct CandlestickChart: View {
             Button(L.t("expanded_state.chart.no_chart_data") + " · " + L.t("sports.retry"), action: onRetry)
               .font(.system(size: 13, weight: .semibold)).foregroundStyle(accent)
           } else {
-            RText("􀋪  " + L.t("expanded_state.chart.no_chart_data"), .body17, weight: .heavy, color: RColor.labelQuaternary)
+            RText("􀋪  " + L.t("expanded_state.chart.no_chart_data"), .body17, weight: .heavy, token: .labelQuaternary)
           }
         }
       }

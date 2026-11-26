@@ -78,13 +78,7 @@ enum RColor {
   private static func themed(_ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> Color {
     Color(uiColor: UIColor { traits in
       let isDark = traits.userInterfaceStyle == .dark
-      let hex = isDark ? dark : light
-      return UIColor(
-        red: CGFloat((hex >> 16) & 0xFF) / 255,
-        green: CGFloat((hex >> 8) & 0xFF) / 255,
-        blue: CGFloat(hex & 0xFF) / 255,
-        alpha: isDark ? darkAlpha : lightAlpha
-      )
+      return UIColor(rnHex: isDark ? dark : light, alpha: isDark ? darkAlpha : lightAlpha)
     })
   }
 
@@ -111,6 +105,8 @@ enum RColor {
   static let negative = themed(0xFA423C, 0xFA423C)
   /// palettes.ts foreground 'blue': blue60 light, blue50 dark.
   static let blue = themed(0x0E76FD, 0x3898FF)
+  /// palettes.ts foreground 'purple': purple60 light, purple50 dark.
+  static let purple = themed(0x5F5AFA, 0x7A70FF)
 
   enum Gradients {
     static let searchBar: [Color] = [
@@ -119,6 +115,35 @@ enum RColor {
     ]
     /// colors.ts gradients.appleBlueTintToAppleBlue: ['#15B1FE', appleBlue] light, ['#2FC3FF', appleBlue] dark.
     static let appleBlueTintToAppleBlue: [Color] = [themed(0x15B1FE, 0x2FC3FF), Legacy.appleBlue]
+  }
+
+  /// palettes.ts globalColors grey60 / grey80 (light-only literals, used by FeatureHintTooltip).
+  static let grey60 = Color(rnRed: 26, green: 28, blue: 31, opacity: 0.36)
+  static let grey80 = Color(rnRed: 27, green: 29, blue: 31, opacity: 0.7)
+
+  /// components/tooltips/FeatureHintTooltip.tsx: background rgba(255,255,255,0.95) (:139), accent #268FFF (:263-268, 336-337).
+  enum FeatureHint {
+    static let background = Color.white.opacity(0.95)
+    static let accent = Color(hex: 0x268FFF)
+  }
+
+  /// components/SmoothPager/ListPanel.tsx:478-482 panel background: white100 light, #191A1C dark.
+  static let listPanelBackground = themed(0xFFFFFF, 0x191A1C)
+
+  /// components/Skeleton.tsx:19-22 (`opacity()` replaces alpha): skeleton = light fillSecondary (#09111F@0.05),
+  /// dark #191A1C@0.7; shimmer = fill (#10151F / #F5F8FF) at 0.06 light / 0.025 dark.
+  static let blockSkeleton = themed(0x09111F, 0x191A1C, lightAlpha: 0.05, darkAlpha: 0.7)
+  static let blockSkeletonShimmer = themed(0x10151F, 0xF5F8FF, lightAlpha: 0.06, darkAlpha: 0.025)
+
+  /// features/rnbw-rewards rnbwButtonTheme.ts:31-64 'primary' button.
+  enum RnbwButton {
+    static let fill: [Color] = [Color(hex: 0xFFE380), Color(hex: 0xE3A700)]
+    static let border: [Color] = [Color(hex: 0xB5910D).opacity(0.1125), Color(hex: 0xB5910D).opacity(0.15)]
+    static let highlight: [Color] = [Color(hex: 0xFFE67E).opacity(0), Color(hex: 0xFFE67E).opacity(0.5), Color(hex: 0xFFE67E).opacity(0)]
+    static let text: [Color] = [Color(hex: 0x4F3605), Color(hex: 0x90630E)]
+    static let textShadow = Color.white.opacity(0.26)
+    /// Dark-mode glow: #FFDD20, opacity 0.3, radius 15, offset 0.
+    static let glowDark = Color(hex: 0xFFDD20).opacity(0.3)
   }
 
   /// Legacy theme colors — src/styles/colors.ts (dark mode overrides), used by
@@ -140,6 +165,16 @@ enum RColor {
     static let shimmer = themed(0xEDEEF1, 0x1F2229)
     /// colors.ts globalColors.dpiMid; no dark override.
     static let dpiMid = Color(hex: 0x8E62E9)
+    /// colors.ts blueGreyDark30: #C5C6CB light (:97), #50535E dark (:19).
+    static let blueGreyDark30 = themed(0xC5C6CB, 0x50535E)
+    /// palettes.ts 'divider60 (Deprecated)': rgba(60,66,82,0.02) light, rgba(60,66,82,0.05) dark.
+    static let divider60 = themed(0x3C4252, 0x3C4252, lightAlpha: 0.02, darkAlpha: 0.05)
+    /// colors.ts rowDividerLight: rgba(60,66,82,0.02) light (:144), rgba(60,66,82,0.05) dark (:45, darkModeColors).
+    static let rowDividerLight = themed(0x3C4252, 0x3C4252, lightAlpha: 0.02, darkAlpha: 0.05)
+    /// colors.ts rowDividerExtraLight: rgba(60,66,82,0.015) light (:142), rgba(60,66,82,0.0375) dark (:43, darkModeColors).
+    static let rowDividerExtraLight = themed(0x3C4252, 0x3C4252, lightAlpha: 0.015, darkAlpha: 0.0375)
+    /// utils/CoinIcons/FallbackIcon.js:39 default `color = '#3A3D51'` (same in light and dark).
+    static let fallbackIcon = Color(hex: 0x3A3D51)
   }
 
   /// Per-account avatar palette — exact 23 colors from src/styles/colors.ts
@@ -153,43 +188,321 @@ enum RColor {
   ]
 }
 
-// MARK: - Hex init
+// The nil environment value means "follow the system", preserving the existing
+// dynamic RColor API outside a mode-setting Rainbow background.
+enum RColorMode {
+  case light, lightTinted, dark, darkTinted
 
-extension Color {
-  init(hex: UInt32) {
-    self.init(
-      .sRGB,
-      red: Double((hex >> 16) & 0xFF) / 255,
-      green: Double((hex >> 8) & 0xFF) / 255,
-      blue: Double(hex & 0xFF) / 255,
-      opacity: 1
-    )
+  var isDark: Bool { self == .dark || self == .darkTinted }
+}
+
+struct RAccentColor {
+  let color: Color
+  let mode: RColorMode
+  let contrastWithWhite: Double
+
+  init(_ color: Color) {
+    self.color = color
+    let (r, g, b, _) = color.p3Components
+    func linear(_ channel: Double) -> Double {
+      channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+    }
+    let luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+    let contrast = 1.05 / (luminance + 0.05)
+    contrastWithWhite = contrast
+    mode = contrast > 2.125 ? .darkTinted : .lightTinted
+  }
+}
+
+private struct RColorModeKey: EnvironmentKey {
+  static let defaultValue: RColorMode? = nil
+}
+
+private struct RAccentColorKey: EnvironmentKey {
+  static let defaultValue: RAccentColor? = nil
+}
+
+extension EnvironmentValues {
+  var colorMode: RColorMode? {
+    get { self[RColorModeKey.self] }
+    set { self[RColorModeKey.self] = newValue }
+  }
+
+  var rainbowAccentColor: RAccentColor? {
+    get { self[RAccentColorKey.self] }
+    set { self[RAccentColorKey.self] = newValue }
+  }
+}
+
+enum RBackground {
+  case surfacePrimary, surfacePrimaryElevated, surfaceSecondary, surfaceSecondaryElevated
+  case fill, fillSecondary, fillTertiary, fillQuaternary
+  case blue, green, red, purple, pink, orange, yellow, black, white, accent
+  case action, body, card, cardBackdrop, swap
+
+  func resolve(mode: RColorMode, accent: RAccentColor?) -> (color: Color, mode: RColorMode) {
+    let dark = mode.isDark
+    switch self {
+    case .accent:
+      if let accent { return (accent.color, accent.mode) }
+      return (dark ? .blue50 : .blue60, .dark)
+    case .surfacePrimary, .surfacePrimaryElevated:
+      return (Color(hex: dark ? 0x12131A : 0xFFFFFF), dark ? .dark : .light)
+    case .surfaceSecondary:
+      return (Color(hex: dark ? 0x12131A : 0xF5F5F7), dark ? .dark : .light)
+    case .surfaceSecondaryElevated:
+      return (Color(hex: dark ? 0x1E2028 : 0xFFFFFF), dark ? .dark : .light)
+    case .fill:
+      return (dark ? Color(hex: 0xF5F8FF).opacity(0.16) : Color(hex: 0x10151F).opacity(0.1), dark ? .dark : .light)
+    case .fillSecondary:
+      return (dark ? Color(hex: 0xF5F8FF).opacity(0.12) : Color(hex: 0x09111F).opacity(0.05), dark ? .dark : .light)
+    case .fillTertiary:
+      return (dark ? Color(hex: 0xF5F8FF).opacity(0.08) : Color(hex: 0x09111F).opacity(0.05), dark ? .dark : .light)
+    case .fillQuaternary:
+      return (dark ? Color(hex: 0xF5F8FF).opacity(0.04) : Color(hex: 0xF7F7F7), dark ? .dark : .light)
+    case .blue: return (dark ? .blue50 : .blue60, .dark)
+    case .green: return (dark ? .green50 : .green60, .dark)
+    case .red: return (dark ? .red50 : .red60, .dark)
+    case .purple: return (dark ? .purple50 : .purple60, .dark)
+    case .pink: return (dark ? .pink50 : .pink60, .dark)
+    case .orange: return (dark ? .orange50 : .orange60, .dark)
+    case .yellow: return (dark ? .yellow50 : .yellow60, .light)
+    case .black: return (Color(hex: 0x000000), .dark)
+    case .white: return (Color(hex: 0xFFFFFF), .light)
+    case .action: return (Color(hex: dark ? 0x1F87FF : 0x0E76FD), .darkTinted)
+    case .body: return (Color(hex: dark ? 0x12131A : 0xFFFFFF), mode)
+    case .card: return (Color(hex: dark ? 0x1E2028 : 0xFFFFFF), dark ? .dark : .light)
+    case .cardBackdrop: return (Color(hex: dark ? 0x12131A : 0xF5F5F7), dark ? .dark : .light)
+    case .swap: return (Color(hex: 0x575CFF), .darkTinted)
+    }
+  }
+}
+
+enum RForeground {
+  case label, labelSecondary, labelTertiary, labelQuaternary, labelQuinary
+  case blue, green, red, purple, pink, orange, yellow, black, white, accent
+  case fill, fillSecondary, fillTertiary, fillQuaternary
+  case scrim, scrimSecondary, scrimTertiary, separator, separatorSecondary, separatorTertiary
+  case buttonStroke, buttonStrokeSecondary, shadowNear, shadowFar
+  case action, primary, secondary, secondary06, secondary10, secondary15, secondary20
+  case secondary25, secondary30, secondary40, secondary50, secondary60, secondary70, secondary80
+  case divider20, divider40, divider60, divider80, divider100, swap
+  case mainnet, arbitrum, optimism, polygon, base, zora, bsc, avalanche, blast, degen
+
+  func resolve(mode: RColorMode, accent: RAccentColor? = nil) -> Color {
+    let dark = mode.isDark
+    switch self {
+    case .label: return Color(hex: dark ? 0xFFFFFF : 0x000000)
+    case .labelSecondary: return Color(hex: dark ? 0xF5F8FF : 0x1B1D1F).opacity(dark ? 0.76 : 0.7)
+    case .labelTertiary: return Color(hex: dark ? 0xF5F8FF : 0x1B1D1F).opacity(dark ? 0.56 : 0.5)
+    case .labelQuaternary: return Color(hex: dark ? 0xF5F8FF : 0x1A1C1F).opacity(dark ? 0.4 : 0.36)
+    case .labelQuinary: return Color(hex: dark ? 0xF5F8FF : 0x16191F).opacity(dark ? 0.28 : 0.24)
+    case .blue: return RBackground.blue.resolve(mode: mode, accent: accent).color
+    case .green: return RBackground.green.resolve(mode: mode, accent: accent).color
+    case .red: return RBackground.red.resolve(mode: mode, accent: accent).color
+    case .purple: return RBackground.purple.resolve(mode: mode, accent: accent).color
+    case .pink: return RBackground.pink.resolve(mode: mode, accent: accent).color
+    case .orange: return RBackground.orange.resolve(mode: mode, accent: accent).color
+    case .yellow: return RBackground.yellow.resolve(mode: mode, accent: accent).color
+    case .black: return Color(hex: 0)
+    case .white: return Color(hex: 0xFFFFFF)
+    case .accent: return RBackground.accent.resolve(mode: mode, accent: accent).color
+    case .fill: return RBackground.fill.resolve(mode: mode, accent: accent).color
+    case .fillSecondary: return RBackground.fillSecondary.resolve(mode: mode, accent: accent).color
+    case .fillTertiary: return RBackground.fillTertiary.resolve(mode: mode, accent: accent).color
+    case .fillQuaternary: return RBackground.fillQuaternary.resolve(mode: mode, accent: accent).color
+    case .scrim: return Color(hex: 0).opacity(dark ? 0.4 : 0.2)
+    case .scrimSecondary: return Color(hex: 0).opacity(dark ? 0.6 : 0.4)
+    case .scrimTertiary: return Color(hex: 0).opacity(dark ? 0.8 : 0.6)
+    case .separator: return Color(hex: dark ? 0xF5F8FF : 0x09111F).opacity(dark ? 0.12 : 0.05)
+    case .separatorSecondary: return Color(hex: dark ? 0xF5F8FF : 0x09111F).opacity(dark ? 0.06 : 0.05)
+    case .separatorTertiary: return Color(hex: dark ? 0xF5F8FF : 0x09111F).opacity(0.02)
+    case .buttonStroke: return Color(hex: dark ? 0xFFFFFF : 0).opacity(dark ? 0.03 : 0.05)
+    case .buttonStrokeSecondary: return Color(hex: dark ? 0x09111F : 0xF5F8FF).opacity(dark ? 0.05 : 0.12)
+    case .shadowNear: return Color(hex: 0)
+    case .shadowFar: return Color(hex: dark ? 0 : 0x25292E)
+    case .action: return Color(hex: dark ? 0x1F87FF : 0x0E76FD)
+    case .primary: return Color(hex: dark ? (mode == .darkTinted ? 0xFFFFFF : 0xE0E8FF) : 0x25292E)
+    case .secondary:
+      return Color(hex: dark ? (mode == .darkTinted ? 0xFFFFFF : 0xE0E8FF) : 0x3C4252)
+        .opacity(mode == .darkTinted ? 0.9 : 1)
+    case .secondary06, .secondary10, .secondary15, .secondary20, .secondary25, .secondary30,
+         .secondary40, .secondary50, .secondary60, .secondary70, .secondary80:
+      let alpha: Double
+      switch self {
+      case .secondary06: alpha = 0.06
+      case .secondary10: alpha = 0.1
+      case .secondary15: alpha = 0.15
+      case .secondary20: alpha = 0.2
+      case .secondary25: alpha = 0.25
+      case .secondary30: alpha = 0.3
+      case .secondary40: alpha = 0.4
+      case .secondary50: alpha = 0.5
+      case .secondary60: alpha = 0.6
+      case .secondary70: alpha = 0.7
+      default: alpha = 0.8
+      }
+      return Color(hex: dark ? (mode == .darkTinted ? 0xFFFFFF : 0xE0E8FF) : 0x3C4252).opacity(alpha)
+    case .divider20, .divider40, .divider60, .divider80, .divider100:
+      let alphas: (Double, Double, Double)
+      switch self {
+      case .divider20: alphas = (0.01, 0.025, 0.01)
+      case .divider40: alphas = (0.015, 0.0375, 0.0375)
+      case .divider60: alphas = (0.02, 0.05, 0.05)
+      case .divider80: alphas = (0.03, 0.075, 0.075)
+      default: alphas = (0.12, 0.6, 0.15)
+      }
+      return Color(hex: mode == .darkTinted ? 0xFFFFFF : 0x3C4252)
+        .opacity(mode == .darkTinted ? alphas.2 : dark ? alphas.1 : alphas.0)
+    case .swap: return Color(hex: 0x575CFF)
+    case .mainnet: return Color(hex: dark ? 0x999BA1 : 0x6D6D6D)
+    case .arbitrum: return Color(hex: dark ? 0x52B8FF : 0x1690E4)
+    case .optimism: return Color(hex: dark ? 0xFF8A8A : 0xFF4040)
+    case .polygon: return Color(hex: dark ? 0xBE97FF : 0x8247E5)
+    case .base: return Color(hex: dark ? 0x3979FF : 0x0052FF)
+    case .zora: return Color(hex: dark ? 0x6183F0 : 0x2B5DF0)
+    case .bsc: return Color(hex: dark ? 0xFFDA66 : 0xEBAF09)
+    case .avalanche: return Color(hex: dark ? 0xFF5D5E : 0xEBAF09)
+    case .blast: return Color(hex: 0xFCFC06)
+    case .degen: return Color(hex: 0xA36EFD)
+    }
+  }
+}
+
+private struct RBackgroundModifier: ViewModifier {
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.colorMode) private var inheritedMode
+  @Environment(\.rainbowAccentColor) private var accent
+  let token: RBackground
+
+  func body(content: Content) -> some View {
+    let mode = inheritedMode ?? (scheme == .dark ? .dark : .light)
+    let background = token.resolve(mode: mode, accent: accent)
+    content.background(background.color).environment(\.colorMode, background.mode)
+  }
+}
+
+private struct RShapedBackgroundModifier<S: Shape>: ViewModifier {
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.colorMode) private var inheritedMode
+  @Environment(\.rainbowAccentColor) private var accent
+  let token: RBackground
+  let shape: S
+
+  func body(content: Content) -> some View {
+    let mode = inheritedMode ?? (scheme == .dark ? .dark : .light)
+    let background = token.resolve(mode: mode, accent: accent)
+    content.background(background.color, in: shape).environment(\.colorMode, background.mode)
+  }
+}
+
+private struct RBackgroundModeModifier: ViewModifier {
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.colorMode) private var inheritedMode
+  @Environment(\.rainbowAccentColor) private var accent
+  let token: RBackground
+
+  func body(content: Content) -> some View {
+    let mode = inheritedMode ?? (scheme == .dark ? .dark : .light)
+    content.environment(\.colorMode, token.resolve(mode: mode, accent: accent).mode)
+  }
+}
+
+private struct RForegroundModifier: ViewModifier {
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.colorMode) private var inheritedMode
+  @Environment(\.rainbowAccentColor) private var accent
+  let token: RForeground
+
+  func body(content: Content) -> some View {
+    content.foregroundStyle(token.resolve(mode: inheritedMode ?? (scheme == .dark ? .dark : .light), accent: accent))
+  }
+}
+
+extension View {
+  func rainbowColorMode(_ mode: RColorMode) -> some View {
+    environment(\.colorMode, mode)
+  }
+
+  func rainbowAccentColor(_ color: Color) -> some View {
+    environment(\.rainbowAccentColor, RAccentColor(color))
+  }
+
+  func rainbowBackground(_ token: RBackground) -> some View {
+    modifier(RBackgroundModifier(token: token))
+  }
+
+  func rainbowBackground<S: Shape>(_ token: RBackground, in shape: S) -> some View {
+    modifier(RShapedBackgroundModifier(token: token, shape: shape))
+  }
+
+  func rainbowBackgroundMode(_ token: RBackground) -> some View {
+    modifier(RBackgroundModeModifier(token: token))
+  }
+
+  func rainbowForeground(_ token: RForeground) -> some View {
+    modifier(RForegroundModifier(token: token))
+  }
+}
+
+
+// MARK: - Color space
+//
+// Rainbow sets React Native's default color space to Display P3 (ios/AppDelegate.swift:171-172,
+// `defaultColorSpace() -> RCTColorSpace.displayP3`), so every hex/rgba color string in the RN app is interpreted as
+// Display P3 components, not sRGB. Neutral greys are identical in both spaces; saturated colors (greens, accents, gold)
+// render more vividly. Every color the port builds from RN component values goes through these initializers.
+
+extension UIColor {
+  convenience init(rnHex hex: UInt32, alpha: CGFloat = 1) {
+    self.init(displayP3Red: CGFloat((hex >> 16) & 0xFF) / 255,
+              green: CGFloat((hex >> 8) & 0xFF) / 255,
+              blue: CGFloat(hex & 0xFF) / 255,
+              alpha: alpha)
+  }
+
+  /// An RN `rgb(r, g, b)` / `rgba(...)` literal (0-255 channels) in RN's Display P3 color space.
+  convenience init(rnRed red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat = 1) {
+    self.init(displayP3Red: red / 255, green: green / 255, blue: blue / 255, alpha: alpha)
   }
 }
 
 extension Color {
-  /// Linear RGBA interpolation; `t` is clamped to 0...1.
-  func interpolated(to other: Color, t: Double) -> Color {
-    let t = min(max(t, 0), 1)
-    var (r1, g1, b1, a1): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
-    var (r2, g2, b2, a2): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
-    UIColor(self).getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
-    UIColor(other).getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
-    let lerp = { (a: CGFloat, b: CGFloat) in Double(a + (b - a) * CGFloat(t)) }
-    return Color(.sRGB, red: lerp(r1, r2), green: lerp(g1, g2), blue: lerp(b1, b2), opacity: lerp(a1, a2))
+  init(hex: UInt32) {
+    self.init(.displayP3,
+              red: Double((hex >> 16) & 0xFF) / 255,
+              green: Double((hex >> 8) & 0xFF) / 255,
+              blue: Double(hex & 0xFF) / 255,
+              opacity: 1)
   }
 
-  /// Reanimated interpolateColor's default RGB interpolation (gamma 2.2).
+  /// An RN `rgb(r, g, b)` / `rgba(...)` literal (0-255 channels) in RN's Display P3 color space.
+  init(rnRed red: Double, green: Double, blue: Double, opacity: Double = 1) {
+    self.init(.displayP3, red: red / 255, green: green / 255, blue: blue / 255, opacity: opacity)
+  }
+
+  /// Display P3 components — the space RN interpolates in (its color values are P3 components).
+  fileprivate var p3Components: (Double, Double, Double, Double) {
+    let p3 = CGColorSpace(name: CGColorSpace.displayP3)!
+    let resolved = UIColor(self).cgColor.converted(to: p3, intent: .defaultIntent, options: nil)
+    let c = resolved?.components ?? [0, 0, 0, 1]
+    return c.count >= 4 ? (Double(c[0]), Double(c[1]), Double(c[2]), Double(c[3])) : (Double(c[0]), Double(c[0]), Double(c[0]), Double(c.last ?? 1))
+  }
+
+  /// Linear RGBA interpolation of the P3 components; `t` is clamped to 0...1.
+  func interpolated(to other: Color, t: Double) -> Color {
+    let t = min(max(t, 0), 1)
+    let (r1, g1, b1, a1) = p3Components, (r2, g2, b2, a2) = other.p3Components
+    let lerp = { (a: Double, b: Double) in a + (b - a) * t }
+    return Color(.displayP3, red: lerp(r1, r2), green: lerp(g1, g2), blue: lerp(b1, b2), opacity: lerp(a1, a2))
+  }
+
+  /// Reanimated interpolateColor's default RGB interpolation (gamma 2.2) on RN's P3 components.
   func reanimatedInterpolate(to other: Color, t: Double) -> Color {
     let t = min(max(t, 0), 1)
-    var (r1, g1, b1, a1): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
-    var (r2, g2, b2, a2): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
-    UIColor(self).getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
-    UIColor(other).getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
-    func channel(_ a: CGFloat, _ b: CGFloat) -> Double {
-      pow(pow(Double(a), 2.2) * (1 - t) + pow(Double(b), 2.2) * t, 1 / 2.2)
-    }
-    return Color(.sRGB, red: channel(r1, r2), green: channel(g1, g2), blue: channel(b1, b2),
-                 opacity: Double(a1) * (1 - t) + Double(a2) * t)
+    let (r1, g1, b1, a1) = p3Components, (r2, g2, b2, a2) = other.p3Components
+    func channel(_ a: Double, _ b: Double) -> Double { pow(pow(a, 2.2) * (1 - t) + pow(b, 2.2) * t, 1 / 2.2) }
+    return Color(.displayP3, red: channel(r1, r2), green: channel(g1, g2), blue: channel(b1, b2),
+                 opacity: a1 * (1 - t) + a2 * t)
   }
 }

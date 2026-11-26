@@ -30,9 +30,10 @@ extension XCUIApplication {
     testCase.add(attachment)
   }
 
-  /// Drags `sheet` down from its top edge (the grabber), the way a user dismisses it; works for any detent.
+  /// Drags `sheet` down from its grabber, the way a user dismisses it; works for any detent. Full-screen sheets
+  /// (ExpandedAssetSheet) put the grabber below the status bar, whose touches the system keeps, so the drag starts 8% down.
   func dismissSheet(_ sheet: XCUIElement) {
-    sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.01))
+    sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08))
       .press(forDuration: 0.1, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
   }
 

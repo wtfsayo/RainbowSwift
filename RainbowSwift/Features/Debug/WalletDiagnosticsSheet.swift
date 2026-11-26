@@ -82,7 +82,7 @@ struct WalletDiagnosticsSheet: View {
           .buttonStyle(.pressAnimation()).padding(.bottom, 16)
       }.padding(20)
     }
-    .background(RColor.surfacePrimaryElevated)
+    .rainbowBackground(.surfacePrimaryElevated)
     .overlay { Toast(text: L.t("wallet.diagnostics.uuid_copied"), isVisible: copied) }
     .onAppear(perform: loadStatuses)
     .onChange(of: scenePhase) { _, phase in
@@ -149,7 +149,7 @@ struct WalletDiagnosticsSheet: View {
   private func heading(_ title: String, description: String) -> some View {
     VStack(alignment: .leading, spacing: 10) {
       RText(title, .title20, weight: .heavy)
-      RText(description, .caption13, weight: .semibold, color: RColor.labelQuaternary)
+      RText(description, .caption13, weight: .semibold, token: .labelQuaternary)
     }.padding(.bottom, 16)
   }
 

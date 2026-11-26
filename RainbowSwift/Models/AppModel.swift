@@ -1,4 +1,6 @@
 import Foundation
+import CryptoKit
+import UIKit
 import SwiftUI
 import WalletCore
 
@@ -10,6 +12,7 @@ struct Account: Identifiable, Hashable, Codable {
   var address: String
   var colorIndex: Int
   var emoji: String
+  var avatarURL: URL?
   /// Watched address with no keys (EthereumWalletType.readOnly).
   var isReadOnly: Bool
   var groupID: UUID?
@@ -40,6 +43,9 @@ struct Account: Identifiable, Hashable, Codable {
 final class AppModel {
   var account: Account? {
     didSet {
+      if oldValue?.id != account?.id || oldValue?.avatarURL != account?.avatarURL {
+        imageAccentColor = nil
+      }
       if oldValue?.id != account?.id { userAssets = nil }
       if let account, let index = wallets.firstIndex(where: { $0.id == account.id }) {
         wallets[index] = account
@@ -50,6 +56,36 @@ final class AppModel {
   private(set) var wallets: [Account] = []
   private(set) var selectedAccountID: UUID?
   var userAssets: [WalletAsset]?
+  private var imageAccentColor: Color?
+
+  /// useAccountAccentColor.ts:14-25: image-derived accent takes precedence over the avatar palette.
+  var accentColor: Color {
+    guard let account else { return RColor.blue }
+    return account.avatarURL == nil ? account.accentColor : (imageAccentColor ?? RColor.blue)
+  }
+
+  @MainActor
+  func loadAccountAccent() async {
+    guard let account, let url = account.avatarURL else { return }
+    let color = await AssetColor.persistentDominantColor(imageURL: url, measuredURL: Self.dominantColorImageURL(url))
+    guard !Task.isCancelled, self.account?.id == account.id, self.account?.avatarURL == url else { return }
+    imageAccentColor = color
+  }
+
+  // imgix.ts:61-80,125-134: sign the external URL at 40 layout points, or use it unchanged without configuration.
+  private static func dominantColorImageURL(_ url: URL) -> URL {
+    let environment = ProcessInfo.processInfo.environment
+    guard let domain = environment["IMGIX_DOMAIN"], !domain.isEmpty,
+          let token = environment["IMGIX_TOKEN"], !token.isEmpty,
+          url.host != nil else { return url }
+    let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
+    guard let encoded = url.absoluteString.addingPercentEncoding(withAllowedCharacters: allowed) else { return url }
+    let width = Int((40 * UIScreen.main.scale).rounded())
+    let path = "/\(encoded)?w=\(width)"
+    let signature = Insecure.MD5.hash(data: Data((token + path).utf8))
+      .map { String(format: "%02x", $0) }.joined()
+    return URL(string: "https://\(domain)\(path)&s=\(signature)") ?? url
+  }
 
   /// Native-asset price on `chainId` from the loaded wallet assets (gas fee fiat estimates); nil when not held/loaded.
   func nativeAssetPrice(chainId: Int = TransferNetwork.active.chainID) -> Double? {

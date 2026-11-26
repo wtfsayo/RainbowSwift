@@ -76,13 +76,13 @@ struct PolymarketHistoryChart: View {
       } else if loading {
         ProgressView().frame(maxWidth: .infinity).frame(height: 272)
       } else {
-        RText(chartError ?? "􀋪  " + L.t("expanded_state.chart.no_chart_data"), .body17, weight: .heavy, color: RColor.labelQuaternary)
+        RText(chartError ?? "􀋪  " + L.t("expanded_state.chart.no_chart_data"), .body17, weight: .heavy, token: .labelQuaternary)
           .frame(maxWidth: .infinity).frame(height: 272)
       }
       HStack {
         ForEach(intervals, id: \.0) { item in
           Button { interval = item.0 } label: {
-            RText(item.1, .caption13, weight: .bold, color: interval == item.0 ? RColor.label : RColor.labelTertiary)
+            RText(item.1, .caption13, weight: .bold, resolvedColor: { [self] mode, contextAccent in interval == item.0 ? RForeground.label.resolve(mode: mode, accent: contextAccent) : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
               .frame(maxWidth: .infinity).frame(height: 36)
               .background(interval == item.0 ? RColor.fill : Color.clear, in: Capsule())
           }.buttonStyle(.pressAnimation())
@@ -124,7 +124,7 @@ struct PolymarketMarketSheet: View {
         AsyncImage(url: metadata?.icon.flatMap(URL.init(string:))) { $0.resizable().scaledToFill() } placeholder: { Color.clear }
           .frame(width: 52, height: 52).clipShape(RoundedRectangle(cornerRadius: 12))
         VStack(alignment: .leading, spacing: 12) {
-          RText(event.title, .sub15, weight: .bold, color: RColor.labelTertiary, numberOfLines: 1)
+          RText(event.title, .sub15, weight: .bold, token: .labelTertiary, numberOfLines: 1)
           RText(market.groupItemTitle ?? market.question, (market.groupItemTitle?.count ?? 0) > 20 ? .heading22 : .heading26, weight: .heavy)
         }
       }
@@ -165,11 +165,11 @@ struct PolymarketTradeSheet: View {
       RText(L.t("predictions.new_position.title"), .heading26, weight: .heavy)
       VStack(alignment: .leading, spacing: 12) {
         VStack(alignment: .leading, spacing: 12) {
-          RText(event.title, .sub15, color: RColor.labelSecondary)
+          RText(event.title, .sub15, token: .labelSecondary)
           RText(market.outcomeNames[outcomeIndex], .body17, weight: .bold)
         }.frame(maxWidth: .infinity, alignment: .leading).padding(20).background(RColor.fill, in: RoundedRectangle(cornerRadius: 26))
         VStack(alignment: .leading, spacing: 20) {
-          RText(L.t("predictions.new_position.amount"), .sub15, weight: .bold, color: RColor.labelSecondary)
+          RText(L.t("predictions.new_position.amount"), .sub15, weight: .bold, token: .labelSecondary)
           TextField("$0", text: $amount).keyboardType(.decimalPad).font(.custom(RainbowWeight.heavy.rawValue, size: 34)).accessibilityLabel("Amount in dollars")
         }.frame(maxWidth: .infinity, alignment: .leading).padding(20).background(RColor.fill, in: RoundedRectangle(cornerRadius: 28))
       }
@@ -178,7 +178,7 @@ struct PolymarketTradeSheet: View {
         summary(L.t("predictions.new_position.average_price"), "—")
         summary(L.t("predictions.new_position.to_win"), "—")
       }.padding(.horizontal, 16)
-      RText(L.t("predictions.new_position.hold_to_place_bet"), .title20, weight: .black, color: RColor.labelTertiary)
+      RText(L.t("predictions.new_position.hold_to_place_bet"), .title20, weight: .black, token: .labelTertiary)
         .frame(maxWidth: .infinity).frame(height: 48).background(RColor.fill, in: Capsule())
         .accessibilityAddTraits(.isButton)
     }.padding(.horizontal, 32).padding(.top, 43).padding(.bottom, 24)
@@ -190,7 +190,7 @@ struct PolymarketTradeSheet: View {
     return "\(((ask - bid) * 100).formatted(.number.precision(.fractionLength(0...1))))¢"
   }
   private func summary(_ label: String, _ value: String) -> some View {
-    HStack { RText(label, .sub15, weight: .semibold, color: RColor.labelTertiary); Spacer(); RText(value, .body17, weight: .bold) }
+    HStack { RText(label, .sub15, weight: .semibold, token: .labelTertiary); Spacer(); RText(value, .body17, weight: .bold) }
   }
 }
 
@@ -225,7 +225,7 @@ struct PolymarketExplainSheet: View {
       Image("PolymarketExplainer\(step + 1)")
         .resizable().scaledToFit().frame(width: 332, height: 280)
       RText(titles[step], .heading34, weight: .heavy, align: .center)
-      RText(subtitles[step], RainbowType(size: 17, lineHeight: 23, tracking: 0.37, weight: .medium), color: RColor.labelTertiary, align: .center)
+      RText(subtitles[step], RainbowType(size: 17, lineHeight: 23, tracking: 0.37, weight: .medium), token: .labelTertiary, align: .center)
         .padding(.horizontal, step == 0 ? 20 : 0)
       Spacer()
       HStack(spacing: 6) { ForEach(0..<3) { index in Circle().fill(index == step ? RColor.label : RColor.labelTertiary).frame(width: 6, height: 6) } }
@@ -240,5 +240,6 @@ struct PolymarketExplainSheet: View {
         }.ignoresSafeArea()
       }
       .environment(\.colorScheme, .dark)
+      .rainbowColorMode(.dark)
   }
 }

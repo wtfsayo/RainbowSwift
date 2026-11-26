@@ -146,19 +146,62 @@ final class NFTStore {
   private(set) var error: String?
   private var address = ""
   private var client = NFTClient()
+  private var lastPageFetchedAt: Date?
 
   func load(address: String) async {
     self.address = address
     collections = []
     tokens = [:]
     nextPageKey = nil
+    lastPageFetchedAt = nil
     error = nil
     await fetchPage(address: address, pageKey: nil)
   }
 
   func loadNextPage() async {
-    guard let pageKey = nextPageKey, !isLoading else { return }
-    await fetchPage(address: address, pageKey: pageKey)
+    guard let pageKey = nextPageKey, !isLoading, !address.isEmpty else { return }
+    let requestedAddress = address
+    isLoading = true
+    defer { isLoading = false }
+    do {
+      let page: NFTCollectionsPage
+      var replacesCollections = false
+      if let lastPageFetchedAt, Date().timeIntervalSince(lastPageFetchedAt) <= 30 {
+        do {
+          page = try await client.collections(address: requestedAddress, pageKey: pageKey)
+        } catch {
+          guard !Task.isCancelled else { return }
+          page = try await client.collections(address: requestedAddress, pageKey: nil)
+          replacesCollections = true
+        }
+      } else {
+        page = try await client.collections(address: requestedAddress, pageKey: nil)
+        replacesCollections = true
+      }
+      guard address == requestedAddress, !Task.isCancelled else { return }
+      if replacesCollections {
+        var refreshed = page.data
+        var next = page.nextPageKey
+        if let cursor = next, !cursor.isEmpty {
+          let secondPage = try await client.collections(address: requestedAddress, pageKey: cursor)
+          guard address == requestedAddress, !Task.isCancelled else { return }
+          var known = Set(refreshed.map { $0.id.lowercased() })
+          refreshed += secondPage.data.filter { known.insert($0.id.lowercased()).inserted }
+          next = secondPage.nextPageKey
+        }
+        collections = refreshed
+        nextPageKey = next?.isEmpty == false ? next : nil
+      } else {
+        var known = Set(collections.map { $0.id.lowercased() })
+        collections += page.data.filter { known.insert($0.id.lowercased()).inserted }
+        nextPageKey = page.nextPageKey?.isEmpty == false ? page.nextPageKey : nil
+      }
+      lastPageFetchedAt = Date()
+      error = nil
+    } catch {
+      guard address == requestedAddress, !Task.isCancelled else { return }
+      self.error = error.localizedDescription
+    }
   }
 
   private func fetchPage(address: String, pageKey: String?) async {
@@ -170,7 +213,8 @@ final class NFTStore {
       guard self.address == address else { return }
       var known = Set(collections.map { $0.id.lowercased() })
       collections += page.data.filter { known.insert($0.id.lowercased()).inserted }
-      nextPageKey = page.nextPageKey
+      nextPageKey = page.nextPageKey?.isEmpty == false ? page.nextPageKey : nil
+      lastPageFetchedAt = Date()
       error = nil
     } catch {
       guard self.address == address else { return }

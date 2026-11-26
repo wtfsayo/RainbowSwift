@@ -1,27 +1,27 @@
 // Port of src/components/asset-list/RecyclerAssetList2/WrappedCollectiblesHeader.tsx
-// Wallet slot: 24 before, header 48 (horizontal 19, bottom 2, 22 heavy), 6 after.
+// buildBriefUniqueTokenList (helpers/assets.ts:270-275): header 48, then 6 after; no leading spacer.
 // Family: header 50 (leading 19, trailing 14, icon 30, gap 10, title 18 heavy,
-// count 18, caret 8x18); press scale 1.05; open rotates caret 90 degrees.
+// count 18 (fades out when open), caret 8x18 with left 5 / bottom 1); press scale 1.05; open rotates caret 90 degrees.
 // Open family: two square NFT cards, inset 19, gap 15, radius 20, bottom 15;
 // card press scale 0.96, inner border 0.5 at 4% opacity, then family space 5.
+// TokenFamilyHeader.tsx:127-172 and TokenFamilyHeaderIcon.tsx:77-90: legacy primary labels and fallback initials.
+// useMemoBriefSectionData.ts:106-113 hides each family's trailing 5pt spacer while it is closed.
 import SwiftUI
 import UIKit
 
 struct CollectiblesSection: View {
   let address: String
-  @State private var store = NFTStore()
+  let store: NFTStore
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      Color.clear.frame(height: 24)
       RText(L.t("account.tab_collectibles"), .heading22, weight: .heavy)
+        .padding(.bottom, 2)
         .frame(maxWidth: .infinity, minHeight: 48, alignment: .bottomLeading)
         .padding(.horizontal, 19)
-        .padding(.bottom, 2)
       Color.clear.frame(height: 6)
       NFTFamilies(store: store, address: address, onSelect: nil)
     }
-    .task(id: address) { await store.load(address: address) }
   }
 }
 
@@ -38,6 +38,12 @@ struct NFTFamilies: View {
         let key = collection.id.lowercased()
         if (Int(collection.totalCount) ?? 0) > 0 {
           familyHeader(collection, key: key)
+            .task(id: store.nextPageKey) {
+              guard store.nextPageKey != nil,
+                    store.collections.count >= 6,
+                    collection.id == store.collections[store.collections.count - 6].id else { return }
+              await store.loadNextPage()
+            }
           if open.contains(key) {
             if let tokens = store.tokens[key] {
               LazyVGrid(columns: [GridItem(.flexible(), spacing: 15), GridItem(.flexible(), spacing: 15)], spacing: 15) {
@@ -52,19 +58,19 @@ struct NFTFamilies: View {
             } else if store.loadingCollections.contains(key) {
               ProgressView().frame(maxWidth: .infinity).frame(height: 50)
             }
+            Color.clear.frame(height: 5)
           }
-          Color.clear.frame(height: 5)
         }
       }
       if store.nextPageKey != nil {
-        ProgressView().frame(maxWidth: .infinity).frame(height: 50)
-          .task { await store.loadNextPage() }
+        Color.clear.frame(height: 1)
+          .task(id: store.nextPageKey) { await store.loadNextPage() }
       } else if store.isLoading {
         ProgressView().frame(maxWidth: .infinity).frame(height: 50)
       }
       if let error = store.error {
         VStack(spacing: 8) {
-          RText(error, .caption13, color: RColor.labelSecondary, align: .center)
+          RText(error, .caption13, token: .labelSecondary, align: .center)
           Button("Retry") { Task { await store.load(address: address) } }
         }
         .padding(19)
@@ -87,19 +93,37 @@ struct NFTFamilies: View {
       }
     } label: {
       HStack(spacing: 0) {
-        RainbowCoinIcon(icon: collection.imageUrl.flatMap(URL.init(string:)), symbol: collection.name, size: 30)
-        RText(collection.name, RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .heavy), numberOfLines: 1)
+        if let image = collection.imageUrl, !image.isEmpty {
+          NFTArtworkImage(uri: image) { image in
+            image.resizable().scaledToFill()
+          } placeholder: { _ in
+            Color.clear
+          }
+          .frame(width: 30, height: 30)
+          .clipShape(Circle())
+        } else {
+          let initials = String(collection.name.split(separator: " ").compactMap(\.first).filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(5)).uppercased()
+          Text(initials)
+            .font(.system(size: initials.count > 4 ? 8 : initials.count == 4 ? 10 : initials.count <= 2 ? 13 : 11, weight: .semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .foregroundStyle(.white)
+            .frame(width: 30, height: 30)
+            .background(RColor.Legacy.fallbackIcon, in: Circle())
+        }
+        RText(collection.name, RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .heavy), token: .primary, numberOfLines: 1)
           .padding(.leading, 10)
           .padding(.trailing, 9)
           .frame(maxWidth: .infinity, alignment: .leading)
-        if !isOpen {
-          RText(collection.totalCount, RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .medium))
-        }
-        Image(systemName: "chevron.right")
-          .font(.system(size: 14, weight: .bold))
+        RText(collection.totalCount, RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .regular), token: .primary)
+          .opacity(isOpen ? 0 : 1)
+        Image("CoinDividerArrow")
+          .resizable()
+          .foregroundStyle(RColor.Legacy.dark)
           .frame(width: 8, height: 18)
           .rotationEffect(.degrees(isOpen ? 90 : 0))
           .padding(.leading, 5)
+          .padding(.bottom, 1)
           .padding(.trailing, 10)
       }
       .padding(.leading, 19)

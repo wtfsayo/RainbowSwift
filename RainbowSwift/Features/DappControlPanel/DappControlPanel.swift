@@ -16,7 +16,6 @@ struct DappControlPanel: View {
   @State private var showingWallets = false
   @State private var showingNetwork = false
   @State private var connectedAddress: String?
-  @State private var warning = false
 
   private var host: String { origin?.host ?? origin?.absoluteString ?? "" }
   private var site: BrowserSite {
@@ -38,9 +37,7 @@ struct DappControlPanel: View {
     .overlay(RoundedRectangle(cornerRadius: 42, style: .continuous).stroke(RColor.separatorSecondary, lineWidth: 2 / 3))
     .padding(.horizontal, 8)
     .onAppear { if let origin { connectedAddress = DappProvider.shared.connectedAddress(for: origin) } }
-    .alert("Watch-only wallet", isPresented: $warning) {
-      Button("OK", role: .cancel) {}
-    } message: { Text("This wallet cannot sign transactions.") }
+    .watchingModeAlert(inSheet: true)
   }
 
   private var homePanel: some View {
@@ -50,7 +47,7 @@ struct DappControlPanel: View {
           siteIcon
           VStack(alignment: .leading, spacing: 12) {
             RText(site.name, .title20, weight: .heavy, numberOfLines: 1)
-            RText(host, .sub15, weight: .bold, color: RColor.labelTertiary, numberOfLines: 1)
+            RText(host, .sub15, weight: .bold, token: .labelTertiary, numberOfLines: 1)
           }
           Spacer()
         }.padding(.horizontal, 8)
@@ -97,8 +94,8 @@ struct DappControlPanel: View {
               HStack(spacing: 12) {
                 avatar(wallet, size: 36)
                 VStack(alignment: .leading, spacing: 8) {
-                  RText(wallet.displayName, .body17, weight: .semibold, color: wallet.id == selected?.id ? accent : RColor.label, numberOfLines: 1)
-                  if wallet.isReadOnly { RText(L.t("wallet.change_wallet.watching"), .caption13, weight: .bold, color: RColor.labelQuaternary) }
+                  RText(wallet.displayName, .body17, weight: .semibold, resolvedColor: { [self] mode, contextAccent in wallet.id == selected?.id ? accent : RForeground.label.resolve(mode: mode, accent: contextAccent) }, numberOfLines: 1)
+                  if wallet.isReadOnly { RText(L.t("wallet.change_wallet.watching"), .caption13, weight: .bold, token: .labelQuaternary) }
                 }
                 Spacer()
                 if wallet.id == selected?.id { Image(systemName: "checkmark").foregroundStyle(accent) }
@@ -117,7 +114,7 @@ struct DappControlPanel: View {
         Image(systemName: "network").font(.system(size: 20, weight: .bold)).frame(width: 36, height: 36)
         VStack(alignment: .leading, spacing: 8) {
           RText(TransferNetwork.active.name, .body17, weight: .bold, color: accent)
-          RText(L.t(connectedAddress == nil ? "dapp_browser.control_panel.not_connected" : "dapp_browser.control_panel.connected"), .caption13, weight: .bold, color: RColor.labelQuaternary)
+          RText(L.t(connectedAddress == nil ? "dapp_browser.control_panel.not_connected" : "dapp_browser.control_panel.connected"), .caption13, weight: .bold, token: .labelQuaternary)
         }
         Spacer()
         Image(systemName: "checkmark").foregroundStyle(accent)
@@ -137,7 +134,7 @@ struct DappControlPanel: View {
       icon().frame(width: 36, height: 36)
       VStack(alignment: .leading, spacing: 10) {
         RText(title, .body17, weight: .bold, color: accent, numberOfLines: 1)
-        if let subtitle { RText(subtitle, .caption13, weight: .bold, color: RColor.labelTertiary) }
+        if let subtitle { RText(subtitle, .caption13, weight: .bold, token: .labelTertiary) }
       }
       Spacer()
       Image(systemName: "chevron.right").font(.system(size: 17, weight: .heavy)).foregroundStyle(accent).frame(width: 24, height: 24)
@@ -148,9 +145,9 @@ struct DappControlPanel: View {
     Button(action: perform) {
       VStack(spacing: 10) {
         Image(systemName: icon).font(.system(size: 20, weight: .heavy))
-          .foregroundStyle(tinted ? color : Color.black)
+          .foregroundStyle(tinted ? color : (RAccentColor(color).contrastWithWhite < 2 ? Color.black : Color.white))
           .frame(width: 44, height: 44).background(tinted ? color.opacity(0.16) : color, in: Circle())
-        RText(title, RainbowType(size: 12, lineHeight: 16, tracking: 0.5, weight: .bold), color: RColor.labelQuaternary, numberOfLines: 1)
+        RText(title, RainbowType(size: 12, lineHeight: 16, tracking: 0.5, weight: .bold), token: .labelQuaternary, numberOfLines: 1)
       }
     }.buttonStyle(.pressAnimation(scaleTo: 0.82))
   }
@@ -177,8 +174,9 @@ struct DappControlPanel: View {
   }
   private func openSwap() {
     guard let wallet = selected else { return }
-    guard !wallet.isReadOnly else { warning = true; return }
+    guard router.allowsWalletAction(inSheet: true, isReadOnly: wallet.isReadOnly) else { return }
     app.select(wallet)
+    router.isReadOnlyWallet = wallet.isReadOnly
     dismiss()
     router.present(.swap)
   }

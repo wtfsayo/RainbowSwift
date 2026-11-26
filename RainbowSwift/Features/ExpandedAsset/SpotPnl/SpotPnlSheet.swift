@@ -165,7 +165,7 @@ struct SpotPnlSheet: View {
         RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, size: 30)
         RText(asset.symbol, .title20, weight: .heavy)
         Spacer()
-        RText(AccountProfile.abbreviateAddress(wallet, truncationLength: 4, firstSectionLength: 6), .caption13, weight: .bold, color: RColor.labelSecondary)
+        RText(AccountProfile.abbreviateAddress(wallet, truncationLength: 4, firstSectionLength: 6), .caption13, weight: .bold, token: .labelSecondary)
           .padding(.horizontal, 12).padding(.vertical, 10).background(RColor.fillSecondary, in: Capsule())
       }.padding(.horizontal, 22).padding(.top, 22)
       if let calculation {
@@ -175,7 +175,7 @@ struct SpotPnlSheet: View {
           if loaded {
             RText(L.t("spot_pnl_sheet.nothing_to_show"), .heading22, weight: .heavy, align: .center)
             if (trade?.purchasedTokenBalance?.value ?? 0) <= 0 {
-              RText(L.t("spot_pnl_sheet.nothing_to_show_description"), .body17, weight: .bold, color: RColor.labelSecondary, align: .center)
+              RText(L.t("spot_pnl_sheet.nothing_to_show_description"), .body17, weight: .bold, token: .labelSecondary, align: .center)
             }
           } else { ProgressView() }
         }.frame(maxWidth: .infinity).frame(height: 252).padding(.horizontal, 24)
@@ -195,7 +195,7 @@ struct SpotPnlSheet: View {
     VStack(spacing: 12) {
       HStack(alignment: .bottom) {
         VStack(alignment: .leading, spacing: 16) {
-          RText(L.t(pnl.position == nil ? "spot_pnl_sheet.realized_return" : "spot_pnl_sheet.unrealized_position"), .sub15, weight: .bold, color: RColor.labelTertiary)
+          RText(L.t(pnl.position == nil ? "spot_pnl_sheet.realized_return" : "spot_pnl_sheet.unrealized_position"), .sub15, weight: .bold, token: .labelTertiary)
           RText(AmountFormatting.nativeDisplay(pnl.position?.value ?? pnl.realized ?? 0, currency: .usd), .heading34, weight: .heavy)
         }
         Spacer()
@@ -222,22 +222,22 @@ struct SpotPnlSheet: View {
       }
       if pnl.excluded > 0 {
         Button { showExcluded = true } label: {
-          RText("\(AmountFormatting.balanceDisplay(pnl.excluded, decimals: asset.decimals, symbol: asset.symbol)) \(L.t("spot_pnl_sheet.excluded_from_calculation")) 􀅴", .sub15, color: RColor.labelTertiary, align: .center)
+          RText("\(AmountFormatting.balanceDisplay(pnl.excluded, decimals: asset.decimals, symbol: asset.symbol)) \(L.t("spot_pnl_sheet.excluded_from_calculation")) 􀅴", .sub15, token: .labelTertiary, align: .center)
         }.buttonStyle(.pressAnimation())
       }
     }
   }
   private func figure(_ key: String, _ value: Decimal) -> some View {
     VStack(spacing: 12) {
-      RText(L.t("spot_pnl_sheet.\(key)"), .sub15, weight: .semibold, color: RColor.labelTertiary, align: .center)
+      RText(L.t("spot_pnl_sheet.\(key)"), .sub15, weight: .semibold, token: .labelTertiary, align: .center)
       RText(AmountFormatting.nativeDisplay(value, currency: .usd), .sub15, weight: .bold, align: .center)
     }.frame(maxWidth: .infinity)
   }
   private func returnRow(_ key: String, _ value: Decimal?) -> some View {
     HStack {
-      RText(L.t("spot_pnl_sheet.\(key)"), .sub15, weight: .semibold, color: RColor.labelTertiary)
+      RText(L.t("spot_pnl_sheet.\(key)"), .sub15, weight: .semibold, token: .labelTertiary)
       Spacer()
-      RText(value.map { AmountFormatting.nativeDisplay($0, currency: .usd) } ?? L.t("spot_pnl_sheet.nothing_sold_yet"), .sub15, weight: .bold, color: value == nil ? RColor.labelQuaternary : ((value ?? 0) >= 0 ? RColor.positive : RColor.negative))
+      RText(value.map { AmountFormatting.nativeDisplay($0, currency: .usd) } ?? L.t("spot_pnl_sheet.nothing_sold_yet"), .sub15, weight: .bold, resolvedColor: { [self] mode, contextAccent in value == nil ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : ((value ?? 0) >= 0 ? RColor.positive : RColor.negative) })
     }
   }
 }

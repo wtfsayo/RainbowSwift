@@ -1,8 +1,8 @@
 // Port of src/features/hardware-wallet/navigation/PairHardwareWalletNavigator.tsx
-// PairHardwareWalletIntroSheet.tsx:18-36 / SearchSheet.tsx:29-49: top 55,
-// bottom 54, horizontal 36, title 26, gap 20; purple action 56/inset 20;
-// cancel 91x46; NanoXDeviceAnimation.tsx:25-33,93-109: image 216x292,
-// loading dot grid width=device width and 200ms fade.
+// PairHardwareWalletIntroSheet.tsx:18-36 / Layout.tsx:9-17: top 55,
+// bottom 54, horizontal 36, title 26, gap 20; ActionButton.tsx:11-25: purple action 56/inset 20.
+// NanoXDeviceAnimation.tsx:25-33,152-153,265-273: cover image 216x292, centered in device height minus 100.
+// PairHardwareWalletNavigator.tsx:47-64 / navigation/config.tsx:361-370: SimpleSheet cool modal.
 import SwiftUI
 import CoreBluetooth
 import UIKit
@@ -29,15 +29,20 @@ struct PairHardwareWalletSheet: View {
           .opacity(searching ? 1 : 0)
           .animation(.easeInOut(duration: 0.2), value: searching)
           .allowsHitTesting(false)
-        Image("ledger-nano").resizable().frame(width: 216, height: 292)
+        Image("ledger-nano")
+          .resizable()
+          .scaledToFill()
+          .frame(width: 216, height: 292)
+          .clipped()
+          .offset(y: (UIScreen.main.bounds.height - 100 - geometry.size.height) / 2)
         VStack {
           VStack(spacing: 20) {
             RText(L.t(searching ? (scanner.discovered ? "hardware_wallets.device_connected" : "hardware_wallets.looking_for_devices") : "hardware_wallets.pair_your_nano"), .heading26, weight: .bold, align: .center)
             VStack(spacing: 10) {
-              RText(L.t(searching ? (scanner.discovered ? "hardware_wallets.almost_done" : "hardware_wallets.make_sure_bluetooth_enabled") : "hardware_wallets.connect_your_ledger"), RainbowType(size: 15, lineHeight: 20.25, tracking: 0.44, weight: .semibold), color: RColor.labelTertiary, align: .center)
+              RText(L.t(searching ? (scanner.discovered ? "hardware_wallets.almost_done" : "hardware_wallets.make_sure_bluetooth_enabled") : "hardware_wallets.connect_your_ledger"), RainbowType(size: 15, lineHeight: 20.25, tracking: 0.44, weight: .semibold), token: .labelTertiary, align: .center)
               if !searching {
                 Button { if let url = URL(string: "https://www.ledger.com") { openURL(url) } } label: {
-                  RText(L.t("hardware_wallets.learn_more_about_ledger"), RainbowType(size: 15, lineHeight: 20.25, tracking: 0.44, weight: .semibold), color: RColor.Legacy.appleBlue, align: .center)
+                  RText(L.t("hardware_wallets.learn_more_about_ledger"), RainbowType(size: 15, lineHeight: 20.25, tracking: 0.44, weight: .semibold), color: RColor.blue, align: .center)
                 }.buttonStyle(.pressAnimation(scaleTo: 0.9))
               }
             }
@@ -45,18 +50,19 @@ struct PairHardwareWalletSheet: View {
           Spacer()
           if searching {
             Button { scanner.stop(); withAnimation(.easeInOut(duration: 0.2)) { searching = false } } label: {
-              RText(L.t("button.cancel"), .body17, weight: .heavy, color: RColor.labelSecondary)
-                .frame(width: 91, height: 46).background(RColor.fillSecondary, in: Capsule())
+              RText(L.t("button.cancel"), .body17, weight: .heavy, token: .labelSecondary)
+                .frame(width: 91, height: 46).rainbowBackground(.fillSecondary, in: Capsule())
             }.buttonStyle(.pressAnimation(scaleTo: 0.9)).padding(.bottom, 5)
           } else {
             Button { withAnimation(.easeInOut(duration: 0.2)) { searching = true }; scanner.start() } label: {
               RText(L.t("hardware_wallets.pair_a_new_ledger"), .title20, weight: .heavy, align: .center)
-                .frame(maxWidth: .infinity).frame(height: 56).background(Color.purple60, in: Capsule())
+                .frame(maxWidth: .infinity).frame(height: 56).rainbowBackground(.purple, in: Capsule())
             }.buttonStyle(.pressAnimation(scaleTo: 0.9)).padding(.horizontal, 20)
           }
-        }.padding(.bottom, 54)
+        }.padding(.bottom, 54 - geometry.safeAreaInsets.bottom)
       }
     }
+    .rainbowBackgroundMode(.surfaceSecondary)
     .onDisappear { scanner.stop() }
     .alert(L.t(scanner.alertKey + ".title"), isPresented: $scanner.showAlert) {
       Button(L.t(scanner.alertKey + ".open_settings")) {

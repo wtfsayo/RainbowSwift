@@ -29,6 +29,28 @@ struct WalletAsset: Identifiable, Hashable {
   let nativeDisplay: String
   let smallBalance: Bool
 
+  // EthCard.tsx:40-53,83-89: external mainnet ETH opens the same asset sheet without a wallet balance.
+  init(externalETHPrice price: Double, change: Double?) {
+    id = "eth_1"
+    address = "eth"
+    chainId = 1
+    chainName = "mainnet"
+    symbol = "ETH"
+    name = "Ethereum"
+    decimals = 18
+    iconURL = URL(string: "https://rainbowme-res.cloudinary.com/image/upload/v1668565116/assets/ethereum/eth.png")
+    primaryColor = nil
+    isNativeAsset = true
+    chainBadgeURL = nil
+    priceUSD = price
+    relativeChange24h = change
+    amount = 0
+    balanceDisplay = AmountFormatting.balanceDisplay(0, decimals: 18, symbol: "ETH")
+    nativeValue = 0
+    nativeDisplay = AmountFormatting.nativeDisplay(0)
+    smallBalance = false
+  }
+
   init(_ userAsset: UserAsset, networks: [Int: BackendNetwork]) {
     let asset = userAsset.asset
     let chainId = asset.chainId.value
@@ -54,5 +76,30 @@ struct WalletAsset: Identifiable, Hashable {
     nativeValue = value
     nativeDisplay = AmountFormatting.nativeDisplay(value)
     smallBalance = userAsset.smallBalance ?? false
+  }
+
+  /// An asset the wallet does not hold (zero balance), e.g. a swap output target built from token metadata
+  /// (buildSyntheticRnbwSourceAsset / navigateToBuyRnbw.ts:4-8 pass such assets to the swap screen).
+  init(token address: String, chainId: Int, chainName: String?, symbol: String, name: String, decimals: Int,
+       iconURL: URL?, primaryColor: String?, isNativeAsset: Bool = false, chainBadgeURL: URL? = nil,
+       priceUSD: Double? = nil, relativeChange24h: Double? = nil) {
+    id = "\(address)_\(chainId)"
+    self.address = address
+    self.chainId = chainId
+    self.chainName = chainName
+    self.symbol = symbol
+    self.name = name
+    self.decimals = decimals
+    self.iconURL = iconURL
+    self.primaryColor = primaryColor
+    self.isNativeAsset = isNativeAsset
+    self.chainBadgeURL = chainBadgeURL
+    self.priceUSD = priceUSD
+    self.relativeChange24h = relativeChange24h
+    amount = 0
+    balanceDisplay = AmountFormatting.balanceDisplay(0, decimals: decimals, symbol: symbol)
+    nativeValue = 0
+    nativeDisplay = AmountFormatting.nativeDisplay(0)
+    smallBalance = false
   }
 }

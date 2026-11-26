@@ -54,14 +54,16 @@ final class ScreenWalkerUITest: XCTestCase {
     send.tap()
     let watching = app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Watching")).firstMatch
     XCTAssertTrue(watching.waitForExistence(timeout: 10), "Watching-mode alert should appear")
-    let sendSheet = app.descendants(matching: .any)["send-sheet"].firstMatch
-    XCTAssertTrue(sendSheet.exists, "Send sheet should exist behind the watching alert")
+    // ProfileActionButtonsRow.tsx:171-180: a read-only wallet gets watchingAlert() instead of SEND_FLOW.
+    XCTAssertFalse(app.descendants(matching: .any)["send-sheet"].firstMatch.exists, "Send must not open for a watched wallet")
     app.snap("08-send-watching", in: self)
     app.alerts.buttons["Nevermind"].tap()
 
-    let activity = app.buttons["activity-button"]
-    XCTAssertTrue(activity.waitForExistence(timeout: 10), "Activity button should be available after dismissing Send")
+    XCTAssertFalse(app.buttons["activity-button"].exists, "Activity is a tab in test mode")
+    let activity = app.buttons["tab-bar-icon-ProfileScreen"]
+    XCTAssertTrue(activity.waitForExistence(timeout: 10), "Activity tab should be available after dismissing Send")
     activity.tap()
+    XCTAssertTrue(app.descendants(matching: .any)["wallet-activity-list"].firstMatch.waitForExistence(timeout: 10))
     let transaction = app.descendants(matching: .any)["transaction-row"].firstMatch
     XCTAssertTrue(transaction.waitForExistence(timeout: 30), "Expected at least one activity transaction")
     app.snap("15-activity", in: self)
@@ -71,13 +73,13 @@ final class ScreenWalkerUITest: XCTestCase {
     app.snap("15b-transaction-details", in: self)
     app.dismissSheet(details)
     XCTAssertTrue(details.waitForNonExistence(timeout: 10), "Transaction details should dismiss")
-    app.buttons["Close activity"].tap()
+    XCTAssertFalse(app.buttons["tab-bar-icon-SportsScreen"].exists, "Sports is disabled in test mode")
 
-    for (tab, screenshot) in [("Discover", "14-discover"), ("Browser", "16-browser"), ("Sports", "17-sports")] {
-      let button = app.buttons["tab-bar-icon-\(tab)"]
+    for (tab, route, screenID, screenshot) in [("Discover", "DiscoverScreen", "discover-home", "14-discover"), ("Browser", "DappBrowserScreen", "browser-screen", "16-browser")] {
+      let button = app.buttons["tab-bar-icon-\(route)"]
       XCTAssertTrue(button.waitForExistence(timeout: 10), "\(tab) tab should be available")
       button.tap()
-      XCTAssertTrue(app.descendants(matching: .any)["scene-\(tab.lowercased())"].firstMatch.waitForExistence(timeout: 10),
+      XCTAssertTrue(app.descendants(matching: .any)[screenID].firstMatch.waitForExistence(timeout: 10),
                     "\(tab) scene should be shown")
       app.snap(screenshot, in: self)
     }

@@ -1,40 +1,55 @@
 // Port of src/screens/ProfileScreen.tsx
-// ProfileScreenPage: full-size dark page, status-bar inset
-// ├── Navbar: height 60, horizontal 20, account avatar left, 20pt heavy "Activity"
+// ProfileScreen.tsx:24-41, ActivitySheetScreen.tsx:18-53,
+// and src/components/navbar/Navbar.tsx:27-28,46-57,60-103. The sheet has a 10pt top inset
+// and no close button; it is dismissed by dragging.
 // └── ActivityList
-//     ├── loading: four skeletons, height 44, horizontal 20, vertical 3
+//     ├── loading: four block skeletons, radius 18, height 44, horizontal 20, vertical 3 (ActivityList.tsx:173-180,219-225)
 //     ├── sections: header height 59, horizontal 20, vertical 18
 //     │   └── transaction rows, height 59, horizontal 19
 //     └── empty: island emoji and "No transactions yet", width 200
+// ActivityList.tsx:44-75,200-205 and useAccountTransactions.ts:12,44: explicit 30-item footer.
 import SwiftUI
 
 struct ActivityScreen: View {
+  var isTab = false
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
-  @Environment(\.dismiss) private var dismiss
   @Environment(ActivityStore.self) private var store
   @AppStorage("nativeCurrency") private var currencyCode = NativeCurrency.usd.code
+  @Environment(\.colorScheme) private var colorScheme
   @State private var selectedTransaction: ActivityRowModel?
+  @State private var showChangeWallet = false
+  @State private var scrollOffset: CGFloat = 0
 
   var body: some View {
     VStack(spacing: 0) {
-      header
+      if isTab { header }
       if !store.hasLoaded && store.isLoading && store.rows.isEmpty {
-        VStack(spacing: 6) {
+        VStack(spacing: 0) {
+          if !isTab { Color.clear.frame(height: 68) }
           ForEach(0..<4, id: \.self) { _ in
-            Skeleton { RoundedRectangle(cornerRadius: 8) }
-              .frame(height: 44).padding(.horizontal, 20)
+            BlockSkeleton()
+              .frame(height: 44).padding(.horizontal, 20).padding(.vertical, 3)
           }
           Spacer()
         }
       } else {
         ScrollView {
-          LazyVStack(spacing: 0) {
+          VStack(spacing: 0) {
+            if !isTab {
+              GeometryReader { geometry in
+                Color.clear.preference(key: ActivityScrollOffsetKey.self,
+                                       value: -geometry.frame(in: .named("activity-scroll")).minY)
+              }
+              .frame(height: 0)
+              Color.clear.frame(height: 68)
+            }
+            LazyVStack(spacing: 0) {
             if store.sections.isEmpty && store.error == nil && store.hasLoaded {
               emptyState
             }
             ForEach(store.sections) { section in
-              RText(section.title, .title20, weight: .bold, color: RColor.Legacy.sky, numberOfLines: 1)
+              RText(section.title, .title20, weight: .bold, token: .primary, numberOfLines: 1)
                 .frame(maxWidth: .infinity, minHeight: 59, alignment: .bottomLeading)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 18)
@@ -42,28 +57,60 @@ struct ActivityScreen: View {
               ForEach(section.rows) { row in
                 Button { selectedTransaction = row } label: {
                   TransactionRow(row: row)
+                    .contentShape(Rectangle())
                 }
                   .buttonStyle(.pressAnimation(scaleTo: 0.96))
                   .accessibilityIdentifier("transaction-row")
-                  .onAppear {
-                    if row.id == store.rows.last?.id { Task { await store.loadNextPage() } }
-                  }
               }
             }
-            if store.isLoading && store.hasLoaded { ProgressView().tint(RColor.labelTertiary).frame(height: 40) }
+            if store.hasNextPage {
+              Button { Task { await store.loadNextPage() } } label: {
+                Group {
+                  if store.isLoading {
+                    ProgressView().tint(RColor.labelTertiary)
+                  } else {
+                    RText("Show 30 more transactions...", .deprecated14, weight: .bold, resolvedColor: { [self] mode, contextAccent in RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent).opacity(0.5) })
+                  }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 10)
+                .frame(height: 40)
+                .contentShape(Rectangle())
+              }
+              .buttonStyle(.pressAnimation(scaleTo: 0.96))
+              .disabled(store.isLoading)
+            }
+            if store.isLoading && store.hasLoaded && !store.hasNextPage { ProgressView().tint(RColor.labelTertiary).frame(height: 40) }
             if let error = store.error {
               Text(error).font(.custom(RainbowWeight.medium.rawValue, size: 14))
                 .foregroundStyle(RColor.labelSecondary).multilineTextAlignment(.center).padding(20)
             }
           }
+            }
           .padding(.bottom, store.rows.isEmpty ? 0 : 90)
         }
+        .ignoresSafeArea(.container, edges: .bottom)
+        .coordinateSpace(name: "activity-scroll")
+        .accessibilityIdentifier("wallet-activity-list")
+        .onPreferenceChange(ActivityScrollOffsetKey.self) { scrollOffset = $0 }
         .refreshable { if let address = app.account?.address { await store.refresh(address: address) } }
+      }
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier(isTab ? "profile-screen" : "")
+    .overlay(alignment: .top) {
+      if !isTab {
+        let progress = min(max(scrollOffset / 200, 0), 1)
+        header
+          .padding(.top, 10)
+          .offset(y: -30 * progress)
+          .opacity(1 - progress)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .background(RColor.surfacePrimary.ignoresSafeArea())
     .navigationBarBackButtonHidden(true)
+    .fullScreenCover(isPresented: $showChangeWallet) { ChangeWalletSheet().presentationBackground(.clear) }
     .sheet(item: $selectedTransaction, onDismiss: {
       if let address = app.account?.address { Task { await store.refresh(address: address) } }
     }) { row in
@@ -83,28 +130,32 @@ struct ActivityScreen: View {
 
   private var header: some View {
     ZStack {
-      RText(L.t("profile.title"), .title20, weight: .heavy, color: RColor.label)
+      RText(L.t(isTab ? "profile.title" : "activity_list.title"), .title20, weight: .heavy, token: .label)
       HStack {
         if let account = app.account {
-          Button { router.present(.changeWallet) } label: {
-            Text(account.emoji)
-              .font(.system(size: 20))
-              .frame(width: 36, height: 36)
-              .background(account.accentColor, in: Circle())
-              .frame(width: 44, height: 44)
+          Button {
+            if isTab { router.present(.changeWallet) } else { showChangeWallet = true }
+          } label: {
+            ZStack {
+              if let url = account.avatarURL {
+                AsyncImage(url: url) { image in
+                  image.resizable().scaledToFill()
+                } placeholder: {
+                  RColor.surfacePrimary
+                }
+                .clipShape(Circle())
+              } else {
+                Circle().fill(account.accentColor)
+                Text(account.emoji.uppercased()).font(.system(size: 20))
+              }
+            }
+            .frame(width: 36, height: 36)
+            .frame(width: 44, height: 44)
           }
           .buttonStyle(.pressAnimation(scaleTo: 0.8))
           .accessibilityLabel("Change wallet")
         }
         Spacer()
-        Button { dismiss() } label: {
-          Image(systemName: "xmark")
-            .font(.system(size: 14, weight: .bold))
-            .foregroundStyle(RColor.labelSecondary)
-            .frame(width: 44, height: 44)
-        }
-        .buttonStyle(.pressAnimation(scaleTo: 0.8))
-        .accessibilityLabel("Close activity")
       }
     }
     .frame(height: 60)
@@ -118,7 +169,7 @@ struct ActivityScreen: View {
         Text(L.t("activity_list.empty_state.default_label"))
           .font(.custom(RainbowWeight.bold.rawValue, size: 16))
           .tracking(0.3)
-          .foregroundStyle(RColor.Legacy.blueGreyDark50.opacity(0.8))
+          .foregroundStyle(RColor.Legacy.blueGreyDark.opacity(colorScheme == .dark ? 0.4 : 0.3))
           .multilineTextAlignment(.center)
           .frame(width: 200)
       }
@@ -126,4 +177,9 @@ struct ActivityScreen: View {
     }
     .frame(minHeight: max(300, UIScreen.main.bounds.height - 220))
   }
+}
+
+private struct ActivityScrollOffsetKey: PreferenceKey {
+  static var defaultValue: CGFloat = 0
+  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }

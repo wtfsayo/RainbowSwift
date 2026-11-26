@@ -1,9 +1,7 @@
 // Port of src/screens/change-wallet/ChangeWalletSheet.tsx
-// Panel: horizontal 20, max height min(690, screen - 100)
-// ├── header: top 32, bottom 12, Wallets 20 heavy, Edit/Done 17 medium right 4
-// ├── WalletList: top 20; AddressRow height 64, avatar 40, gap 10, name 17, balance 13
-// │   └── Watching pill / selected check 22 / edit actions 28
-// └── footer height 91, top 24, Add pill height 44, horizontal 16, radius 22
+// ChangeWalletSheet.tsx:58,78-95,114-130,525-603,621-665; layout.ts:3-6:
+// Floating, content-sized panel, first-visit edit hint, wallet rows and footer.
+// AddressRow.tsx:103-115,141-185; AddressAvatar.tsx:63-82; FeatureHintTooltip.tsx:26-31,143-150,230-293.
 import SwiftUI
 import UIKit
 
@@ -17,52 +15,105 @@ struct ChangeWalletSheet: View {
   @State private var showAdd = false
   @State private var backupAfterAdd = false
   @State private var showBackupPrompt = false
-  @State private var path: [ImportOrWatchWalletSheet.WalletType] = []
   @State private var balances: [UUID: String] = [:]
+  @AppStorage("changeWallet.hasShownEditHintTooltip") private var hasShownEditHintTooltip = false
+  @State private var showEditHint = false
+  @State private var failedBalances: Set<UUID> = []
+  @State private var dragOffset: CGFloat = 0
 
   var body: some View {
-    ZStack {
-      RColor.surfaceSecondaryElevated.ignoresSafeArea()
-      VStack(spacing: 0) {
-        ZStack(alignment: .trailing) {
-          RText(L.t("wallet.change_wallet.wallets"), .title20, weight: .heavy)
-            .frame(maxWidth: .infinity)
-          Button { editMode.toggle() } label: {
-            RText(L.t(editMode ? "button.done" : "button.edit"), .body17, color: .blue50)
-              .frame(minWidth: 44, minHeight: 44)
-          }
-          .buttonStyle(.pressAnimation())
-        }
-        .padding(.top, 32).padding(.bottom, 12)
-        ScrollView {
-          VStack(spacing: 0) {
-            Color.clear.frame(height: 20)
-            ForEach(app.wallets) { wallet in row(wallet) }
-          }
-          .padding(.bottom, 67)
-        }
-        .overlay(alignment: .bottom) {
-          HStack {
-            Spacer()
+    GeometryReader { geo in
+      let panelHeight = min(690, geo.size.height - 100, 58 + 20 + CGFloat(app.wallets.count) * 64 + 67)
+      ZStack(alignment: .bottom) {
+        Color.black.opacity(0.7)
+          .ignoresSafeArea()
+          .onTapGesture { dismiss() }
+        VStack(spacing: 0) {
+          ZStack(alignment: .trailing) {
+            RText(L.t("wallet.change_wallet.wallets"), .title20, weight: .heavy)
+              .frame(maxWidth: .infinity)
             Button {
-              path = []
-              showAdd = true
+              showEditHint = false
+              editMode.toggle()
             } label: {
-              HStack(spacing: 5) {
-                Image(systemName: "plus").font(.system(size: 17, weight: .heavy))
-                RText(L.t("button.add"), .body17, weight: .heavy)
-              }
-              .foregroundStyle(RColor.label)
-              .padding(.horizontal, 16).frame(height: 44)
-              .background(Color.blue50, in: Capsule())
+              RText(L.t(editMode ? "button.done" : "button.edit"), .body17, color: RColor.blue)
+                .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.pressAnimation())
           }
-          .padding(.top, 24).frame(height: 91, alignment: .top)
-          .background(RColor.surfaceSecondaryElevated)
+          .frame(height: 14)
+          .padding(.top, 32).padding(.bottom, 12)
+          ScrollView {
+            VStack(spacing: 0) {
+              Color.clear.frame(height: 20)
+              ForEach(app.wallets) { wallet in row(wallet) }
+            }
+            .padding(.bottom, 67)
+          }
+          .scrollIndicators(.hidden)
+          .overlay(alignment: .bottom) {
+            HStack {
+              Spacer()
+              Button {
+                showAdd = true
+              } label: {
+                HStack(spacing: 5) {
+                  Image(systemName: "plus").font(.system(size: 17, weight: .heavy))
+                  RText(L.t("button.add"), .body17, weight: .heavy)
+                }
+                .foregroundStyle(RColor.label)
+                .padding(.horizontal, 16).frame(height: 44)
+                .background(RColor.blue, in: Capsule())
+              }
+              .accessibilityIdentifier("add-another-wallet-button")
+              .buttonStyle(.pressAnimation())
+            }
+            .padding(.top, 24).frame(height: 91, alignment: .top)
+            .background(LinearGradient(colors: [.clear, RColor.listPanelBackground], startPoint: .top, endPoint: .bottom))
+          }
         }
+        .padding(.horizontal, 20)
+        .frame(height: panelHeight)
+        .background(RColor.listPanelBackground, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
+        .overlay {
+          RoundedRectangle(cornerRadius: 42, style: .continuous)
+            .strokeBorder(RColor.separatorSecondary, lineWidth: 1)
+            .allowsHitTesting(false)
+        }
+        .overlay(alignment: .top) {
+          Capsule().fill(RColor.Legacy.blueGreyDark30).frame(width: 36, height: 5)
+            .padding(.top, 6)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .offset(y: max(dragOffset, 0))
+        .overlay(alignment: .topTrailing) {
+          if showEditHint {
+            editHint(width: min(geo.size.width * 0.9, 350))
+              .padding(.top, 60)
+              .padding(.trailing, 4)
+          }
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, max(geo.safeAreaInsets.bottom + 5, 8))
       }
-      .padding(.horizontal, 20)
+      .ignoresSafeArea()
+      // panelConfig → buildCoolModalConfig (navigation/config.tsx:63-66,197-207): allowsDragToDismiss + allowsTapToDismiss
+      // over the whole modal (backdrop included); the panel tracks the drag and the wallet list keeps its own scroll.
+      .simultaneousGesture(DragGesture(minimumDistance: 10)
+        .onChanged { dragOffset = $0.translation.height }
+        .onEnded { value in
+          if value.translation.height > 60 || value.predictedEndTranslation.height > 200 { dismiss() }
+          else { withAnimation(.spring(response: 0.3, dampingFraction: 1)) { dragOffset = 0 } }
+        })
+    }
+    .onAppear {
+      if !hasShownEditHintTooltip {
+        showEditHint = true
+        hasShownEditHintTooltip = true
+      }
+    }
+    .overlay {
       if let wallet = editing {
         WalletProfileModal(address: wallet.address, initialName: wallet.label ?? "", submitTitle: L.t("button.done"),
                            initialEmoji: wallet.emoji, initialColorIndex: wallet.colorIndex,
@@ -81,27 +132,13 @@ struct ChangeWalletSheet: View {
         showBackupPrompt = true
       }
     }) {
-      NavigationStack(path: $path) {
-        AddWalletSheet(isFirstWallet: false) { path.append($0) }
-          .navigationBarTitleDisplayMode(.inline)
-          .navigationDestination(for: ImportOrWatchWalletSheet.WalletType.self) { type in
-            if type == .create {
-              ChooseWalletGroup {
-                showAdd = false
-                dismiss()
-              }
-              .navigationBarHidden(true)
-            } else {
-              ImportOrWatchWalletSheet(type: type) { completion in
-                backupAfterAdd = completion == .backupCloud
-                showAdd = false
-              }
-              .navigationBarTitleDisplayMode(.inline)
-            }
-          }
+      AddWalletNavigator(isFirstWallet: false) { completion in
+        backupAfterAdd = completion == .backupCloud
+        showAdd = false
+      } onGroupCreated: {
+        showAdd = false
+        dismiss()
       }
-      .presentationDragIndicator(.visible)
-      .presentationDetents([.large])
     }
     .sheet(isPresented: $showBackupPrompt, onDismiss: { BackupsStore.recordPromptDismissal() }) {
       BackupPrompt(variant: .cloud) { showBackupPrompt = false }
@@ -147,13 +184,26 @@ struct ChangeWalletSheet: View {
       if editMode {
         Image(systemName: "line.3.horizontal").foregroundStyle(RColor.labelQuaternary).padding(.trailing, 8)
       }
-      Text(wallet.emoji).font(.system(size: 17, weight: .heavy))
-        .frame(width: 40, height: 40).background(wallet.accentColor, in: Circle())
-        .rainbowShadow(RShadow.s12)
+      Group {
+        if let url = wallet.avatarURL {
+          AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { RColor.Legacy.skeleton }
+            .clipShape(Circle())
+        } else {
+          Text(wallet.emoji).font(.system(size: 17, weight: .heavy))
+            .frame(width: 40, height: 40).background(wallet.accentColor, in: Circle())
+        }
+      }
+      .frame(width: 40, height: 40)
+      .rainbowShadow(RShadow.s12)
       VStack(alignment: .leading, spacing: 10) {
         RText(wallet.label?.isEmpty == false ? wallet.label! : AccountProfile.abbreviateAddress(wallet.address, truncationLength: 4, firstSectionLength: 6), .body17,
-              color: wallet.id == app.selectedAccountID ? .blue50 : RColor.label, numberOfLines: 1)
-        RText(balances[wallet.id] ?? L.t("wallet.change_wallet.loading_balance"), .caption13, color: RColor.labelSecondary, numberOfLines: 1)
+              resolvedColor: { [self] mode, contextAccent in wallet.id == app.selectedAccountID ? .blue50 : RForeground.label.resolve(mode: mode, accent: contextAccent) }, numberOfLines: 1)
+          .accessibilityIdentifier("change-wallet-address-row-label-\(wallet.label?.isEmpty == false ? wallet.label! : AccountProfile.abbreviateAddress(wallet.address, truncationLength: 4, firstSectionLength: 6))")
+        if let balance = balances[wallet.id] {
+          RText(balance, .caption13, token: .labelSecondary, numberOfLines: 1)
+        } else if !failedBalances.contains(wallet.id) {
+          RText(L.t("wallet.change_wallet.loading_balance"), .caption13, token: .labelSecondary, numberOfLines: 1)
+        }
       }
       .padding(.leading, 10).padding(.trailing, 8)
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -162,16 +212,17 @@ struct ChangeWalletSheet: View {
           if editMode {
             Image(systemName: "eye.fill").font(.system(size: 11, weight: .bold)).foregroundStyle(RColor.labelTertiary)
           } else {
-            RText(L.t("wallet.change_wallet.watching"), .caption13, weight: .bold, color: RColor.labelTertiary)
+            RText(L.t("wallet.change_wallet.watching"), .caption13, weight: .bold, token: .labelTertiary)
               .padding(.horizontal, 8).padding(.vertical, 6)
-              .background(RColor.fill, in: Capsule())
+              .background(RColor.Legacy.blueGreyDark.opacity(0.03), in: Capsule())
+              .overlay(Capsule().strokeBorder(RColor.separatorTertiary, lineWidth: 1))
           }
         }
         if editMode {
           menu(wallet)
         } else if wallet.id == app.selectedAccountID {
           Image(systemName: "checkmark").font(.system(size: 13, weight: .bold))
-            .foregroundStyle(RColor.label).frame(width: 22, height: 22)
+            .foregroundStyle(RForeground.label.resolve(mode: .dark)).frame(width: 22, height: 22)
             .background(Color.blue50, in: Circle()).rainbowShadow(RShadow.s12)
         }
       }
@@ -193,14 +244,55 @@ struct ChangeWalletSheet: View {
     Button(L.t("wallet.change_wallet.address_menu.remove"), systemImage: "trash.fill", role: .destructive) { removing = wallet }
   }
 
+  private func editHint(width: CGFloat) -> some View {
+    HStack(alignment: .center, spacing: 12) {
+      RText("\u{100371}", .body17, weight: .heavy, color: RColor.FeatureHint.accent)
+        .frame(width: 36, height: 36)
+        .background(LinearGradient(colors: [RColor.FeatureHint.accent.opacity(0x1F / 255.0), RColor.FeatureHint.accent.opacity(0x14 / 255.0)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 10))
+      VStack(alignment: .leading, spacing: 2) {
+        RText(L.t("wallet.change_wallet.edit_hint_tooltip.title"), .sub15, weight: .heavy, color: RColor.grey80, numberOfLines: 1)
+        (Text(L.t("wallet.change_wallet.edit_hint_tooltip.subtitle.prefix")) +
+         Text(" ") + Text(L.t("wallet.change_wallet.edit_hint_tooltip.subtitle.action")).foregroundColor(RColor.blue) +
+         Text(" ") + Text(L.t("wallet.change_wallet.edit_hint_tooltip.subtitle.suffix")))
+          .font(.custom(RainbowWeight.semibold.rawValue, size: 13))
+          .foregroundStyle(RColor.grey60)
+          .lineLimit(1)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      Button { showEditHint = false } label: {
+        Image(systemName: "xmark").font(.system(size: 13, weight: .heavy))
+          .foregroundStyle(RColor.grey60)
+          .frame(width: 28, height: 36)
+      }
+      .accessibilityLabel(L.t("button.dismiss"))
+    }
+    .padding(.horizontal, 16)
+    .frame(width: width, height: 68)
+    .background(RColor.FeatureHint.background, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    .overlay(alignment: .topTrailing) {
+      RoundedRectangle(cornerRadius: 3).fill(RColor.FeatureHint.background)
+        .frame(width: 16, height: 16).rotationEffect(.degrees(45))
+        .offset(x: -28, y: -5)
+        .allowsHitTesting(false)
+    }
+    .shadow(color: .black.opacity(0.3), radius: 25, y: 10)
+  }
+
   private func loadBalances() async {
-    guard let networks = try? await BackendNetworksClient().fetchNetworks() else { return }
-    let ids = networks.map(\.id)
-    for wallet in app.wallets {
+    let wallets = app.wallets
+    if let selected = app.account, let assets = app.userAssets {
+      balances[selected.id] = AmountFormatting.nativeDisplay(assets.reduce(Decimal.zero) { $0 + $1.nativeValue })
+    }
+    for wallet in wallets {
       guard !Task.isCancelled else { return }
-      if let assets = try? await PlatformClient().fetchUserAssets(address: wallet.address, currency: NativeCurrency.selected.code, chainIds: ids) {
-        let total = assets.reduce(Decimal.zero) { $0 + (Decimal(string: $1.value, locale: Locale(identifier: "en_US_POSIX")) ?? 0) }
-        balances[wallet.id] = AmountFormatting.nativeDisplay(total)
+      do {
+        if let total = try await WalletSummaryClient().balance(address: wallet.address, addresses: wallets.map(\.address), currency: NativeCurrency.selected.code) {
+          balances[wallet.id] = AmountFormatting.nativeDisplay(total)
+        } else if balances[wallet.id] == nil {
+          failedBalances.insert(wallet.id)
+        }
+      } catch {
+        if balances[wallet.id] == nil { failedBalances.insert(wallet.id) }
       }
     }
   }

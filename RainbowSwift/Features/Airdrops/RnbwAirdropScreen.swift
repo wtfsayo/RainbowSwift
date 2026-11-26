@@ -18,11 +18,11 @@ struct RnbwAirdropScreen: View {
         Capsule().fill(Color(hex: 0xF5F8FF).opacity(0.3)).frame(width: 36, height: 5).padding(.top, 6)
         Image("RnbwCoin").resizable().scaledToFit().frame(width: 160, height: 160).padding(.top, 75)
         VStack(spacing: 16) {
-          RText(L.t("rnbw_rewards.claim.your_airdrop").uppercased(), .heading22, weight: .heavy, color: RColor.labelQuaternary, align: .center)
+          RText(L.t("rnbw_rewards.claim.your_airdrop").uppercased(), .heading22, weight: .heavy, token: .labelQuaternary, align: .center)
           if let balance {
             RText(AmountFormatting.nativeDisplay(Decimal(string: balance.available.value) ?? 0), .heading64, weight: .heavy, align: .center)
             RText("\(tokenAmount(balance.available.amountInDecimal)) RNBW", .title20, weight: .bold,
-                  color: balance.available.amountInDecimal == "0" ? RColor.labelQuaternary : RColor.label, align: .center)
+                  token: balance.available.amountInDecimal == "0" ? .labelQuaternary : .label, align: .center)
           } else if let error {
             RText(error, .caption13, color: RColor.negative, align: .center)
           } else { ProgressView() }
@@ -38,6 +38,7 @@ struct RnbwAirdropScreen: View {
         }.padding(.horizontal, 40).padding(.bottom, 32).frame(height: geometry.size.height)
       }
     }
+    .rainbowColorMode(.dark)
     .task(id: model.account?.address) {
       guard let address = model.account?.address else { return }
       do {

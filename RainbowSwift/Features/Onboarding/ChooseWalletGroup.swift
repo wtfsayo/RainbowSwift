@@ -47,7 +47,7 @@ struct ChooseWalletGroup: View {
           Spacer()
         }.padding(.top, 24).padding(.bottom, 12)
         RText(L.t("wallet.new.choose_wallet_group.title"), .heading22, weight: .heavy, align: .center)
-        RText(L.t("wallet.new.choose_wallet_group.description"), .sub15, weight: .semibold, color: RColor.labelQuaternary, align: .center)
+        RText(L.t("wallet.new.choose_wallet_group.description"), .sub15, weight: .semibold, token: .labelQuaternary, align: .center)
         RColor.separatorTertiary.frame(height: 1 / UIScreen.main.scale)
       }.padding(.horizontal, 24)
       ScrollView {
@@ -59,7 +59,7 @@ struct ChooseWalletGroup: View {
               Image("CreateNewWallet").resizable().frame(width: 36, height: 36).clipShape(Circle())
               VStack(alignment: .leading, spacing: 10) {
                 RText(L.t("wallet.new.new_wallet_group.title"), .body17, weight: .heavy, color: RColor.blue)
-                RText(L.t("wallet.new.new_wallet_group.description"), .caption13, weight: .bold, color: RColor.labelQuaternary)
+                RText(L.t("wallet.new.new_wallet_group.description"), .caption13, weight: .bold, token: .labelQuaternary)
               }
               Spacer()
             }.padding(.horizontal, 12).frame(height: 60)
@@ -83,9 +83,9 @@ struct ChooseWalletGroup: View {
                     VStack(alignment: .leading, spacing: 8) {
                       RText(first.groupName ?? "My Wallet", .sub15, weight: .semibold)
                       HStack(spacing: 5) {
-                        RText(first.ens ?? AccountProfile.abbreviateAddress(first.address, truncationLength: 4, firstSectionLength: 4), .caption13, weight: .bold, color: RColor.labelQuaternary)
+                        RText(first.ens ?? AccountProfile.abbreviateAddress(first.address, truncationLength: 4, firstSectionLength: 4), .caption13, weight: .bold, token: .labelQuaternary)
                         if group.count > 1 {
-                          RText("+\(group.count - 1)", .mini11, weight: .bold, color: RColor.labelQuaternary)
+                          RText("+\(group.count - 1)", .mini11, weight: .bold, token: .labelQuaternary)
                             .padding(.horizontal, 3.5).frame(height: 16)
                             .background(RColor.separatorSecondary, in: RoundedRectangle(cornerRadius: 6))
                         }

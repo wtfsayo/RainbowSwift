@@ -7,6 +7,10 @@
 // Sections: balance → launchpad about → market stats → history → deferred about → details.
 // Market rows: height 36, radius 14, alternating accent 3%, gap 4; descriptions gap 24.
 // Chart source: src/hooks/charts/useChartInfo.ts, metadata priceChart (30s refresh).
+// RN: CollapsibleSectionBase.tsx:89-130; marketSection/MarketStatsCard.tsx:24-119,144-165;
+// marketSection/AssetInfoList.tsx:138-192,254-286; HistorySection.tsx:63-119;
+// DetailsSection.tsx:37-104,191-282.
+// RN: SheetFooter.tsx:33-44,96.
 import SwiftUI
 import UIKit
 
@@ -14,7 +18,11 @@ struct ExpandedAssetSheet: View {
   let asset: WalletAsset
   let onSend: () -> Void
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.expandedAssetBottomInset) private var bottomInset
+  @Environment(\.expandedAssetPanHandlers) private var panHandlers
   @Environment(AppModel.self) private var model
+  @Environment(AppRouter.self) private var router
+  @Environment(RemoteConfigStore.self) private var remoteConfig
   @Environment(\.openURL) private var openURL
 
   @State private var metadata: AssetSheetMetadata?
@@ -42,7 +50,8 @@ struct ExpandedAssetSheet: View {
   @State private var holderTab = "holding"
   @State private var selectedPnl: SpotSelection?
   @State private var ownTrade: SpotTrade?
-  @State private var accent: Color = RColor.Legacy.blueGreyDark50
+  @State private var liveTokens = LiveTokenStore()
+  @State private var accent: Color = RColor.Legacy.blueGreyDark
 
 
   var body: some View {
@@ -52,6 +61,7 @@ struct ExpandedAssetSheet: View {
           RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: accent, size: 44,
                           chainBadge: asset.chainId == 1 ? nil : asset.chainBadgeURL)
           RText(asset.name, .heading22, weight: .heavy, color: accent, numberOfLines: 2)
+            .accessibilityIdentifier("chart-header-\(asset.name)")
           AssetChart(asset: asset, accent: accent) { price, change, inspecting, timeframe in
             AnyView(AssetCandlestickChart(asset: asset, accent: accent,
                                          displayedPrice: price, displayedChange: change,
@@ -70,14 +80,16 @@ struct ExpandedAssetSheet: View {
           detailsSection
         }
       }
+      .rainbowAccentColor(accent)
       .padding(.horizontal, 24)
       .padding(.top, 96)
       .padding(.bottom, 32)
+      .background(ExpandedAssetScrollPanProbe(handlers: panHandlers))
     }
     .scrollIndicators(.hidden)
     .background((colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white).ignoresSafeArea())
     .safeAreaInset(edge: .bottom, spacing: 0) {
-      if showBuySell || showBuyAsset || showSend {
+      if showBuySell || showBuyAsset || showBuyEth || showSend {
         VStack(spacing: 0) {
           LinearGradient(colors: [sheetBackground.opacity(0), sheetBackground], startPoint: .top, endPoint: .bottom)
             .frame(height: 32)
@@ -87,7 +99,10 @@ struct ExpandedAssetSheet: View {
               swapButton(L.t("button.sell"), input: true)
             }
             if showSend {
-              Button { showSendSheet = true } label: {
+              Button {
+                guard router.allowsWalletAction(inSheet: true) else { return }
+                showSendSheet = true
+              } label: {
                 RText("􀈟", RainbowType(size: 20, lineHeight: 24, tracking: 0, weight: .heavy),
                       color: RColor.surfacePrimary, align: .center)
                   .frame(width: 48, height: 48)
@@ -96,12 +111,23 @@ struct ExpandedAssetSheet: View {
               .buttonStyle(.pressAnimation())
               .accessibilityLabel(L.t("button.send"))
             }
+            if showBuyEth {
+              Button {
+                guard router.allowsWalletAction(inSheet: true) else { return }
+                router.presentBuy()
+              } label: {
+                RText("􀍰 \(L.t("button.buy_eth"))", .title20, weight: .heavy, token: .label, numberOfLines: 1)
+                .frame(maxWidth: .infinity).frame(height: 48)
+                .background(accent, in: Capsule())
+              }.buttonStyle(.pressAnimation())
+            }
             if showBuyAsset {
               swapButton(L.t("expanded_state.asset.buy_asset", ["assetSymbol": asset.symbol]), input: false)
             }
           }
+          .rainbowColorMode(RAccentColor(accent).contrastWithWhite < (colorScheme == .dark ? 2.6 : 2) ? .light : .dark)
           .padding(.horizontal, 24)
-          .padding(.bottom, 12)
+          .padding(.bottom, bottomInset + 12)
           .background(sheetBackground)
         }
       }
@@ -118,6 +144,7 @@ struct ExpandedAssetSheet: View {
     .fullScreenCover(isPresented: $showSwapSheet) {
       SwapScreen(prefill: swapPrefill)
     }
+    .watchingModeAlert(inSheet: true)
     .task(id: asset.id) {
       metadata = try? await AssetSheetAPI.metadata(asset: asset)
       if !asset.isNativeAsset, metadata?.type != nil, metadata?.type != "stablecoin", metadata?.type != "native" {
@@ -133,6 +160,12 @@ struct ExpandedAssetSheet: View {
       selectedMarketTimeframe = marketStats.last?.duration
       if let address = model.account?.address {
         interactions = (try? await AssetSheetAPI.interactions(asset: asset, account: address)) ?? []
+      }
+    }
+    .task(id: asset.id) {
+      while !Task.isCancelled {
+        try? await liveTokens.refresh(address: asset.address, chainId: asset.chainId)
+        try? await Task.sleep(for: LiveTokenStore.refreshInterval)
       }
     }
     .task(id: asset.id) { accent = await AssetColor.color(for: asset) }
@@ -151,9 +184,9 @@ struct ExpandedAssetSheet: View {
   private var balance: some View {
     VStack(spacing: 12) {
       HStack {
-        RText(L.t("expanded_state.asset.balance"), .sub15, weight: .bold, color: RColor.labelTertiary)
+        RText(L.t("expanded_state.asset.balance"), .sub15, weight: .bold, token: .labelTertiary)
         Spacer()
-        RText(L.t("expanded_state.asset.value"), .sub15, weight: .bold, color: RColor.labelTertiary)
+        RText(L.t("expanded_state.asset.value"), .sub15, weight: .bold, token: .labelTertiary)
       }
       HStack(spacing: 8) {
         RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: accent, size: 20)
@@ -182,12 +215,15 @@ struct ExpandedAssetSheet: View {
   }
 
   private var showBuySell: Bool {
-    RemoteConfigDefaults.swaggEnabled && networkSupport?.swapEnabled == true && networkSupport?.testnet == false && isOwnedAsset
+    remoteConfig.bool("swagg_enabled") && networkSupport?.swapEnabled == true && networkSupport?.testnet == false && isOwnedAsset
   }
 
   private var showBuyAsset: Bool {
-    RemoteConfigDefaults.swaggEnabled && networkSupport?.swapEnabled == true && !isOwnedAsset &&
-      !(RemoteConfigDefaults.f2cEnabled && (model.userAssets?.isEmpty ?? true))
+    remoteConfig.bool("swagg_enabled") && networkSupport?.swapEnabled == true && !isOwnedAsset && !showBuyEth
+  }
+
+  private var showBuyEth: Bool {
+    remoteConfig.bool("f2c_enabled") && !(model.userAssets?.contains { $0.nativeValue != 0 } ?? false)
   }
 
   private var showSend: Bool {
@@ -196,10 +232,11 @@ struct ExpandedAssetSheet: View {
 
   private func swapButton(_ title: String, input: Bool) -> some View {
     Button {
+      guard router.allowsWalletAction(inSheet: true) else { return }
       swapPrefill = SwapPrefill(inputAsset: input ? asset : nil, outputAsset: input ? nil : asset)
       showSwapSheet = true
     } label: {
-      RText(title, .body17, weight: .heavy, color: RColor.surfacePrimary, numberOfLines: 1, align: .center)
+      RText(title, .body17, weight: .heavy, token: .label, numberOfLines: 1, align: .center)
         .frame(maxWidth: .infinity).frame(height: 48)
         .background(accent, in: RoundedRectangle(cornerRadius: 16))
     }
@@ -215,7 +252,7 @@ struct ExpandedAssetSheet: View {
 
   private func claimSection(_ item: Airdrop) -> some View {
     VStack(alignment: .leading, spacing: 24) {
-      sectionHeader(L.t("expanded_state.sections.claim.title"), isOpen: $claimOpen)
+      sectionHeader(L.t("expanded_state.sections.claim.title"), icon: "􀑉", isOpen: $claimOpen)
       if claimOpen {
         VStack(spacing: 12) {
           Button { selectedClaim = item } label: {
@@ -223,7 +260,7 @@ struct ExpandedAssetSheet: View {
               RainbowCoinIcon(icon: item.asset.iconURL.flatMap(URL.init(string:)), symbol: item.asset.symbol, size: 40)
               VStack(alignment: .leading, spacing: 11) {
                 RText(item.asset.symbol, .body17, weight: .bold, numberOfLines: 1)
-                RText(item.asset.name, .caption13, weight: .bold, color: RColor.labelQuaternary, numberOfLines: 1)
+                RText(item.asset.name, .caption13, weight: .bold, token: .labelQuaternary, numberOfLines: 1)
               }
               Spacer(minLength: 0)
               RText(AmountFormatting.nativeDisplay(item.claimable.totalValue), .body17, weight: .bold)
@@ -263,7 +300,7 @@ struct ExpandedAssetSheet: View {
 
   private var aboutSection: some View {
     VStack(alignment: .leading, spacing: 24) {
-      sectionHeader(L.t("expanded_state.sections.about.title"), isOpen: $aboutOpen)
+      sectionHeader(L.t("expanded_state.sections.about.title"), icon: "􀅴", isOpen: $aboutOpen)
       if aboutOpen, let launchpad = metadata?.launchpad {
         VStack(spacing: 4) {
           if let creator = launchpad.creatorAddress {
@@ -282,13 +319,13 @@ struct ExpandedAssetSheet: View {
 
   private var marketSection: some View {
     VStack(alignment: .leading, spacing: 24) {
-      sectionHeader(L.t("expanded_state.sections.market_stats.title"), isOpen: $marketOpen)
+      sectionHeader(L.t("expanded_state.sections.market_stats.title"), icon: "􀑃", isOpen: $marketOpen)
       if marketOpen {
         if !marketStats.isEmpty { marketCard }
         if let metadata {
           let creator = metadata.rainbowTokenDetails?.onchainData?.creatorAddress
           let candidates: [(String, String?)] = [
-            ("market_cap", metadata.marketCap.flatMap { $0.value == 0 ? nil : formattedStat($0.value, currency: true) }),
+            ("market_cap", metadata.marketCap.flatMap { $0.value == 0 ? nil : formattedStat(liveTokens.quote?.marketData?.circulatingMarketCap.flatMap(Double.init) ?? $0.value, currency: true) }),
             ("volume_24_hours", metadata.volume1d.flatMap { $0.value == 0 ? nil : formattedStat($0.value, currency: true) }),
             ("created", metadata.creationDate.flatMap(formattedCreationDate)),
             ("fully_diluted_valuation", metadata.fullyDilutedValuation.flatMap { $0.value == 0 ? nil : formattedStat($0.value, currency: true) }),
@@ -298,7 +335,7 @@ struct ExpandedAssetSheet: View {
           let items = candidates.compactMap { key, value in value.map { (key, $0) } }
           let visibleCount = creator == nil ? 3 : 2
           if items.isEmpty {
-            RText(L.t("expanded_state.asset.no_data_available"), .body17, weight: .heavy, color: RColor.labelTertiary, align: .center)
+            RText(L.t("expanded_state.asset.no_data_available"), .body17, weight: .heavy, token: .labelTertiary, align: .center)
               .frame(maxWidth: .infinity).padding(.vertical, 24)
           } else {
             VStack(spacing: 4) {
@@ -307,14 +344,16 @@ struct ExpandedAssetSheet: View {
               }
               ForEach(Array((statsExpanded ? items : Array(items.prefix(visibleCount))).enumerated()), id: \.offset) { index, item in
                 infoRow(L.t("expanded_state.sections.market_stats.\(item.0)"), value: item.1,
-                        highlighted: (index + (creator == nil ? 0 : 1)).isMultiple(of: 2))
+                        highlighted: (index + (creator == nil ? 0 : 1)).isMultiple(of: 2),
+                        icon: marketIcon(item.0), neutralTitle: true)
               }
               if items.count > visibleCount {
                 Button {
                   statsExpanded.toggle()
                 } label: {
                   infoRow(L.t(statsExpanded ? "button.less" : "button.more"), value: "",
-                          highlighted: ((statsExpanded ? items.count : visibleCount) + (creator == nil ? 0 : 1)).isMultiple(of: 2))
+                          highlighted: ((statsExpanded ? items.count : visibleCount) + (creator == nil ? 0 : 1)).isMultiple(of: 2),
+                          icon: statsExpanded ? "􀆇" : "􀆈")
                 }.buttonStyle(.pressAnimation(scaleTo: 0.96))
               }
             }
@@ -325,7 +364,12 @@ struct ExpandedAssetSheet: View {
   }
 
   private func formattedStat(_ value: Double, currency: Bool) -> String {
-    (currency ? NativeCurrency.selected.symbol : "") + AmountFormatting.significantDigits(Decimal(value))
+    let magnitude = abs(value)
+    let divisor: Double = magnitude >= 1_000_000_000 ? 1_000_000_000 : magnitude >= 1_000_000 ? 1_000_000 : magnitude >= 1_000 ? 1_000 : 1
+    let suffix = divisor == 1_000_000_000 ? "b" : divisor == 1_000_000 ? "m" : divisor == 1_000 ? "k" : ""
+    let precision = currency ? 2 : 1
+    let number = (value / divisor).formatted(.number.precision(.fractionLength(currency ? 2...2 : 0...precision)))
+    return (currency ? NativeCurrency.selected.symbol : "") + number + suffix
   }
 
   private func formattedCreationDate(_ value: String) -> String? {
@@ -341,9 +385,10 @@ struct ExpandedAssetSheet: View {
           Button {
             selectedMarketTimeframe = entry.duration
           } label: {
-            VStack(spacing: 4) {
-              RText(entry.duration, .caption13, weight: .bold, color: accent)
-              RText(AmountFormatting.percentChange(entry.stats?.priceChangePct?.value), .mini11, color: RColor.labelTertiary)
+            VStack(spacing: 9) {
+              RText(entry.duration, .sub15, weight: .heavy, resolvedColor: { [self] mode, contextAccent in selectedMarketTimeframe == entry.duration ? RForeground.label.resolve(mode: mode, accent: contextAccent) : RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) })
+              RText(String(format: "%.2f%%", entry.stats?.priceChangePct?.value ?? 0), .mini11, weight: .heavy,
+                    resolvedColor: { [self] mode, contextAccent in (entry.stats?.priceChangePct?.value ?? 0) > 0 ? RColor.positive : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
             }
             .frame(maxWidth: .infinity).frame(height: 42)
             .background(selectedMarketTimeframe == entry.duration ? accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 10))
@@ -357,7 +402,7 @@ struct ExpandedAssetSheet: View {
             marketValue("transactions", stats.transactions)
             marketValue("volume", stats.volume, currency: true)
             marketValue("makers", stats.uniques)
-          }
+          }.fixedSize(horizontal: true, vertical: false)
           Rectangle().fill(accent.opacity(0.06)).frame(width: 1)
           VStack(spacing: 16) {
             marketPair("buys", stats.buys, "sells", stats.sells)
@@ -371,18 +416,49 @@ struct ExpandedAssetSheet: View {
     .background(accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
   }
 
+  private func marketNumber(_ number: FlexibleNumber?, currency: Bool) -> String {
+    guard let value = number?.value else { return "–" }
+    if currency {
+      let magnitude = abs(value)
+      let divisor: Double = magnitude >= 1_000_000_000 ? 1_000_000_000 : magnitude >= 1_000_000 ? 1_000_000 : magnitude >= 1_000 ? 1_000 : 1
+      let suffix = divisor == 1_000_000_000 ? "b" : divisor == 1_000_000 ? "m" : divisor == 1_000 ? "k" : ""
+      return "$" + (value / divisor).formatted(.number.precision(.fractionLength(0...1))) + suffix
+    }
+    return value.formatted(.number.precision(.fractionLength(0...2)))
+  }
+
   private func marketValue(_ key: String, _ number: FlexibleNumber?, currency: Bool = false) -> some View {
-    VStack(alignment: .leading, spacing: 4) {
-      RText(L.t("market_data.\(key)"), .caption13, color: RColor.labelTertiary)
-      RText(number.map { (currency ? "$" : "") + AmountFormatting.significantDigits(Decimal($0.value)) } ?? "–", .sub15, weight: .bold)
+    VStack(alignment: .leading, spacing: 12) {
+      VStack(alignment: .leading, spacing: 8) {
+        RText(L.t("market_data.\(key)"), .mini11, weight: .bold, token: .labelSecondary)
+        RText(marketNumber(number, currency: currency), .sub15, weight: .heavy, token: .labelSecondary)
+      }
+      Rectangle().fill(accent.opacity(0.06)).frame(height: 1)
     }
   }
 
   private func marketPair(_ left: String, _ leftValue: FlexibleNumber?, _ right: String, _ rightValue: FlexibleNumber?, currency: Bool = false) -> some View {
-    HStack {
-      marketValue(left, leftValue, currency: currency)
-      Spacer(minLength: 4)
-      marketValue(right, rightValue, currency: currency)
+    let leftNumber = max(leftValue?.value ?? 0, 0)
+    let rightNumber = max(rightValue?.value ?? 0, 0)
+    let ratio = leftNumber + rightNumber > 0 ? min(max(leftNumber / (leftNumber + rightNumber), 0.01), 0.99) : 0.5
+    return VStack(spacing: 10) {
+      HStack(alignment: .top) {
+        VStack(alignment: .leading, spacing: 8) {
+          RText(L.t("market_data.\(left)"), .mini11, weight: .bold, token: .labelSecondary)
+          RText(marketNumber(leftValue, currency: currency), .sub15, weight: .heavy)
+        }
+        Spacer(minLength: 4)
+        VStack(alignment: .trailing, spacing: 8) {
+          RText(L.t("market_data.\(right)"), .mini11, weight: .bold, token: .labelSecondary)
+          RText(marketNumber(rightValue, currency: currency), .sub15, weight: .heavy)
+        }
+      }
+      GeometryReader { geometry in
+        HStack(spacing: 3) {
+          Capsule().fill(RColor.positive).frame(width: max(0, geometry.size.width - 3) * ratio)
+          Capsule().fill(RColor.negative)
+        }
+      }.frame(height: 3)
     }
   }
   private var holderTabs: [(String, [SpotHolder])] {
@@ -394,7 +470,7 @@ struct ExpandedAssetSheet: View {
     let tabs = holderTabs
     let current = tabs.first(where: { $0.0 == holderTab }) ?? tabs[0]
     return VStack(alignment: .leading, spacing: 24) {
-      sectionHeader("\(L.t("expanded_state.sections.top_holders.title_top")) \(L.t("expanded_state.sections.top_holders.title_holders"))", isOpen: $holdersOpen)
+      sectionHeader("\(L.t("expanded_state.sections.top_holders.title_top")) \(L.t("expanded_state.sections.top_holders.title_holders"))", icon: "􀉫", isOpen: $holdersOpen)
       if holdersOpen {
         VStack(spacing: 8) {
           if tabs.count > 1 {
@@ -402,7 +478,7 @@ struct ExpandedAssetSheet: View {
               ForEach(tabs, id: \.0) { tab in
                 Button { holderTab = tab.0 } label: {
                   RText(L.t("expanded_state.sections.top_holders.\(tab.0)"), .body17, weight: .heavy,
-                        color: current.0 == tab.0 ? accent : RColor.labelSecondary, numberOfLines: 1, align: .center)
+                        resolvedColor: { [self] mode, contextAccent in current.0 == tab.0 ? accent : RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) }, numberOfLines: 1, align: .center)
                     .frame(maxWidth: .infinity).frame(height: 28)
                     .background(current.0 == tab.0 ? accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 17))
                 }.buttonStyle(.pressAnimation(scaleTo: 0.96))
@@ -421,9 +497,9 @@ struct ExpandedAssetSheet: View {
                   VStack(alignment: .leading, spacing: 10) {
                     RText(AccountProfile.abbreviateAddress(holder.address, truncationLength: 4, firstSectionLength: 6), .body17, weight: .semibold, numberOfLines: 1)
                     if current.0 == "holding", let percentage = holder.percentage {
-                      RText("\(percentage < Decimal(string: "0.01")! ? "<0.01%" : String(format: "%.2f%%", NSDecimalNumber(decimal: percentage).doubleValue)) \(L.t("expanded_state.sections.top_holders.of_supply"))", .caption13, weight: .semibold, color: RColor.labelQuaternary)
+                      RText("\(percentage < Decimal(string: "0.01")! ? "<0.01%" : String(format: "%.2f%%", NSDecimalNumber(decimal: percentage).doubleValue)) \(L.t("expanded_state.sections.top_holders.of_supply"))", .caption13, weight: .semibold, token: .labelQuaternary)
                     } else if let subtitle = holder.subtitle {
-                      RText("\(L.t("spot_pnl_sheet.avg_entry")) \(subtitle)", .caption13, weight: .semibold, color: RColor.labelQuaternary)
+                      RText("\(L.t("spot_pnl_sheet.avg_entry")) \(subtitle)", .caption13, weight: .semibold, token: .labelQuaternary)
                     }
                   }.padding(.leading, 12)
                   Spacer(minLength: 4)
@@ -445,7 +521,7 @@ struct ExpandedAssetSheet: View {
 
   private var historySection: some View {
     VStack(alignment: .leading, spacing: 24) {
-      sectionHeader(L.t("expanded_state.sections.history.title"), isOpen: $historyOpen)
+      sectionHeader(L.t("expanded_state.sections.history.title"), icon: "􀐫", isOpen: $historyOpen)
       if historyOpen {
         if interactions.contains(where: { $0.label == "bought" }) && interactions.contains(where: { $0.label == "sold" }) {
           HStack(spacing: 4) {
@@ -455,7 +531,7 @@ struct ExpandedAssetSheet: View {
                 historyExpanded = false
               } label: {
                 RText(L.t("expanded_state.sections.history.tabs.\(tab)"), .caption13, weight: .bold,
-                      color: historyTab == tab ? accent : RColor.labelTertiary)
+                      resolvedColor: { [self] mode, contextAccent in historyTab == tab ? accent : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
                   .frame(maxWidth: .infinity).frame(height: 36)
                   .background(historyTab == tab ? accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 12))
               }.buttonStyle(.pressAnimation(scaleTo: 0.96))
@@ -470,28 +546,36 @@ struct ExpandedAssetSheet: View {
               VStack(spacing: 11) {
                 HStack {
                   HStack(spacing: 5) {
-                    RText(item.icon, .mini11, weight: .bold, color: item.direction == "IN" ? accent : RColor.labelTertiary)
-                    RText(L.t("expanded_state.sections.history.\(item.label)"), .caption13, weight: .semibold, color: item.direction == "IN" ? accent : RColor.labelTertiary)
+                    RText(item.icon, .mini11, weight: .bold, resolvedColor: { [self] mode, contextAccent in item.direction == "IN" ? accent : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
+                    RText(L.t("expanded_state.sections.history.\(item.label)"), .caption13, weight: .semibold, resolvedColor: { [self] mode, contextAccent in item.direction == "IN" ? accent : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
                   }
                   Spacer()
                   if let timestamp = item.interactedAt?.value {
-                    RText(Date(timeIntervalSince1970: timestamp).formatted(.dateTime.month(.abbreviated).day()), .caption13, color: RColor.labelTertiary)
+                    RText(Date(timeIntervalSince1970: timestamp).formatted(.dateTime.month(.abbreviated).day()), .caption13, token: .labelTertiary)
                   }
                 }
                 HStack {
                   let amount = AmountFormatting.decimalAmount(raw: item.amount ?? "0", decimals: asset.decimals)
-                  RText((item.direction == "IN" ? "+" : "−") + AmountFormatting.balanceDisplay(amount, decimals: asset.decimals, symbol: asset.symbol), .body17, color: RColor.labelSecondary)
+                  HStack(spacing: 5) {
+                    RText(item.direction == "IN" ? "+" : "−", .mini11, weight: .bold, token: .labelSecondary)
+                    RText(AmountFormatting.balanceDisplay(amount, decimals: asset.decimals, symbol: asset.symbol), .body17, token: .labelSecondary)
+                  }
                   Spacer()
                   if let price = item.price?.value {
-                    RText(AmountFormatting.nativeDisplay(amount * Decimal(price)), .body17, color: RColor.labelSecondary)
+                    RText(AmountFormatting.nativeDisplay(amount * Decimal(price)), .body17, token: .labelSecondary)
                   }
                 }
-              }
+              }.frame(height: 32, alignment: .top)
             }.buttonStyle(.pressAnimation(scaleTo: 0.94))
           }
           if filteredInteractions.count > 4 {
-            Button(L.t(historyExpanded ? "expanded_state.sections.history.less" : "expanded_state.sections.history.more")) {
+            Button {
               historyExpanded.toggle()
+            } label: {
+              RText(L.t(historyExpanded ? "expanded_state.sections.history.less" : "expanded_state.sections.history.more"),
+                    .body17, weight: .heavy, color: accent, align: .center)
+                .frame(maxWidth: .infinity).frame(height: 36)
+                .background(accent.opacity(0.03), in: RoundedRectangle(cornerRadius: 20))
             }.buttonStyle(.pressAnimation(scaleTo: 0.96))
           }
         }
@@ -509,7 +593,7 @@ struct ExpandedAssetSheet: View {
 
   private var detailsSection: some View {
     VStack(alignment: .leading, spacing: 24) {
-      sectionHeader(L.t("expanded_state.sections.details.title"), isOpen: $detailsOpen)
+      sectionHeader(L.t("expanded_state.sections.details.title"), icon: "􁜾", isOpen: $detailsOpen)
       if detailsOpen {
         VStack(alignment: .leading, spacing: 40) {
           VStack(spacing: 4) {
@@ -517,24 +601,15 @@ struct ExpandedAssetSheet: View {
               Button {
                 openURL(item.url)
               } label: {
-                infoRow(L.t("expanded_state.asset.social.\(item.key)"), value: item.value, highlighted: index.isMultiple(of: 2))
-              }.buttonStyle(.pressAnimation(scaleTo: 0.96))
-            }
-            if let network = asset.chainName, !network.isEmpty {
-              infoRow(L.t("network_selector.network"), value: network, highlighted: detailLinks.count.isMultiple(of: 2))
-            }
-            if !asset.isNativeAsset {
-              Button {
-                UIPasteboard.general.string = asset.address
-              } label: {
-                infoRow(L.t("expanded_state.asset.menu.copy_contract_address"), value: AccountProfile.abbreviateAddress(asset.address), highlighted: !detailLinks.count.isMultiple(of: 2))
+                infoRow(L.t("expanded_state.asset.social.\(item.key)"), value: item.value,
+                        highlighted: index.isMultiple(of: 2), icon: detailIcon(item.key), external: true)
               }.buttonStyle(.pressAnimation(scaleTo: 0.96))
             }
           }
           if let description = metadata?.description, !description.isEmpty {
             VStack(alignment: .leading, spacing: 24) {
-              RText(L.t("expanded_state.sections.about.what_is", ["assetName": asset.name]), .title20, weight: .bold, color: RColor.labelSecondary)
-              RText(descriptionExpanded ? description : truncatedDescription(description), RainbowType(size: 17, lineHeight: 25.5, tracking: 0, weight: .medium), color: RColor.labelTertiary)
+              RText(L.t("expanded_state.sections.about.what_is", ["assetName": asset.name]), .title20, weight: .bold, token: .labelSecondary)
+              RText(descriptionExpanded ? description : truncatedDescription(description), RainbowType(size: 17, lineHeight: 25.5, tracking: 0, weight: .medium), token: .labelTertiary)
               if !descriptionExpanded && truncatedDescription(description) != description {
                 Button(L.t("button.more")) { descriptionExpanded = true }
                   .buttonStyle(.pressAnimation(scaleTo: 0.96))
@@ -555,7 +630,7 @@ struct ExpandedAssetSheet: View {
     ]
     var result = candidates.compactMap { key, raw -> (key: String, value: String, url: URL)? in
       guard let raw, let url = URL(string: raw), ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return nil }
-      let value = ["twitter", "farcaster"].contains(key) ? "@\(url.lastPathComponent)" : (url.host ?? raw)
+      let value = ["twitter", "farcaster"].contains(key) ? "@\(url.lastPathComponent)" : (url.host ?? raw).replacingOccurrences(of: "^www\\.", with: "", options: .regularExpression)
       return (key, value, url)
     }
     if var components = URLComponents(string: "https://x.com/search") {
@@ -574,29 +649,276 @@ struct ExpandedAssetSheet: View {
     return Double(text.count) < Double(shorter.count) * 1.5 ? text : shorter
   }
 
-  private func infoRow(_ title: String, value: String, highlighted: Bool) -> some View {
+  private func marketIcon(_ key: String) -> String {
+    switch key {
+    case "market_cap": "􁎢"
+    case "volume_24_hours": "􀣉"
+    case "created": "􁖩"
+    case "fully_diluted_valuation": "􀑀"
+    case "circulating_supply": "􂣽"
+    case "max_supply": "􀅃"
+    default: ""
+    }
+  }
+
+  private func detailIcon(_ key: String) -> String {
+    switch key {
+    case "website": "􀎞"
+    case "twitter": "𝕏"
+    case "search_on_twitter": "􀊫"
+    case "telegram": "􀈟"
+    default: "􀆪"
+    }
+  }
+
+  private func infoRow(_ title: String, value: String, highlighted: Bool, icon: String? = nil,
+                       neutralTitle: Bool = false, external: Bool = false) -> some View {
     HStack(spacing: 12) {
-      RText(title, .body17, weight: .semibold, color: accent, numberOfLines: 1)
+      if let icon {
+        RText(icon, RainbowType(size: 15, lineHeight: 20, tracking: 0, weight: .medium),
+              resolvedColor: { [self] mode, contextAccent in neutralTitle ? RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) : accent }, align: .center)
+          .frame(width: 20)
+      }
+      RText(title, .body17, weight: .semibold, resolvedColor: { [self] mode, contextAccent in neutralTitle ? RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) : accent }, numberOfLines: 1)
       Spacer(minLength: 0)
-      RText(value, .body17, weight: .semibold, color: RColor.labelTertiary, numberOfLines: 1, align: .trailing)
+      RText(value, .body17, weight: .semibold, token: .labelTertiary, numberOfLines: 1, align: .trailing)
+      if external {
+        RText("􀄯", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .bold), color: accent, align: .center)
+          .frame(width: 16)
+      }
     }
     .padding(.leading, 10).padding(.trailing, 12).frame(height: 36)
     .background(highlighted ? accent.opacity(colorScheme == .dark ? 0.03 : 0.025) : .clear, in: RoundedRectangle(cornerRadius: 14))
   }
 
-  private func sectionHeader(_ title: String, isOpen: Binding<Bool>) -> some View {
+  private func sectionHeader(_ title: String, icon: String, isOpen: Binding<Bool>) -> some View {
     Button { isOpen.wrappedValue.toggle() } label: {
-      HStack {
-        RText(title, .body17, weight: .heavy)
+      HStack(spacing: 10) {
+        RText(icon, RainbowType(size: 17, lineHeight: 20, tracking: 0, weight: .bold), color: accent, align: .center)
+          .frame(width: 24)
+        RText(title, .title20, weight: .heavy)
         Spacer()
-        Image(systemName: isOpen.wrappedValue ? "chevron.up" : "chevron.down")
-          .font(.system(size: 13, weight: .bold)).foregroundStyle(RColor.labelTertiary)
+        Image(systemName: isOpen.wrappedValue ? "chevron.down" : "chevron.right")
+          .font(.system(size: 17, weight: .heavy)).foregroundStyle(accent)
       }.contentShape(Rectangle())
     }.buttonStyle(.pressAnimation(scaleTo: 0.96))
   }
 
   private func stat(_ title: String, value: Double, currency: Bool, highlighted: Bool) -> some View {
     infoRow(title, value: (currency ? NativeCurrency.selected.symbol : "") + AmountFormatting.significantDigits(Decimal(value)), highlighted: highlighted)
+  }
+}
+
+private struct ExpandedAssetPanHandlers {
+  var changed: (CGFloat) -> Void = { _ in }
+  var ended: (CGFloat, CGFloat, Bool) -> Void = { _, _, _ in }
+  var topInsetChanged: (CGFloat) -> Void = { _ in }
+}
+
+private struct ExpandedAssetPanHandlersKey: EnvironmentKey {
+  static let defaultValue = ExpandedAssetPanHandlers()
+}
+
+private struct ExpandedAssetScrollPanProbe: UIViewRepresentable {
+  let handlers: ExpandedAssetPanHandlers
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
+
+  func makeUIView(context: Context) -> ProbeView {
+    let view = ProbeView()
+    view.isUserInteractionEnabled = false
+    view.coordinator = context.coordinator
+    return view
+  }
+
+  func updateUIView(_ view: ProbeView, context: Context) {
+    context.coordinator.handlers = handlers
+    view.attach()
+  }
+
+  static func dismantleUIView(_ view: ProbeView, coordinator: Coordinator) {
+    coordinator.detach()
+  }
+
+  final class ProbeView: UIView {
+    weak var coordinator: Coordinator?
+
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      attach()
+    }
+
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      attach()
+    }
+
+    func attach() {
+      var ancestor = superview
+      while let view = ancestor, !(view is UIScrollView) { ancestor = view.superview }
+      if let scrollView = ancestor as? UIScrollView {
+        coordinator?.attach(to: scrollView)
+      }
+      if let window {
+        let inset = window.safeAreaInsets.top
+        DispatchQueue.main.async { [weak self] in self?.coordinator?.handlers.topInsetChanged(inset) }
+      }
+    }
+  }
+
+  final class Coordinator: NSObject {
+    var handlers = ExpandedAssetPanHandlers()
+    private weak var scrollView: UIScrollView?
+    private var startTranslation: CGFloat?
+
+    func attach(to scrollView: UIScrollView) {
+      guard self.scrollView !== scrollView else { return }
+      detach()
+      self.scrollView = scrollView
+      scrollView.panGestureRecognizer.addTarget(self, action: #selector(handlePan(_:)))
+    }
+
+    func detach() {
+      scrollView?.panGestureRecognizer.removeTarget(self, action: #selector(handlePan(_:)))
+      scrollView = nil
+      startTranslation = nil
+    }
+
+    // The sheet follows the finger, so translation and velocity are read in window space: in the scroll view's own
+    // (moving) coordinates they cancel against the sheet offset and stay near zero.
+    @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
+      guard let scrollView else { return }
+      let space = scrollView.window
+      let top = -scrollView.adjustedContentInset.top
+      let translation = pan.translation(in: space).y
+      switch pan.state {
+      case .began:
+        startTranslation = scrollView.contentOffset.y <= top + 1 ? 0 : nil
+      case .changed:
+        let velocity = pan.velocity(in: space)
+        if startTranslation == nil, scrollView.contentOffset.y <= top + 1,
+           velocity.y > 0, abs(velocity.y) > abs(velocity.x) {
+          startTranslation = translation
+        }
+        if let startTranslation {
+          let offset = max(0, translation - startTranslation)
+          if offset > 0 {
+            scrollView.contentOffset.y = top
+            handlers.changed(offset)
+          }
+        }
+      case .ended, .cancelled, .failed:
+        if let startTranslation {
+          handlers.ended(max(0, translation - startTranslation), pan.velocity(in: space).y, pan.state == .ended)
+        }
+        startTranslation = nil
+      default:
+        break
+      }
+    }
+  }
+}
+
+private struct ExpandedAssetBottomInsetKey: EnvironmentKey {
+  static let defaultValue: CGFloat = 0
+}
+
+private extension EnvironmentValues {
+  var expandedAssetPanHandlers: ExpandedAssetPanHandlers {
+    get { self[ExpandedAssetPanHandlersKey.self] }
+    set { self[ExpandedAssetPanHandlersKey.self] = newValue }
+  }
+  var expandedAssetBottomInset: CGFloat {
+    get { self[ExpandedAssetBottomInsetKey.self] }
+    set { self[ExpandedAssetBottomInsetKey.self] = newValue }
+  }
+}
+
+extension View {
+  func expandedAssetSheet<Content: View>(
+    item: Binding<WalletAsset?>,
+    onDismiss: (() -> Void)? = nil,
+    @ViewBuilder content: @escaping (WalletAsset) -> Content
+  ) -> some View {
+    fullScreenCover(item: item, onDismiss: onDismiss) { asset in
+      ExpandedAssetPresentation(asset: asset) { content(asset) }
+        .presentationBackground(.clear)
+    }
+  }
+}
+
+
+private struct ExpandedAssetPresentation<Content: View>: View {
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.colorScheme) private var colorScheme
+  let asset: WalletAsset
+  @State private var dragOffset: CGFloat = 0
+  @State private var topInset: CGFloat = 0
+  @State private var accent: Color = RColor.Legacy.blueGreyDark
+  let content: Content
+
+  init(asset: WalletAsset, @ViewBuilder content: () -> Content) {
+    self.asset = asset
+    self.content = content()
+  }
+
+  var body: some View {
+    GeometryReader { geometry in
+      ZStack(alignment: .top) {
+        Color.black.opacity(0.5).ignoresSafeArea()
+        content
+          .environment(\.expandedAssetBottomInset, geometry.safeAreaInsets.bottom)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .environment(\.expandedAssetPanHandlers, ExpandedAssetPanHandlers(
+            changed: { dragOffset = $0 },
+            ended: { offset, velocity, completed in
+              if completed && Self.dismisses(offset: offset, velocity: velocity, height: geometry.size.height) {
+                dismiss()
+              } else {
+                withAnimation(.spring()) { dragOffset = 0 }
+              }
+            },
+            topInsetChanged: { if topInset != $0 { topInset = $0 } }
+          ))
+          .overlay(alignment: .top) {
+            VStack(spacing: 0) {
+              Capsule()
+                .fill(colorScheme == .dark ? Color.white.opacity(0.3) : Color.black.opacity(0.3))
+                .frame(width: 36, height: 5)
+                .frame(maxWidth: .infinity)
+                .frame(height: topInset + 12, alignment: .bottom)
+                .background(colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white)
+              LinearGradient(
+                colors: [colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white, .clear],
+                startPoint: .top, endPoint: .bottom
+              ).frame(height: 32).allowsHitTesting(false)
+            }
+              .contentShape(Rectangle())
+              .gesture(
+                DragGesture(coordinateSpace: .global)
+                  .onChanged { dragOffset = max(0, $0.translation.height) }
+                  .onEnded {
+                    if Self.dismisses(offset: $0.translation.height, velocity: $0.velocity.height, height: geometry.size.height) {
+                      dismiss()
+                    } else {
+                      withAnimation(.spring()) { dragOffset = 0 }
+                    }
+                  }
+              )
+          }
+          .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+          .offset(y: dragOffset)
+      }.ignoresSafeArea()
+    .task(id: asset.id) { accent = await AssetColor.color(for: asset) }
+    }
+  }
+
+  /// PanModalPresentationController.swift:650-700,758-760 (rainbow-me/PanModal ee4b8b6, long form only): a release
+  /// faster than 1000 * (1 - snapMovementSensitivity 0.7) = 300 pt/s follows its direction; a slower one dismisses
+  /// when the sheet sits nearer the bottom of the container than its open position.
+  private static func dismisses(offset: CGFloat, velocity: CGFloat, height: CGFloat) -> Bool {
+    if abs(velocity) > 300 { return velocity > 0 }
+    return offset >= height / 2
   }
 }
 private struct SpotSelection: Identifiable {
@@ -755,9 +1077,11 @@ private enum AssetSheetAPI {
       "variables": ["chainID": asset.chainId, "address": asset.address]
     ])
     let response: Response = try await decodeSuccessfulResponse(request)
+    let labels = ["5m": "5m", "5min": "5m", "1h": "1h", "1hr": "1h",
+                  "4h": "4h", "4hr": "4h", "24h": "24h", "24hr": "24h"]
     return response.data?.stats?.summary?.compactMap { entry in
-      guard let entry, ["5m", "5min", "1h", "1hr", "4h", "4hr", "24h", "24hr"].contains(entry.duration) else { return nil }
-      return entry
+      guard let entry, let label = labels[entry.duration] else { return nil }
+      return AssetMarketSummary(duration: label, stats: entry.stats)
     } ?? []
   }
 
@@ -840,7 +1164,11 @@ private struct AssetCandlestickChart: View {
   @Binding var displayedChange: Double?
   @Binding var isInspecting: Bool
   @Binding var timeframeLabel: String
-  @State private var resolution: CandleResolution = .hour
+  @AppStorage("chartSettings.candleResolution") private var resolutionValue = CandleResolution.hour.rawValue
+  private var resolution: CandleResolution {
+    get { CandleResolution(rawValue: resolutionValue) ?? .hour }
+    nonmutating set { resolutionValue = newValue.rawValue }
+  }
   @State private var candles: [ChartCandle] = []
   @State private var loading = true
   @State private var failed = false
@@ -861,12 +1189,12 @@ private struct AssetCandlestickChart: View {
                        isInspecting: $isInspecting, timeframeLabel: $timeframeLabel)
         .id(resolution)
       ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: 4) {
+        HStack(spacing: 3) {
           ForEach(CandleResolution.allCases, id: \.self) { item in
             Button { resolution = item } label: {
-              Text(item.label).font(.system(size: 13, weight: .bold))
-                .foregroundStyle(item == resolution ? accent : accent.opacity(0.5))
-                .frame(minWidth: 44, minHeight: 44)
+              RText(item.label, .sub15, weight: item == resolution ? .heavy : .bold,
+                    resolvedColor: { [self] mode, contextAccent in item == resolution ? accent : RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) })
+                .frame(width: 56, height: 34)
                 .background(item == resolution ? accent.opacity(0.12) : .clear, in: Capsule())
             }
             .accessibilityAddTraits(item == resolution ? .isSelected : [])

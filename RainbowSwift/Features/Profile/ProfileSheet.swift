@@ -78,9 +78,9 @@ struct ProfileSheet: View {
         }
         .padding(.horizontal, 19).padding(.top, -38)
         VStack(alignment: .leading, spacing: 19) {
-          RText(name ?? addressOrName, RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .heavy), color: RColor.Legacy.sky)
+          RText(name ?? addressOrName, RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .heavy), token: .primary)
           if let description = records["description"] {
-            RText(description, RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .medium), color: RColor.secondary80)
+            RText(description, RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .medium), token: .secondary80)
           }
           if showHeaderLoading {
             Skeleton {
@@ -105,10 +105,10 @@ struct ProfileSheet: View {
                 if let firstTransaction {
                   HStack(spacing: 6) {
                     Image(systemName: "calendar")
-                    RText(L.t("profiles.records.since") + " " + firstTransaction.formatted(.dateTime.month(.abbreviated).year()), .deprecated14, color: RColor.secondary80)
+                    RText(L.t("profiles.records.since") + " " + firstTransaction.formatted(.dateTime.month(.abbreviated).year()), .deprecated14, token: .secondary80)
                   }
                   .padding(.horizontal, 10).frame(height: 30)
-                  .background(LinearGradient(colors: [RColor.Legacy.dark.opacity(0.02), RColor.Legacy.dark.opacity(0.06)], startPoint: .leading, endPoint: .trailing), in: Capsule())
+                  .background(LinearGradient(colors: [RColor.Legacy.blueGreyDark.opacity(0.02), RColor.Legacy.blueGreyDark.opacity(0.06)], startPoint: .leading, endPoint: .trailing), in: Capsule())
                 }
               }
             }
@@ -136,7 +136,8 @@ struct ProfileSheet: View {
         }
       }
     }
-    .background(RColor.surfacePrimary)
+    .rainbowAccentColor(accent)
+    .rainbowBackground(.body)
     .alert("Unable to update wallet", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
       Button("OK", role: .cancel) { actionError = nil }
     } message: { Text(actionError ?? "") }
@@ -174,7 +175,7 @@ struct ProfileSheet: View {
             editingProfile = true
           }
         } label: {
-          RText(L.t("profiles.actions.edit_profile"), RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .heavy), color: RColor.secondary80)
+          RText(L.t("profiles.actions.edit_profile"), RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .heavy), token: .secondary80)
             .padding(.horizontal, 11.25).frame(height: 36)
             .overlay(Capsule().stroke(RColor.separator, lineWidth: 1.5))
         }
@@ -186,7 +187,7 @@ struct ProfileSheet: View {
               do { try app.remove(wallet) } catch { actionError = error.localizedDescription }
             }
           } label: {
-            RText(L.t("profiles.actions.watching"), RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .heavy), color: RColor.secondary80)
+            RText(L.t("profiles.actions.watching"), RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .heavy), token: .secondary80)
               .padding(.horizontal, 11.25).frame(height: 36)
               .overlay(Capsule().stroke(RColor.separator, lineWidth: 1.5))
           }
@@ -196,9 +197,9 @@ struct ProfileSheet: View {
             app.watch(address: address, name: name)
             if let selected { app.select(selected) }
           } label: {
-            RText("＋ " + L.t("profiles.actions.watch"), RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .heavy), color: RColor.Legacy.sky)
+            RText("＋ " + L.t("profiles.actions.watch"), RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .heavy), token: .primary)
               .padding(.horizontal, 12).frame(height: 36)
-              .background(RColor.Legacy.appleBlue, in: Capsule())
+              .rainbowBackground(.action, in: Capsule())
           }
           .buttonStyle(.pressAnimation())
         }
@@ -220,9 +221,9 @@ struct ProfileSheet: View {
   private func actionLabel(systemImage: String) -> some View {
     Image(systemName: systemImage)
       .font(.system(size: 15, weight: .heavy))
-      .foregroundStyle(RColor.Legacy.sky)
+      .rainbowForeground(.primary)
       .frame(width: 36, height: 36)
-      .background(RColor.Legacy.appleBlue, in: Circle())
+      .rainbowBackground(.action, in: Circle())
   }
 
   @ViewBuilder
@@ -267,9 +268,9 @@ struct ProfileSheet: View {
     return HStack(spacing: 6) {
       if key == "url" { Image(systemName: "link").font(.system(size: 14, weight: .bold)) }
       if key == "email" { Image(systemName: "envelope").font(.system(size: 14, weight: .bold)) }
-      RText(display, .deprecated14, color: RColor.Legacy.appleBlue)
+      RText(display, .deprecated14, token: .action)
     }
-      .foregroundStyle(RColor.Legacy.appleBlue)
+      .rainbowForeground(.action)
       .padding(.horizontal, 10).frame(height: 30)
       .background(LinearGradient(colors: [RColor.Legacy.appleBlue.opacity(0.02), RColor.Legacy.appleBlue.opacity(0.06)], startPoint: .leading, endPoint: .trailing), in: Capsule())
       .contextMenu {

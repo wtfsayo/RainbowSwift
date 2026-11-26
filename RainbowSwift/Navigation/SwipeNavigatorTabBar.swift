@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreImage.CIFilterBuiltins
 
 // Port of the SwipeNavigator tab bar (src/navigation/SwipeNavigator.tsx TabBar + BaseTabIcon,
 // src/components/tab-bar/{TabBarIcon,dimensions}.ts, src/navigation/constants.ts), dark mode.
@@ -13,26 +14,24 @@ import UIKit
 //   pill x = (tabWidth - PILL_WIDTH) / 2 + 4 + tabWidth * index, spring {damping 70, mass 0.8, stiffness 500}
 //
 // Tree
-//   Fade: MaskedView(EasingGradient grey100 alpha 0 → 0.92, inOut quad, top → bottom), height TAB_BAR_HEIGHT,
-//         filled with the active tab's background (wallet #12131A; discover/browser #000000)
-//   Shadow wrapper: grey100, y 12, radius 18, opacity 0.6 (dark)
-//   └── Box radius 26, border separatorSecondary 4/3, height 52, bottom (TAB_BAR_HEIGHT - 52), centered
-//       ├── BlurGradient intensity 16, saturation 1.5, variable blur (y 1.2 → 0), transparent color
-//       ├── LinearGradient rgba(57,58,64,0.36) → rgba(57,58,64,0.32)
-//       ├── LinearGradient rgba(255,255,255,0.02) → 0 (dark only)
-//       ├── Pill: radius 22, height 44, width PILL_WIDTH, top 4, accent @ 0.2
-//       └── paddingHorizontal 4 → Columns of BaseTabIcon
+//   SwipeNavigator.tsx:149-166,312-330,353-420: browser uses an opaque black layer over the
+//   shared blur and gradients; its bottom fade is transparent. Rewards hides that fade entirely.
+//   Other routes: variable blur intensity 16/saturation 1.5, rgba(57,58,64,0.36 → 0.32),
+//   white 0.02 → 0 overlay, separatorSecondary border 4/3 and black shadow y12/radius18/0.6 in dark mode.
+//   Light mode uses white gradients, a white border and a lighter shadow.
+//   The pill is 44pt high with accent opacity 0.2 dark / 0.1 light; icons sit in 4pt horizontal padding.
 // BaseTabIcon: Box full height, paddingTop 4 → ButtonPressAnimation scaleTo 0.75, haptic
 //              → Box height 44 centered → TabBarIcon 28
 //
-// Tabs: remote config code defaults (src/features/config/stores/remoteConfig.ts) — discover_enabled,
-//   dapp_browser and polymarket_enabled true; rnbw_rewards/membership false. tabRoutes:
-//   [Wallet (tabHome), Discover (tabDiscover), Browser (tabDappBrowser), Sports (tabSports)].
-//   With the sports tab shown, Activity (ProfileScreen) moves to the wallet navbar.
+// Tabs: SwipeNavigator.tsx:118-141, 686-703 and features/sports/ui/useShowSportsTab.ts:4-5.
+// Sports requires Polymarket and is suppressed in IS_TEST, where Profile uses the Activity clock icon.
+// RN also enables Membership in IS_TEST.
+// ActivityTabIcon.tsx:38-56 uses the plain icon in IS_TEST; this port currently uses it in both modes.
+// SwipeNavigator.tsx:157,188 and animationConfigs.ts:78-91: the tab pill's config is immediate in test mode.
 // Tab presses set position without animation (scenes: swipeEnabled false, animationEnabled false).
 
 enum RainbowTab: Int, CaseIterable, Identifiable {
-  case wallet, discover, browser, sports, rnbw
+  case wallet, discover, browser, activity, sports, rnbw
 
   var id: Int { rawValue }
 
@@ -42,8 +41,9 @@ enum RainbowTab: Int, CaseIterable, Identifiable {
     case .wallet: "TabHome"
     case .discover: "TabDiscover"
     case .browser: "TabDappBrowser"
+    case .activity: "TabActivity"
     case .sports: "TabSports"
-    case .rnbw: ExperimentalFlags.isOn(.rnbwMembership) || RemoteConfigDefaults.rnbwMembership || AppEnvironment.isTest ? "TabMembership" : "TabPoints"
+    case .rnbw: ExperimentalFlags.isOn(.rnbwMembership) || RemoteConfigStore.shared.bool("rnbw_membership_enabled") || AppEnvironment.isTest ? "TabMembership" : "TabPoints"
     }
   }
 
@@ -54,13 +54,12 @@ enum RainbowTab: Int, CaseIterable, Identifiable {
   /// masked fill layers render nothing (Icon falls back to an empty Flex).
   var hasInnerLayers: Bool { self != .sports && !(self == .rnbw && icon == "TabMembership") }
 
-  /// getTabBackgroundColor (dark)
-  var backgroundColor: Color {
+  func backgroundColor(isDark: Bool) -> Color {
     switch self {
-    case .wallet: Color(hex: 0x12131A)              // darkModeThemeColors.white
-    case .discover, .browser: .black                // BROWSER_BACKGROUND_COLOR_DARK = grey100
-    case .sports: Color(hex: 0x0B0B0B)              // SPORTS_BACKGROUND_COLOR_DARK
-    case .rnbw: icon == "TabMembership" ? Color(hex: 0x12131A) : .black
+    case .wallet, .activity: isDark ? Color(hex: 0x12131A) : .white
+    case .discover, .browser: isDark ? .black : Color(hex: 0xF7F7F9)
+    case .sports: isDark ? Color(hex: 0x0B0B0B) : Color(hex: 0xFEFFFF)
+    case .rnbw: icon == "TabMembership" ? (isDark ? Color(hex: 0x12131A) : .white) : (isDark ? .black : Color(hex: 0xF7F7F9))
     }
   }
 
@@ -69,8 +68,20 @@ enum RainbowTab: Int, CaseIterable, Identifiable {
     case .wallet: "Wallet"
     case .discover: "Discover"
     case .browser: "Browser"
+    case .activity: "Activity"
     case .sports: "Sports"
     case .rnbw: icon == "TabMembership" ? "Membership" : "Rewards"
+    }
+  }
+
+  var routeName: String {
+    switch self {
+    case .wallet: "WalletScreen"
+    case .discover: "DiscoverScreen"
+    case .browser: "DappBrowserScreen"
+    case .activity: "ProfileScreen"
+    case .sports: "SportsScreen"
+    case .rnbw: icon == "TabMembership" ? "RnbwMembershipScreen" : "RnbwRewardsScreen"
     }
   }
 }
@@ -101,13 +112,19 @@ enum TabBarMetrics {
 
 struct SwipeNavigatorTabBar: View {
   @Environment(AppRouter.self) private var router
+  @Environment(RemoteConfigStore.self) private var remoteConfig
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.colorMode) private var colorMode
   let accent: Color
   @AppStorage("experimental.RNBW Rewards") private var rewards = false
   @AppStorage("experimental.RNBW Membership") private var membership = false
 
   private var tabs: [RainbowTab] {
-    let showRnbw = rewards || membership || RemoteConfigDefaults.rnbwRewards || RemoteConfigDefaults.rnbwMembership || AppEnvironment.isTest
-    return showRnbw ? RainbowTab.allCases : RainbowTab.allCases.filter { $0 != .rnbw }
+    let showRnbw = rewards || membership || remoteConfig.bool("rnbw_rewards_enabled") || remoteConfig.bool("rnbw_membership_enabled") || AppEnvironment.isTest
+    let showSports = (remoteConfig.bool("polymarket_enabled") || ExperimentalFlags.isOn(.polymarket)) && !AppEnvironment.isTest
+    var routes: [RainbowTab] = [.wallet, .discover, .browser, showSports ? .sports : .activity]
+    if showRnbw { routes.append(.rnbw) }
+    return routes
   }
 
   var body: some View {
@@ -120,12 +137,13 @@ struct SwipeNavigatorTabBar: View {
     let barWidth = TabBarMetrics.windowWidth - inset * 2
     let tabWidth = (barWidth - TabBarMetrics.innerPadding * 2) / CGFloat(tabs.count)
     let pillWidth = (barWidth - TabBarMetrics.innerPadding * 2) / 5
-    let pillX = (tabWidth - pillWidth) / 2 + TabBarMetrics.innerPadding + tabWidth * CGFloat(focused.rawValue)
+    let pillX = (tabWidth - pillWidth) / 2 + TabBarMetrics.innerPadding + tabWidth * CGFloat(tabs.firstIndex(of: focused) ?? 0)
     let totalHeight = TabBarMetrics.baseHeight + safeBottom + 6
+    let isDark = colorMode?.isDark ?? (scheme == .dark)
 
     ZStack(alignment: .bottom) {
       // Background fade
-      focused.backgroundColor
+      (focused == .browser || (focused == .rnbw && focused.icon == "TabPoints") ? Color.clear : focused.backgroundColor(isDark: isDark))
         .frame(height: totalHeight)
         .mask(EasingGradient(startOpacity: 0, endOpacity: 0.92))
         .allowsHitTesting(false)
@@ -134,17 +152,23 @@ struct SwipeNavigatorTabBar: View {
       ZStack(alignment: .topLeading) {
         VariableBlur()
         LinearGradient(
-          colors: [Color(red: 57 / 255, green: 58 / 255, blue: 64 / 255).opacity(0.36),
-                   Color(red: 57 / 255, green: 58 / 255, blue: 64 / 255).opacity(0.32)],
+          colors: isDark
+            ? [Color(rnRed: 57, green: 58, blue: 64, opacity: 0.36), Color(rnRed: 57, green: 58, blue: 64, opacity: 0.32)]
+            : [Color.white.opacity(0.72), Color.white.opacity(0.52)],
           startPoint: .top, endPoint: .bottom
         )
-        LinearGradient(colors: [.white.opacity(0.02), .white.opacity(0)], startPoint: .top, endPoint: .bottom)
+        if isDark {
+          LinearGradient(colors: [.white.opacity(0.02), .white.opacity(0)], startPoint: .top, endPoint: .bottom)
+        }
+        if focused == .browser {
+          isDark ? Color.black : Color(hex: 0xF7F7F9)
+        }
 
         RoundedRectangle(cornerRadius: TabBarMetrics.baseHeight / 2 - TabBarMetrics.innerPadding, style: .continuous)
-          .fill(accent.opacity(0.2))
+          .fill(accent.opacity(isDark ? 0.2 : 0.1))
           .frame(width: pillWidth, height: TabBarMetrics.pillHeight)
           .offset(x: pillX, y: TabBarMetrics.innerPadding)
-          .animation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70), value: focused)
+          .animation(AppEnvironment.isTest ? nil : .interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70), value: focused)
 
         HStack(spacing: 0) {
           ForEach(tabs) { tab in
@@ -160,9 +184,9 @@ struct SwipeNavigatorTabBar: View {
       .clipShape(RoundedRectangle(cornerRadius: TabBarMetrics.baseHeight / 2, style: .continuous))
       .overlay {
         RoundedRectangle(cornerRadius: TabBarMetrics.baseHeight / 2, style: .continuous)
-          .strokeBorder(RColor.separatorSecondary, lineWidth: 4 / 3)
+          .strokeBorder(isDark ? Color(hex: 0xF5F8FF).opacity(0.06) : Color.white.opacity(0.64), lineWidth: 4 / 3)
       }
-      .shadow(color: .black.opacity(0.6), radius: 18, x: 0, y: 12)
+      .shadow(color: .black.opacity(isDark ? 0.6 : (focused == .browser ? 0 : 0.16)), radius: 18, x: 0, y: 12)
       .padding(.bottom, totalHeight - TabBarMetrics.baseHeight)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -189,7 +213,8 @@ private struct BaseTabIcon: View {
       }
       .buttonStyle(.pressAnimation(scaleTo: 0.75))
       .accessibilityLabel(tab.accessibilityName)
-      .accessibilityIdentifier("tab-bar-icon-\(tab.accessibilityName)")
+      .accessibilityIdentifier("tab-bar-icon-\(tab.routeName)")
+      .accessibilityValue(AppEnvironment.isTest ? tab.icon : "")
       .accessibilityAddTraits(isFocused ? .isSelected : [])
       Spacer(minLength: 0)
     }
@@ -200,29 +225,32 @@ private struct BaseTabIcon: View {
 
 // MARK: - TabBarIcon (src/components/tab-bar/TabBarIcon.tsx)
 // Discrete states of the reanimatedPosition interpolation (focused = index, unfocused = |Δ| ≥ 0.7):
-//   outline (icon):           focused accent, unfocused white70
-//   InnerFill:                focused accent (#1F2020 when transparent-inner), opacity 1 / 0
+//   outline (icon):           focused accent, unfocused white70 dark / grey70 light
+//   InnerFill:                focused accent (#1F2020 dark / #FEFEFE light when transparent-inner), opacity 1 / 0
 //   transparent-inner tint:   accent @ 0.25 when focused
-//   Inner (non-transparent):  focused #171819, unfocused white70, overlaid by outline color @ 0.25
+//   Inner (non-transparent):  focused #171819 dark / #FEFEFE light, unfocused outline, overlaid by outline color @ 0.25
 //   shadows: black y 2 radius 3 @ 0.2 (focused) and black @ 0.02 (focused)
 
 struct TabBarIcon: View {
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.colorMode) private var colorMode
   let icon: String
   let hasTransparentInnerFill: Bool
   var hasInnerLayers = true
   let isFocused: Bool
   let accent: Color
 
-  private let outline = Color.white.opacity(0.7) // globalColors.white70 (dark)
 
   var body: some View {
     let size = TabBarMetrics.iconSize
+    let isDark = colorMode?.isDark ?? (scheme == .dark)
+    let outline = isDark ? Color(hex: 0xF5F8FF).opacity(0.56) : Color(rnRed: 27, green: 29, blue: 31, opacity: 0.5)
     let iconColor = isFocused ? accent : outline
     ZStack {
       // InnerFill
       if hasInnerLayers {
         ZStack {
-          (isFocused ? (hasTransparentInnerFill ? Color(hex: 0x1F2020) : accent) : outline)
+          (isFocused ? (hasTransparentInnerFill ? Color(hex: isDark ? 0x1F2020 : 0xFEFEFE) : accent) : outline)
           if hasTransparentInnerFill {
             accent.opacity(isFocused ? 0.25 : 0)
           }
@@ -237,14 +265,14 @@ struct TabBarIcon: View {
       // Inner
       if hasInnerLayers && !hasTransparentInnerFill {
         ZStack {
-          isFocused ? Color(hex: 0x171819) : outline
+          isFocused ? Color(hex: isDark ? 0x171819 : 0xFEFEFE) : outline
           iconColor.opacity(0.25)
         }
         .mask(asset(icon + "Inner"))
       }
     }
     .frame(width: size, height: size)
-    .shadow(color: .black.opacity(isFocused ? 0.2 : 0), radius: 3, x: 0, y: 2)
+    .shadow(color: (isDark ? Color.black : accent).opacity(isFocused ? 0.2 : 0), radius: 3, x: 0, y: 2)
     .shadow(color: .black.opacity(isFocused ? 0.02 : 0), radius: 3, x: 0, y: 2)
   }
 
@@ -273,19 +301,93 @@ struct EasingGradient: View {
   }
 }
 
-// MARK: - BlurGradient (variable blur, tab bar parameters)
-// Native view (react-native-blur-view) uses blurRadius 16 and saturation 1.5 with variable strength from the
-// bottom (y 1.2) to the top (y 0). Public UIKit has no radius/saturation-controlled blur, so this uses the
-// system ultra-thin dark material masked with the same top → bottom ramp.
+// react-native-blur-view VariableBlurView: radius 16, saturation 1.5,
+// points (0.5, 1.2) → (0.5, 0), feather 8, dimension-clamped.
+private struct VariableBlur: UIViewRepresentable {
+  func makeUIView(context: Context) -> TabBarBlurView { TabBarBlurView() }
+  func updateUIView(_ view: TabBarBlurView, context: Context) {}
+}
 
-private struct VariableBlur: View {
-  var body: some View {
-    Rectangle()
-      .fill(.ultraThinMaterial)
-      .environment(\.colorScheme, .dark)
-      .mask(
-        LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 1 / 1.2)],
-                       startPoint: .top, endPoint: .bottom)
-      )
+private final class TabBarBlurView: UIView {
+  private let surface = UIView()
+  private let transparentInput = UIView()
+  private let effect = UIVisualEffectView(effect: UIBlurEffect(style: .regular))
+  private let blur = TabBarBlurView.filter("variableBlur")
+  private let saturation = TabBarBlurView.filter("colorSaturate")
+  private let imageContext = CIContext()
+  private var maskSize = CGSize.zero
+
+  init() {
+    super.init(frame: .zero)
+    clipsToBounds = true
+    let pixel = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
+    transparentInput.layer.contents = pixel
+    addSubview(surface)
+    surface.addSubview(transparentInput)
+    surface.addSubview(effect)
+    effect.subviews.dropFirst().forEach { $0.isHidden = true }
+    blur?.setValue(true, forKey: "inputNormalizeEdges")
+    saturation?.setValue(1.5, forKey: "inputAmount")
+    NotificationCenter.default.addObserver(self, selector: #selector(refreshFilters),
+                                           name: UIApplication.didBecomeActiveNotification, object: nil)
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  deinit { NotificationCenter.default.removeObserver(self) }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    surface.frame = bounds
+    effect.frame = surface.bounds
+    let scale = max(window?.screen.scale ?? traitCollection.displayScale, 1)
+    transparentInput.frame = surface.bounds.insetBy(dx: -2 / scale, dy: -2 / scale)
+    guard bounds.width > 0, bounds.height > 0, bounds.size != maskSize else { return }
+    maskSize = bounds.size
+    let radius = min(16, bounds.height / 3)
+    let feather = min(8, max(0, bounds.height / 3 - radius))
+    let gradient = CIFilter.linearGradient()
+    gradient.point0 = CGPoint(x: bounds.midX, y: bounds.height)
+    gradient.point1 = CGPoint(x: bounds.midX, y: -0.2 * bounds.height)
+    gradient.color0 = .black
+    gradient.color1 = .clear
+    guard let image = gradient.outputImage else { return }
+    let softened = image.clampedToExtent().applyingGaussianBlur(sigma: feather)
+    let rect = bounds.integral.offsetBy(dx: 0, dy: -round(feather * 1.25))
+    guard let mask = imageContext.createCGImage(softened, from: rect) else { return }
+    blur?.setValue(radius, forKey: "inputRadius")
+    blur?.setValue(mask, forKey: "inputMaskImage")
+    applyFilters()
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    applyFilters()
+    if let backdrop = findBackdrop(in: effect), let screen = window?.screen {
+      backdrop.setValue(screen.scale, forKey: "scale")
+    }
+  }
+
+  @objc private func refreshFilters() { applyFilters() }
+
+  private func findBackdrop(in view: UIView) -> CALayer? {
+    if let type = NSClassFromString("CABackdropLayer"), view.layer.isKind(of: type) { return view.layer }
+    for child in view.subviews {
+      if let layer = findBackdrop(in: child) { return layer }
+    }
+    return nil
+  }
+
+  private func applyFilters() {
+    guard let backdrop = findBackdrop(in: effect), let blur, let saturation else { return }
+    backdrop.filters = []
+    surface.layer.filters = []
+    surface.layer.filters = [blur, saturation]
+  }
+
+  private static func filter(_ type: String) -> NSObject? {
+    guard let filterClass = NSClassFromString("CAFilter") as? NSObject.Type else { return nil }
+    return filterClass.perform(NSSelectorFromString("filterWithType:"), with: type)?.takeUnretainedValue() as? NSObject
   }
 }

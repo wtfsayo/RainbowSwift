@@ -20,6 +20,8 @@ struct RegisterENSFlow: View {
   }
   @Environment(AppModel.self) private var app
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.colorMode) private var inheritedMode
   @State private var page: Page = .intro
   @State private var query = ""
   @State private var search: SearchState = .idle
@@ -72,6 +74,7 @@ struct RegisterENSFlow: View {
       case .confirm: confirmPage
       }
     }
+    .rainbowAccentColor(accent)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(RColor.surfacePrimary.ignoresSafeArea())
     .foregroundStyle(RColor.label)
@@ -96,6 +99,7 @@ struct RegisterENSFlow: View {
     }
     .sheet(isPresented: $showAdditional) {
       ENSAdditionalRecordsSheet(selected: $selected)
+        .rainbowAccentColor(accent)
         .presentationDetents([.height(322)])
     }
     .sheet(item: Binding(get: { previewName.map(ENSPreview.init) }, set: { previewName = $0?.name })) { item in
@@ -108,8 +112,8 @@ struct RegisterENSFlow: View {
       let small = geometry.size.height < 740
       VStack(spacing: 0) {
         VStack(spacing: 17) {
-          RText(L.t("profiles.intro.create_your"), RainbowType(size: 34, lineHeight: 41, tracking: 0.6, weight: .heavy), color: RColor.Legacy.sky, align: .center)
-          RText(L.t("profiles.intro.ens_profile"), RainbowType(size: 34, lineHeight: 41, tracking: 0.6, weight: .heavy), color: RColor.Legacy.appleBlue, align: .center)
+          RText(L.t("profiles.intro.create_your"), RainbowType(size: 34, lineHeight: 41, tracking: 0.6, weight: .heavy), token: .primary, align: .center)
+          RText(L.t("profiles.intro.ens_profile"), RainbowType(size: 34, lineHeight: 41, tracking: 0.6, weight: .heavy), token: .action, align: .center)
         }
         .padding(.top, small ? 34 : 55)
         if !AppEnvironment.isTest {
@@ -148,10 +152,10 @@ struct RegisterENSFlow: View {
 
   private func infoRow(_ icon: String, _ title: String, _ description: String) -> some View {
     HStack(alignment: .top, spacing: 13) {
-      Image(systemName: icon).font(.system(size: 28, weight: .bold)).foregroundStyle(RColor.Legacy.appleBlue).frame(width: 42)
+      Image(systemName: icon).font(.system(size: 28, weight: .bold)).rainbowForeground(.action).frame(width: 42)
       VStack(alignment: .leading, spacing: 12) {
-        RText(title, .deprecated16, weight: .bold, color: RColor.Legacy.sky)
-        RText(description, .deprecated14, weight: .medium, color: RColor.secondary60)
+        RText(title, .deprecated16, weight: .bold, token: .primary)
+        RText(description, .deprecated14, weight: .medium, token: .secondary60)
       }
     }
   }
@@ -159,14 +163,14 @@ struct RegisterENSFlow: View {
   private var searchPage: some View {
     VStack(spacing: 0) {
       VStack(spacing: 16) {
-        RText("􀠎 " + L.t("profiles.search.header"), RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .heavy), color: RColor.Legacy.sky)
-        RText(L.t("profiles.search.description"), RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .bold), color: RColor.secondary60)
+        RText("􀠎 " + L.t("profiles.search.header"), RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .heavy), token: .primary)
+        RText(L.t("profiles.search.description"), RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .bold), token: .secondary60)
       }.padding(.top, 47)
       HStack(spacing: 0) {
         TextField("", text: $query, prompt: Text("name").foregroundColor(RColor.secondary60))
           .font(.custom(RainbowWeight.heavy.rawValue, size: 30)).autocorrectionDisabled()
           .textInputAutocapitalization(.never).accessibilityIdentifier("ens-search-input")
-        RText(".eth", RainbowType(size: 30, lineHeight: 34, tracking: 0.6, weight: .heavy), color: RColor.secondary60)
+        RText(".eth", RainbowType(size: 30, lineHeight: 34, tracking: 0.6, weight: .heavy), token: .secondary60)
         if case .loading = search { ProgressView().padding(.leading, 8) }
       }
       .padding(.horizontal, 18).frame(height: 64)
@@ -179,7 +183,11 @@ struct RegisterENSFlow: View {
         action(L.t("profiles.search.continue"), color: RColor.Legacy.green) { page = .assign }
           .accessibilityIdentifier("ens-search-continue")
       case .taken:
-        action(L.t("profiles.search.clear"), color: RColor.Legacy.appleBlue) { query = "" }
+        Button { query = "" } label: {
+          RText(L.t("profiles.search.clear"), .title20, weight: .heavy, token: .secondary80)
+            .frame(maxWidth: .infinity).frame(height: 56)
+            .background(RForeground.secondary06.resolve(mode: inheritedMode ?? (colorScheme == .dark ? .dark : .light)), in: Capsule())
+        }.buttonStyle(.pressAnimation(scaleTo: 0.9))
       default: EmptyView()
       }
       action(L.t("profiles.create.back"), color: RColor.fill) { page = .intro }.padding(.top, 10)
@@ -196,11 +204,11 @@ struct RegisterENSFlow: View {
   @ViewBuilder private var searchResults: some View {
     switch search {
     case .idle:
-      RText("🎲 " + L.t("profiles.search.3_char_min"), .deprecated16, weight: .bold, color: RColor.secondary60).padding(.top, 29)
+      RText("🎲 " + L.t("profiles.search.3_char_min"), .deprecated16, weight: .bold, token: .secondary60).padding(.top, 29)
       if !pending.isEmpty {
         VStack(spacing: 10) {
           ForEach(pending) { item in
-            Button(L.t("profiles.pending_registrations.finish") + " " + item.name) { Task { await resume(item) } }.foregroundStyle(RColor.Legacy.appleBlue)
+            Button(L.t("profiles.pending_registrations.finish") + " " + item.name) { Task { await resume(item) } }.rainbowForeground(.action)
           }
         }.padding(.top, 20)
       }
@@ -209,7 +217,7 @@ struct RegisterENSFlow: View {
       HStack {
         RText(L.t("profiles.search.available"), .deprecated16, weight: .bold, color: RColor.Legacy.green)
         Spacer()
-        if let price { RText(L.t("profiles.search.price", ["content": "\(eth(price)) ETH"]), .deprecated16, weight: .bold, color: RColor.Legacy.sky) }
+        if let price { RText(L.t("profiles.search.price", ["content": "\(eth(price)) ETH"]), .deprecated16, weight: .bold, token: .secondary80) }
       }.padding(.top, 30)
       Rectangle().fill(RColor.separatorSecondary).frame(height: 1).padding(.top, 19)
     case .taken:
@@ -257,13 +265,13 @@ struct RegisterENSFlow: View {
             }
           }.frame(width: 70, height: 70)
             .overlay(Circle().stroke(RColor.surfacePrimary, lineWidth: 4)).padding(.top, -38)
-          RText(fullName, RainbowType(size: 26, lineHeight: 30, tracking: 0.6, weight: .heavy), color: RColor.Legacy.sky, numberOfLines: 1)
+          RText(fullName, RainbowType(size: 26, lineHeight: 30, tracking: 0.6, weight: .heavy), token: .primary, numberOfLines: 1)
             .padding(.top, 19)
           RText(L.t(editing ? "profiles.edit.label" : "profiles.create.label"), .deprecated16, weight: .heavy, color: accent).padding(.top, 15)
           VStack(spacing: 0) {
             ForEach(ENSRecordField.all.filter { selected.contains($0.key) }) { field in
               HStack(alignment: .top, spacing: 10) {
-                RText(field.label, .deprecated16, weight: .bold, color: RColor.secondary80).frame(width: 92, alignment: .leading)
+                RText(field.label, .deprecated16, weight: .bold, token: .secondary80).frame(width: 92, alignment: .leading)
                 TextField(field.placeholder, text: recordBinding(field), axis: field.key == "description" ? .vertical : .horizontal)
                   .font(.custom(RainbowWeight.medium.rawValue, size: 16)).autocorrectionDisabled()
                   .textInputAutocapitalization(.never)
@@ -297,7 +305,7 @@ struct RegisterENSFlow: View {
 
   private var confirmPage: some View {
     VStack(spacing: 0) {
-      RText(fullName, RainbowType(size: 26, lineHeight: 30, tracking: 0.6, weight: .heavy), color: RColor.Legacy.sky, numberOfLines: 1)
+      RText(fullName, RainbowType(size: 26, lineHeight: 30, tracking: 0.6, weight: .heavy), token: .primary, numberOfLines: 1)
       RText(stepTitle, .deprecated16, weight: .heavy, color: accent).padding(.top, 15)
       confirmContent.padding(.horizontal, 30)
       Spacer(minLength: 20)
@@ -337,24 +345,24 @@ struct RegisterENSFlow: View {
     case .details:
       VStack(spacing: 30) {
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
-        RText("🧠 " + L.t("profiles.confirm.suggestion"), .deprecated14, weight: .bold, color: RColor.secondary60)
+        RText("🧠 " + L.t("profiles.confirm.suggestion"), .deprecated14, weight: .bold, token: .secondary60)
         HStack {
-          RText(L.t("profiles.confirm.registration_duration"), .deprecated16, weight: .bold, color: RColor.secondary80)
+          RText(L.t("profiles.confirm.registration_duration"), .deprecated16, weight: .bold, token: .secondary80)
           Spacer()
           Button { years = max(1, years - 1) } label: { Image(systemName: "minus.circle.fill") }.disabled(years == 1)
           RText(years == 1 ? L.t("profiles.confirm.duration_singular") : L.t("profiles.confirm.duration_plural", ["content": String(years)]), .deprecated16, weight: .bold)
           Button { years = min(99, years + 1) } label: { Image(systemName: "plus.circle.fill") }.disabled(years == 99)
         }
         HStack {
-          RText(L.t("profiles.confirm.registration_cost"), .deprecated16, weight: .bold, color: RColor.secondary80)
+          RText(L.t("profiles.confirm.registration_cost"), .deprecated16, weight: .bold, token: .secondary80)
           Spacer()
           if let price { RText("\(eth(price)) ETH", .deprecated16, weight: .bold) } else { ProgressView() }
         }
         HStack {
-          RText(L.t("profiles.confirm.estimated_fees"), .deprecated16, weight: .bold, color: RColor.secondary80)
+          RText(L.t("profiles.confirm.estimated_fees"), .deprecated16, weight: .bold, token: .secondary80)
           Spacer()
-          if let estimatedFee { RText("\(eth(estimatedFee)) ETH", .caption13, color: RColor.secondary60) }
-          else { RText("Unavailable", .caption13, color: RColor.secondary60) }
+          if let estimatedFee { RText("\(eth(estimatedFee)) ETH", .caption13, token: .secondary60) }
+          else { RText("Unavailable", .caption13, token: .secondary60) }
         }
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
       }.padding(.top, 30)
@@ -362,7 +370,7 @@ struct RegisterENSFlow: View {
       VStack(spacing: 24) {
         ProgressView()
         RText(L.t("profiles.confirm.transaction_pending"), .heading22, weight: .heavy, align: .center)
-        RText(L.t("profiles.confirm.transaction_pending_description"), .deprecated16, weight: .semibold, color: RColor.secondary60, align: .center)
+        RText(L.t("profiles.confirm.transaction_pending_description"), .deprecated16, weight: .semibold, token: .secondary60, align: .center)
       }.padding(.top, 90)
     case .waiting:
       TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -370,13 +378,13 @@ struct RegisterENSFlow: View {
         VStack(spacing: 34) {
           RText("0:\(String(format: "%02d", seconds))", .heading54, weight: .heavy)
           RText(L.t("profiles.confirm.wait_one_minute"), .heading22, weight: .heavy)
-          RText(L.t("profiles.confirm.wait_one_minute_description"), .deprecated16, weight: .semibold, color: RColor.secondary60, align: .center)
+          RText(L.t("profiles.confirm.wait_one_minute_description"), .deprecated16, weight: .semibold, token: .secondary60, align: .center)
         }.padding(.top, 60)
       }
     case .register, .records, .primary:
       VStack(spacing: 24) {
         RText(L.t("profiles.confirm.last_step") + " 💈", .heading22, weight: .heavy)
-        RText(L.t("profiles.confirm.last_step_description"), .deprecated16, weight: .semibold, color: RColor.secondary60, align: .center)
+        RText(L.t("profiles.confirm.last_step_description"), .deprecated16, weight: .semibold, token: .secondary60, align: .center)
         if confirmation == .register {
           Toggle(L.t("profiles.confirm.set_ens_name"), isOn: $setReverseRecord).tint(accent)
         }
@@ -419,13 +427,13 @@ struct RegisterENSFlow: View {
 
   private func action(_ title: String, color: Color, action: @escaping () -> Void) -> some View {
     Button(action: action) {
-      RText(title, .body17Semibold, weight: .heavy, color: RColor.label, align: .center)
+      RText(title, .body17Semibold, weight: .heavy, token: .label, align: .center)
         .frame(maxWidth: .infinity).frame(height: 52).background(color, in: RoundedRectangle(cornerRadius: 18))
     }.buttonStyle(.pressAnimation())
   }
 
   private func hold(_ title: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
-    RText(title, .body17Semibold, weight: .heavy, color: RColor.label, align: .center)
+    RText(title, .body17Semibold, weight: .heavy, token: .label, align: .center)
       .frame(maxWidth: .infinity).frame(height: 52)
       .background(accent.opacity(disabled ? 0.35 : 1), in: RoundedRectangle(cornerRadius: 18))
       .contentShape(Rectangle())

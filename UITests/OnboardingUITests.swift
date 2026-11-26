@@ -21,7 +21,7 @@ final class OnboardingUITests: XCTestCase {
     watchWallet.tap()
     XCTAssertTrue(app.staticTexts["Watch an address"].waitForExistence(timeout: 10), "Watch address sheet should appear")
     app.snap("03-watch-sheet", in: self)
-    let address = app.textFields["import-sheet-input"]
+    let address = app.textViews["import-sheet-input"]
     XCTAssertTrue(address.waitForExistence(timeout: 10), "Address input should be available")
     address.tap()
     address.typeText(UITestAddresses.balances)

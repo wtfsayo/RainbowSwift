@@ -6,6 +6,8 @@ import SwiftUI
 
 struct PerpsFeatureCard: View {
   @Environment(AppModel.self) private var app
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.colorMode) private var colorMode
   @AppStorage("dismissed-perps-feature-card") private var dismissed = false
   @State private var showingPerps = false
   var brightenDarkModeBackground = false
@@ -33,11 +35,12 @@ struct PerpsFeatureCard: View {
                   RText(title ?? L.t("perps.feature_card.title"), .title20, weight: .heavy)
                   Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .heavy)).foregroundStyle(RColor.label.opacity(0.3))
                 }
-                RText(subtitle ?? L.t("perps.feature_card.subtitle"), .sub15, weight: .bold, color: RColor.labelTertiary, numberOfLines: 1)
+                RText(subtitle ?? L.t("perps.feature_card.subtitle"), .sub15, weight: .bold, token: .labelTertiary, numberOfLines: 1)
               }
             }
             Spacer(minLength: 0)
-          }.padding(.horizontal, 16).frame(maxWidth: .infinity, alignment: .leading).frame(height: 92)
+          }.environment(\.colorMode, colorScheme == .dark ? colorMode : .light)
+            .padding(.horizontal, 16).frame(maxWidth: .infinity, alignment: .leading).frame(height: 92)
             .background(accent.opacity(brightenDarkModeBackground ? 0.20 : 0.16), in: RoundedRectangle(cornerRadius: 28))
             .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(LinearGradient(colors: [accent.opacity(0.16), accent.opacity(0.08)], startPoint: .top, endPoint: .bottom), lineWidth: 2))
         }.buttonStyle(.pressAnimation(scaleTo: 0.96))
@@ -46,7 +49,7 @@ struct PerpsFeatureCard: View {
             Image(systemName: "xmark").font(.system(size: 12, weight: .black)).foregroundStyle(RColor.labelQuaternary).frame(width: 24, height: 24).background(accent.opacity(0.08), in: Circle())
           }.buttonStyle(.pressAnimation(scaleTo: 0.8)).padding(16)
         }
-      }.sheet(isPresented: $showingPerps) { PerpsNavigator() }
+      }.rainbowAccentColor(accent).sheet(isPresented: $showingPerps) { PerpsNavigator() }
     }
   }
 }

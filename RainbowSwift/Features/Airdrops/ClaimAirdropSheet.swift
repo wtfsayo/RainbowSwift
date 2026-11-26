@@ -37,7 +37,7 @@ struct ClaimAirdropSheet: View {
           .padding(.horizontal, 16).frame(height: 44).background(RColor.fill, in: Capsule())
       }
       if let creator = airdrop.claimable.creatorAddress {
-        RText("\(L.t("token_launcher.claim_airdrop_sheet.gifted_to")) \(L.t("token_launcher.claim_airdrop_sheet.you")) \(L.t("token_launcher.claim_airdrop_sheet.by")) \(AccountProfile.abbreviateAddress(creator))", .caption13, weight: .semibold, color: RColor.labelQuaternary)
+        RText("\(L.t("token_launcher.claim_airdrop_sheet.gifted_to")) \(L.t("token_launcher.claim_airdrop_sheet.you")) \(L.t("token_launcher.claim_airdrop_sheet.by")) \(AccountProfile.abbreviateAddress(creator))", .caption13, weight: .semibold, token: .labelQuaternary)
       }
       RColor.separatorSecondary.frame(height: 1).padding(.horizontal, 30)
       if submitted {
@@ -51,14 +51,15 @@ struct ClaimAirdropSheet: View {
           .onLongPressGesture(minimumDuration: 0.4) { if enoughGas && !isClaiming { Task { await claim() } } }
           .accessibilityAddTraits(.isButton)
       } else {
-        RText("Claim unavailable", .body17, weight: .semibold, color: RColor.labelTertiary)
+        RText("Claim unavailable", .body17, weight: .semibold, token: .labelTertiary)
       }
       if let gas, let price, !submitted {
-        RText("\(AmountFormatting.significantDecimals(gas * price / Decimal(string: "1000000000000000000")!, decimals: 18)) ETH \(L.t("token_launcher.claim_airdrop_sheet.to_claim_on", ["network": network?.label ?? "Ethereum"]))", .caption13, weight: .bold, color: enoughGas ? RColor.labelTertiary : RColor.negative)
+        RText("\(AmountFormatting.significantDecimals(gas * price / Decimal(string: "1000000000000000000")!, decimals: 18)) ETH \(L.t("token_launcher.claim_airdrop_sheet.to_claim_on", ["network": network?.label ?? "Ethereum"]))", .caption13, weight: .bold, color: enoughGas ? RForeground.labelTertiary.resolve(mode: .dark) : RColor.negative)
       }
       if let error { RText(error, .caption13, color: RColor.negative, align: .center) }
       Spacer(minLength: 0)
     }
+    .rainbowColorMode(.dark)
     .padding(.horizontal, 24).frame(maxWidth: .infinity).frame(height: 593)
     .background(RColor.surfaceSecondaryElevated, in: RoundedRectangle(cornerRadius: 42))
     .task { await estimate() }

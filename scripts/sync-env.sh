@@ -24,6 +24,10 @@ KEYS=(
   arcGraphQLURL:ARC_GRAPHQL_URL
   arcGraphQLAPIKey:ARC_GRAPHQL_API_KEY
   swapBaseURL:SWAP_BASE_URL
+  googleServiceAPIKey:GOOGLE_SERVICE_API_KEY
+  firebaseProjectID:FIREBASE_PROJECT_ID
+  firebaseAppID:FIREBASE_APP_ID
+  firebaseSenderID:FIREBASE_SENDER_ID
 )
 
 value_of() {
@@ -35,6 +39,15 @@ value_of() {
   ' "$ENV_FILE"
 }
 
+firebase_value() {
+  case "$1" in
+    FIREBASE_PROJECT_ID) printf '%s' 'rainbow-me' ;;
+    FIREBASE_APP_ID) printf '%s' '1:498863290995:ios:9549e5b497700eb0' ;;
+    FIREBASE_SENDER_ID) printf '%s' '498863290995' ;;
+    *) value_of "$1" ;;
+  esac
+}
+
 swift_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
 
 TMP="$(mktemp)"
@@ -43,7 +56,7 @@ TMP="$(mktemp)"
   echo "enum Env {"
   for pair in "${KEYS[@]}"; do
     name="${pair%%:*}"; key="${pair##*:}"
-    echo "  static let $name = \"$(swift_escape "$(value_of "$key")")\""
+    echo "  static let $name = \"$(swift_escape "$(firebase_value "$key")")\""
   done
   echo "}"
 } > "$TMP"

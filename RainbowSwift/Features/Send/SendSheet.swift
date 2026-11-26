@@ -39,16 +39,15 @@ struct SendSheet: View {
   @State private var editingContact: Contact?
   @State private var showingContactProfile = false
   @State private var removingContact: Contact?
-  @State private var watching = false
   private enum AmountField: Hashable { case token, usd }
   @FocusState private var focusedField: AmountField?
 
   var body: some View {
     VStack(spacing: 0) {
       Capsule().fill(RColor.secondary60).frame(width: 36, height: 5).padding(.top, 8)
-      RText(L.t("contacts.send_header"), .heading22, weight: .heavy, color: RColor.label).padding(.top, 17)
+      RText(L.t("contacts.send_header"), .heading22, weight: .heavy, token: .label).padding(.top, 17)
       HStack(spacing: 4) {
-        RText(L.t("contacts.to_header") + ":", .deprecated16, weight: .bold, color: RColor.secondary60)
+        RText(L.t("contacts.to_header") + ":", .deprecated16, weight: .bold, token: .secondary60)
         TextField(L.t("fields.address.long_placeholder"), text: $recipient)
           .font(.custom(RainbowWeight.semibold.rawValue, size: 17))
           .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -88,7 +87,7 @@ struct SendSheet: View {
               editingGas = true
             }
             if TransferNetwork.broadcasting(chainId: asset.chainId) == nil {
-              RText("The network specified in this request is not supported by Rainbow.", .deprecated14, weight: .bold, color: RColor.secondary60)
+              RText("The network specified in this request is not supported by Rainbow.", .deprecated14, weight: .bold, token: .secondary60)
             }
             Button(L.t("button.confirm_exchange.review")) { Task { await prepare() } }
               .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
@@ -105,7 +104,7 @@ struct SendSheet: View {
               .filter { recipient.isEmpty || $0.nickname.localizedCaseInsensitiveContains(recipient) }
               .sorted { $0.nickname.localizedCaseInsensitiveCompare($1.nickname) == .orderedAscending }
             if !matchingContacts.isEmpty {
-              RText(L.t("contacts.contacts_title"), .deprecated14, weight: .bold, color: RColor.secondary60)
+              RText(L.t("contacts.contacts_title"), .deprecated14, weight: .bold, token: .secondary60)
                 .frame(height: 40, alignment: .bottom).padding(.bottom, 7)
               ForEach(matchingContacts) { contact in
                 Button {
@@ -127,7 +126,7 @@ struct SendSheet: View {
             ForEach([false, true], id: \.self) { watching in
               let group = wallets.filter { $0.isReadOnly == watching && contacts.contact(for: $0.address) == nil }
               if !group.isEmpty {
-                RText(L.t(watching ? "contacts.watching" : "contacts.my_wallets"), .deprecated14, weight: .bold, color: RColor.secondary60)
+                RText(L.t(watching ? "contacts.watching" : "contacts.my_wallets"), .deprecated14, weight: .bold, token: .secondary60)
                   .frame(height: 40, alignment: .bottom).padding(.bottom, 7)
                 ForEach(group) { wallet in
                   Button {
@@ -187,15 +186,10 @@ struct SendSheet: View {
       } catch {}
     }
     .onAppear {
-      if app.account?.isReadOnly == true { watching = true }
       applyPrefill()
     }
     .onDisappear { router.clearSendPrefill() }
-    .alert(L.t("wallet.alert.this_wallet_in_watching_mode"), isPresented: $watching) {
-      Button(L.t("wallet.alert.nevermind"), role: .cancel) { dismiss() }
-    } message: {
-      Text(L.t("wallet.alert.looks_like_imported_public_address"))
-    }
+    .watchingModeAlert(inSheet: true)
     .alert("Unable to send", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
       Button("OK", role: .cancel) { error = nil }
     } message: { Text(error ?? "") }
@@ -220,7 +214,7 @@ struct SendSheet: View {
       if let suggestions = gasSuggestions {
         CustomGasSheet(suggestions: suggestions, gasLimit: gasLimit, initial: customFee,
                        ethPrice: selected.flatMap { app.nativeAssetPrice(chainId: $0.chainId) }, l1Fee: l1Fee,
-                       chainId: selected?.chainId ?? TransferNetwork.active.chainID, speed: $gasSpeed) { fee in
+                       chainId: selected?.chainId ?? TransferNetwork.active.chainID, asset: selected, speed: $gasSpeed) { fee in
           customFee = fee
         }
       }
@@ -260,7 +254,7 @@ struct SendSheet: View {
         .onChange(of: value.wrappedValue) { _, newValue in
           if focusedField == (title == "USD" ? .usd : .token) { changed(newValue) }
         }
-      RText(title, .title20, weight: .heavy, color: RColor.secondary60)
+      RText(title, .title20, weight: .heavy, token: .secondary60)
       Button(L.t("wallet.transaction.max")) { Task { await setMax() } }
         .buttonStyle(.pressAnimation(scaleTo: 0.86))
     }
@@ -331,7 +325,8 @@ struct SendSheet: View {
   }
 
   @MainActor private func prepare() async {
-    guard let account = app.account, !account.isReadOnly else { watching = true; return }
+    guard let account = app.account else { return }
+    guard router.allowsWalletAction(inSheet: true) else { return }
     guard let asset = selected, let to = resolved else { error = "Enter a valid recipient and select an asset."; return }
     if !asset.isNativeAsset && to.lowercased() == asset.address.lowercased() {
       explanation = .sendingToContract

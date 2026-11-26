@@ -1,7 +1,6 @@
 // Port of src/features/dapp-browser/screens/DappBrowser.tsx
-// Page: black #000000
-// |- BrowserTab: Homepage or WKWebView, progress indicator, focused search results
-// `- Search: bottom bar 88; account, address input height 48 radius 18, tab controls
+// Homepage controls: components/search-input/AccountIcon.tsx:48-60,
+// SearchInput.tsx:411-457, TabButton.tsx:26-26,53-59; constants/Dimensions.ts:7-10.
 import SwiftUI
 
 private enum BrowserSession {
@@ -47,7 +46,7 @@ struct DappBrowserScreen: View {
           if let error = store.active.error {
             VStack(spacing: 12) {
               RText(L.t("dapp_browser.error.title"), .title20, weight: .heavy)
-              RText(error, .sub15, color: RColor.labelSecondary, align: .center)
+              RText(error, .sub15, token: .labelSecondary, align: .center)
               Button("Reload") { store.active.webView.reload() }
             }
             .padding(24)
@@ -57,6 +56,7 @@ struct DappBrowserScreen: View {
         }
         if addressFocused { searchResults }
       }
+      .accessibilityIdentifier("browser-screen")
       .overlay(alignment: .top) {
         if store.active.isLoading {
           GeometryReader { geo in
@@ -105,7 +105,90 @@ struct DappBrowserScreen: View {
     }
   }
 
-  private var toolbar: some View {
+  @ViewBuilder private var toolbar: some View {
+    if store.active.isHome {
+      homepageToolbar
+    } else {
+      navigationToolbar
+    }
+  }
+
+  private var homepageToolbar: some View {
+    HStack(spacing: 12) {
+      if let account = app.account {
+        Button { showingControlPanel = true } label: {
+          ZStack {
+            if let url = account.avatarURL {
+              AsyncImage(url: url) { image in
+                image.resizable().scaledToFill()
+              } placeholder: {
+                browserBackground
+              }
+            } else {
+              Circle().fill(account.accentColor)
+              Text(account.emoji).font(.system(size: 22))
+            }
+          }
+          .frame(width: 44, height: 44)
+          .clipShape(Circle())
+        }
+        .accessibilityLabel("Account and site controls")
+        .buttonStyle(.pressAnimation(scaleTo: 0.8))
+      }
+      TextField(L.t("dapp_browser.address_bar.input_placeholder"), text: $address)
+        .font(.custom(RainbowWeight.bold.rawValue, size: 17))
+        .multilineTextAlignment(.center)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .keyboardType(.webSearch)
+        .focused($addressFocused)
+        .onSubmit {
+          store.open(store.search(address).first?.url ?? address)
+          addressFocused = false
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 48)
+        .background {
+          RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .fill(.ultraThinMaterial)
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(RColor.fillSecondary))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.08 : 0), lineWidth: 1))
+        }
+        .accessibilityLabel(L.t("dapp_browser.address_bar.input_placeholder"))
+        .accessibilityIdentifier("browser-search-input")
+      Button {
+        captureScreenshot(store.active)
+        showingTabs = true
+      } label: {
+        Image(systemName: "square.on.square")
+          .font(.system(size: 19, weight: .bold))
+          .foregroundStyle(RColor.label)
+          .frame(width: 44, height: 44)
+          .background {
+            Circle()
+              .fill(.ultraThinMaterial)
+              .overlay(Circle().fill(RColor.fillSecondary))
+              .overlay(Circle().strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.08 : 0), lineWidth: 1))
+          }
+      }
+      .accessibilityLabel("Tabs")
+      .buttonStyle(.pressAnimation(scaleTo: 0.86))
+    }
+    .padding(.horizontal, 16)
+    .frame(height: 88)
+    .background(browserBackground)
+    .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
+      guard !addressFocused, abs(value.translation.width) > 60,
+            abs(value.translation.width) > abs(value.translation.height),
+            let index = store.tabs.firstIndex(where: { $0.id == store.activeID }) else { return }
+      let next = index + (value.translation.width < 0 ? 1 : -1)
+      guard store.tabs.indices.contains(next) else { return }
+      captureScreenshot(store.active)
+      store.activeID = store.tabs[next].id
+    })
+  }
+
+  private var navigationToolbar: some View {
     VStack(spacing: 2) {
       HStack(spacing: 0) {
         if let account = app.account, !addressFocused {
@@ -138,6 +221,7 @@ struct DappBrowserScreen: View {
           .frame(height: 48)
           .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(RColor.fillSecondary))
           .accessibilityLabel(L.t("dapp_browser.address_bar.input_placeholder"))
+          .accessibilityIdentifier("browser-search-input")
         iconButton("Tabs", image: "square.on.square") {
           captureScreenshot(store.active)
           showingTabs = true
@@ -199,7 +283,7 @@ struct DappBrowserScreen: View {
       if query.isEmpty {
         VStack(spacing: 24) {
           Image(systemName: "magnifyingglass").font(.system(size: 34, weight: .heavy))
-          RText(L.t("dapp_browser.search.find_apps_and_more"), .body17, weight: .heavy, color: RColor.labelQuaternary)
+          RText(L.t("dapp_browser.search.find_apps_and_more"), .body17, weight: .heavy, token: .labelQuaternary)
         }
         .foregroundStyle(RColor.labelQuaternary)
         .frame(maxWidth: .infinity, minHeight: 300)
@@ -232,8 +316,12 @@ struct DappBrowserScreen: View {
       store.open(site.url)
       addressFocused = false
     } label: {
-      searchRowContent(name: site.name, detail: URL(string: site.url)?.host ?? site.url, image: site.image)
-        .background(highlighted ? RColor.fill : .clear, in: RoundedRectangle(cornerRadius: 18))
+      if highlighted {
+        searchRowContent(name: site.name, detail: URL(string: site.url)?.host ?? site.url, image: site.image)
+          .rainbowBackground(.fill, in: RoundedRectangle(cornerRadius: 18))
+      } else {
+        searchRowContent(name: site.name, detail: URL(string: site.url)?.host ?? site.url, image: site.image)
+      }
     }
     .buttonStyle(.pressAnimation(scaleTo: 0.95))
   }
@@ -250,7 +338,7 @@ struct DappBrowserScreen: View {
       }.frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10))
       VStack(alignment: .leading, spacing: 10) {
         RText(name, .body17, weight: .bold, numberOfLines: 1)
-        RText(detail, .caption13, weight: .bold, color: RColor.labelTertiary, numberOfLines: 1)
+        RText(detail, .caption13, weight: .bold, token: .labelTertiary, numberOfLines: 1)
       }
       Spacer()
     }.padding(8).contentShape(Rectangle())

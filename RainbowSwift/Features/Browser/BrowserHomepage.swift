@@ -1,8 +1,6 @@
 // Port of src/features/dapp-browser/components/Homepage.tsx
-// ScrollView: top 40, horizontal 24, bottom 20, section gap 44
-// |- Trending: heading 20 heavy, gap 20, horizontal cards (width (screen-60)/2, height 137, gap 12)
-// |- Favorites: heading 20 heavy, gap 20, four 64x64 logos, radius 16
-// `- Recents: heading 20 heavy, gap 20, up to six horizontal cards; empty: two outlines
+// Homepage.tsx:55-73,75-96,118-168,274-295,381-425,453-520.
+// Homepage sections use 24pt insets; trending cards bleed to the screen edge.
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -15,13 +13,13 @@ struct BrowserHomepage: View {
     GeometryReader { geometry in
       let width = max(1, (geometry.size.width - 60) / 2)
       ScrollView {
-        VStack(alignment: .leading, spacing: 44) {
+        VStack(alignment: .leading, spacing: 40) {
           if !store.trending.isEmpty {
             sectionTitle(L.t("dapp_browser.homepage.trending"), icon: "flame.fill", color: .red50)
             cards(store.trending, width: width, recent: false)
-              .padding(.top, -24)
+              .padding(.top, -22)
           }
-          VStack(alignment: .leading, spacing: 20) {
+          VStack(alignment: .leading, spacing: 18) {
             sectionTitle(L.t("dapp_browser.homepage.favorites"), icon: "star.fill", color: .yellow50)
             if store.favorites.isEmpty {
               HStack {
@@ -54,8 +52,8 @@ struct BrowserHomepage: View {
               }
             }
           }
-          VStack(alignment: .leading, spacing: 20) {
-            sectionTitle(L.t("dapp_browser.homepage.recents"), icon: "clock.fill", color: .blue50)
+          VStack(alignment: .leading, spacing: 18) {
+            sectionTitle(L.t("dapp_browser.homepage.recents"), icon: "clock", color: .blue50)
             if store.recents.isEmpty {
               HStack(spacing: 12) {
                 ForEach(0..<2, id: \.self) { _ in
@@ -71,7 +69,7 @@ struct BrowserHomepage: View {
           }
         }
         .padding(.horizontal, 24)
-        .padding(.top, 40)
+        .padding(.top, 37)
         .padding(.bottom, 20)
       }
       .scrollIndicators(.hidden)
@@ -101,7 +99,7 @@ struct BrowserHomepage: View {
               siteIcon(site, size: 48)
               Spacer(minLength: 0)
               RText(site.name, .body17, weight: .heavy, numberOfLines: 2)
-              RText(site.url, .caption13, weight: .bold, color: RColor.labelTertiary, numberOfLines: 1).padding(.top, 10)
+              RText(site.url, .caption13, weight: .bold, token: .labelTertiary, numberOfLines: 1).padding(.top, 10)
             }
             .padding(20)
             .frame(width: width, height: 137, alignment: .leading)
@@ -112,14 +110,30 @@ struct BrowserHomepage: View {
           Button { store.open(site.url) } label: {
             VStack(alignment: .leading, spacing: 0) {
               siteIcon(site, size: 48)
+                .offset(x: -8, y: -8)
               Spacer(minLength: 0)
               RText(site.name, .body17, weight: .heavy, numberOfLines: 2)
-              RText(URL(string: site.url)?.host ?? site.url, .caption13, weight: .bold, color: RColor.labelTertiary, numberOfLines: 1)
+              RText(URL(string: site.url)?.host ?? site.url, .caption13, weight: .bold, token: .labelTertiary, numberOfLines: 1)
                 .padding(.top, 10)
             }
+            .rainbowColorMode(.dark)
             .padding(20)
             .frame(width: width, height: 137, alignment: .leading)
-            .background(colorScheme == .dark ? Color.black : (site.image == nil ? Color(hex: 0x191A1C) : .white))
+            .background {
+              if let image = site.image, let url = URL(string: image) {
+                AsyncImage(url: url) { image in
+                  image.resizable().scaledToFill()
+                } placeholder: {
+                  RColor.surfacePrimaryElevated
+                }
+                .frame(width: width, height: 137)
+                .blur(radius: 30)
+                .overlay(Color.black.opacity(colorScheme == .dark ? 0.42 : 0.2))
+                .clipped()
+              } else {
+                RColor.surfacePrimaryElevated
+              }
+            }
             .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.08), lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
           }
@@ -130,7 +144,9 @@ struct BrowserHomepage: View {
           }
         }
       }
+      .padding(.horizontal, 24)
     }
+    .padding(.horizontal, -24)
     .scrollIndicators(.hidden)
   }
 

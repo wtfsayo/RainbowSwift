@@ -4,6 +4,7 @@
 // └── column: marginLeft 10, centered
 //     ├── topRow: status icon + 14/19 semibold title, 14/19 value right
 //     └── bottomRow: marginTop 10, 16/22 description and amount, tag inset 5
+// FastTransactionCoinRow.tsx:79-105,195-208,335-355: description width and contract glyph.
 import SwiftUI
 
 struct TransactionRow: View {
@@ -23,12 +24,12 @@ struct TransactionRow: View {
             } else {
               Image(systemName: pending.resolution == "failed" ? "xmark" : "checkmark")
                 .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(pending.resolution == "failed" ? RColor.negative : RColor.labelTertiary)
+                .foregroundStyle(pending.resolution == "failed" ? RColor.Legacy.red : RColor.labelTertiary)
                 .frame(width: 12, height: 12)
             }
-            RText(L.t("transactions.type.\(pending.action == "speed_up" ? "speed_up" : pending.action == "cancel" ? "cancel" : "send").\(pending.resolution == "confirmed" ? "confirmed" : pending.resolution == "failed" ? "failed" : "pending")"), .deprecated14, weight: .semibold, color: pending.resolution == "failed" ? RColor.negative : pending.resolution == nil ? RColor.Legacy.appleBlue : RColor.labelTertiary)
+            RText(L.t("transactions.type.\(pending.action == "speed_up" ? "speed_up" : pending.action == "cancel" ? "cancel" : "send").\(pending.resolution == "confirmed" ? "confirmed" : pending.resolution == "failed" ? "failed" : "pending")"), .deprecated14, weight: .semibold, resolvedColor: { [self] mode, contextAccent in pending.resolution == "failed" ? RColor.Legacy.red : pending.resolution == nil ? RColor.Legacy.appleBlue : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
           }
-          RText(pending.assetName, .deprecated16, weight: .regular, color: RColor.label, numberOfLines: 1)
+          RText(pending.assetName, .deprecated16, weight: .regular, token: .label, numberOfLines: 1)
         }
         Spacer()
       }
@@ -59,20 +60,27 @@ private struct PlatformTransactionRow: View {
           }
           RText(row.title, .deprecated14, weight: .semibold, color: statusColor, numberOfLines: 1)
           Spacer(minLength: 8)
-          RText(row.values.0, .deprecated14, weight: .regular, color: RColor.labelTertiary, numberOfLines: 1, align: .trailing)
+          RText(row.values.0, .deprecated14, weight: .regular, token: .labelTertiary, numberOfLines: 1, align: .trailing)
         }
-        HStack(alignment: .bottom, spacing: 6) {
-          RText(row.description, .deprecated16, weight: .regular, color: RColor.label, numberOfLines: 1)
-            .layoutPriority(1)
-          if let tag = row.tag, !tag.isEmpty {
-            RText(tag, .caption13, weight: .regular, color: RColor.labelTertiary, numberOfLines: 1)
-              .padding(5)
-              .overlay(RoundedRectangle(cornerRadius: 8).stroke(RColor.separatorSecondary.opacity(0.2), lineWidth: 1.5))
+        GeometryReader { geometry in
+          HStack(alignment: .bottom, spacing: 6) {
+            HStack(spacing: 6) {
+              RText(row.description, .deprecated16, weight: .regular, token: .label, numberOfLines: 1)
+              if let tag = row.tag, !tag.isEmpty {
+                RText(tag, .caption13, weight: .regular, token: .labelTertiary, numberOfLines: 1)
+                  .fixedSize()
+                  .padding(5)
+                  .overlay(RoundedRectangle(cornerRadius: 8).stroke(RColor.label.opacity(0.2), lineWidth: 1.5))
+              }
+            }
+            .fixedSize(horizontal: row.tag != nil, vertical: false)
+            .frame(maxWidth: geometry.size.width / 2, alignment: .leading)
+            Spacer(minLength: 16)
+            RText(row.values.1, .deprecated16, weight: .regular, resolvedColor: { [self] mode, contextAccent in (row.values.1.contains("+") ? RForeground.green : RForeground.labelSecondary).resolve(mode: mode, accent: contextAccent) }, numberOfLines: 1, align: .trailing)
+              .fixedSize(horizontal: true, vertical: false)
           }
-          Spacer(minLength: 16)
-          RText(row.values.1, .deprecated16, weight: .regular, color: row.values.1.contains("+") ? RColor.Legacy.green : RColor.labelSecondary, numberOfLines: 1, align: .trailing)
-            .fixedSize(horizontal: true, vertical: false)
         }
+        .frame(height: 22)
       }
       .frame(maxWidth: .infinity)
     }
@@ -98,7 +106,8 @@ private struct PlatformTransactionRow: View {
       }.frame(width: 40, height: 40).padding(.top, 9)
     } else if row.type == "contract_interaction" && icon == nil {
       RoundedRectangle(cornerRadius: 10).fill(RColor.fillSecondary)
-        .overlay(Image(systemName: "doc.text").foregroundStyle(RColor.labelQuaternary))
+        .overlay(RText("􀎭", RainbowType(size: 16, lineHeight: 20, tracking: 0, weight: .bold), token: .labelQuaternary))
+        .rainbowBackgroundMode(.fillSecondary)
         .opacity(colorScheme == .dark ? 0.5 : 0.75)
         .frame(width: 40, height: 40).padding(.top, 9)
     } else if asset?.type == "nft", let icon, let url = URL(string: icon) {
@@ -115,7 +124,7 @@ private struct PlatformTransactionRow: View {
     return Color(hex: value)
   }
   private var statusColor: Color {
-    row.transaction.status == "pending" ? RColor.Legacy.appleBlue : row.transaction.status == "failed" ? RColor.negative : RColor.labelTertiary
+    row.transaction.status == "pending" ? RColor.Legacy.appleBlue : row.transaction.status == "failed" ? RColor.Legacy.red : RColor.labelTertiary
   }
   private var statusIcon: String {
     switch row.type {

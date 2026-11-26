@@ -1,5 +1,5 @@
 // Port of src/features/notifications/screens/NotificationPermissionScreen.tsx
-// NotificationPermissionScreen.tsx:77-117; navigation/config.tsx:423-436
+// NotificationPermissionScreen.tsx:77-115,122-159,174-177; navigation/config.tsx:423-436
 // Full screen, dark; background notificationsPromoSheetBackground; top 57.5, bottom safe inset
 // ├── mockNotificationsIOS, contain, height 150
 // ├── header: horizontal 20, top 44, bottom 64; 30pt heavy centered
@@ -12,6 +12,7 @@ import UserNotifications
 
 struct NotificationPermissionScreen: View {
   var onDone: () -> Void
+  var safeAreaBottom: CGFloat
   @State private var requesting = false
 
   private let rows: [(String, String)] = [
@@ -52,13 +53,16 @@ struct NotificationPermissionScreen: View {
                   .padding(.top, -10)
                 VStack(alignment: .leading, spacing: 12) {
                   RText(L.t(prefix + key + ".title"), .body17, weight: .bold)
-                  RText(L.t(prefix + key + ".description"), RainbowType(size: 15, lineHeight: 22.5, tracking: 0.44, weight: .medium), color: RColor.labelSecondary)
+                  RText(L.t(prefix + key + ".description"), RainbowType(size: 15, lineHeight: 22.5, tracking: 0.44, weight: .medium), token: .labelSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.top, -3)
+                .frame(maxWidth: .infinity, alignment: .leading)
               }
+              .frame(maxWidth: .infinity, alignment: .leading)
             }
           }
+          .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.horizontal, 32)
           Spacer(minLength: 0)
           VStack(spacing: 24) {
@@ -73,12 +77,12 @@ struct NotificationPermissionScreen: View {
               RText(L.t(prefix + "primary_button.permissions_not_enabled"), .heading22, weight: .heavy, color: .black)
                 .frame(maxWidth: .infinity)
                 .frame(height: 48)
-                .background(Color.white, in: Capsule())
+                .rainbowBackground(.white, in: Capsule())
             }
             .buttonStyle(.pressAnimation(scaleTo: 0.86))
             .accessibilityIdentifier("notification-permission-enable-button")
             Button(action: onDone) {
-              RText(L.t(prefix + "secondary_button"), .body17, weight: .heavy, color: RColor.labelTertiary, align: .center)
+              RText(L.t(prefix + "secondary_button"), .body17, weight: .heavy, token: .labelTertiary, align: .center)
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(.pressAnimation(scaleTo: 0.86))
@@ -88,11 +92,11 @@ struct NotificationPermissionScreen: View {
           .padding(.vertical, 24)
         }
         .padding(.top, 57.5)
-        .padding(.bottom, geometry.safeAreaInsets.bottom)
+        .padding(.bottom, safeAreaBottom)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
-      .ignoresSafeArea()
     }
+    .rainbowColorMode(.dark)
     .environment(\.colorScheme, .dark)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("notification-permission-screen")

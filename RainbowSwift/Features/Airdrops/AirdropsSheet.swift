@@ -8,6 +8,8 @@ import SwiftUI
 struct AirdropsSheet: View {
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.colorMode) private var colorMode
   @State private var store = AirdropsStore()
   @State private var selected: Airdrop?
   @State private var networks: [Int: BackendNetwork] = [:]
@@ -24,8 +26,8 @@ struct AirdropsSheet: View {
         }.padding(.top, 22)
         Button { dismiss() } label: {
           Image(systemName: "xmark").font(.system(size: 14, weight: .black))
-            .foregroundStyle(RColor.labelSecondary).frame(width: 34, height: 34)
-            .background(RColor.fill, in: Circle())
+            .rainbowForeground(.labelSecondary).frame(width: 34, height: 34)
+            .rainbowBackground(.fillQuaternary, in: Circle())
         }.buttonStyle(.pressAnimation(scaleTo: 0.8)).padding(.top, 22).padding(.trailing, 24)
           .accessibilityLabel("Close")
       }
@@ -36,8 +38,8 @@ struct AirdropsSheet: View {
         VStack(spacing: 20) {
           Image(systemName: "gift.fill").font(.system(size: 44, weight: .heavy))
             .foregroundStyle(RColor.surfaceSecondaryElevated).frame(width: 76, height: 76)
-            .background(RColor.fill, in: Circle())
-          RText(L.t("token_launcher.airdrops_sheet.empty_state_title"), .heading22, weight: .heavy, color: RColor.labelQuaternary.opacity(0.2))
+            .rainbowBackground((colorMode?.isDark ?? (colorScheme == .dark)) ? .fillSecondary : .fill, in: Circle())
+          RText(L.t("token_launcher.airdrops_sheet.empty_state_title"), .heading22, weight: .heavy, resolvedColor: { [self] mode, contextAccent in RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent).opacity(0.2) })
           if let error = store.error { RText(error.localizedDescription, .caption13, color: RColor.negative, align: .center) }
           if let networkError { RText(networkError, .caption13, color: RColor.negative, align: .center) }
         }
@@ -78,13 +80,13 @@ struct AirdropsSheet: View {
                       symbol: item.asset.symbol, chainBadge: item.claimable.network == 1 ? nil : networks[item.claimable.network]?.icons?.badgeURL.flatMap(URL.init(string:)))
       VStack(alignment: .leading, spacing: 11) {
         RText(item.asset.symbol, .body17, weight: .bold, numberOfLines: 1)
-        RText(item.asset.name, .caption13, weight: .bold, color: RColor.labelQuaternary, numberOfLines: 1)
+        RText(item.asset.name, .caption13, weight: .bold, token: .labelQuaternary, numberOfLines: 1)
       }
       Spacer(minLength: 0)
       RText(AmountFormatting.nativeDisplay(item.claimable.totalValue), .body17, weight: .bold,
-            color: item.claimable.totalValue == 0 ? RColor.labelTertiary : RColor.label)
+            resolvedColor: { [self] mode, contextAccent in item.claimable.totalValue == 0 ? RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) : RForeground.label.resolve(mode: mode, accent: contextAccent) })
         .padding(.horizontal, 8).frame(height: 28)
-        .background(RColor.fill, in: RoundedRectangle(cornerRadius: 12))
+        .rainbowBackground(.fillQuaternary, in: RoundedRectangle(cornerRadius: 12))
     }.padding(.horizontal, 24).frame(height: 64).contentShape(Rectangle())
   }
 }

@@ -27,6 +27,7 @@ struct SelectUniqueTokenSheet: View {
         .scrollIndicators(.hidden)
       }
     }
+    .rainbowBackgroundMode(.body)
     .padding(.top, 34)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .background(RColor.surfacePrimary.ignoresSafeArea())

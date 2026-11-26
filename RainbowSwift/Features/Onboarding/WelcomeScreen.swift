@@ -1,5 +1,5 @@
 // Port of src/screens/WelcomeScreen/WelcomeScreen.tsx
-// WelcomeScreen.tsx:43-48, 56-120; WelcomeScreenRainbowButton.tsx:14-62, 73-94;
+// WelcomeScreen.tsx:43-48, 210-247, 267-287; WelcomeScreenRainbowButton.tsx:14-62, 73-94;
 // components/rainbows-background/RainbowsBackground.tsx:13-59, SingleRainbow.tsx:18-79.
 //
 // Box absoluteFill, centered, background colors.white (#12131A)
@@ -30,12 +30,12 @@ struct WelcomeScreen: View {
   @State private var animationStart = Date()
 
   private static let animationColors: [Color] = [
-    Color(red: 1, green: 73 / 255, blue: 74 / 255),
-    Color(red: 1, green: 170 / 255, blue: 0),
-    Color(red: 0, green: 163 / 255, blue: 217 / 255),
-    Color(red: 0, green: 163 / 255, blue: 217 / 255),
-    Color(red: 115 / 255, green: 92 / 255, blue: 1),
-    Color(red: 1, green: 73 / 255, blue: 74 / 255),
+    Color(rnRed: 255, green: 73, blue: 74),
+    Color(rnRed: 255, green: 170, blue: 0),
+    Color(rnRed: 0, green: 163, blue: 217),
+    Color(rnRed: 0, green: 163, blue: 217),
+    Color(rnRed: 115, green: 92, blue: 255),
+    Color(rnRed: 255, green: 73, blue: 74),
   ]
 
   var body: some View {
@@ -44,6 +44,7 @@ struct WelcomeScreen: View {
         RColor.surfacePrimary.ignoresSafeArea()
 
         RainbowsBackground(started: started, screenHeight: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom)
+          .offset(y: (geo.safeAreaInsets.bottom - geo.safeAreaInsets.top) / 2)
 
         TimelineView(.animation(paused: AppEnvironment.isTest)) { timeline in
           let color = AppEnvironment.isTest ? Self.animationColors[0] : cycleColor(at: timeline.date)
@@ -79,6 +80,7 @@ struct WelcomeScreen: View {
           .scaleEffect(contentScale)
           .padding(.bottom, 20)
         }
+        .offset(y: (geo.safeAreaInsets.bottom - geo.safeAreaInsets.top) / 2)
 
         termsOfUse
           .frame(width: 200)

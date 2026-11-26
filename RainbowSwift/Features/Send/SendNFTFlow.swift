@@ -23,7 +23,7 @@ struct SendNFTPicker: View {
               RainbowCoinIcon(icon: collection.imageUrl.flatMap(URL.init(string:)), symbol: collection.name, size: 30)
               RText(collection.name, .sub15Semibold, numberOfLines: 1)
               Spacer()
-              RText(String(tokens.count), .sub15, color: RColor.labelSecondary)
+              RText(String(tokens.count), .sub15, token: .labelSecondary)
               Image(systemName: "chevron.right").rotationEffect(.degrees(open.contains(key) ? 90 : 0))
             }.frame(height: 49).contentShape(Rectangle())
           }.buttonStyle(.pressAnimation(scaleTo: 1.05))
@@ -35,7 +35,7 @@ struct SendNFTPicker: View {
                     .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10))
                   VStack(alignment: .leading, spacing: 4) {
                     RText(token.name ?? "#\(token.tokenId)", .sub15Semibold, numberOfLines: 1)
-                    RText(token.collectionName ?? "", .caption13, color: RColor.labelSecondary, numberOfLines: 1)
+                    RText(token.collectionName ?? "", .caption13, token: .labelSecondary, numberOfLines: 1)
                   }
                   Spacer()
                 }.frame(height: 59).contentShape(Rectangle())
@@ -93,7 +93,7 @@ struct SendNFTFlow: View {
           artwork.frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10))
           VStack(alignment: .leading) {
             RText(title, .sub15Semibold, numberOfLines: 1)
-            if let collection = token.collectionName { RText(collection, .caption13, color: RColor.labelSecondary, numberOfLines: 1) }
+            if let collection = token.collectionName { RText(collection, .caption13, token: .labelSecondary, numberOfLines: 1) }
           }
           Spacer()
           Image(systemName: "chevron.down").foregroundStyle(RColor.secondary60)

@@ -24,7 +24,7 @@ struct RnbwStakingLearnScreen: View {
               VStack(spacing: 24) {
                 RText(L.t("rnbw_staking.learn_screen.introducing"), .body17, weight: .heavy, color: Color(hex: 0xD7A921), align: .center)
                 RText(L.t("rnbw_staking.learn_screen.title"), .heading44, weight: .heavy, align: .center)
-                RText(L.t("rnbw_staking.learn_screen.description"), RainbowType(size: 20, lineHeight: 27, tracking: 0.36, weight: .semibold), color: RColor.labelTertiary, align: .center)
+                RText(L.t("rnbw_staking.learn_screen.description"), RainbowType(size: 20, lineHeight: 27, tracking: 0.36, weight: .semibold), token: .labelTertiary, align: .center)
               }
               VStack(spacing: 42) {
                 reason(L.t("rnbw_staking.learn_screen.fee_cashback"), L.t("rnbw_staking.learn_screen.fee_cashback_subtitle")) {
@@ -46,15 +46,15 @@ struct RnbwStakingLearnScreen: View {
             }.padding(.top, 40).padding(.bottom, 30)
           }
           Button { showStake = true } label: {
-            RText(L.t("rnbw_staking.learn_screen.enable_staking"), .heading22, weight: .heavy, color: .black).frame(maxWidth: .infinity).frame(height: 48)
-              .background(Color(hex: 0xFFDD20), in: Capsule())
+            RText(L.t("rnbw_staking.learn_screen.enable_staking"), .heading22, weight: .heavy, color: RColor.RnbwButton.text[0]).frame(maxWidth: .infinity).frame(height: 48)
+              .modifier(RnbwPrimaryButtonSurface())
           }.buttonStyle(.pressAnimation(scaleTo: 0.96)).padding(.bottom, 8)
         }.padding(.horizontal, 32)
       } else if store.loading {
         ProgressView().tint(RColor.labelSecondary).frame(maxHeight: .infinity)
       } else if let error = store.error {
         VStack(spacing: 16) {
-          RText(error, .body17, color: RColor.labelTertiary, align: .center)
+          RText(error, .body17, token: .labelTertiary, align: .center)
           Button("Try again") { Task { await load() } }
         }.padding(32).frame(maxHeight: .infinity)
       }
@@ -70,9 +70,21 @@ struct RnbwStakingLearnScreen: View {
       icon().frame(width: 62, alignment: .leading)
       VStack(alignment: .leading, spacing: 12) {
         RText(title, .title20, weight: .heavy)
-        RText(subtitle, RainbowType(size: 17, lineHeight: 23, tracking: 0.37, weight: .semibold), color: RColor.labelTertiary)
+        RText(subtitle, RainbowType(size: 17, lineHeight: 23, tracking: 0.37, weight: .semibold), token: .labelTertiary)
       }.frame(maxWidth: .infinity, alignment: .leading)
     }
+  }
+}
+
+/// RnbwButton primary surface (rnbwButtonTheme.ts:31-64), the button RN renders on the learn, stake and unstake screens.
+private struct RnbwPrimaryButtonSurface: ViewModifier {
+  @Environment(\.colorScheme) private var colorScheme
+  var fillOpacity = 1.0
+  func body(content: Content) -> some View {
+    content
+      .background { Capsule().fill(LinearGradient(colors: RColor.RnbwButton.fill, startPoint: .top, endPoint: .bottom)).opacity(fillOpacity) }
+      .overlay(Capsule().strokeBorder(LinearGradient(colors: RColor.RnbwButton.border, startPoint: .top, endPoint: .bottom), lineWidth: 1))
+      .shadow(color: colorScheme == .dark ? RColor.RnbwButton.glowDark : .clear, radius: 15)
   }
 }
 
@@ -123,17 +135,17 @@ struct RnbwStakingScreen: View {
       RainbowCoinIcon(icon: StakingStore.iconURL, symbol: "RNBW", size: 80)
       TextField("0", text: $amount).keyboardType(.decimalPad).multilineTextAlignment(.center)
         .font(.custom(RainbowWeight.heavy.rawValue, size: 44)).accessibilityLabel("RNBW amount")
-      if let asset { RText("Available: \(asset.balanceDisplay)", .body17, color: RColor.labelTertiary) }
-      RText(L.t("rnbw_staking.deposit.minimum_amount"), .caption13, color: RColor.labelTertiary)
+      if let asset { RText("Available: \(asset.balanceDisplay)", .body17, token: .labelTertiary) }
+      RText(L.t("rnbw_staking.deposit.minimum_amount"), .caption13, token: .labelTertiary)
       Spacer()
       if let error { RText(error, .caption13, color: RColor.negative, align: .center) }
       if completed {
         Button(L.t("button.done")) { dismiss() }.frame(maxWidth: .infinity).frame(height: 48)
       } else if !available {
-        RText("Staking is unavailable on this network", .body17, color: RColor.labelTertiary, align: .center)
+        RText("Staking is unavailable on this network", .body17, token: .labelTertiary, align: .center)
       } else {
-        RText(L.t(processing ? "rnbw_staking.deposit.confirm_button_loading" : "rnbw_staking.deposit.confirm_button"), .heading22, weight: .heavy, color: .black)
-          .frame(maxWidth: .infinity).frame(height: 48).background(Color(hex: 0xFFDD20).opacity(canStake ? 1 : 0.4), in: Capsule())
+        RText(L.t(processing ? "rnbw_staking.deposit.confirm_button_loading" : "rnbw_staking.deposit.confirm_button"), .heading22, weight: .heavy, color: RColor.RnbwButton.text[0])
+          .frame(maxWidth: .infinity).frame(height: 48).modifier(RnbwPrimaryButtonSurface(fillOpacity: canStake ? 1 : 0.4))
           .contentShape(Capsule()).onLongPressGesture(minimumDuration: 1) { if canStake { Task { await submit() } } }
           .accessibilityAddTraits(.isButton)
       }
@@ -171,7 +183,7 @@ struct RnbwUnstakeSheet: View {
               RainbowCoinIcon(icon: StakingStore.iconURL, symbol: "RNBW", size: 80)
               VStack(spacing: 12) {
                 RText(AmountFormatting.plainString(values.balance), .heading44, weight: .heavy)
-                RText(AmountFormatting.nativeDisplay(Decimal(string: position.stakedValueInCurrency) ?? 0), .body17, weight: .bold, color: RColor.labelTertiary)
+                RText(AmountFormatting.nativeDisplay(Decimal(string: position.stakedValueInCurrency) ?? 0), .body17, weight: .bold, token: .labelTertiary)
               }
             }.padding(.top, 44)
             VStack(spacing: 0) {
@@ -183,10 +195,10 @@ struct RnbwUnstakeSheet: View {
             if completed {
               Button(L.t("button.done")) { dismiss() }.frame(height: 48).padding(.top, 32)
             } else if TransferNetwork.broadcasting(chainId: StakingStore.chainID) == nil || model.account?.isReadOnly != false {
-              RText("Unstaking is unavailable on this network", .body17, color: RColor.labelTertiary).padding(.top, 32)
+              RText("Unstaking is unavailable on this network", .body17, token: .labelTertiary).padding(.top, 32)
             } else {
-              RText(L.t(processing ? "rnbw_staking.unstake_sheet.unstaking" : "rnbw_staking.unstake_sheet.hold_to_unstake"), .heading22, weight: .heavy, color: .black)
-                .frame(maxWidth: .infinity).frame(height: 48).background(Color(hex: 0xFFDD20), in: Capsule())
+              RText(L.t(processing ? "rnbw_staking.unstake_sheet.unstaking" : "rnbw_staking.unstake_sheet.hold_to_unstake"), .heading22, weight: .heavy, color: RColor.RnbwButton.text[0])
+                .frame(maxWidth: .infinity).frame(height: 48).modifier(RnbwPrimaryButtonSurface())
                 .contentShape(Capsule()).onLongPressGesture(minimumDuration: 1) { if !processing && position.hasPosition { Task { await submit() } } }
                 .accessibilityAddTraits(.isButton).padding(.top, 32)
             }
@@ -197,7 +209,7 @@ struct RnbwUnstakeSheet: View {
               StakingPenaltySign(fee: fee)
               VStack(spacing: 20) {
                 RText(L.t("rnbw_staking.unstake_sheet.exit_fee"), .heading34, weight: .heavy, align: .center)
-                RText(L.t("rnbw_staking.unstake_sheet.warning_description", ["exitFeePercentage": fee]), RainbowType(size: 17, lineHeight: 23, tracking: 0.37, weight: .semibold), color: RColor.labelTertiary, align: .center)
+                RText(L.t("rnbw_staking.unstake_sheet.warning_description", ["exitFeePercentage": fee]), RainbowType(size: 17, lineHeight: 23, tracking: 0.37, weight: .semibold), token: .labelTertiary, align: .center)
               }
             }
             VStack(spacing: 16) {
@@ -214,7 +226,7 @@ struct RnbwUnstakeSheet: View {
         ProgressView().tint(RColor.labelSecondary).frame(height: 400)
       } else if let error = store.error {
         VStack(spacing: 16) {
-          RText(error, .body17, color: RColor.labelTertiary, align: .center)
+          RText(error, .body17, token: .labelTertiary, align: .center)
           Button("Try again") { Task { await load() } }
         }.frame(height: 400)
       }
@@ -224,7 +236,7 @@ struct RnbwUnstakeSheet: View {
   }
 
   private func row(_ label: String, _ value: String, color: Color = RColor.label) -> some View {
-    HStack { RText(label, .body17, weight: .semibold, color: RColor.labelTertiary); Spacer(); RText(value, .body17, weight: .bold, color: color) }
+    HStack { RText(label, .body17, weight: .semibold, token: .labelTertiary); Spacer(); RText(value, .body17, weight: .bold, color: color) }
       .frame(height: 44).overlay(alignment: .top) { RColor.separatorSecondary.frame(height: 1) }
   }
   private func load() async { if let address = model.account?.address { await store.load(address: address) } }

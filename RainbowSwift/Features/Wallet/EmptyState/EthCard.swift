@@ -88,7 +88,7 @@ struct EthCard: View {
         if !loadedPrice {
           EthSkeleton(width: nil, height: 36)
         } else if addCashEnabled {
-          TintButton(title: "\u{10036F} \(isCashEnabled ? L.t("cash.add_cash") : L.t("button.buy_eth"))", accent: chartColor, height: 36, onPress: onPressBuy)
+          TintButton(title: "\u{10036F} \(isCashEnabled ? L.t("cash.add_cash") : L.t("button.buy_eth"))", accent: chartColor, height: 36, style: .translucent, onPress: onPressBuy)
         }
       }
       .contentShape(Rectangle())
@@ -253,32 +253,44 @@ final class EthCardLoader {
   func load() async {
     error = nil
     do {
-      async let priceResponse: PriceResponse = fetch("https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd&include_24hr_change=true")
-      async let chartResponse: ChartResponse = fetch("https://api.coingecko.com/api/v3/coins/ethereum/market_chart?vs_currency=usd&days=1")
-      let (market, chart) = try await (priceResponse, chartResponse)
-      price = market.ethereum.usd
-      priceChange24h = market.ethereum.usd24hChange
-      chartPoints = chart.prices.compactMap { $0.count >= 2 ? $0[1] : nil }
+      // EthCard.tsx:40-44 and useChartInfo.ts:18-35 use metadata, not CoinGecko.
+      guard let url = URL(string: Env.metadataGraphQLURL) else { throw URLError(.badURL) }
+      var request = URLRequest(url: url)
+      request.httpMethod = "POST"
+      request.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      request.httpBody = try JSONSerialization.data(withJSONObject: [
+        "query": "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { price { value relativeChange24h } priceCharts { day { points } } } }",
+        "operationName": "externalToken",
+        "variables": ["address": "eth", "chainId": 1, "currency": NativeCurrency.selected.code]
+      ])
+      let (data, response) = try await URLSession.shared.data(for: request)
+      guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+        throw URLError(.badServerResponse)
+      }
+      let token = try JSONDecoder().decode(TokenResponse.self, from: data).data?.token
+      price = token?.price?.value
+      priceChange24h = token?.price?.relativeChange24h
+      chartPoints = token?.priceCharts?.day?.points?.compactMap { $0.count >= 2 ? $0[1] : nil } ?? []
     } catch {
       self.error = error
     }
   }
 
-  private func fetch<T: Decodable>(_ url: String) async throws -> T {
-    let (data, response) = try await URLSession.shared.data(from: URL(string: url)!)
-    guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
-      throw URLError(.badServerResponse)
+  private struct TokenResponse: Decodable {
+    struct Payload: Decodable {
+      struct Token: Decodable {
+        struct Price: Decodable { let value: Double?; let relativeChange24h: Double? }
+        struct Charts: Decodable {
+          struct Series: Decodable { let points: [[Double]]? }
+          let day: Series?
+        }
+        let price: Price?
+        let priceCharts: Charts?
+      }
+      let token: Token?
     }
-    return try JSONDecoder().decode(T.self, from: data)
+    let data: Payload?
   }
 
-  private struct PriceResponse: Decodable {
-    struct Market: Decodable {
-      let usd: Double
-      let usd24hChange: Double?
-      enum CodingKeys: String, CodingKey { case usd; case usd24hChange = "usd_24h_change" }
-    }
-    let ethereum: Market
-  }
-  private struct ChartResponse: Decodable { let prices: [[Double]] }
 }

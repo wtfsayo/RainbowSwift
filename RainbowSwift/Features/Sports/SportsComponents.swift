@@ -27,7 +27,7 @@ struct SportsGameCard: View {
           SportsImage(url: participant.imageUrl, size: 36, name: participant.name).frame(width: 42)
           let name = sportsParticipantName(participant)
           VStack(alignment: .leading, spacing: 8) {
-            if let prefix = name.prefix { RText(prefix, .caption13, weight: .bold, color: RColor.labelTertiary, numberOfLines: 1) }
+            if let prefix = name.prefix { RText(prefix, .caption13, weight: .bold, token: .labelTertiary, numberOfLines: 1) }
             RText(name.display, .body17, weight: .bold, numberOfLines: name.prefix == nil ? 2 : 1)
           }
           Spacer(minLength: 0)
@@ -53,14 +53,14 @@ struct SportsGameCard: View {
         HStack(spacing: 4) {
           HStack(spacing: 6) {
             HStack(spacing: 4) {
-              RText(odds(game.moneyline?.draw?.priceUsd), .caption13, weight: .bold, color: RColor.labelTertiary)
+              RText(odds(game.moneyline?.draw?.priceUsd), .caption13, weight: .bold, token: .labelTertiary)
               if let raw = game.moneyline?.draw?.priceUsd, let price = Double(raw), price > 0, price.isFinite {
-                RText(String(format: "%.1fx", 1 / price), .mini11, weight: .bold, color: RColor.labelQuaternary)
+                RText(String(format: "%.1fx", 1 / price), .mini11, weight: .bold, token: .labelQuaternary)
               }
             }
             .padding(.horizontal, 5).frame(minWidth: 19).frame(height: 19)
             .background(colorScheme == .dark ? Color.white.opacity(0.07) : Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            RText(L.t("sports.chance_of_draw"), .caption13, weight: .bold, color: RColor.labelQuaternary)
+            RText(L.t("sports.chance_of_draw"), .caption13, weight: .bold, token: .labelQuaternary)
           }
           Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(RColor.labelQuaternary)
         }.frame(maxWidth: .infinity).padding(.horizontal, 12).frame(height: 39)
@@ -79,20 +79,20 @@ struct SportsGameCard: View {
        game.interruption != "GAME_INTERRUPTION_SUSPENDED" {
       HStack(spacing: 6) {
         if let clock = game.clock, !clock.isEmpty {
-          RText(clock, .caption13, weight: .bold, color: RColor.labelTertiary)
+          RText(clock, .caption13, weight: .bold, token: .labelTertiary)
         }
         if let period = game.period, !period.isEmpty {
-          RText(period, .caption13, weight: .bold, color: RColor.labelTertiary)
+          RText(period, .caption13, weight: .bold, token: .labelTertiary)
             .padding(.horizontal, 5).frame(minWidth: 19).frame(height: 19)
             .background(colorScheme == .dark ? Color.white.opacity(0.07) : Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         if !(game.clock ?? "").isEmpty || !(game.period ?? "").isEmpty {
-          RText("·", .sub15, weight: .bold, color: RColor.labelTertiary.opacity(0.7))
+          RText("·", .sub15, weight: .bold, resolvedColor: { [self] mode, contextAccent in RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent).opacity(0.7) })
         }
-        RText(L.t("sports.live").uppercased(), .caption13, weight: .heavy, color: RColor.Legacy.red)
+        RText(L.t("sports.live").uppercased(), .caption13, weight: .heavy, token: .red)
       }
     } else {
-      RText(timeLabel, .caption13, weight: .bold, color: RColor.labelTertiary)
+      RText(timeLabel, .caption13, weight: .bold, token: .labelTertiary)
     }
   }
 
@@ -138,15 +138,15 @@ private struct SportsOdds: View {
   var body: some View {
     if let price, let value = Double(price), value.isFinite, value >= 0, value <= 1 {
       VStack(spacing: 2) {
-        RText(odds(price), .caption13, weight: .bold, color: RColor.label)
+        RText(odds(price), .caption13, weight: .bold, token: .label)
         if value > 0 {
-          RText(String(format: "%.1fx", 1 / value), .mini11, weight: .bold, color: RColor.labelSecondary)
+          RText(String(format: "%.1fx", 1 / value), .mini11, weight: .bold, token: .labelSecondary)
         }
       }
       .frame(width: 60, height: 40)
       .background(colorScheme == .dark ? Color.white.opacity(0.07) : Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     } else {
-      RText("—", .body17, weight: .heavy, color: RColor.labelSecondary).frame(width: 60, height: 40)
+      RText("—", .body17, weight: .heavy, token: .labelSecondary).frame(width: 60, height: 40)
     }
   }
 }
@@ -168,7 +168,7 @@ struct SportsImage: View {
       if let image = phase.image {
         image.resizable().scaledToFit()
       } else if phase.error != nil || url == nil {
-        RText(String(name.prefix(2)).uppercased(), .caption13, weight: .heavy, color: RColor.labelSecondary)
+        RText(String(name.prefix(2)).uppercased(), .caption13, weight: .heavy, token: .labelSecondary)
           .frame(width: size, height: size).background(RColor.fill, in: RoundedRectangle(cornerRadius: size == 24 ? 3 : 8))
       } else {
         Color.clear

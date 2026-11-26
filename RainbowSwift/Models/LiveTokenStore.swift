@@ -8,9 +8,13 @@ import Observation
       let change1hPct: String
       let change24hPct: String
     }
+    struct MarketData: Decodable {
+      let circulatingMarketCap: String?
+    }
     let price: String
     let midPrice: String?
     let change: Change
+    let marketData: MarketData?
 
     var value: Double? { Double(midPrice ?? price) }
     var hourChange: Double? { Double(change.change1hPct) }

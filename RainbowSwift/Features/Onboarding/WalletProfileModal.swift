@@ -1,11 +1,11 @@
 // Port of src/components/expanded-state/profile/ProfileModal.tsx
-// ProfileModalContainer.js:12-22 / KeyboardFixedOpenLayout.tsx:23-39:
-// centered floating panel, max width screen - 110, iOS additional padding 80, bottom 10
-// ├── content: padding top 24, horizontal 19, bottom 30
-// │   ├── AvatarCircle 60x60, bottom 16, address-hashed emoji and color
-// │   ├── ProfileNameInput: centered, heavy, placeholder "Name your wallet"
-// │   └── truncated address: 4+4, 6 top / 5 bottom, bold, blueGreyDark 60%
-// └── dividers and buttons: Import Wallet / Cancel, each height 58
+// ProfileModalContainer.js:12-22, KeyboardFixedOpenLayout.tsx:23-39:
+// centered panel, screen width - 110, bottom padding 10 and optional iOS padding 80.
+// ProfileModal.tsx:20-60,98-159: 24/19pt content inset, 30pt bottom inset,
+// 6/5pt address margins, 2pt dividers and 58pt action rows.
+// AvatarCircle.js:87-102: 60pt avatar with 2pt top and 12pt bottom margins.
+// ProfileNameInput.js:10-22, styles/fonts.js:10-16,37-50: 23pt heavy name.
+// useImportingWallet.ts:98-110: import profile enables additional keyboard padding.
 import SwiftUI
 import UIKit
 
@@ -18,15 +18,16 @@ struct WalletProfileModal: View {
   var onAvatarChange: (String, Int) -> Void
   var placeholder: String
   var showsAvatar: Bool
+  @State private var avatarURL: URL?
   @State private var emoji: String
   @State private var colorIndex: Int
   @State private var showAvatarBuilder = false
   var additionalKeyboardPadding = false
 
   @State private var name: String
-  @FocusState private var nameFocused: Bool
+  @State private var nameFocused = false
 
-  init(address: String, initialName: String, submitTitle: String = L.t("wallet.new.import_wallet"), placeholder: String = L.t("wallet.new.name_wallet"), showsAvatar: Bool = true, initialEmoji: String? = nil, initialColorIndex: Int? = nil, additionalKeyboardPadding: Bool = false, onAvatarChange: @escaping (String, Int) -> Void = { _, _ in }, onSubmit: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
+  init(address: String, initialName: String, submitTitle: String = L.t("wallet.new.import_wallet"), placeholder: String = L.t("wallet.new.name_wallet"), showsAvatar: Bool = true, initialEmoji: String? = nil, initialColorIndex: Int? = nil, initialAvatarURL: URL? = nil, additionalKeyboardPadding: Bool = false, onAvatarChange: @escaping (String, Int) -> Void = { _, _ in }, onSubmit: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
     self.address = address
     self.initialName = initialName
     self.submitTitle = submitTitle
@@ -35,6 +36,7 @@ struct WalletProfileModal: View {
     self.additionalKeyboardPadding = additionalKeyboardPadding
     self.onSubmit = onSubmit
     self.onAvatarChange = onAvatarChange
+    _avatarURL = State(initialValue: initialAvatarURL)
     _emoji = State(initialValue: initialEmoji ?? AccountProfile.addressHashedEmoji(address))
     _colorIndex = State(initialValue: initialColorIndex ?? AccountProfile.addressHashedColorIndex(address))
     self.onCancel = onCancel
@@ -49,30 +51,31 @@ struct WalletProfileModal: View {
           VStack(spacing: 0) {
             if showsAvatar {
             Button { nameFocused = false; showAvatarBuilder = true } label: {
-              Text(emoji)
-                .font(.system(size: 38))
+              if let avatarURL {
+                AsyncImage(url: avatarURL) { image in
+                  image.resizable().scaledToFill()
+                } placeholder: {
+                  RColor.fillSecondary
+                }
                 .frame(width: 60, height: 60)
-                .background(RColor.avatarPalette[colorIndex], in: Circle())
+                .clipShape(Circle())
+              } else {
+                Text(emoji)
+                  .font(.system(size: 38))
+                  .frame(width: 60, height: 60)
+                  .background(RColor.avatarPalette[colorIndex], in: Circle())
+              }
             }
             .buttonStyle(.pressAnimation())
             .accessibilityLabel("Edit avatar")
-            .padding(.bottom, 16)
+            .padding(.top, 2).padding(.bottom, 12)
             } else {
               Color.clear.frame(height: 19)
             }
-            TextField(placeholder, text: $name)
-              .font(.custom(RainbowWeight.heavy.rawValue, size: 24))
-              .foregroundStyle(RColor.Legacy.dark)
-              .multilineTextAlignment(.center)
-              .textInputAutocapitalization(.words)
-              .autocorrectionDisabled()
-              .tint(RColor.avatarPalette[colorIndex])
-              .focused($nameFocused)
-              .submitLabel(.done)
-              .onSubmit { onSubmit(name) }
-              .onChange(of: name) { _, value in
-                if value.first == " " { name.removeFirst() }
-              }
+            ProfileNameField(name: $name, focused: $nameFocused, placeholder: placeholder, tint: RColor.avatarPalette[colorIndex]) {
+              onSubmit(name)
+            }
+            .frame(height: 28)
             if !address.isEmpty {
             Menu {
               Button(L.t("wallet.settings.copy_address_capitalized")) {
@@ -81,9 +84,9 @@ struct WalletProfileModal: View {
               }
             } label: {
               Text(AccountProfile.abbreviateAddress(address, truncationLength: 4, firstSectionLength: 4))
-                .font(.custom(RainbowWeight.bold.rawValue, size: 16))
+                .font(.custom(RainbowWeight.bold.rawValue, size: 18))
                 .tracking(0.6)
-                .foregroundStyle(RColor.Legacy.dark.opacity(0.6))
+                .foregroundStyle(RColor.Legacy.blueGreyDark.opacity(0.6))
                 .padding(.top, 6).padding(.bottom, 5)
             }
             .accessibilityLabel(L.t("wallet.settings.copy_address_capitalized"))
@@ -91,26 +94,31 @@ struct WalletProfileModal: View {
             }
           }
           .padding(.top, 24).padding(.horizontal, 19).padding(.bottom, 30)
-          RColor.separatorSecondary.frame(height: 1 / UIScreen.main.scale)
+          RColor.Legacy.rowDividerLight.frame(height: 2).padding(.horizontal, 19)
           Button { onSubmit(name) } label: {
-            Text(submitTitle).font(.custom(RainbowWeight.semibold.rawValue, size: 17))
+            Text(submitTitle).font(.custom(RainbowWeight.semibold.rawValue, size: 20))
               .tracking(0.6).foregroundStyle(RColor.Legacy.appleBlue)
+              .offset(y: -2)
               .frame(maxWidth: .infinity).frame(height: 58)
           }.buttonStyle(.pressAnimation())
-          RColor.separatorSecondary.frame(height: 1 / UIScreen.main.scale)
+          RColor.Legacy.rowDividerLight.frame(height: 2).padding(.horizontal, 19)
           Button(action: onCancel) {
-            Text(L.t("button.cancel")).font(.custom(RainbowWeight.medium.rawValue, size: 17))
-              .tracking(0.4).foregroundStyle(RColor.Legacy.dark.opacity(0.6))
+            Text(L.t("button.cancel")).font(.custom(RainbowWeight.medium.rawValue, size: 20))
+              .tracking(0.5).foregroundStyle(RColor.Legacy.blueGreyDark.opacity(0.6))
+              .offset(y: -2)
               .frame(maxWidth: .infinity).frame(height: 58)
           }.buttonStyle(.pressAnimation())
         }
         .frame(maxWidth: max(0, geometry.size.width - 110))
         .background(RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .rainbowShadow(RShadow.s18)
-        .padding(.top, geometry.safeAreaInsets.top)
+        .padding(.top, geometry.safeAreaInsets.top + 18)
         .padding(.bottom, 10 + (additionalKeyboardPadding ? 80 : 0))
         if showAvatarBuilder {
-          AvatarBuilder(emoji: $emoji, colorIndex: $colorIndex, onChange: onAvatarChange) {
+          AvatarBuilder(emoji: $emoji, colorIndex: $colorIndex, onChange: { emoji, color in
+            avatarURL = nil
+            onAvatarChange(emoji, color)
+          }) {
             showAvatarBuilder = false
             nameFocused = true
           }
@@ -118,5 +126,51 @@ struct WalletProfileModal: View {
       }
     }
     .onAppear { nameFocused = true }
+  }
+}
+
+private struct ProfileNameField: UIViewRepresentable {
+  @Binding var name: String
+  @Binding var focused: Bool
+  let placeholder: String
+  let tint: Color
+  let onSubmit: () -> Void
+
+  func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+  func makeUIView(context: Context) -> UITextField {
+    let field = UITextField()
+    field.delegate = context.coordinator
+    field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+    field.font = UIFont(name: RainbowWeight.heavy.rawValue, size: 23)
+    field.textAlignment = .center
+    field.autocapitalizationType = .words
+    field.autocorrectionType = .no
+    field.spellCheckingType = .no
+    field.returnKeyType = .done
+    return field
+  }
+
+  func updateUIView(_ field: UITextField, context: Context) {
+    context.coordinator.parent = self
+    if field.text != name { field.text = name }
+    field.placeholder = placeholder
+    field.textColor = UIColor(RColor.Legacy.dark)
+    field.tintColor = UIColor(tint)
+    if focused && !field.isFirstResponder { field.becomeFirstResponder() }
+    if !focused && field.isFirstResponder { field.resignFirstResponder() }
+  }
+
+  final class Coordinator: NSObject, UITextFieldDelegate {
+    var parent: ProfileNameField
+    init(_ parent: ProfileNameField) { self.parent = parent }
+    @objc func changed(_ field: UITextField) {
+      var value = field.text ?? ""
+      if value.first == " " { value.removeFirst(); field.text = value }
+      parent.name = value
+    }
+    func textFieldDidBeginEditing(_ textField: UITextField) { parent.focused = true }
+    func textFieldDidEndEditing(_ textField: UITextField) { parent.focused = false }
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool { parent.onSubmit(); return false }
   }
 }

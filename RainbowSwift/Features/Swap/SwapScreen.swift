@@ -138,14 +138,20 @@ struct SwapScreen: View {
     }
     let contrast = (0.2126 * components[0] + 0.7152 * components[1] + 0.0722 * components[2] + 0.05) / 0.05
     guard contrast < 3 else { return color }
+    // RN does this HSL math on the hex component numbers and renders the result in its P3 space: do the math on the
+    // raw components (a plain sRGB UIColor is only a numeric carrier here), then build the result in P3.
     var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
-    UIColor(color).getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+    UIColor(red: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
+      .getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
     let lightness = brightness * (1 - saturation / 2)
     let hslSaturation = lightness == 0 || lightness == 1 ? 0 : (brightness - lightness) / min(lightness, 1 - lightness)
     let targetLightness: CGFloat = contrast < 1.5 ? 0.88 : 0.8
     let targetSaturation = hslSaturation * (contrast < 1.5 ? 0.75 : 0.85)
     let targetBrightness = targetLightness + targetSaturation * min(targetLightness, 1 - targetLightness)
-    return Color(uiColor: UIColor(hue: hue, saturation: targetBrightness == 0 ? 0 : 2 * (1 - targetLightness / targetBrightness), brightness: targetBrightness, alpha: 1))
+    var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+    UIColor(hue: hue, saturation: targetBrightness == 0 ? 0 : 2 * (1 - targetLightness / targetBrightness), brightness: targetBrightness, alpha: 1)
+      .getRed(&r, green: &g, blue: &b, alpha: &alpha)
+    return Color(.displayP3, red: r, green: g, blue: b)
   }
 
   var body: some View {
@@ -217,7 +223,7 @@ struct SwapScreen: View {
       Spacer()
       if let transactionHash {
         RText("Transaction submitted", .sub15, color: RColor.positive)
-        RText(transactionHash, .caption13, color: RColor.labelSecondary, numberOfLines: 1).padding(.horizontal, 20)
+        RText(transactionHash, .caption13, token: .labelSecondary, numberOfLines: 1).padding(.horizontal, 20)
       } else {
         Button { reviewing = true } label: {
           RText(sell == nil || buy == nil ? L.t("swap.actions.select_token") : (sellAmount ?? 0) <= 0 ? L.t("swap.actions.enter_amount") : !hasEnoughBalance ? L.t("swap.actions.insufficient_funds") : error != nil ? L.t("swap.actions.quote_error") : quote == nil ? L.t("swap.actions.fetching_prices") : L.t("swap.actions.review"), .body17, weight: .heavy).frame(maxWidth: .infinity).frame(height: 54)
@@ -321,7 +327,7 @@ struct SwapScreen: View {
           let display = entryMethod == nativeEntry
             ? "$\(nativeText.isEmpty ? "0" : nativeText)"
             : AmountFormatting.nativeDisplay((value ?? 0) * (asset?.priceUSD ?? 0))
-          RText(display, .body17, weight: .heavy, color: RColor.labelTertiary)
+          RText(display, .body17, weight: .heavy, token: .labelTertiary)
         }
         .buttonStyle(.plain)
         .disabled((asset?.priceUSD ?? 0) <= 0)
@@ -333,7 +339,7 @@ struct SwapScreen: View {
           focusedEntry = .inputAmount
           entryMethod = .inputAmount
         } label: {
-          RText(balanceLabel, .caption13, weight: .bold, color: RColor.labelQuaternary, numberOfLines: 1)
+          RText(balanceLabel, .caption13, weight: .bold, token: .labelQuaternary, numberOfLines: 1)
             .padding(.horizontal, 5).frame(height: 20)
             .overlay(RoundedRectangle(cornerRadius: 8.5).stroke(RColor.separator, lineWidth: 1))
         }.buttonStyle(.plain)

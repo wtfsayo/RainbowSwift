@@ -9,22 +9,53 @@ enum AssetColor {
     await dominantColor(url: imageURL)?.color
   }
 
+  static func dominantColor(imageData: Data) -> Color? {
+    dominantRGB(imageData: imageData)?.color
+  }
+
+  /// usePersistentDominantColorFromImage.ts:16-38: the measured hex persists (MMKV id DOMINANT_COLOR) keyed by the
+  /// unsigned image URL and is read back before measuring; `measuredURL` is the imgix-signed variant that gets fetched.
+  static func persistentDominantColor(imageURL: URL, measuredURL: URL? = nil) async -> Color? {
+    await persistentRGB(imageURL: imageURL, measuredURL: measuredURL)?.color
+  }
+
+  private static let persistentColors = UserDefaults(suiteName: "dominant-color") ?? .standard
+
+  private static func persistentRGB(imageURL: URL, measuredURL: URL? = nil) async -> RGB? {
+    let key = imageURL.absoluteString
+    if let hex = persistentColors.string(forKey: key), let cached = RGB(hex: hex) { return cached }
+    guard let measured = await dominantColor(url: measuredURL ?? imageURL)?.rounded else { return nil }
+    persistentColors.set(measured.hex, forKey: key)
+    return measured
+  }
+
   static func color(for asset: WalletAsset, fallbackColor: String? = nil, forceETHColor: Bool = false) async -> Color {
-    let address = asset.address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    await rgb(for: asset, fallbackColor: fallbackColor, forceETHColor: forceETHColor).color
+  }
+
+  /// GasSpeedButton.tsx:179,489: makeColorMoreChill(useColorForAsset(asset || {}, fallbackColor, false, true), colors.shadowBlack).
+  /// make-color-more-chill 0.2.2 against '#000000' lightens until contrast > 2.5, black/white become #525B66.
+  /// useColorForAsset's light-theme getHighContrastColor branch is not ported, so this follows the dark-adjusted path.
+  static func gasChillColor(for asset: WalletAsset?, fallbackColor: String? = nil) async -> Color {
+    await rgb(for: asset, fallbackColor: fallbackColor, forceETHColor: true).chilled(background: RGB(0, 0, 0)).color
+  }
+
+  private static func rgb(for asset: WalletAsset?, fallbackColor: String?, forceETHColor: Bool) async -> RGB {
+    let address = asset?.address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
     if address == "eth" {
-      return (forceETHColor ? RGB(hex: "#1f87ff")! : RGB(hex: "#25292e")!.brightened()).color
+      return forceETHColor ? RGB(hex: "#1f87ff")! : RGB(hex: "#25292e")!.brightened()
     }
-    if let primary = asset.primaryColor.flatMap(RGB.init(hex:)) {
-      return primary.darkAdjusted.color
+    if let primary = asset?.primaryColor.flatMap(RGB.init(hex:)) {
+      return primary.darkAdjusted
     }
-    if let url = asset.iconURL, let imageColor = await dominantColor(url: url) {
-      return imageColor.darkAdjusted.color
+    if let url = asset?.iconURL, let imageColor = await persistentRGB(imageURL: url) {
+      return imageColor.darkAdjusted
     }
     if let fallback = fallbackColor.flatMap(RGB.init(hex:)) {
-      return fallback.darkAdjusted.color
+      return fallback.darkAdjusted
     }
-    if address.isEmpty { return RGB(224, 232, 255).color }
-    return RGB(hex: avatarColors[index(for: address)])!.darkAdjusted.color
+    if address.isEmpty { return RGB(224, 232, 255) }
+    return RGB(hex: avatarColors[index(for: address)])!.darkAdjusted
   }
 
   private static let avatarColors = [
@@ -45,9 +76,14 @@ enum AssetColor {
   }
 
   private static func dominantColor(url: URL) async -> RGB? {
-    guard let (data, _) = try? await URLSession.shared.data(from: url),
-          let image = UIImage(data: data)?.cgImage,
-          let swatches = Palette.swatches(image) else { return nil }
+    guard let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
+    return dominantRGB(imageData: data)
+  }
+
+  private static func dominantRGB(imageData: Data) -> RGB? {
+    guard let image = UIImage(data: imageData),
+          let cgImage = (image.preparingForDisplay() ?? image).cgImage,
+          let swatches = Palette.swatches(cgImage) else { return nil }
     let vibrant = swatches[0]
     // Rainbow's patch writes dark-muted to the vibrantLight key after light-vibrant.
     let lightVibrant = swatches[5] ?? swatches[2]
@@ -89,8 +125,10 @@ private struct RGB: Equatable {
     }
   }
 
-  var color: Color { Color(red: r / 255, green: g / 255, blue: b / 255) }
+  /// getDominantColor returns a hex string that RN renders in its default Display P3 space.
+  var color: Color { Color(rnRed: r, green: g, blue: b) }
   var rounded: RGB { RGB(r.rounded(), g.rounded(), b.rounded()) }
+  var hex: String { String(format: "#%02x%02x%02x", Int(r.rounded()), Int(g.rounded()), Int(b.rounded())) }
   var luminance: Double {
     func linear(_ n: Double) -> Double { let x = n / 255; return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
     return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
@@ -142,8 +180,7 @@ private struct RGB: Equatable {
     switch h { case ..<60: v = (c,x,0); case ..<120: v = (x,c,0); case ..<180: v = (0,c,x); case ..<240: v = (0,x,c); case ..<300: v = (x,0,c); default: v = (c,0,x) }
     return RGB((v.0+m)*255,(v.1+m)*255,(v.2+m)*255)
   }
-  func chilled() -> RGB {
-    let background = RGB(51,51,51)
+  func chilled(background: RGB = RGB(51,51,51)) -> RGB {
     if rounded == RGB(0,0,0) || rounded == RGB(255,255,255) { return RGB(82,91,102) }
     var result = self
     while (result.contrast(background)*100).rounded()/100 <= 2.5 {
@@ -195,7 +232,7 @@ private enum Palette {
     func swatch(_ hist: [Int]) -> (RGB, Int) {
       var r = 0, g = 0, b = 0
       for n in colors { r += (n >> 10)*hist[n]; g += ((n >> 5) & 31)*hist[n]; b += (n & 31)*hist[n] }
-      return (RGB(Double((r/population)<<3), Double((g/population)<<3), Double((b/population)<<3)), population)
+      return (RGB(Double((r/population)*255/31), Double((g/population)*255/31), Double((b/population)*255/31)), population)
     }
   }
   static func swatches(_ image: CGImage) -> [RGB?]? {

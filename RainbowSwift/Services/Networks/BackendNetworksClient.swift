@@ -4,6 +4,10 @@ import Foundation
 //   POST `${METADATA_BASE_URL}/v1/graph`, no auth header, variables { device: "APP", includeTestnets: true }.
 // The app sends every returned network id as `chainIds` to the platform API (getSupportedChainIds).
 // This query requests only the fields this app reads.
+// backendNetworksStore.ts:138-170 appends the two local test chains to supported/default selectors;
+// backendNetworks.ts:114-141 defines their IDs, display names, and testnet status.
+// backendNetworksStore.ts:12-16,118-136 starts with the bundled snapshot and refreshes it.
+// transformBackendNetworks.ts:52-53 excludes internal networks.
 struct BackendNetwork: Decodable, Hashable {
   struct Icons: Decodable, Hashable { let badgeURL: String? }
   struct Explorer: Decodable, Hashable {
@@ -24,11 +28,26 @@ struct BackendNetwork: Decodable, Hashable {
   let name: String
   let label: String
   let testnet: Bool
+  let isInternal: Bool
   let icons: Icons?
   let defaultExplorer: Explorer?
   let nativeAsset: NativeAsset?
 
-  private enum CodingKeys: String, CodingKey { case id, name, label, testnet, icons, defaultExplorer, nativeAsset }
+  private enum CodingKeys: String, CodingKey { case id, name, label, testnet, icons, defaultExplorer, nativeAsset; case isInternal = "internal" }
+  private init(id: Int, name: String) {
+    self.id = id
+    self.name = name
+    self.label = name
+    self.testnet = true
+    self.isInternal = false
+    self.icons = nil
+    self.defaultExplorer = nil
+    self.nativeAsset = nil
+  }
+
+  static let anvil = BackendNetwork(id: 1337, name: "Anvil")
+  static let anvilOptimism = BackendNetwork(id: 1338, name: "Anvil OP")
+
 
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -36,6 +55,7 @@ struct BackendNetwork: Decodable, Hashable {
     name = try c.decode(String.self, forKey: .name)
     label = try c.decode(String.self, forKey: .label)
     testnet = try c.decodeIfPresent(Bool.self, forKey: .testnet) ?? false
+    isInternal = try c.decodeIfPresent(Bool.self, forKey: .isInternal) ?? false
     icons = try c.decodeIfPresent(Icons.self, forKey: .icons)
     defaultExplorer = try c.decodeIfPresent(Explorer.self, forKey: .defaultExplorer)
     nativeAsset = try c.decodeIfPresent(NativeAsset.self, forKey: .nativeAsset)
@@ -52,6 +72,7 @@ struct BackendNetworksClient {
       id
       name
       label
+      internal
       testnet
       icons { badgeURL }
       defaultExplorer { url label transactionURL tokenURL }
@@ -59,6 +80,15 @@ struct BackendNetworksClient {
     }
   }
   """
+
+  static func bundledNetworks() throws -> [BackendNetwork] {
+    struct Snapshot: Decodable { let networks: [BackendNetwork] }
+    guard let url = Bundle.main.url(forResource: "BackendNetworksSnapshot", withExtension: "json") else {
+      throw URLError(.fileDoesNotExist)
+    }
+    let networks = try JSONDecoder().decode(Snapshot.self, from: Data(contentsOf: url)).networks.filter { !$0.isInternal }
+    return AppEnvironment.isTest ? networks + [.anvil, .anvilOptimism] : networks
+  }
 
   func fetchNetworks() async throws -> [BackendNetwork] {
     guard let url = URL(string: baseURL + "/v1/graph") else { throw URLError(.badURL) }
@@ -70,7 +100,8 @@ struct BackendNetworksClient {
       "variables": ["device": "APP", "includeTestnets": true],
     ])
     let (data, _) = try await session.data(for: request)
-    return try Self.decode(data)
+    let networks = try Self.decode(data)
+    return AppEnvironment.isTest ? networks + [.anvil, .anvilOptimism] : networks
   }
 
   static func decode(_ data: Data) throws -> [BackendNetwork] {
@@ -78,6 +109,6 @@ struct BackendNetworksClient {
       struct Payload: Decodable { let networks: [BackendNetwork] }
       let data: Payload?
     }
-    return try JSONDecoder().decode(Envelope.self, from: data).data?.networks ?? []
+    return try JSONDecoder().decode(Envelope.self, from: data).data?.networks.filter { !$0.isInternal } ?? []
   }
 }

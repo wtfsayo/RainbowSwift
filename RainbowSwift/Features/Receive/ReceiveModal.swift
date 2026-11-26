@@ -1,13 +1,6 @@
 // Port of src/screens/ReceiveModal.js
-// SimpleSheet: black 85%, additional top padding, no scrolling, draggable handle
-// `-- centered column
-//     |-- QRWrapper: white, padding 24, radius 39, margin 24, black shadow (0, 10, 50, 0.6)
-//     |   `-- QRCode: 250 x 250, correction M, black circles (radius cell/3),
-//     |       three 7/5/3-cell rounded finders, centered 84px logo, margin -5
-//     |-- CopyFloatingEmojis: 50px thumbs-up, distance 250, duration 500ms
-//     |   `-- column gap 2: account name 26 bold, address 18 semibold at 60%, bottom 24
-//     |-- ShareButton: 200 x 56, radius 28, dark surface, 20 heavy
-//     `-- CopyToast: abbreviated address, 3 seconds
+// ReceiveModal.js:24-44,69-90; QRCode.js:45-50,65-125,163-181.
+// SimpleSheet.tsx:29-43; SheetHandle.tsx:9-25; SheetHandleFixedToTop.tsx:9-31.
 import SwiftUI
 import UIKit
 import CoreImage
@@ -31,6 +24,7 @@ struct ReceiveModal: View {
             .frame(width: 250, height: 250)
             .padding(24)
             .background(.white, in: RoundedRectangle(cornerRadius: 39))
+            .compositingGroup()
             .shadow(color: .black.opacity(0.6), radius: 50, x: 0, y: 10)
             .padding(24)
 
@@ -112,8 +106,16 @@ struct ReceiveModal: View {
         .accessibilityAction(.escape) { dismiss() }
       }
     }
-    .presentationBackground(.black.opacity(0.85))
-    .presentationDragIndicator(.visible)
+    .ignoresSafeArea(.container, edges: .bottom)
+    .overlay(alignment: .top) {
+      Capsule()
+        .fill(RColor.Legacy.blueGreyDark30)
+        .frame(width: 36, height: 5)
+        .padding(.top, 6)
+        .accessibilityHidden(true)
+    }
+    .presentationBackground(.black)
+    .presentationDragIndicator(.hidden)
   }
 
   private static func generateQR(_ address: String) -> [[Bool]] {
@@ -134,8 +136,8 @@ struct ReceiveModal: View {
       return true
     }
     guard rendered else { return [] }
-    return (0..<dimension).map { row in
-      (0..<dimension).map { column in pixels[row * dimension + column] < 128 }
+    return (1..<(dimension - 1)).map { row in
+      (1..<(dimension - 1)).map { column in pixels[row * dimension + column] < 128 }
     }
   }
 }

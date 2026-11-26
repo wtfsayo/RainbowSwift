@@ -85,7 +85,7 @@ struct ENSAdditionalRecordsSheet: View {
         }
       }.padding(.horizontal, 19).padding(.vertical, 24)
     }
-    .background(RColor.surfacePrimary)
+    .rainbowBackground(.body)
     .accessibilityIdentifier("ens-additional-records-sheet")
   }
 }
@@ -94,11 +94,14 @@ private struct ENSSelectableChip: View {
   let label: String
   let selected: Bool
   let action: () -> Void
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.colorMode) private var inheritedMode
+  @Environment(\.rainbowAccentColor) private var accent
   var body: some View {
     Button(action: action) {
-      RText(label, .deprecated16, weight: .heavy, color: selected ? Color(hex: 0x735CFF) : RColor.secondary60)
+      RText(label, .deprecated16, weight: .heavy, token: selected ? .accent : .secondary30)
         .padding(.horizontal, 8).frame(height: 30)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? Color(hex: 0x735CFF) : RColor.separatorSecondary, lineWidth: 2))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke((selected ? RForeground.accent : RForeground.secondary06).resolve(mode: inheritedMode ?? (scheme == .dark ? .dark : .light), accent: accent), lineWidth: 2))
     }.buttonStyle(.pressAnimation())
   }
 }
@@ -147,7 +150,7 @@ struct ENSIntroMarquee: View {
           VStack(spacing: 13) {
             AsyncImage(url: URL(string: account.avatar)) { image in image.resizable().scaledToFill() } placeholder: { RColor.fill }
               .frame(width: 80, height: 80).clipShape(Circle())
-            RText(account.name, RainbowType(size: 12, lineHeight: 14, tracking: 0.6, weight: .semibold), color: RColor.secondary60, numberOfLines: 1)
+            RText(account.name, RainbowType(size: 12, lineHeight: 14, tracking: 0.6, weight: .semibold), token: .secondary60, numberOfLines: 1)
           }.padding(.horizontal, 12)
         }.buttonStyle(.pressAnimation(scaleTo: 0.8))
       }
@@ -229,7 +232,7 @@ struct SelectENSSheet: View {
   }
   var body: some View {
     VStack(spacing: 24) {
-      RText(L.t("profiles.select_ens_name"), RainbowType(size: 18, lineHeight: 21, tracking: 0.6, weight: .heavy), color: RColor.Legacy.sky)
+      RText(L.t("profiles.select_ens_name"), RainbowType(size: 18, lineHeight: 21, tracking: 0.6, weight: .heavy), token: .primary)
         .padding(.top, 6)
       ScrollView {
         LazyVStack(spacing: 19) {
@@ -243,7 +246,7 @@ struct SelectENSSheet: View {
                   image.resizable().scaledToFill()
                 } placeholder: { RColor.separatorSecondary }
                 .frame(width: 40, height: 40).clipShape(Circle())
-                RText(name, .deprecated16, weight: .bold, color: RColor.Legacy.sky, numberOfLines: 1)
+                RText(name, .deprecated16, weight: .bold, token: .primary, numberOfLines: 1)
                 Spacer()
               }
             }.buttonStyle(.pressAnimation(scaleTo: 0.95))

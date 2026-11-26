@@ -26,7 +26,7 @@ struct SwapPrefill: Equatable {
 @Observable
 final class AppRouter {
   enum Sheet: String, Identifiable {
-    case send, receive, changeWallet, settings, swap
+    case send, receive, changeWallet, settings, swap, activity, connectedApps, importWallet
     case perps, polymarket, rewards, membership, staking, airdrops, rnbwAirdrop
     var id: String { rawValue }
 
@@ -37,6 +37,7 @@ final class AppRouter {
       case .receive: "receive-modal"
       case .changeWallet: "change-wallet-sheet"
       case .settings: "settings-sheet"
+      case .activity: "activity-sheet-screen"
       case .swap: "swap-screen"
       case .perps: "perps-navigator"
       case .polymarket: "polymarket-navigator"
@@ -45,25 +46,46 @@ final class AppRouter {
       case .staking: "rnbw-staking-screen"
       case .airdrops: "airdrops-sheet"
       case .rnbwAirdrop: "rnbw-airdrop-screen"
+      case .connectedApps: "connected-apps-sheet"
+      case .importWallet: "import-wallet-sheet"
       }
     }
 
-    /// Native-stack screens in the source (pushed full screen) vs. sheets/panels.
+    /// Native-stack screens in the source (pushed full screen) vs. sheets/panels. The wallet switcher is a floating
+    /// panel over a dimmed backdrop (change-wallet ListPanel), drawn by ChangeWalletSheet itself on a clear cover.
     var isFullScreen: Bool {
       switch self {
-      case .swap, .perps, .polymarket, .rewards, .membership, .staking, .rnbwAirdrop: true
-      case .send, .receive, .changeWallet, .settings, .airdrops: false
+      case .swap, .perps, .polymarket, .rewards, .membership, .staking, .rnbwAirdrop, .changeWallet: true
+      case .send, .receive, .settings, .airdrops, .activity, .connectedApps, .importWallet: false
       }
     }
   }
 
   var sheet: Sheet?
+  var isReadOnlyWallet = false
+  var watchingAlertPresented = false
+  var watchingAlertInSheet = false
+
+  // watchingAlert.ts:6-20; navigateToSwaps.ts:38 and useAddCashRoute.ts:22 gate before presenting.
+  func allowsWalletAction(inSheet: Bool = false, isReadOnly: Bool? = nil) -> Bool {
+    guard isReadOnly ?? isReadOnlyWallet else { return true }
+    watchingAlertInSheet = inSheet
+    watchingAlertPresented = true
+    return false
+  }
   /// Consumed by SendSheet when `.send` is presented; cleared on dismissal.
   private(set) var sendPrefill: SendPrefill?
 
-  func present(_ sheet: Sheet) { self.sheet = sheet }
+  func present(_ sheet: Sheet) {
+    switch sheet {
+    case .send: presentSend(nil)
+    case .swap: presentSwap(nil)
+    default: self.sheet = sheet
+    }
+  }
 
   func presentSend(_ prefill: SendPrefill?) {
+    guard allowsWalletAction() else { return }
     sendPrefill = prefill
     sheet = .send
   }
@@ -74,11 +96,17 @@ final class AppRouter {
   private(set) var swapPrefill: SwapPrefill?
 
   func presentSwap(_ prefill: SwapPrefill?) {
+    guard allowsWalletAction() else { return }
     swapPrefill = prefill
     sheet = .swap
   }
 
   func clearSwapPrefill() { swapPrefill = nil }
+
+  // useAddCashRoute.ts:20-27 gates the add-cash route before navigation.
+  func presentBuy() {
+    _ = allowsWalletAction()
+  }
 
   /// SwipeNavigator focused route. Lives here (Observation) so the tab bar, the scene switcher and any screen that
   /// navigates to a tab route (e.g. "Discover more") all observe one value.

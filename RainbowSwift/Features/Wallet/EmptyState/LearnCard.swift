@@ -3,7 +3,7 @@
 // src/components/cards/utils/constants.ts, src/languages/en_US.json (cards.learn).
 // RotatingLearnCard: starts at 0; each press advances after 300 ms, wrapping at 9.
 // GenericCard stretch: padding 20, radius 24, shadow 18, press scale 0.96;
-// horizontal category gradient (dark mode), white primary except yellow's orange100.
+// horizontal category gradient (constants.ts:5-66, dark/light colorways), white primary except yellow's orange100.
 // └── Stack spacing 36
 //     ├── Box height 65 → Columns spacing 20
 //     │   ├── Stack spacing 12: category 13pt bold; title 22pt heavy
@@ -15,6 +15,7 @@ import SwiftUI
 
 struct RotatingLearnCard: View {
   let onPress: (URL) -> Void
+  @Environment(\.colorScheme) private var colorScheme
   @State private var index = 0
 
   var body: some View {
@@ -22,7 +23,7 @@ struct RotatingLearnCard: View {
     GenericCard(
       type: .stretch,
       color: card.category.shadow,
-      gradient: LinearGradient(colors: card.category.gradient, startPoint: .leading, endPoint: .trailing),
+      gradient: LinearGradient(colors: card.category.gradient(isDark: colorScheme == .dark), startPoint: .leading, endPoint: .trailing),
       onPress: {
         onPress(card.url)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
@@ -61,14 +62,15 @@ struct RotatingLearnCard: View {
       }
     }
 
-    var gradient: [Color] {
+    /// constants.ts:5-66 `gradient: isDarkMode ? [dark…] : [light…]` per colorway.
+    func gradient(isDark: Bool) -> [Color] {
       switch self {
-      case .essentials: return [.purple70, .purple60]
-      case .stayingSafe: return [.pink70, .pink60]
-      case .web3: return [.green70, .green60]
-      case .apps: return [.blue70, .blue60]
-      case .wallet: return [Color(hex: 0x001E59), Color(hex: 0x053085)]
-      case .beginners: return [.yellow70, Color(hex: 0xFFCB0F)]
+      case .essentials: return isDark ? [.purple70, .purple60] : [.purple60, Color(hex: 0x9585FF)]
+      case .stayingSafe: return isDark ? [.pink70, .pink60] : [.pink60, Color(hex: 0xFF70B3)]
+      case .web3: return isDark ? [.green70, .green60] : [.green60, Color(hex: 0x3ECF5B)]
+      case .apps: return isDark ? [.blue70, .blue60] : [.blue60, Color(hex: 0x268FFF)]
+      case .wallet: return isDark ? [Color(hex: 0x001E59), Color(hex: 0x053085)] : [Color(hex: 0x053085), .blue80]
+      case .beginners: return isDark ? [.yellow70, Color(hex: 0xFFCB0F)] : [Color(hex: 0xFFCB0F), Color(hex: 0xFFDA24)]
       }
     }
 

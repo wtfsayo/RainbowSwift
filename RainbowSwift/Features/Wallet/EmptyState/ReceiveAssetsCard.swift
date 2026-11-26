@@ -22,9 +22,9 @@ struct ReceiveAssetsCard: View {
       VStack(alignment: .leading, spacing: 36) {
         HStack(alignment: .top) {
           VStack(alignment: .leading, spacing: 16) {
-            RText(L.t("cards.receive.receive_assets"), .heading22, weight: .heavy, color: RColor.label)
+            RText(L.t("cards.receive.receive_assets"), .heading22, weight: .heavy, token: .label)
             RText(L.t("cards.receive.description"), .sub15, weight: .semibold,
-                  color: RColor.labelSecondary, numberOfLines: 2)
+                  token: .labelSecondary, numberOfLines: 2)
               .frame(maxWidth: 210, alignment: .leading)
           }
           Spacer(minLength: 0)

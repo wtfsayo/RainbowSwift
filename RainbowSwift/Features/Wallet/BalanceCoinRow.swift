@@ -61,7 +61,7 @@ struct BalanceCoinRow: View {
 
         VStack(alignment: .leading, spacing: 0) {
           HStack(alignment: .top, spacing: 0) {
-            RText(asset.name, .deprecated16, weight: .semibold, color: RColor.Legacy.sky, numberOfLines: 1)
+            RText(asset.name, .deprecated16, weight: .semibold, token: .primary, numberOfLines: 1)
               .padding(.trailing, 19)
               .frame(maxWidth: .infinity, alignment: .leading)
             RText(asset.nativeDisplay, .deprecated16, weight: .bold, color: RColor.Legacy.dark, align: .trailing)

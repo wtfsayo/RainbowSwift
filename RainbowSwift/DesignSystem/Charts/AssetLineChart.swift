@@ -24,6 +24,7 @@ private struct ChartExtremeLabel: View {
 
 struct AssetChart: View {
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.colorMode) private var colorMode
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @AppStorage("nativeCurrency") private var currencyCode = "USD"
@@ -37,7 +38,7 @@ struct AssetChart: View {
   @State private var chartFailed = false
   @State private var chartLoading = true
   @State private var selectedPoint: AssetChartPoint?
-  @State private var showCandles = false
+  @AppStorage("chartSettings.showCandles") private var showCandles = true
   @State private var candlePrice: Double?
   @State private var candleChange: Double?
   @State private var candleInspecting = false
@@ -82,7 +83,7 @@ struct AssetChart: View {
         }
         HStack(spacing: 8) {
           HStack(spacing: 2) {
-            let color: Color = (change ?? 0) > 0 ? RColor.Legacy.green : (change ?? 0) < 0 ? RColor.Legacy.red : RColor.labelSecondary
+            let color: Color = (change ?? 0) > 0 ? RColor.Legacy.green : (change ?? 0) < 0 ? RColor.Legacy.red : RForeground.labelSecondary.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light))
             RText("↑", .title20, weight: .heavy, color: color)
               .rotationEffect(.degrees((change ?? 0) > 0 ? 0 : 180))
               .opacity(change == nil ? 0 : 1)
@@ -91,17 +92,18 @@ struct AssetChart: View {
                            color: color, disabled: !showCandles && selectedPoint != nil)
           }
           if showCandles {
-            RText(candleTimeframe, .sub15, weight: .bold, color: RColor.labelQuaternary, numberOfLines: 1)
+            RText(candleTimeframe, .sub15, weight: .bold, token: .labelQuaternary, numberOfLines: 1)
               .padding(.horizontal, 7)
               .frame(height: 24)
               .background(colorScheme == .dark ? Color.white.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 10))
               .overlay(RoundedRectangle(cornerRadius: 10).stroke(accent.opacity(0.12), lineWidth: 2))
           } else {
             RText(selectedPoint.map { chartTimestamp($0.timestamp) } ?? period.description,
-                  .title20, weight: .bold, color: RColor.labelQuaternary, numberOfLines: 1)
+                  .title20, weight: .bold, token: .labelQuaternary, numberOfLines: 1)
           }
         }
       }
+      .accessibilityIdentifier("expanded-state-header")
       .opacity(showCandles && candleInspecting ? 0 : 1)
       .scaleEffect(showCandles && candleInspecting && !reduceMotion ? 0.98 : 1)
       .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: candleInspecting)
@@ -134,7 +136,7 @@ struct AssetChart: View {
                     period = item
                   } label: {
                     RText(item.label, .sub15, weight: item == period ? .heavy : .bold,
-                          color: item == period ? accent : RColor.labelQuaternary)
+                          resolvedColor: { [self] mode, contextAccent in item == period ? accent : RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) })
                       .frame(width: width, height: 34)
                   }
                   .buttonStyle(.plain)
@@ -155,13 +157,21 @@ struct AssetChart: View {
       UIImpactFeedbackGenerator(style: .soft).impactOccurred()
       showCandles.toggle()
     } label: {
-      Image(systemName: showCandles ? "chart.xyaxis.line" : "chart.bar.xaxis")
-        .font(.system(size: 15, weight: .bold))
-        .foregroundStyle(accent)
-        .frame(width: 34, height: 34)
-        .background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+      HStack(spacing: 2) {
+        candleIcon(color: RColor.negative, height: 8)
+        candleIcon(color: RColor.positive, height: 10)
+      }
+      .frame(width: 34, height: 34)
+      .background(accent.opacity(showCandles ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: 10))
     }
     .buttonStyle(.plain)
+  }
+
+  private func candleIcon(color: Color, height: CGFloat) -> some View {
+    ZStack {
+      Capsule().fill(color).frame(width: 1, height: height + 6)
+      RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 5, height: height)
+    }
   }
 
   private func chartTimestamp(_ timestamp: Double) -> String {
@@ -345,7 +355,7 @@ struct AssetLineChart: View {
       } else if loading {
         ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
-        RText("􀋪  " + L.t("expanded_state.chart.no_chart_data"), .body17, weight: .heavy, color: RColor.labelQuaternary)
+        RText("􀋪  " + L.t("expanded_state.chart.no_chart_data"), .body17, weight: .heavy, token: .labelQuaternary)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }
@@ -410,6 +420,8 @@ struct ChartSeries {
 }
 
 struct MultiSeriesLineChart: View {
+  @Environment(\.colorMode) private var colorMode
+  @Environment(\.colorScheme) private var colorScheme
   let series: [ChartSeries]
   @State private var selectedX: CGFloat?
   @State private var selectedTime: Double?
@@ -429,7 +441,7 @@ struct MultiSeriesLineChart: View {
               if let label = item.label {
                 HStack(spacing: 6) {
                   Circle().fill(item.color).frame(width: 6, height: 6)
-                  RText(label, .caption13, weight: .bold, color: RColor.labelSecondary, numberOfLines: 1)
+                  RText(label, .caption13, weight: .bold, token: .labelSecondary, numberOfLines: 1)
                   if let selectedTime,
                      let point = item.points.min(by: { abs($0.timestamp - selectedTime) < abs($1.timestamp - selectedTime) }) {
                     RText("\(Int((point.value * 100).rounded()))%", .caption13, weight: .heavy, color: item.color)
@@ -450,18 +462,18 @@ struct MultiSeriesLineChart: View {
                 var grid = Path()
                 grid.move(to: CGPoint(x: 0, y: y))
                 grid.addLine(to: CGPoint(x: rect.width, y: y))
-                context.stroke(grid, with: .color(RColor.separatorSecondary), lineWidth: 1)
+                context.stroke(grid, with: .color(RForeground.separatorSecondary.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light))), lineWidth: 1)
                 let value = domain.upperBound - (domain.upperBound - domain.lowerBound) * Double(i) / 4
                 context.draw(Text("\(Int((value * 100).rounded()))%")
-                  .font(.system(size: 10, weight: .medium)).foregroundColor(RColor.labelTertiary),
+                  .font(.system(size: 10, weight: .medium)).foregroundColor(RForeground.labelTertiary.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light))),
                   at: CGPoint(x: rect.width + 12, y: y), anchor: .leading)
               }
               let format = Date.FormatStyle().month(.abbreviated).day().hour().minute()
               context.draw(Text(Date(timeIntervalSince1970: first).formatted(format))
-                .font(.system(size: 10)).foregroundColor(RColor.labelTertiary),
+                .font(.system(size: 10)).foregroundColor(RForeground.labelTertiary.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light))),
                 at: CGPoint(x: 16, y: rect.height + 10), anchor: .topLeading)
               context.draw(Text(Date(timeIntervalSince1970: last).formatted(format))
-                .font(.system(size: 10)).foregroundColor(RColor.labelTertiary),
+                .font(.system(size: 10)).foregroundColor(RForeground.labelTertiary.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light))),
                 at: CGPoint(x: geometry.size.width - 16, y: rect.height + 10), anchor: .topTrailing)
               for item in series where item.points.count > 1 {
                 let line = AssetChartLine(points: item.points, valueDomain: domain,
