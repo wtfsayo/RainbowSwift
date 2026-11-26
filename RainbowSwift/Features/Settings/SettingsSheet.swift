@@ -296,7 +296,7 @@ struct SettingsSheet: View {
           diagnosticsPresented = true
         }
       } label: {
-        RText("\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") · internal", .deprecated14, weight: .bold, resolvedColor: { [self] mode, contextAccent in RForeground.secondary60.resolve(mode: mode, accent: contextAccent).opacity(0.5) })
+        RText("\(Self.appVersion) · internal", .deprecated14, weight: .bold, resolvedColor: { [self] mode, contextAccent in RForeground.secondary60.resolve(mode: mode, accent: contextAccent).opacity(0.5) })
           .padding(.horizontal, 40).contentShape(Rectangle())
       }.buttonStyle(.plain).padding(.top, 32).padding(.bottom, 14)
         .accessibilityIdentifier("app-version-stamp")
@@ -318,7 +318,7 @@ struct SettingsSheet: View {
             RText(L.t("settings.done"), itemType, weight: .semibold, color: RColor.Legacy.appleBlue)
               .frame(minWidth: 44, minHeight: 44)
           }.buttonStyle(.plain)
-        }.padding(.trailing, 20)
+        }.padding(.trailing, 24)
       }.frame(height: 60)
     }.frame(height: 60).background(RColor.surfaceSecondary)
   }
@@ -689,7 +689,7 @@ struct SettingsSheet: View {
               Group {
                 if currency.code == "ETH" { Image("RewardsMethodEth").resizable().frame(width: 23, height: 23) }
                 else { Text(currency.emoji).font(.system(size: 18)) }
-              }.frame(width: 46, alignment: .leading).padding(.leading, 7)
+              }.padding(.leading, 7).frame(width: 46, alignment: .leading)
               RText(currency.label, itemType, token: .primary, numberOfLines: 1)
               Spacer(minLength: 8)
               if currency.code == currencyCode { Image(systemName: "checkmark.square.fill").foregroundStyle(RColor.Legacy.appleBlue) }
@@ -881,8 +881,14 @@ struct SettingsSheet: View {
     }.background(RColor.surfacePrimary)
   }
 
+  /// useAppVersion.ts:3-8 CURRENT_APP_VERSION: `${appVersion} (${buildVersion})`.
+  private static var appVersion: String {
+    let info = Bundle.main.infoDictionary
+    return "\(info?["CFBundleShortVersionString"] as? String ?? "") (\(info?["CFBundleVersion"] as? String ?? ""))"
+  }
+
   private func sendMail(category: String?) {
-    let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+    let version = Self.appVersion
     let subject = category.map { "🌈 Help [\($0)] - iOS \(version)" } ?? "🌈 Feedback - iOS \(version)"
     var components = URLComponents()
     components.scheme = "mailto"
@@ -1070,8 +1076,8 @@ struct SettingsSheet: View {
         Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Color.red50)
           .frame(width: 44, height: 44).accessibilityLabel(L.t("wallet.back_ups.not_backed_up"))
       }
-      if arrow { Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(RColor.secondary60).padding(.leading, 9) }
-      if chevron { Image(systemName: "chevron.up.chevron.down").font(.system(size: 13, weight: .bold)).foregroundStyle(RColor.secondary60).padding(.leading, 9) }
+      if arrow { Image("SettingsCaret").resizable().renderingMode(.template).foregroundStyle(RColor.secondary60).frame(width: 7, height: 16).padding(.leading, 9) }
+      if chevron { Image("SettingsChevron").resizable().renderingMode(.template).foregroundStyle(RColor.secondary60).frame(width: 16, height: 17).padding(.leading, 9) }
     }.padding(.horizontal, 16).frame(height: height).contentShape(Rectangle())
   }
 

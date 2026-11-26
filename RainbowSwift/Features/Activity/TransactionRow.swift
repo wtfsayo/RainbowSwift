@@ -62,6 +62,7 @@ private struct PlatformTransactionRow: View {
           Spacer(minLength: 8)
           RText(row.values.0, .deprecated14, weight: .regular, token: .labelTertiary, numberOfLines: 1, align: .trailing)
         }
+        .offset(y: row.tag == nil ? 0 : -1)
         GeometryReader { geometry in
           HStack(alignment: .bottom, spacing: 6) {
             HStack(spacing: 6) {
@@ -81,6 +82,7 @@ private struct PlatformTransactionRow: View {
           }
         }
         .frame(height: 22)
+        .offset(y: row.tag == nil ? 0 : -4)
       }
       .frame(maxWidth: .infinity)
       .offset(y: 5)

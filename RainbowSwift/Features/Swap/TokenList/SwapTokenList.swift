@@ -11,6 +11,7 @@ struct SwapTokenList: View {
   enum Side { case sell, buy }
   let side: Side
   let inputAsset: WalletAsset?
+  var onFocusChange: (Bool) -> Void = { _ in }
   let onCancel: () -> Void
   let onSelect: (WalletAsset) -> Void
 
@@ -73,7 +74,13 @@ struct SwapTokenList: View {
         TextField(side == .buy ? L.t("swap.find_a_token_to_buy") : L.t("swap.search_your_tokens"), text: $query)
           .font(.custom(RainbowWeight.heavy.rawValue, size: 17))
           .focused($focused).textInputAutocapitalization(.never).autocorrectionDisabled()
-        if side == .buy && query.isEmpty {
+        if focused {
+          Button(L.t("button.cancel")) { query = ""; focused = false }
+            .font(.custom(RainbowWeight.heavy.rawValue, size: 17))
+            .foregroundStyle(RColor.labelTertiary)
+            .padding(.horizontal, 12).frame(height: 36)
+            .background(RColor.fill.opacity(0.4), in: Capsule())
+        } else if side == .buy && query.isEmpty {
           Button(L.t("button.paste")) { query = UIPasteboard.general.string ?? "" }
             .font(.custom(RainbowWeight.heavy.rawValue, size: 17))
             .foregroundStyle(RColor.Legacy.appleBlue)
@@ -138,6 +145,7 @@ struct SwapTokenList: View {
       }
     }
     .background(colorScheme == .dark ? Color(white: 0.07) : RColor.surfacePrimary)
+    .onChange(of: focused) { _, value in onFocusChange(value) }
     .sheet(isPresented: $showingNetworks) {
       NetworkSelector(selected: $store.selectedChain) { _ in showingNetworks = false }
     }

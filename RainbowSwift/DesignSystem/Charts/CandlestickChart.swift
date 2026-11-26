@@ -166,7 +166,7 @@ struct CandlestickChart: View {
         let lineY = size.height * CGFloat(i) / 4
         gridPath.move(to: CGPoint(x: 0, y: lineY)); gridPath.addLine(to: CGPoint(x: size.width, y: lineY))
         let value = minPrice + Double(1 - lineY / candleHeight) * (maxPrice - minPrice)
-        context.draw(Text(price(value)).font(.system(size: 10, weight: .medium).monospacedDigit()).foregroundColor(accent.opacity(0.5)), at: CGPoint(x: plotWidth + 8, y: lineY + (i == 0 ? 7 : 0)), anchor: .leading)
+        context.draw(Text(price(value)).font(.custom("SFRounded-Bold", size: 11)).tracking(0.56).foregroundColor(accent.opacity(0.5)), at: CGPoint(x: plotWidth + 4, y: lineY + (i == 0 ? 7 : 0)), anchor: .leading)
       }
       let gridStep = max(1, Int((plotWidth / stride / 6).rounded()))
       for index in start...end where index % gridStep == 0 {
@@ -198,14 +198,14 @@ struct CandlestickChart: View {
         context.stroke(lines, with: .color(.white.opacity(0.6)), style: StrokeStyle(lineWidth: 2, dash: [3, 3]))
         context.fill(Path(ellipseIn: CGRect(x: cx - 3, y: cy - 3, width: 6, height: 6)), with: .color(.white))
       }
-      context.draw(Text(timeFormatter.string(from: candles[start].date)).font(.system(size: 10, weight: .bold)).foregroundColor(accent.opacity(0.5)), at: CGPoint(x: 16, y: size.height + 10), anchor: .topLeading)
-      context.draw(Text(timeFormatter.string(from: candles[end].date)).font(.system(size: 10, weight: .bold)).foregroundColor(accent.opacity(0.5)), at: CGPoint(x: size.width - 16, y: size.height + 10), anchor: .topTrailing)
+      context.draw(Text(timeFormatter.string(from: candles[start].date)).font(.custom("SFRounded-Bold", size: 11)).tracking(0.56).foregroundColor(accent.opacity(0.5)), at: CGPoint(x: 16, y: size.height + 10), anchor: .topLeading)
+      context.draw(Text(timeFormatter.string(from: candles[end].date)).font(.custom("SFRounded-Bold", size: 11)).tracking(0.56).foregroundColor(accent.opacity(0.5)), at: CGPoint(x: size.width - 16, y: size.height + 10), anchor: .topTrailing)
     }
     .overlay(alignment: .topLeading) {
       if let last = candles.last, y(last.close) >= 0, y(last.close) <= size.height {
         let color = last.close >= last.open ? green : red
         Text(price(last.close))
-          .font(.system(size: 10, weight: .medium).monospacedDigit())
+          .font(.custom("SFRounded-Bold", size: 11)).tracking(0.56)
           .foregroundStyle(color)
           .padding(.horizontal, 5)
           .frame(height: 18)

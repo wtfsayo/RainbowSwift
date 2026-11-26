@@ -25,6 +25,33 @@ struct GetAssetsResponse: Decodable {
   /// Keyed by asset unique id. Absent when the server has nothing for the address.
   let result: [String: UserAsset]?
   let errors: [ChainError]?
+
+  private enum CodingKeys: String, CodingKey { case metadata, result, errors }
+  private struct AssetKey: CodingKey {
+    let stringValue: String
+    let intValue: Int? = nil
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { return nil }
+  }
+
+  init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    metadata = try container.decodeIfPresent(Metadata.self, forKey: .metadata)
+    errors = try container.decodeIfPresent([ChainError].self, forKey: .errors)
+    if container.contains(.result), try !container.decodeNil(forKey: .result) {
+      let assets = try container.nestedContainer(keyedBy: AssetKey.self, forKey: .result)
+      var decoded: [String: UserAsset] = [:]
+      decoded.reserveCapacity(assets.allKeys.count)
+      for key in assets.allKeys {
+        if let asset = try? assets.decode(UserAsset.self, forKey: key) {
+          decoded[key.stringValue] = asset
+        }
+      }
+      result = decoded
+    } else {
+      result = nil
+    }
+  }
 }
 
 struct UserAsset: Decodable {
@@ -59,7 +86,7 @@ struct PlatformAsset: Decodable {
   let chainId: LossyInt
   let name: String
   let symbol: String
-  let decimals: Int
+  let decimals: Int?
   let type: String?
   let iconUrl: String?
   let network: String?

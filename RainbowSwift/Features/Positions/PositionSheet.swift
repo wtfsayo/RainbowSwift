@@ -91,7 +91,8 @@ struct PositionSheet: View {
         }
         HStack {
           let quantity = item.underlying.first?.quantity ?? item.quantity
-          RText(AmountFormatting.balanceDisplay(Decimal(string: quantity) ?? 0, decimals: asset.decimals, symbol: asset.symbol), .caption13, weight: .semibold, token: .labelTertiary, numberOfLines: 1)
+          // convertRawAmountToDecimalFormat(value, decimals = 18): a platform asset may omit decimals.
+          RText(AmountFormatting.balanceDisplay(Decimal(string: quantity) ?? 0, decimals: asset.decimals ?? 18, symbol: asset.symbol), .caption13, weight: .semibold, token: .labelTertiary, numberOfLines: 1)
           Spacer(minLength: 0)
           RText(AmountFormatting.percentChange(asset.price?.relativeChange24h ?? 0), .caption13, weight: .medium, resolvedColor: { [self] mode, contextAccent in (asset.price?.relativeChange24h ?? 0) < 0 ? RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) : RColor.Legacy.green })
         }

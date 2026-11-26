@@ -47,8 +47,12 @@ struct SwapScreen: View {
   @AppStorage("swaps.preferredNetwork") private var preferredNetwork = 0
   /// Explicit params when pushed over another sheet (expanded asset); app-level presentations use `router.swapPrefill`.
   private let prefill: SwapPrefill?
+  private let onSubmitted: (() -> Void)?
 
-  init(prefill: SwapPrefill? = nil) { self.prefill = prefill }
+  init(prefill: SwapPrefill? = nil, onSubmitted: (() -> Void)? = nil) {
+    self.prefill = prefill
+    self.onSubmitted = onSubmitted
+  }
 
   @Environment(\.panModalDismiss) private var dismiss
   @State private var sell: SwapAsset?
@@ -70,7 +74,8 @@ struct SwapScreen: View {
   @State private var quote: SwapQuote?
   @State private var quoteRequestID = ""
   @State private var error: String?
-  @State private var searchingSell: Bool?
+  @State private var searchingSell: Bool? = false
+  @State private var searchFocused = false
   @State private var reviewing = false
   @State private var showingGasSpeedMenu = false
   @State private var showingSettings = false
@@ -88,7 +93,7 @@ struct SwapScreen: View {
   @State private var nativeGasReserve: Decimal?
   @State private var gasSuggestions: SendGasSuggestions?
   @Environment(\.colorScheme) private var colorScheme
-  @State private var gasSpeed: SendGasSpeed = .normal
+  @State private var gasSpeed: SendGasSpeed = .fast
   @State private var customFee: (base: Decimal, priority: Decimal)?
   @State private var legacyGasPrice: Decimal?
   @State private var gasLimit: Int?
@@ -180,6 +185,7 @@ struct SwapScreen: View {
 
   var body: some View {
     VStack(spacing: 12) {
+      if !searchFocused {
       HStack {
         Button { showingWallets = true } label: {
           ZStack {
@@ -221,13 +227,14 @@ struct SwapScreen: View {
         .compactMap { $0 as? UIWindowScene }
         .flatMap(\.windows)
         .first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0) + 2)
+      }
       if searchingSell == true {
         tokenSearch(isSell: true)
-      } else {
-        assetPanel(sell, isSell: true)
+      } else if !searchFocused {
+        assetPanel(sell, isSell: true).padding(.top, 10)
           .matchedGeometryEffect(id: sell?.id ?? "sell", in: panelNamespace)
       }
-      if searchingSell == nil {
+      if searchingSell != true && !searchFocused {
       Button {
         let output = quote.flatMap { q in buy.map { AmountFormatting.decimalAmount(raw: q.buyAmount, decimals: $0.decimals) } }
         withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) {
@@ -249,27 +256,45 @@ struct SwapScreen: View {
           .foregroundStyle(RColor.label).frame(width: 30, height: 30)
           .background(RColor.fill, in: Circle())
       }.buttonStyle(.pressAnimation())
-      .padding(.vertical, -21)
+      .padding(.vertical, -26)
       .accessibilityElement(children: .ignore)
       .accessibilityLabel("Flip assets")
       .accessibilityIdentifier("flip-button")
       }
       if searchingSell == false {
         tokenSearch(isSell: false)
-      } else {
+      } else if !searchFocused {
         assetPanel(buy, isSell: false)
           .matchedGeometryEffect(id: buy?.id ?? "buy", in: panelNamespace)
       }
+      if searchFocused { Spacer(minLength: 0) }
       if searchingSell == nil && !showingSettings && !reviewing {
-      if let sell, let buy, sell.chainId == buy.chainId,
-         (quote?.swapType == "wrap" || quote?.swapType == "unwrap" ||
-          (sell.chainId == 1 &&
-           ((sell.quoteAddress.lowercased() == SwapSigner.native && buy.address.lowercased() == "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2") ||
-            (buy.quoteAddress.lowercased() == SwapSigner.native && sell.address.lowercased() == "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2")))) {
-        RText("1 \(sell.symbol) 􀄭 1 \(buy.symbol)", .caption13, weight: .heavy, token: .labelQuaternary)
-      } else if let sell, let buy, let input = sellAmount, input > 0, let output = quotedOutput {
-        RText("1 \(sell.symbol) 􀄭 \(AmountFormatting.balanceDisplay(output / input, decimals: buy.decimals, symbol: buy.symbol))", .caption13, weight: .heavy, token: .labelQuaternary)
-      }
+      HStack {
+        if let sell, let buy, sell.chainId == buy.chainId,
+           (quote?.swapType == "wrap" || quote?.swapType == "unwrap" ||
+            (sell.chainId == 1 &&
+             ((sell.quoteAddress.lowercased() == SwapSigner.native && buy.address.lowercased() == "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2") ||
+              (buy.quoteAddress.lowercased() == SwapSigner.native && sell.address.lowercased() == "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2")))) {
+          RText("1 \(sell.symbol) 􀄭 1 \(buy.symbol)", .caption13, weight: .heavy, token: .labelQuaternary)
+        } else if let sell, let buy, let input = sellAmount, input > 0, let output = quotedOutput {
+          RText("1 \(sell.symbol) 􀄭 \(AmountFormatting.balanceDisplay(output / input, decimals: buy.decimals, symbol: buy.symbol))", .caption13, weight: .heavy, token: .labelQuaternary)
+        }
+        Spacer()
+        if degenMode {
+          Button { reviewing = true } label: {
+            HStack(spacing: 4) {
+              Image(systemName: "doc.text.magnifyingglass").font(.system(size: 13, weight: .heavy))
+              RText(L.t("swap.actions.review"), .caption13, weight: .heavy, token: .labelQuaternary)
+            }
+            .rainbowForeground(.labelQuaternary)
+            .padding(.horizontal, 10).frame(height: 30)
+            .overlay(Capsule().stroke(RColor.separator, lineWidth: 1))
+          }
+          .buttonStyle(.pressAnimation(scaleTo: 0.9))
+          .disabled(quote == nil || !hasEnoughBalance || app.account?.isReadOnly != false)
+          .opacity(quote == nil || !hasEnoughBalance ? 0.4 : 1)
+        }
+      }.padding(.horizontal, 24).frame(height: 30)
       Spacer(minLength: 0)
       SwapAmountSlider(
         fraction: maxSwappable.flatMap { $0 > 0 ? min(1, max(0, NSDecimalNumber(decimal: (sellAmount ?? 0) / $0).doubleValue)) : nil } ?? 0,
@@ -288,25 +313,10 @@ struct SwapScreen: View {
         focusedEntry = .inputAmount
         entryMethod = .inputAmount
       }
+      .padding(.bottom, -20)
       if let error { RText(error, .caption13, color: RColor.negative).padding(.horizontal, 20) }
-      if degenMode {
-        HStack {
-          Spacer()
-          Button { reviewing = true } label: {
-            HStack(spacing: 4) {
-              Image(systemName: "doc.text.magnifyingglass").font(.system(size: 13, weight: .heavy))
-              RText(L.t("swap.actions.review"), .caption13, weight: .heavy, token: .labelQuaternary)
-            }
-            .rainbowForeground(.labelQuaternary)
-            .padding(.horizontal, 10).frame(height: 30)
-            .overlay(Capsule().stroke(RColor.separator, lineWidth: 1))
-          }
-          .buttonStyle(.pressAnimation(scaleTo: 0.9))
-          .disabled(quote == nil || !hasEnoughBalance || app.account?.isReadOnly != false)
-          .opacity(quote == nil || !hasEnoughBalance ? 0.4 : 1)
-        }.padding(.horizontal, 24)
-      }
       numberPad
+      Spacer().frame(height: 24)
       if let transactionHash {
         RText("Transaction submitted", .sub15, color: RColor.positive)
         RText(transactionHash, .caption13, token: .labelSecondary, numberOfLines: 1).padding(.horizontal, 20)
@@ -359,12 +369,14 @@ struct SwapScreen: View {
       }
     }
     .overlay(alignment: .top) {
-      Capsule().fill(RColor.secondary60.opacity(0.55)).frame(width: 36, height: 5)
-        .padding(.top, (UIApplication.shared.connectedScenes
-          .compactMap { $0 as? UIWindowScene }
-          .flatMap(\.windows)
-          .first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0) + 6)
-        .allowsHitTesting(false)
+      if !searchFocused {
+        Capsule().fill(RColor.secondary60.opacity(0.55)).frame(width: 36, height: 5)
+          .padding(.top, (UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0) + 6)
+          .allowsHitTesting(false)
+      }
     }
     .overlay(alignment: .bottom) {
       if showingSettings {
@@ -470,7 +482,7 @@ struct SwapScreen: View {
       }
     }
     .task(id: app.userAssets?.count) {
-      guard !initialized, let assets = app.userAssets, !assets.isEmpty else { return }
+      guard !initialized, let assets = app.userAssets else { return }
       let initial = self.prefill ?? router.swapPrefill
       let preferredNative = assets.filter { $0.isNativeAsset && $0.chainId == preferredNetwork }.max { $0.nativeValue < $1.nativeValue }
       let native = assets.filter(\.isNativeAsset).max { $0.nativeValue < $1.nativeValue }
@@ -486,7 +498,7 @@ struct SwapScreen: View {
         }
       }
       buy = initial?.outputAsset.map(SwapAsset.init)
-      searchingSell = buy == nil ? false : nil
+      searchingSell = buy == nil ? false : (sell == nil ? true : nil)
       initialized = true
       router.clearSwapPrefill()
     }
@@ -496,9 +508,10 @@ struct SwapScreen: View {
   }
 
   private func tokenSearch(isSell: Bool) -> some View {
-    SwapTokenList(side: isSell ? .sell : .buy, inputAsset: sell?.walletAsset, onCancel: {
+    SwapTokenList(side: isSell ? .sell : .buy, inputAsset: sell?.walletAsset, onFocusChange: { searchFocused = $0 }, onCancel: {
       withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) { searchingSell = nil }
     }) { selected in
+      searchFocused = false
       let asset = SwapAsset(selected)
       if isSell {
         sell = asset
@@ -510,9 +523,12 @@ struct SwapScreen: View {
       }
       withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) { searchingSell = nil }
     }
-    .frame(maxHeight: .infinity)
+    .frame(height: searchFocused ? UIScreen.main.bounds.height * 0.57 : nil)
+    .frame(maxHeight: searchFocused ? nil : .infinity)
     .background(RColor.surfacePrimaryElevated, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
     .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+    .padding(.top, searchFocused ? max(0, (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0) - 12) : 0)
     .padding(.horizontal, 12)
     .transition(reduceMotion ? .identity : .opacity)
   }
@@ -543,7 +559,7 @@ struct SwapScreen: View {
             Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .bold))
           }
           .foregroundStyle(asset == nil ? RColor.label : (isSell ? Color.white : buyActionTextColor))
-          .padding(.horizontal, 12).frame(height: 36)
+          .padding(.horizontal, 16).frame(height: 36)
           .background(asset == nil ? RColor.fill : (isSell ? sellColor : buyColor), in: Capsule())
         }.buttonStyle(.pressAnimation())
       }
@@ -573,7 +589,7 @@ struct SwapScreen: View {
         }.buttonStyle(.plain)
       }
     }
-    .padding(.horizontal, 16).frame(height: 104)
+    .padding(.horizontal, 20).frame(height: 104)
     // useSwapInputStyles.ts:34-56: high-contrast asset color at 8% with a 6% stroke.
     .background(colorScheme == .dark ? (isSell ? sellColor : buyColor).opacity(0.08) : Color.white.opacity(0.8),
                 in: RoundedRectangle(cornerRadius: 30, style: .continuous))
@@ -777,6 +793,7 @@ struct SwapScreen: View {
         if let suggestions = gasSuggestions, let gasLimit, let chain = sell?.chainId,
            let price = app.nativeAssetPrice(chainId: chain) {
           RText(AmountFormatting.nativeDisplay(suggestions.estimatedFee(for: gasSpeed) * Decimal(gasLimit) / pow(10, 18) * Decimal(price)), .caption13, weight: .bold, token: .labelTertiary)
+            .padding(.leading, 18)
         }
       }
     }
@@ -1099,6 +1116,7 @@ struct SwapScreen: View {
         if let asset = buy.walletAsset { RecentSwapsStore.shared.record(asset) }
         reviewing = false
         dismiss()
+        onSubmitted?()
         return
       }
       let result = try await SwapSigner.execute(quote, owner: account.address, network: network, fee: fee, outputAsset: buy.walletAsset)
@@ -1119,6 +1137,7 @@ struct SwapScreen: View {
                                            amountUnits: quote.buyAmount, decimals: buy.decimals, address: buy.address)))
       reviewing = false
       dismiss()
+      onSubmitted?()
       Task {
         try? await SwapSigner.waitForReceipt(result.hash, rpc: network.rpc)
         await UserAssetsStore().refresh(app: app)

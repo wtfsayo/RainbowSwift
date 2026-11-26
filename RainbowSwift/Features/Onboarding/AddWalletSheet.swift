@@ -82,18 +82,17 @@ struct AddWalletSheet: View {
                          descriptionToken: RForeground = .labelTertiary, testID: String? = nil,
                          action: @escaping () -> Void) -> some View {
     Button(action: action) {
-      HStack(alignment: .center, spacing: 0) {
+      ZStack(alignment: .trailing) {
         VStack(alignment: .leading, spacing: 16) {
           Image(image).resizable().frame(width: 64, height: 64)
             .padding(-12)
           RText(title, .title20, weight: .heavy)
           RText(description, .sub15, weight: .semibold, token: descriptionToken)
         }
+        .frame(width: UIScreen.main.bounds.width - 78, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.trailing, -8)
         Image("Caret").renderingMode(.template).resizable().frame(width: 9, height: 21)
           .foregroundStyle(RColor.labelQuaternary).padding(.bottom, 5.25)
-          .frame(width: 22, alignment: .trailing)
       }
       .contentShape(Rectangle())
     }

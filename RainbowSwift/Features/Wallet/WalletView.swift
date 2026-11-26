@@ -614,11 +614,12 @@ struct WalletView: View {
   private var showsBalanceRow: Bool { hasTokens || isLoadingUserAssets || summaryBalance == nil }
 
   private var liveBalanceDisplay: String? {
-    let assets = ownedAssets.reduce(Decimal.zero) { total, asset in
+    let initialAssets = ownedAssets.reduce(Decimal.zero) { $0 + $1.nativeValue }
+    if initialAssets == 0 && isLoadingUserAssets { return nil }
+    let assets = initialAssets == 0 ? Decimal.zero : ownedAssets.reduce(Decimal.zero) { total, asset in
       let quote = liveTokens.quotes["\(asset.address):\(asset.chainId)".lowercased()]
       return total + (quote?.walletValue(amount: asset.amount) ?? asset.nativeValue)
     }
-    if assets == 0 && isLoadingUserAssets { return nil }
     let totals = balancePositions.positions?.totals
     let positions = max(0, (Decimal(string: totals?.total.amount ?? "") ?? 0) -
                            (Decimal(string: totals?.locked.amount ?? "") ?? 0))

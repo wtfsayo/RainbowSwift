@@ -58,6 +58,7 @@ struct NotificationPermissionScreen: View {
                 }
                 .padding(.top, -3)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, -8)
               }
               .frame(maxWidth: .infinity, alignment: .leading)
             }

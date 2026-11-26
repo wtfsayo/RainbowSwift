@@ -156,7 +156,7 @@ struct NetworkSelector: View {
           .padding(.top, 14).padding(.bottom, 28)
           preferredGrid(Array(visible.prefix(firstCount)))
           if visible.count > firstCount {
-            Color.clear.frame(height: 60)
+            Color.clear.frame(height: 72)
             preferredGrid(Array(visible.dropFirst(firstCount)))
           }
           if ordered.count > visibleCount {
@@ -177,7 +177,7 @@ struct NetworkSelector: View {
       }.scrollIndicators(.hidden)
     }
     .padding(.horizontal, 18)
-    .frame(maxHeight: height * 0.875 - topInset)
+    .frame(maxHeight: height * 0.875 - topInset - 10)
     .background(colorScheme == .dark ? Color(hex: 0x191A1C) : RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: 42, style: .continuous).stroke(RColor.separatorSecondary, lineWidth: 4.0 / 3.0))
     .overlay(alignment: .top) {
@@ -191,7 +191,7 @@ struct NetworkSelector: View {
       ForEach(items, id: \.id) { network in
         Button { choose(network.id) } label: {
           RText(network.label, .body17, weight: .bold, numberOfLines: 1, align: .center)
-            .frame(maxWidth: .infinity).frame(height: 48)
+            .padding(.leading, 24).frame(maxWidth: .infinity).frame(height: 48)
             .overlay(alignment: .leading) {
               AsyncImage(url: network.icons?.badgeURL.flatMap(URL.init(string:))) { image in image.resizable().scaledToFit() } placeholder: { Circle().fill(RColor.fill) }
                 .frame(width: 24, height: 24).clipShape(Circle()).padding(.leading, 12)

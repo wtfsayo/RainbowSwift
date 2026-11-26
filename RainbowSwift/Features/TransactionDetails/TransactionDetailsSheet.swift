@@ -141,6 +141,7 @@ private struct PlatformTransactionDetailsSheet: View {
             RText(date.formatted(.dateTime.month(.abbreviated).day().year()) + " at " + date.formatted(.dateTime.hour().minute()), .body17, weight: .bold, token: .labelTertiary)
           }
         }
+        .offset(y: -4)
       }.padding(.bottom, 24)
     }
   }
@@ -218,11 +219,11 @@ private struct PlatformTransactionDetailsSheet: View {
         // SheetActionButton.tsx:52,83,113-127: default height 46, borderRadius 52; Copy Link is transparent (no shadow),
         // View Details uses lightShadows [0,10,30,shadow,0.15] + [0,5,15, dark ? shadow : appleBlue, 0.3].
           Button { copy(url.absoluteString, message: L.t("transaction_details.link_copied")) } label: {
-            RText("􀐅 " + L.t("transaction_details.copy_link"), .body17, weight: .heavy, color: RColor.Legacy.appleBlue).frame(maxWidth: .infinity).frame(height: 46)
+            RText("􀐅 " + L.t("transaction_details.copy_link"), RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), color: RColor.Legacy.appleBlue).frame(maxWidth: .infinity).frame(height: 46)
               .background(RColor.Legacy.appleBlue.opacity(0.1), in: Capsule())
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))
           Button { openURL(url) } label: {
-            RText(L.t("transaction_details.view_details"), .body17, weight: .heavy, color: .white).frame(maxWidth: .infinity).frame(height: 46)
+            RText(L.t("transaction_details.view_details"), RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), color: .white).frame(maxWidth: .infinity).frame(height: 46)
               .background(RColor.Legacy.appleBlue, in: Capsule())
               .rainbowShadow([
                 ShadowLayer(x: 0, y: 10, blur: 30, color: RColor.Legacy.shadow, opacity: 0.15),

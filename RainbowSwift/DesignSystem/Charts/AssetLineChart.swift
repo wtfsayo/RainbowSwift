@@ -112,7 +112,7 @@ struct AssetChart: View {
         candleChart($candlePrice, $candleChange, $candleInspecting, $candleTimeframe)
           .padding(.horizontal, -24)
           .padding(.top, 5)
-          .overlay(alignment: .bottomTrailing) { chartTypeToggle.padding(.trailing, 6) }
+          .overlay(alignment: .bottomTrailing) { chartTypeToggle.padding(.trailing, 6).offset(y: -2) }
       } else {
       VStack(spacing: 20) {
         AssetLineChart(points: points, color: accent, background: background,
@@ -164,7 +164,8 @@ struct AssetChart: View {
         candleIcon(color: RColor.positive, height: 10)
       }
       .frame(width: 34, height: 34)
-      .background(accent.opacity(showCandles ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: 10))
+      .background(accent.opacity(showCandles ? 0.08 : 0.04), in: Circle())
+      .overlay(Circle().stroke(accent.opacity(colorScheme == .dark ? 0.08 : 0.04), lineWidth: 2))
     }
     .buttonStyle(.plain)
   }

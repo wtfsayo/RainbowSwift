@@ -98,11 +98,8 @@ struct ImportOrWatchWalletSheet: View {
               begin()
             }
           } label: {
-            HStack(spacing: 3) {
-              if input.isEmpty { Image(systemName: "doc.on.clipboard") }
-              RText(L.t(input.isEmpty ? "wallet.new.import_or_watch_wallet_sheet.paste" : "wallet.new.import_or_watch_wallet_sheet.continue"), .sub15, weight: .bold,
-                    resolvedColor: { [self] mode, contextAccent in !input.isEmpty && !valid ? RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) : (input.isEmpty ? .purple60 : RForeground.label.resolve(mode: mode, accent: contextAccent)) })
-            }
+            RText(input.isEmpty ? "􀉃 \(L.t("wallet.new.import_or_watch_wallet_sheet.paste"))" : L.t("wallet.new.import_or_watch_wallet_sheet.continue"), .sub15, weight: .bold,
+                  resolvedColor: { [self] mode, contextAccent in !input.isEmpty && !valid ? RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) : (input.isEmpty ? .purple60 : RForeground.label.resolve(mode: mode, accent: contextAccent)) })
             .rainbowColorMode(valid && !input.isEmpty ? RAccentColor(.purple60).mode : (colorScheme == .dark ? .dark : .light))
             .rainbowAccentColor(Color.purple60.opacity(input.isEmpty ? 0.1 : 1))
             .frame(width: 88, height: 36)

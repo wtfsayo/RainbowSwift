@@ -58,7 +58,8 @@ struct WalletAsset: Identifiable, Hashable {
     let asset = userAsset.asset
     let chainId = asset.chainId.value
     let network = networks[chainId]
-    let amount = AmountFormatting.decimalAmount(raw: userAsset.quantity, decimals: asset.decimals)
+    let displayDecimals = asset.decimals ?? 18
+    let amount = AmountFormatting.decimalAmount(raw: userAsset.quantity, decimals: displayDecimals)
     let value = Decimal(string: userAsset.value) ?? 0
 
     id = "\(asset.address)_\(chainId)"
@@ -67,7 +68,7 @@ struct WalletAsset: Identifiable, Hashable {
     chainName = asset.network
     symbol = asset.symbol
     name = asset.name
-    decimals = asset.decimals
+    decimals = displayDecimals
     type = asset.type
     iconURL = asset.iconUrl.flatMap(URL.init(string:))
     primaryColor = asset.colors?.primary ?? asset.colors?.fallback
@@ -76,7 +77,7 @@ struct WalletAsset: Identifiable, Hashable {
     priceUSD = asset.price?.value
     relativeChange24h = asset.price?.relativeChange24h
     self.amount = amount
-    balanceDisplay = AmountFormatting.balanceDisplay(amount, decimals: asset.decimals, symbol: asset.symbol)
+    balanceDisplay = AmountFormatting.balanceDisplay(amount, decimals: displayDecimals, symbol: asset.symbol)
     nativeValue = value
     nativeDisplay = AmountFormatting.nativeDisplay(value)
     smallBalance = userAsset.smallBalance ?? false

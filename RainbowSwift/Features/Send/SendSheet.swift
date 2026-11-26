@@ -64,7 +64,7 @@ struct SendSheet: View {
   var body: some View {
     VStack(spacing: 0) {
       Capsule().fill(RColor.secondary60).frame(width: 36, height: 5).padding(.top, 8)
-      RText(L.t("contacts.send_header"), .body17, weight: .heavy, token: .label).padding(.top, 4)
+      RText(L.t("contacts.send_header"), .body17, weight: .heavy, token: .label).padding(.top, 8)
       HStack(spacing: 4) {
         RText(L.t("contacts.to_header") + ":", .deprecated16, weight: .bold, token: .secondary60)
         TextField(L.t("fields.address.long_placeholder"), text: $recipient)
@@ -111,7 +111,7 @@ struct SendSheet: View {
           .buttonStyle(.pressAnimation(scaleTo: 0.86))
           .accessibilityIdentifier("paste-address-button")
         }
-      }.padding(.horizontal, 19).padding(.vertical, 19)
+      }.padding(.horizontal, 19).padding(.top, 23).padding(.bottom, 19)
       if let nft = selectedNFT {
         SendNFTFlow(token: nft, recipient: resolved, recipientLabel: recipient, clear: { selectedNFT = nil }) {
           if let address = app.account?.address { await nftStore.load(address: address) }
@@ -149,7 +149,7 @@ struct SendSheet: View {
                         ethPrice: app.nativeAssetPrice(chainId: asset.chainId), l1Fee: l1Fee, chainId: asset.chainId,
                         networkName: asset.chainName ?? "Ethereum") { editingGas = true }
             .padding(.top, 19)
-        }.padding(.horizontal, 19).padding(.top, 10).padding(.bottom, 19)
+        }.padding(.horizontal, 19).padding(.bottom, 19)
       } else if resolved == nil {
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 0) {
@@ -214,6 +214,7 @@ struct SendSheet: View {
         .accessibilityIdentifier("send-asset-list")
       }
     }
+    .ignoresSafeArea(.container, edges: .bottom)
     .background(RColor.surfacePrimary)
     .overlay { Toast(text: "􀉾 \(L.t("toasts.invalid_paste"))", isVisible: invalidPaste) }
     .accessibilityHidden(showingContactProfile)

@@ -45,6 +45,19 @@ final class PlatformClientTests: XCTestCase {
     XCTAssertTrue(assets.allSatisfy { (Decimal(string: $0.quantity) ?? 0) > 0 })
   }
 
+  func testMissingDecimalsAndMalformedEntryDoNotDiscardOtherAssets() throws {
+    let response = try JSONDecoder().decode(GetAssetsResponse.self, from: fixture("GetAssetUpdatesMissingDecimals"))
+    let assets = try XCTUnwrap(response.result)
+    XCTAssertEqual(assets.count, 2)
+    let unknown = try XCTUnwrap(assets["unknown"])
+    XCTAssertNil(unknown.asset.decimals)
+    let walletAsset = WalletAsset(unknown, networks: [:])
+    XCTAssertEqual(walletAsset.decimals, 18)
+    XCTAssertEqual(walletAsset.amount, Decimal(string: "1"))
+    XCTAssertEqual(assets["known"]?.asset.decimals, 6)
+    XCTAssertNil(assets["malformed"])
+  }
+
   func testRecordedTransactionsDecode() throws {
     let response = try JSONDecoder().decode(ListTransactionsResponse.self, from: fixture("ListTransactions"))
     let transactions = try XCTUnwrap(response.result)

@@ -108,11 +108,6 @@ struct RootView: View {
         .zIndex(1)
       }
     }
-    .overlay(alignment: .bottom) {
-      if app.onboardingComplete {
-        TestnetToast(chainId: 1).padding(.bottom, 60)
-      }
-    }
     .overlay {
       if AppEnvironment.isTest {
         DevButton {

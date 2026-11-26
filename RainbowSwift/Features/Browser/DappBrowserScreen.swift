@@ -158,8 +158,9 @@ struct DappBrowserScreen: View {
       }
       HStack(spacing: 0) {
         if !addressFocused, !store.active.isHome { siteMenu }
-        TextField(L.t("dapp_browser.address_bar.input_placeholder"), text: $address)
+        TextField("", text: $address, prompt: addressFocused ? Text(L.t("dapp_browser.address_bar.input_placeholder")).foregroundColor(RColor.labelQuaternary) : nil)
           .font(.custom((addressFocused ? RainbowWeight.semibold : .bold).rawValue, size: addressFocused ? 20 : 17))
+          .foregroundColor(!addressFocused && !store.active.isHome ? .clear : RColor.label)
           .tracking(addressFocused ? 0.36 : 0)
           .multilineTextAlignment(addressFocused ? .leading : .center)
           .textInputAutocapitalization(.never)
@@ -175,6 +176,18 @@ struct DappBrowserScreen: View {
           .padding(.leading, addressFocused || store.active.isHome ? 16 : 0)
           .padding(.trailing, store.active.isHome && !addressFocused ? 16 : 0)
           .frame(maxWidth: .infinity)
+          .overlay {
+            if !addressFocused && store.active.isHome && address.isEmpty {
+              RText(L.t("dapp_browser.address_bar.input_placeholder"), .body17, weight: .bold, token: .labelQuaternary, align: .center)
+                .allowsHitTesting(false)
+            } else if !addressFocused && !store.active.isHome {
+              RText(address, .body17, weight: .bold, token: .label, numberOfLines: 1)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .clipped()
+                .allowsHitTesting(false)
+            }
+          }
           .accessibilityLabel(L.t("dapp_browser.address_bar.input_placeholder"))
           .accessibilityIdentifier("browser-search-input")
         if addressFocused && !address.isEmpty {

@@ -156,7 +156,10 @@ struct SendGasButton: View {
             explanation = .gas(network: network.label, symbol: asset.symbol, icon: asset.iconURL.flatMap(URL.init(string:)))
           }
         } label: {
-          Text(L.t("swap.gas.estimated_fee")).font(.custom(RainbowWeight.bold.rawValue, size: 14)).foregroundStyle(RColor.secondary60)
+          HStack(spacing: 4) {
+            Text(L.t("swap.gas.estimated_fee")).font(.custom(RainbowWeight.bold.rawValue, size: 14)).foregroundStyle(RColor.secondary60)
+            Image(systemName: "info.circle.fill").font(.system(size: 13)).foregroundStyle(RColor.secondary60.opacity(0.55))
+          }
         }
         .disabled(network?.nativeAsset == nil)
       }
@@ -178,21 +181,22 @@ struct SendGasButton: View {
           }
         }
       } label: {
-        HStack(spacing: 6) {
-          Text(L.t("gas.speeds.\(speed.rawValue)")).font(.custom(RainbowWeight.bold.rawValue, size: 14))
-          Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
+        HStack(spacing: 5) {
+          Image(systemName: speed.icon).font(.system(size: 13, weight: .bold))
+          Text(L.t("gas.speeds.\(speed.rawValue)")).font(.custom(RainbowWeight.heavy.rawValue, size: 16))
+          Image(systemName: "chevron.down.circle").font(.system(size: 14, weight: .bold))
         }
-        .foregroundStyle(Color.blue50)
-        .padding(.horizontal, 12).frame(height: 36)
-        .background(Color.blue50.opacity(0.12), in: Capsule())
+        .foregroundStyle(RColor.label)
+        .padding(.horizontal, 7).frame(height: 30)
+        .overlay(Capsule().stroke(RColor.Legacy.appleBlue, lineWidth: 2))
       }
       .disabled(suggestions == nil)
       Button(action: openCustom) {
         Image(systemName: "slider.horizontal.3")
           .font(.system(size: 16, weight: .heavy))
           .foregroundStyle(RColor.label)
-          .frame(width: 36, height: 36)
-          .background(RColor.fill, in: Circle())
+          .frame(width: 36, height: 30)
+          .overlay(Capsule().stroke(RColor.secondary60.opacity(0.25), lineWidth: 2))
       }
       .buttonStyle(.pressAnimation(scaleTo: 0.8))
       .accessibilityLabel(L.t("gas.gas_settings"))

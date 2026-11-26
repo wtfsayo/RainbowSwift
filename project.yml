@@ -60,7 +60,9 @@ targets:
         CFBundleDisplayName: Rainbow
         CFBundleURLTypes:
           - CFBundleURLSchemes: [rainbow]
-        CFBundleShortVersionString: "0.1.0"
+        # Ported release: rainbow v2.0.50, build 1 (ios/Rainbow/Info.plist MARKETING_VERSION / CURRENT_PROJECT_VERSION).
+        CFBundleShortVersionString: "2.0.50"
+        CFBundleVersion: "1"
         ITSAppUsesNonExemptEncryption: false
         # Usage strings copied verbatim from rainbow/ios/Rainbow/Info.plist.
         NSFaceIDUsageDescription: "Used to sign transactions and access wallet keys"

@@ -19,6 +19,7 @@ struct ExpandedAssetSheet: View {
   let onSend: () -> Void
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.panModalBottomInset) private var bottomInset
+  @Environment(\.panModalDismiss) private var dismissAsset
   @Environment(AppModel.self) private var model
   @Environment(AppRouter.self) private var router
   @Environment(RemoteConfigStore.self) private var remoteConfig
@@ -168,7 +169,7 @@ struct ExpandedAssetSheet: View {
     .panModalSheet(isPresented: $showSwapSheet, longFormHeight: .full, topOffset: 0, cornerRadius: 0,
                    backdropOpacity: 0.9, background: .clear, showsHandle: false,
                    transitionDuration: 0.3, springDamping: 1) {
-      SwapScreen(prefill: swapPrefill)
+      SwapScreen(prefill: swapPrefill, onSubmitted: dismissAsset)
     }
     .watchingModeAlert(inSheet: true)
     .task(id: asset.id) {
@@ -652,6 +653,7 @@ struct ExpandedAssetSheet: View {
                 .frame(maxWidth: .infinity).frame(height: 36)
                 .background(accent.opacity(0.03), in: RoundedRectangle(cornerRadius: 20))
             }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+            .padding(.top, -4)
           }
         }
       }
@@ -1129,13 +1131,15 @@ private struct AssetCandlestickChart: View {
               RText(item.label, .sub15, weight: item == resolution ? .heavy : .bold,
                     resolvedColor: { [self] mode, contextAccent in item == resolution ? accent : RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) })
                 .frame(width: 56, height: 34)
-                .background(item == resolution ? accent.opacity(0.12) : .clear, in: Capsule())
+                .background(item == resolution ? accent.opacity(0.06) : .clear, in: Capsule())
+                .overlay(Capsule().stroke(item == resolution ? accent.opacity(0.06) : .clear, lineWidth: 1))
             }
             .accessibilityAddTraits(item == resolution ? .isSelected : [])
           }
         }
       }
       .padding(.top, 20)
+      .offset(x: -4, y: -2)
     }
     .onChange(of: resolution, initial: true) { _, value in timeframeLabel = value.label }
     .task(id: "\(asset.id):\(resolution.rawValue):\(retry):\(NativeCurrency.selected.code)") {

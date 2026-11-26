@@ -31,7 +31,6 @@ struct DiscoverScreen: View {
           }
           .task(id: query) { await store.search(query) }
         } else {
-          // DiscoverScreenContent.tsx:27-28: the sections pager keeps its own testID inside discover-home.
           DiscoverSections(surface: surface, tab: activeTab, onSelect: { token in
             selectedAsset = app.userAssets?.first { $0.chainId == token.chainId && $0.address.lowercased() == token.address.lowercased() }
               ?? token.walletAsset(networks: store.networks)
@@ -39,14 +38,15 @@ struct DiscoverScreen: View {
             searching = true
             searchFocused = true
           })
-          .accessibilityElement(children: .contain)
-          .accessibilityIdentifier("discover-sections-pager")
         }
       }
-      // DiscoverScreenContent.tsx:21: discover-home wraps both search and the pager.
+      // DiscoverScreenContent.tsx:27-28: the sections pager keeps its own testID inside discover-home.
       .accessibilityElement(children: .contain)
-      .accessibilityIdentifier("discover-home")
+      .accessibilityIdentifier(searching ? "" : "discover-sections-pager")
     }
+    // DiscoverScreenContent.tsx:21: discover-home wraps both search and the pager.
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("discover-home")
     .rainbowColorMode(dark ? .dark : .light)
     .background((dark ? Color.black : Color.white).ignoresSafeArea())
     .task {

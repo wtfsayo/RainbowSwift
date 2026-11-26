@@ -19,11 +19,16 @@
 import SwiftUI
 import Observation
 
+struct EthChartPoint {
+  let x: Double
+  let y: Double
+}
+
 struct EthCard: View {
   let price: Double?
   /// CoinGecko's percentage units, e.g. 1.25 means 1.25%.
   let priceChange24h: Double?
-  let chartPoints: [Double]
+  let chartPoints: [EthChartPoint]
   var accent: Color = .blue50
   var chainBadgeURL: URL?
   var addCashEnabled = true
@@ -159,25 +164,25 @@ private struct EthSkeleton: View {
 }
 
 private struct EthCardChart: View {
-  let points: [Double]
+  let points: [EthChartPoint]
   let width: CGFloat
   let color: Color
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var pulse = false
 
-  private var valid: [Double] { points.filter { $0.isFinite && $0 != 0 } }
   var body: some View {
-    let values = valid
-    if values.count > 1, let low = values.min(), let high = values.max(),
-       let lowIndex = values.firstIndex(of: low), let highIndex = values.firstIndex(of: high) {
+    let values = points
+    if values.count > 1, let low = values.min(by: { $0.y < $1.y }),
+       let high = values.max(by: { $0.y < $1.y }),
+       let first = values.first, let last = values.last, last.x > first.x {
       let chartWidth = max(0, width - 32)
-      let padding = max((high - low) * 0.005, low * 0.005)
-      let lower = low - padding
-      let range = high + padding - lower
-      let positions = values.enumerated().map { index, value in
-        CGPoint(x: chartWidth * CGFloat(index) / CGFloat(values.count - 1),
-                y: range == 0 ? 40 : 80 * CGFloat((high + padding - value) / range))
+      let padding = max((high.y - low.y) * 0.005, low.y * 0.005)
+      let lower = low.y - padding
+      let range = high.y + padding - lower
+      let positions = values.map { point in
+        CGPoint(x: chartWidth * CGFloat((point.x - first.x) / (last.x - first.x)),
+                y: range == 0 ? 40 : 80 * CGFloat((high.y + padding - point.y) / range))
       }
       ZStack(alignment: .topLeading) {
         EthBasisLine(points: positions)
@@ -190,8 +195,8 @@ private struct EthCardChart: View {
           Circle().fill(color).frame(width: 10, height: 10)
             .shadow(color: (colorScheme == .dark ? Color.black : color).opacity(0.6), radius: 4.5, x: 0, y: 3).position(last)
         }
-        label(high, x: chartWidth * CGFloat(highIndex) / CGFloat(values.count - 1), top: -25)
-        label(low, x: chartWidth * CGFloat(lowIndex) / CGFloat(values.count - 1), top: 80 + 25 - FontMetrics.capHeight(13))
+        label(high.y, x: chartWidth * CGFloat((high.x - first.x) / (last.x - first.x)), top: -25)
+        label(low.y, x: chartWidth * CGFloat((low.x - first.x) / (last.x - first.x)), top: 80 + 25 - FontMetrics.capHeight(13))
       }
       .frame(width: width, height: 80, alignment: .topLeading)
       .onAppear {
@@ -199,6 +204,63 @@ private struct EthCardChart: View {
         withAnimation(.linear(duration: 1.25).delay(0.75).repeatForever(autoreverses: false)) { pulse = true }
       }
     }
+  }
+
+  // useChartThrottledPoints: resample in time, then retain the original extrema.
+  static func interpolated(_ data: [EthChartPoint]) -> [EthChartPoint] {
+    guard data.count > 1, let first = data.first, let last = data.last, last.x > first.x else { return data }
+    let count = data.count
+    var slopes = [Double](repeating: 0, count: count - 1)
+    var tangents = [Double](repeating: 0, count: count)
+    for i in 0..<(count - 1) {
+      let dx = data[i + 1].x - data[i].x
+      guard dx > 0 else { return data }
+      slopes[i] = (data[i + 1].y - data[i].y) / dx
+      if i > 0 { tangents[i] = (slopes[i - 1] + slopes[i]) / 2 }
+    }
+    tangents[0] = slopes[0]
+    tangents[count - 1] = slopes[count - 2]
+    for i in slopes.indices where slopes[i] == 0 {
+      tangents[i] = 0
+      tangents[i + 1] = 0
+    }
+    for i in slopes.indices where slopes[i] != 0 {
+      let alpha = tangents[i] / slopes[i]
+      let beta = tangents[i + 1] / slopes[i]
+      let distance = alpha * alpha + beta * beta
+      if distance > 9 {
+        let tau = 3 / sqrt(distance)
+        tangents[i] = tau * alpha * slopes[i]
+        tangents[i + 1] = tau * beta * slopes[i]
+      }
+    }
+    var sampled: [EthChartPoint] = []
+    sampled.reserveCapacity(102)
+    var i = 0
+    for j in 0..<100 {
+      let x = first.x + (last.x - first.x) * Double(j) / 99
+      while i + 1 < count - 1 && data[i + 1].x <= x { i += 1 }
+      let h = data[i + 1].x - data[i].x
+      let t = (x - data[i].x) / h
+      let t2 = t * t, t3 = t2 * t
+      let y = (2 * t3 - 3 * t2 + 1) * data[i].y
+        + (t3 - 2 * t2 + t) * h * tangents[i]
+        + (-2 * t3 + 3 * t2) * data[i + 1].y
+        + (t3 - t2) * h * tangents[i + 1]
+      sampled.append(EthChartPoint(x: x, y: y))
+    }
+    guard let high = data.max(by: { $0.y < $1.y }), let low = data.min(by: { $0.y < $1.y }) else { return sampled }
+    for extreme in [high, low].sorted(by: { $0.x < $1.x }) {
+      guard let index = sampled.firstIndex(where: { $0.x >= extreme.x }) else {
+        sampled.append(extreme)
+        continue
+      }
+      if sampled[index].x == extreme.x { continue }
+      if index > 0 { sampled.remove(at: index - 1) }
+      let insertion = index > 0 ? index - 1 : index
+      sampled[insertion] = extreme
+    }
+    return sampled
   }
 
   private func label(_ value: Double, x: CGFloat, top: CGFloat) -> some View {
@@ -242,7 +304,7 @@ private struct EthBasisLine: Shape {
 final class EthCardLoader {
   private(set) var price: Double?
   private(set) var priceChange24h: Double?
-  private(set) var chartPoints: [Double] = []
+  private(set) var chartPoints: [EthChartPoint] = []
   private(set) var error: Error?
 
   func load() async {
@@ -266,7 +328,11 @@ final class EthCardLoader {
       let token = try JSONDecoder().decode(TokenResponse.self, from: data).data?.token
       price = token?.price?.value
       priceChange24h = token?.price?.relativeChange24h
-      chartPoints = token?.priceCharts?.day?.points?.compactMap { $0.count >= 2 ? $0[1] : nil } ?? []
+      let points = token?.priceCharts?.day?.points?.compactMap { point -> EthChartPoint? in
+        guard point.count >= 2, point[0].isFinite, point[1].isFinite, point[1] != 0 else { return nil }
+        return EthChartPoint(x: point[0], y: point[1])
+      } ?? []
+      chartPoints = EthCardChart.interpolated(points)
     } catch {
       self.error = error
     }
