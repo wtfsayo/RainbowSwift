@@ -21,7 +21,6 @@ struct TransactionDetailsSheet: View {
         PendingTransactionDetailsSheet(pending: pending)
       }
     }
-    .presentationCornerRadius(39)
   }
 }
 
@@ -33,7 +32,6 @@ private struct PlatformTransactionDetailsSheet: View {
   @State private var toastTask: Task<Void, Never>?
   @State private var replacement: ReplacementKind?
 
-  @State private var contentHeight: CGFloat = 0
   @State private var statusIconHidden = false
   private var transaction: PlatformTransaction { row.transaction }
   // getIconColorAndGradientForTransactionStatus.ts: icon/title use the 'labelSecondary' / 'red' / 'blue' foreground tokens;
@@ -66,9 +64,9 @@ private struct PlatformTransactionDetailsSheet: View {
           divider
         }
         VStack(spacing: 19) {
-          Rectangle().fill(RColor.separatorSecondary).frame(height: 2)
+          Rectangle().rainbowForeground(.divider40).frame(height: 2)
           masthead
-          Rectangle().fill(RColor.separatorSecondary).frame(height: 2)
+          Rectangle().rainbowForeground(.divider40).frame(height: 2)
         }.padding(.vertical, 10)
         if showValue || showFee {
           divider
@@ -97,22 +95,18 @@ private struct PlatformTransactionDetailsSheet: View {
       .fixedSize(horizontal: false, vertical: true)
       .padding(.horizontal, 20)
       .padding(.bottom, 20)
-      .background(GeometryReader { geometry in
-        Color.clear.preference(key: TransactionDetailsHeightKey.self, value: geometry.size.height)
-      })
+      .panModalContent()
+      .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+        if height > UIScreen.main.bounds.height { statusIconHidden = true }
+      }
     }
     .rainbowBackgroundMode(.surfacePrimaryElevated)
     .background(RColor.surfacePrimaryElevated.ignoresSafeArea())
-    .presentationBackground(RColor.surfacePrimaryElevated)
-    .presentationDragIndicator(.visible)
-    .onPreferenceChange(TransactionDetailsHeightKey.self) { height in
-      contentHeight = height
-      if height > UIScreen.main.bounds.height { statusIconHidden = true }
-    }
-    .presentationDetents([.height(min(contentHeight > 0 ? contentHeight : UIScreen.main.bounds.height, UIScreen.main.bounds.height))])
     .onDisappear { toastTask?.cancel() }
     .overlay { Toast(text: toast ?? "", isVisible: toast != nil) }
-    .sheet(item: $replacement) { kind in
+    .panModalSheet(item: $replacement, longFormHeight: .content, topOffset: 0,
+                   backdropOpacity: 0.6, background: RColor.surfacePrimary, showsHandle: false,
+                   transitionDuration: 0.5) { kind in
       if let pending = PendingSendStore.find(hash: transaction.hash, chainID: transaction.chainId.value) {
         ReplacementSheet(pending: pending, kind: kind)
       }
@@ -125,7 +119,7 @@ private struct PlatformTransactionDetailsSheet: View {
   private var showFee: Bool {
     !["speed_up", "cancel"].contains(row.type) && !(row.type == "swap" && transaction.status == "pending") && transaction.fee?.value != nil && row.network?.nativeAsset != nil
   }
-  private var divider: some View { Rectangle().fill(RColor.separatorSecondary).frame(height: 1).padding(.horizontal, -20) }
+  private var divider: some View { Rectangle().fill(RColor.separatorTertiary).frame(height: 1).padding(.horizontal, -20) }
 
   private var status: some View {
     VStack(spacing: 0) {
@@ -179,7 +173,7 @@ private struct PlatformTransactionDetailsSheet: View {
       address: address,
       asset: asset,
       title: row.type == "contract_interaction" && address == transaction.addressTo ? transaction.meta?.contractName : title,
-      subtitle: approval ? address.map { AccountProfile.abbreviateAddress($0, truncationLength: 6, firstSectionLength: 4) } : subtitle,
+      subtitle: approval ? address.map { AccountProfile.abbreviateAddress($0, truncationLength: 4, firstSectionLength: 6) } : subtitle,
       imageURL: row.type == "contract_interaction" && address == transaction.addressTo ? transaction.meta?.contractIconUrl.flatMap(URL.init(string:)) : nil,
       chainBadge: transaction.chainId.value == 1 ? nil : row.network?.icons?.badgeURL.flatMap(URL.init(string:))
     )
@@ -264,7 +258,7 @@ private struct TransactionIdentityTile: View {
   }
 
   var body: some View {
-    let short = address.map { AccountProfile.abbreviateAddress($0, truncationLength: 6, firstSectionLength: 4) } ?? ""
+    let short = address.map { AccountProfile.abbreviateAddress($0, truncationLength: 4, firstSectionLength: 6) } ?? ""
     let isYou = address?.caseInsensitiveCompare(app.account?.address ?? "") == .orderedSame
     let name = isYou ? L.t("transaction_details.you") : (account?.label ?? account?.ens ?? ensName ?? short)
     VStack(spacing: 10) {
@@ -318,10 +312,6 @@ private struct TransactionIdentityTile: View {
   }
 }
 
-private struct TransactionDetailsHeightKey: PreferenceKey {
-  static var defaultValue: CGFloat = 0
-  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
 
 // SpeedUpAndCancelSheet: 491/442 high, radius 39; emoji top 30, title and
 // description margins 12/30, divider 24, actions and urgent/custom gas.
@@ -330,6 +320,14 @@ struct PendingSend: Codable, Identifiable {
     let to: String
     let value: String
     let data: Data
+  }
+  struct SwapOutput: Codable {
+    let symbol: String
+    let name: String
+    let iconURL: URL?
+    let amountUnits: String
+    let decimals: Int
+    let address: String
   }
   var hash: String
   var id: String { "\(chainID)-\(hash.lowercased())" }
@@ -351,6 +349,7 @@ struct PendingSend: Codable, Identifiable {
   var call: Call? = nil
   var resolution: String? = nil
   var resolvedAt: Date? = nil
+  var swapOutput: SwapOutput? = nil
 }
 
 enum PendingSendStore {
@@ -374,12 +373,17 @@ enum PendingSendStore {
     all.removeAll { $0.chainID == transaction.chainID && $0.nonce == transaction.nonce && $0.from.lowercased() == transaction.from.lowercased() }
     all.append(transaction)
     if let data = try? JSONEncoder().encode(all) { UserDefaults.standard.set(data, forKey: key) }
+    NotificationCenter.default.post(name: .pendingSendSaved, object: transaction)
   }
 
   private static func records() -> [PendingSend] {
     guard let data = UserDefaults.standard.data(forKey: key) else { return [] }
     return (try? JSONDecoder().decode([PendingSend].self, from: data)) ?? []
   }
+}
+
+extension Notification.Name {
+  static let pendingSendSaved = Notification.Name("rainbow.pendingSendSaved")
 }
 
 enum ReplacementKind: String, Identifiable {
@@ -391,7 +395,8 @@ struct ReplacementSheet: View {
   let pending: PendingSend
   let kind: ReplacementKind
   @Environment(AppModel.self) private var app
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.panModalDismiss) private var dismiss
+  @Environment(\.panModalBottomInset) private var bottomInset
   @State private var suggestions: SendGasSuggestions?
   @State private var speed: SendGasSpeed = .urgent
   @State private var customFee: (base: Decimal, priority: Decimal)?
@@ -423,15 +428,17 @@ struct ReplacementSheet: View {
       Spacer(minLength: 0)
     }
     .padding(.horizontal, 24)
+    .frame(height: (kind == .cancel ? 491 : 442) + bottomInset)
+    .panModalContent()
     .background(RColor.surfacePrimary)
-    .presentationDetents([.height(kind == .cancel ? 491 : 442)])
     .task {
       do {
         guard let network = TransferNetwork.broadcasting(chainId: pending.chainID) else { throw RPCError.badResponse }
         suggestions = try await SendGasSuggestions.fetch(network: network)
       } catch { self.error = error.localizedDescription }
     }
-    .sheet(isPresented: $editingGas) {
+    .panModalSheet(isPresented: $editingGas, longFormHeight: .content,
+                   backdropOpacity: 1, background: .clear, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
       if let suggestions {
         CustomGasSheet(suggestions: suggestions, gasLimit: kind == .cancel ? 21000 : pending.gasLimit, initial: customFee,
                        ethPrice: app.nativeAssetPrice(chainId: pending.chainID), chainId: pending.chainID, speed: $speed) {
@@ -492,7 +499,7 @@ struct ReplacementSheet: View {
                              iconURL: kind == .cancel ? nil : pending.iconURL, decimals: kind == .cancel ? 18 : pending.decimals,
                              createdAt: Date(), action: kind == .cancel ? "cancel" : "speed_up",
                              maxFee: AmountFormatting.plainString(maximum), priorityFee: AmountFormatting.plainString(tip),
-                             call: call)
+                             call: call, swapOutput: kind == .cancel ? nil : pending.swapOutput)
       PendingSendStore.save(next)
       dismiss()
     } catch { self.error = error.localizedDescription }
@@ -509,7 +516,7 @@ struct ReplacementSheet: View {
 private struct PendingTransactionDetailsSheet: View {
   let pending: PendingSend
   @Environment(AppModel.self) private var app
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.panModalDismiss) private var dismiss
   @Environment(\.openURL) private var openURL
   @State private var network: BackendNetwork?
   @State private var replacement: ReplacementKind?
@@ -577,14 +584,14 @@ private struct PendingTransactionDetailsSheet: View {
               .foregroundStyle(.white).background(Color.blue50, in: RoundedRectangle(cornerRadius: 16))
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))
         }
-      }.padding(.horizontal, 20).padding(.bottom, 20)
+      }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, 20).padding(.bottom, 20)
+        .panModalContent()
     }
     .background(RColor.surfacePrimaryElevated.ignoresSafeArea())
-    .presentationDragIndicator(.visible)
-    .presentationDetents([.medium, .large])
-    .sheet(item: $replacement, onDismiss: {
+    .panModalSheet(item: $replacement, onDismiss: {
       if PendingSendStore.find(hash: pending.hash, chainID: pending.chainID) == nil { dismiss() }
-    }) { ReplacementSheet(pending: pending, kind: $0) }
+    }, longFormHeight: .content, topOffset: 0, backdropOpacity: 0.6,
+       background: RColor.surfacePrimary, showsHandle: false, transitionDuration: 0.5) { ReplacementSheet(pending: pending, kind: $0) }
     .overlay { Toast(text: toast ?? "", isVisible: toast != nil) }
     .task {
       network = try? await BackendNetworksClient().fetchNetworks().first { $0.id == pending.chainID }

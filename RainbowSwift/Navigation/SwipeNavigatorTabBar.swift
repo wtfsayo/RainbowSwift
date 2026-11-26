@@ -26,7 +26,7 @@ import CoreImage.CIFilterBuiltins
 // Tabs: SwipeNavigator.tsx:118-141, 686-703 and features/sports/ui/useShowSportsTab.ts:4-5.
 // Sports requires Polymarket and is suppressed in IS_TEST, where Profile uses the Activity clock icon.
 // RN also enables Membership in IS_TEST.
-// ActivityTabIcon.tsx:38-56 uses the plain icon in IS_TEST; this port currently uses it in both modes.
+// ActivityTabIcon.tsx:24-56 replaces the Profile icon with an accent spinner and pending count outside IS_TEST.
 // SwipeNavigator.tsx:157,188 and animationConfigs.ts:78-91: the tab pill's config is immediate in test mode.
 // Tab presses set position without animation (scenes: swipeEnabled false, animationEnabled false).
 
@@ -197,6 +197,7 @@ struct SwipeNavigatorTabBar: View {
 // MARK: - BaseTabIcon
 
 private struct BaseTabIcon: View {
+  @Environment(ActivityStore.self) private var activity
   let tab: RainbowTab
   let isFocused: Bool
   let accent: Color
@@ -205,11 +206,17 @@ private struct BaseTabIcon: View {
   var body: some View {
     VStack(spacing: 0) {
       Button(action: onPress) {
-        TabBarIcon(icon: tab.icon, hasTransparentInnerFill: tab.hasTransparentInnerFill,
-                   hasInnerLayers: tab.hasInnerLayers, isFocused: isFocused, accent: accent)
-          .frame(height: TabBarMetrics.pillHeight)
-          .frame(maxWidth: .infinity)
-          .contentShape(Rectangle())
+        Group {
+          if tab == .activity && !AppEnvironment.isTest && !activity.pendingTransactions.isEmpty {
+            ActivityTabIcon(count: activity.pendingTransactions.count, accent: accent)
+          } else {
+            TabBarIcon(icon: tab.icon, hasTransparentInnerFill: tab.hasTransparentInnerFill,
+                       hasInnerLayers: tab.hasInnerLayers, isFocused: isFocused, accent: accent)
+          }
+        }
+        .frame(height: TabBarMetrics.pillHeight)
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
       }
       .buttonStyle(.pressAnimation(scaleTo: 0.75))
       .accessibilityLabel(tab.accessibilityName)
@@ -220,6 +227,49 @@ private struct BaseTabIcon: View {
     }
     .padding(.top, TabBarMetrics.innerPadding)
     .frame(maxHeight: .infinity)
+  }
+}
+
+// ActivityTabIcon.tsx:24-56; AnimatedSpinner.tsx:22-27,54-58,70-78,98-102.
+private struct ActivityTabIcon: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  let count: Int
+  let accent: Color
+  @State private var rotation = false
+  @State private var visible = false
+
+  private var textType: RainbowType {
+    if count < 10 { return .sub15 }
+    if count < 20 { return RainbowType(size: 12, lineHeight: 16, tracking: 0.54, weight: .heavy) }
+    return .mini11
+  }
+
+  var body: some View {
+    ZStack {
+      Image("TabSpinner")
+        .resizable()
+        .renderingMode(.template)
+        .foregroundStyle(accent)
+        .rotationEffect(.degrees(rotation && !reduceMotion ? 360 : 0))
+        .scaleEffect(visible || reduceMotion ? 1 : 0)
+        .opacity(visible || reduceMotion ? 1 : 0)
+      RText("\(count)", textType, weight: .heavy, color: accent, align: .center)
+    }
+    .frame(width: TabBarMetrics.iconSize, height: TabBarMetrics.iconSize)
+    .accessibilityIdentifier("transactions-pending-tab-icon")
+    .onAppear {
+      guard !reduceMotion else { return }
+      withAnimation(.linear(duration: 0.5).repeatForever(autoreverses: false)) { rotation = true }
+      withAnimation(.easeInOut(duration: 0.3)) { visible = true }
+    }
+    .onChange(of: reduceMotion) { _, reduced in
+      if reduced {
+        rotation = false
+        visible = true
+      } else {
+        withAnimation(.linear(duration: 0.5).repeatForever(autoreverses: false)) { rotation = true }
+      }
+    }
   }
 }
 

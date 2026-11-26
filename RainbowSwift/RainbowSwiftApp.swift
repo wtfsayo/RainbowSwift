@@ -33,6 +33,7 @@ struct RainbowSwiftApp: App {
         .environment(router)
         .environment(activity)
         .environment(remoteConfig)
+        .modifier(RainbowToastMount(activity: activity, config: remoteConfig, theme: theme))
         .task { await remoteConfig.run() }
         .preferredColorScheme(theme == "dark" ? .dark : theme == "light" ? .light : nil)
         .tint(Color.blue50)
@@ -72,8 +73,11 @@ struct RootView: View {
       }
     }
     .animation(.spring(response: 0.3, dampingFraction: 1), value: notificationPending)
+    .onReceive(NotificationCenter.default.publisher(for: .pendingSendSaved)) { notification in
+      if let transaction = notification.object as? PendingSend { activity.pendingSendSaved(transaction) }
+    }
     .task(id: app.account?.address) {
-      guard let address = app.account?.address else { return }
+      guard let address = app.account?.address else { activity.clearAccount(); return }
       await activity.refresh(address: address)
     }
     .task(id: app.account?.address) {
@@ -99,6 +103,7 @@ struct MainTabView: View {
   @Environment(\.colorScheme) private var colorScheme
   @AppStorage("experimental.RNBW Membership") private var membership = false
   @AppStorage("experimental.RNBW Rewards") private var rewards = false
+  @State private var activityDragOffset: CGFloat = 0
 
   var body: some View {
     ZStack(alignment: .bottom) {
@@ -133,6 +138,44 @@ struct MainTabView: View {
       }
     }
     .ignoresSafeArea(.keyboard)
+    // config.tsx:63-91,564-573: shadowBlack at 0.8, 39pt corners, safe-area top + 15,
+    // 0.3s damping 1; tap and downward pan dismiss.
+    .overlay {
+      GeometryReader { geometry in
+        let topOffset = geometry.safeAreaInsets.top + 15
+        let sheetHeight = geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom - topOffset
+        ZStack(alignment: .top) {
+          if router.sheet == .activity {
+            Color.black.opacity(0.8)
+              .ignoresSafeArea()
+              .onTapGesture { router.sheet = nil }
+              .transition(.opacity)
+            ActivityScreen(
+              onSheetDragChanged: { activityDragOffset = $0 },
+              onSheetDragEnded: { offset, velocity in
+                if (abs(velocity) > 300 && velocity > 0) || (abs(velocity) <= 300 && offset >= sheetHeight / 2) {
+                  router.sheet = nil
+                } else {
+                  withAnimation(.spring(response: 0.3, dampingFraction: 1)) { activityDragOffset = 0 }
+                }
+              }
+            )
+            .accessibilityIdentifier(AppRouter.Sheet.activity.accessibilityIdentifier)
+            .accessibilityAction(.escape) { router.sheet = nil }
+            .frame(height: sheetHeight)
+            .clipShape(RoundedRectangle(cornerRadius: 39, style: .continuous))
+            .offset(y: topOffset + activityDragOffset)
+            .transition(.move(edge: .bottom))
+          }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .ignoresSafeArea()
+      }
+      .animation(.spring(response: 0.3, dampingFraction: 1), value: router.sheet == .activity)
+    }
+    .onChange(of: router.sheet) { _, sheet in
+      if sheet == .activity { activityDragOffset = 0 }
+    }
     .background(router.selectedTab.backgroundColor(isDark: colorScheme == .dark).ignoresSafeArea())
     .sheet(item: route(fullScreen: false), content: present)
     .fullScreenCover(item: route(fullScreen: true), content: present)
@@ -145,7 +188,7 @@ struct MainTabView: View {
 
   /// Router binding filtered by presentation style, so one `router.sheet` drives both sheets and full-screen routes.
   private func route(fullScreen: Bool) -> Binding<AppRouter.Sheet?> {
-    Binding(get: { router.sheet.flatMap { $0.isFullScreen == fullScreen ? $0 : nil } }, set: { router.sheet = $0 })
+    Binding(get: { router.sheet.flatMap { $0 != .activity && $0.isFullScreen == fullScreen ? $0 : nil } }, set: { router.sheet = $0 })
   }
 
   private func present(_ sheet: AppRouter.Sheet) -> some View {
@@ -155,12 +198,7 @@ struct MainTabView: View {
       case .receive: ReceiveModal()
       case .changeWallet: ChangeWalletSheet().presentationBackground(.clear)
       case .settings: SettingsSheet()
-      // activitySheetConfig (src/navigation/config.tsx:564-573): top inset + 15, radius 39, drag dismissal.
-      case .activity:
-        ActivityScreen()
-          .presentationDetents([.height(activitySheetHeight)])
-          .presentationCornerRadius(39)
-          .presentationDragIndicator(.hidden)
+      case .activity: EmptyView()
       case .swap: SwapScreen()
       case .perps: PerpsNavigator()
       case .polymarket: PolymarketNavigator()
@@ -190,12 +228,6 @@ struct MainTabView: View {
     .environment(router)
   }
 
-  private var activitySheetHeight: CGFloat {
-    guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else {
-      return UIScreen.main.bounds.height - 15
-    }
-    return window.bounds.height - window.safeAreaInsets.top - window.safeAreaInsets.bottom - 15
-  }
 }
 
 private struct WatchingModeAlert: ViewModifier {

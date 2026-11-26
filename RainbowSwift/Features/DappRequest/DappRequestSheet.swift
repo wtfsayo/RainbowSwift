@@ -105,7 +105,8 @@ struct DappRequestSheet: View {
     .task(id: request.id) { await loadGas() }
     .task(id: request.id) { await loadSimulation() }
     .task(id: request.id) { await loadRequestMetadata() }
-    .sheet(isPresented: $showingCustomGas) {
+    .panModalSheet(isPresented: $showingCustomGas, longFormHeight: .content, backdropOpacity: 1,
+                   background: .clear, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
       if let suggestions {
         CustomGasSheet(suggestions: suggestions, gasLimit: gasLimit, initial: customFee, ethPrice: app.nativeAssetPrice(chainId: chainID), chainId: chainID, speed: $gasSpeed) { fee in
           customFee = fee

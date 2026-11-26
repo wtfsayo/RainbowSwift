@@ -555,7 +555,7 @@ struct SwapScreen: View {
     guard !executing, hasEnoughBalance, let updated = quoteUpdatedAt,
           Date().timeIntervalSince(updated) < 12,
           self.quote?.sellAmount == quote.sellAmount, self.quote?.buyAmount == quote.buyAmount,
-          let account = app.account, !account.isReadOnly else { return }
+          let account = app.account, !account.isReadOnly, let sell, let buy else { return }
     executing = true
     defer { executing = false }
     do {
@@ -567,7 +567,23 @@ struct SwapScreen: View {
       } else {
         fee = nil
       }
-      transactionHash = try await SwapSigner.execute(quote, owner: account.address, fee: fee, outputAsset: buy?.walletAsset)
+      let result = try await SwapSigner.execute(quote, owner: account.address, fee: fee, outputAsset: buy.walletAsset)
+      let maximum: String
+      let priority: String
+      switch result.fee {
+      case .legacy(let gasPrice): maximum = gasPrice; priority = gasPrice
+      case .eip1559(let maxFee, let priorityFee): maximum = maxFee; priority = priorityFee
+      }
+      PendingSendStore.save(PendingSend(
+        hash: result.hash, from: account.address, to: result.call.to,
+        contract: sell.address == "eth" ? nil : sell.address,
+        amountUnits: quote.sellAmount, gasLimit: result.gasLimit, nonce: result.nonce, chainID: quote.chainId,
+        symbol: sell.symbol, assetName: sell.name, iconURL: sell.icon, decimals: sell.decimals,
+        createdAt: Date(), action: "swap", maxFee: maximum, priorityFee: priority,
+        call: PendingSend.Call(to: result.call.to, value: result.call.value, data: result.call.data),
+        swapOutput: PendingSend.SwapOutput(symbol: buy.symbol, name: buy.name, iconURL: buy.icon,
+                                           amountUnits: quote.buyAmount, decimals: buy.decimals, address: buy.address)))
+      transactionHash = result.hash
       reviewing = false
     } catch { self.error = error.localizedDescription }
   }

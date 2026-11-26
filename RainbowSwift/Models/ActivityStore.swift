@@ -139,6 +139,7 @@ struct ActivitySection: Identifiable {
 
 @MainActor @Observable final class ActivityStore {
   private(set) var rows: [ActivityRowModel] = []
+  private(set) var pendingTransactions: [PendingSend] = []
   private(set) var isLoading = false
   private(set) var hasLoaded = false
   private(set) var error: String?
@@ -189,6 +190,10 @@ struct ActivitySection: Identifiable {
     isLoading = true
     error = nil
     if changedAccount { rows = []; hasLoaded = false; minedPendingIDs = [] }
+    if changedAccount {
+      RainbowToastStore.shared.removeAll()
+      pendingTransactions = PendingSendStore.forAddress(address).filter { $0.resolution == nil }
+    }
     mergePending(platform: platformTransactions)
     do {
       let fetchedNetworks = try await BackendNetworksClient().fetchNetworks()
@@ -233,6 +238,27 @@ struct ActivitySection: Identifiable {
       if case .platform(let item) = $0.source { return item.transaction }
       return nil
     }
+  }
+
+  func clearAccount() {
+    generation += 1
+    address = nil
+    pendingTransactions = []
+    rows = []
+    hasLoaded = false
+    isLoading = false
+    cursor = nil
+    minedPendingIDs = []
+    RainbowToastStore.shared.removeAll()
+  }
+
+  func pendingSendSaved(_ transaction: PendingSend) {
+    guard address?.caseInsensitiveCompare(transaction.from) == .orderedSame else { return }
+    pendingTransactions.removeAll {
+      $0.chainID == transaction.chainID && $0.nonce == transaction.nonce
+    }
+    if transaction.resolution == nil { pendingTransactions.append(transaction) }
+    RainbowToastStore.shared.handleTransaction(transaction)
   }
 
   func pollPending(address: String) async -> Bool {
@@ -283,6 +309,7 @@ struct ActivitySection: Identifiable {
       }
       if !matchingPending { PendingSendStore.remove(pending) }
     }
+    pendingTransactions = PendingSendStore.forAddress(address).filter { $0.resolution == nil }
     rows = (unresolved + resolved).sorted { $0.createdAt > $1.createdAt }.map { ActivityRowModel(source: .pending($0)) } + makeRows(visiblePlatform)
   }
   private func makeRows(_ transactions: [PlatformTransaction]) -> [ActivityRowModel] {

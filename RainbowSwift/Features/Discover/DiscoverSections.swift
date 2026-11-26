@@ -6,6 +6,7 @@ import SwiftUI
 struct DiscoverSections: View {
   let surface: DiscoverSurfaceStore
   @Environment(AppRouter.self) private var router
+  @Environment(RemoteConfigStore.self) private var remoteConfig
   @State private var selectedEvent: PolymarketEvent?
   let tab: String
   let onSelect: (DiscoverMarketToken) -> Void
@@ -18,7 +19,8 @@ struct DiscoverSections: View {
             if (section.display == "market_pill.carousel" || section.display == "market_tile.carousel"),
                let placement = section.placement {
               let items = surface.perps[placement]
-              if items == nil || !(items?.isEmpty ?? true) {
+              if (surface.placementSources[placement] != "hyperliquid" || remoteConfig.bool("perps_enabled")) &&
+                  (items == nil || !(items?.isEmpty ?? true)) {
                 VStack(alignment: .leading, spacing: 20) {
                   title(section)
                   ScrollView(.horizontal) {
@@ -43,7 +45,8 @@ struct DiscoverSections: View {
             } else if section.display == "market_cell.list", let placement = section.placement {
               let items = surface.tokens[placement]
               let perpItems = surface.perps[placement]
-              if items == nil && perpItems == nil || !(items?.isEmpty ?? true) || !(perpItems?.isEmpty ?? true) {
+              if (surface.placementSources[placement] != "hyperliquid" || remoteConfig.bool("perps_enabled")) &&
+                  (items == nil && perpItems == nil || !(items?.isEmpty ?? true) || !(perpItems?.isEmpty ?? true)) {
                 VStack(alignment: .leading, spacing: 20) {
                   title(section)
                   VStack(spacing: 8) {
@@ -66,7 +69,9 @@ struct DiscoverSections: View {
                   }.padding(.horizontal, 12)
                 }
               }
-            } else if section.display == "prediction_tile_widget.carousel", let placement = section.placement {
+            } else if section.display == "prediction_tile_widget.carousel",
+                      remoteConfig.bool("polymarket_enabled") || ExperimentalFlags.isOn(.polymarket),
+                      let placement = section.placement {
               let items = surface.predictions[placement]
               if items == nil || !(items?.isEmpty ?? true) {
                 VStack(alignment: .leading, spacing: 20) {

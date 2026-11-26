@@ -220,7 +220,7 @@ struct CustomGasSheet: View {
   let save: ((base: Decimal, priority: Decimal)) -> Void
   @Binding var speed: SendGasSpeed
   @State private var selectedSpeed: SendGasSpeed
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.panModalDismiss) private var dismiss
   @State private var base: String
   @State private var priority: String
   @State private var showingWarning = false
@@ -394,10 +394,9 @@ struct CustomGasSheet: View {
       .frame(height: 79)
       Color.clear.frame(height: keyboardHeight)
     }
+    .panModalContent()
     .background(Color.clear)
     .ignoresSafeArea(.keyboard, edges: .bottom)
-    .presentationDetents([.height(421 + keyboardHeight)])
-    .presentationBackground(.clear)
     .task(id: asset?.id) {
       doneColor = await AssetColor.gasChillColor(for: asset, fallbackColor: fallbackColor)
     }

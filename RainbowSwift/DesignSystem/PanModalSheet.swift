@@ -1,0 +1,281 @@
+// Port of src/react-native-cool-modals/NativeStackView.tsx and src/navigation/config.tsx
+import SwiftUI
+import UIKit
+
+enum PanModalHeight: Equatable {
+  case full, content
+}
+
+private struct PanModalHandlers {
+  var changed: (CGFloat) -> Void = { _ in }
+  var ended: (CGFloat, CGFloat, Bool) -> Void = { _, _, _ in }
+}
+
+private struct PanModalHandlersKey: EnvironmentKey {
+  static let defaultValue = PanModalHandlers()
+}
+
+private struct PanModalBottomInsetKey: EnvironmentKey {
+  static let defaultValue: CGFloat = 0
+}
+
+private struct PanModalDismissKey: EnvironmentKey {
+  static let defaultValue: () -> Void = {}
+}
+
+extension EnvironmentValues {
+  var panModalBottomInset: CGFloat {
+    get { self[PanModalBottomInsetKey.self] }
+    set { self[PanModalBottomInsetKey.self] = newValue }
+  }
+  var panModalDismiss: () -> Void {
+    get { self[PanModalDismissKey.self] }
+    set { self[PanModalDismissKey.self] = newValue }
+  }
+  fileprivate var panModalHandlers: PanModalHandlers {
+    get { self[PanModalHandlersKey.self] }
+    set { self[PanModalHandlersKey.self] = newValue }
+  }
+}
+
+private struct PanModalContentHeightKey: PreferenceKey {
+  static var defaultValue: CGFloat = 0
+  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+private struct PanModalRootHeightKey: PreferenceKey {
+  static var defaultValue: CGFloat = 0
+  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+private struct PanModalContentModifier: ViewModifier {
+  @Environment(\.panModalHandlers) private var handlers
+
+  func body(content: Content) -> some View {
+    content.background {
+      GeometryReader { geometry in
+        PanModalScrollProbe(handlers: handlers)
+          .preference(key: PanModalContentHeightKey.self, value: geometry.size.height)
+      }
+    }
+  }
+}
+
+extension View {
+  // Apply to the intrinsic content inside a ScrollView, not the ScrollView itself.
+  func panModalContent() -> some View { modifier(PanModalContentModifier()) }
+
+  func panModalSheet<Item: Identifiable, Sheet: View>(
+    item: Binding<Item?>, onDismiss: (() -> Void)? = nil,
+    longFormHeight: PanModalHeight = .full, topOffset: CGFloat? = nil,
+    cornerRadius: CGFloat = 39, backdropOpacity: Double = 0.7,
+    background: Color = RColor.surfacePrimaryElevated, showsHandle: Bool = true,
+    transitionDuration: Double = 0.35, springDamping: CGFloat = 0.8,
+    @ViewBuilder content: @escaping (Item) -> Sheet
+  ) -> some View {
+    fullScreenCover(item: item, onDismiss: onDismiss) { item in
+      PanModalPresentation(longFormHeight: longFormHeight, topOffset: topOffset, cornerRadius: cornerRadius,
+                           backdropOpacity: backdropOpacity, background: background, showsHandle: showsHandle,
+                           transitionDuration: transitionDuration, springDamping: springDamping) { content(item) }
+        .transaction { $0.disablesAnimations = false }
+        .presentationBackground(.clear)
+    }
+    .transaction { $0.disablesAnimations = true }
+  }
+
+  func panModalSheet<Sheet: View>(
+    isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil,
+    longFormHeight: PanModalHeight = .full, topOffset: CGFloat? = nil,
+    cornerRadius: CGFloat = 39, backdropOpacity: Double = 0.7,
+    background: Color = RColor.surfacePrimaryElevated, showsHandle: Bool = true,
+    transitionDuration: Double = 0.35, springDamping: CGFloat = 0.8,
+    @ViewBuilder content: @escaping () -> Sheet
+  ) -> some View {
+    fullScreenCover(isPresented: isPresented, onDismiss: onDismiss) {
+      PanModalPresentation(longFormHeight: longFormHeight, topOffset: topOffset, cornerRadius: cornerRadius,
+                           backdropOpacity: backdropOpacity, background: background, showsHandle: showsHandle,
+                           transitionDuration: transitionDuration, springDamping: springDamping, content: content)
+        .transaction { $0.disablesAnimations = false }
+        .presentationBackground(.clear)
+    }
+    .transaction { $0.disablesAnimations = true }
+  }
+}
+
+private struct PanModalPresentation<Content: View>: View {
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.colorScheme) private var colorScheme
+  let longFormHeight: PanModalHeight
+  let topOffset: CGFloat?
+  let cornerRadius: CGFloat
+  let backdropOpacity: Double
+  let background: Color
+  let showsHandle: Bool
+  let transitionDuration: Double
+  let springDamping: CGFloat
+  @ViewBuilder let content: () -> Content
+  @State private var dragOffset: CGFloat = 0
+  @State private var contentHeight: CGFloat = 0
+  @State private var rootHeight: CGFloat = 0
+  @State private var visible = false
+  @State private var closing = false
+
+  var body: some View {
+    GeometryReader { geometry in
+      let maxHeight = max(0, geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom - (topOffset ?? geometry.safeAreaInsets.top))
+      let measuredHeight = contentHeight > 0 ? contentHeight : rootHeight
+      let height = longFormHeight == .full || measuredHeight == 0 ? maxHeight : min(measuredHeight, maxHeight)
+      ZStack(alignment: .bottom) {
+        // PanModalPresentationController.swift:453 adds the pan recognizer to the container view, so a drag that starts on
+        // the dimmed backdrop moves and dismisses the sheet just like one on the sheet itself; a tap dismisses.
+        Color.black.opacity(visible ? backdropOpacity : 0).ignoresSafeArea()
+          .contentShape(Rectangle())
+          .onTapGesture { close() }
+          .gesture(DragGesture(coordinateSpace: .global)
+            .onChanged { dragOffset = max(0, $0.translation.height) }
+            .onEnded { finish(offset: $0.translation.height, velocity: $0.velocity.height, completed: true, height: height) })
+          .accessibilityLabel("Dismiss")
+          .accessibilityAddTraits(.isButton)
+        content()
+          .environment(\.panModalBottomInset, geometry.safeAreaInsets.bottom)
+          .environment(\.panModalDismiss, { close() })
+          .environment(\.panModalHandlers, PanModalHandlers(
+            changed: { dragOffset = $0 },
+            ended: { offset, velocity, completed in finish(offset: offset, velocity: velocity, completed: completed, height: height) }
+          ))
+          .background(GeometryReader { proxy in
+            Color.clear.preference(key: PanModalRootHeightKey.self, value: proxy.size.height)
+          })
+          .frame(maxWidth: .infinity)
+          .frame(height: height, alignment: .top)
+          .background(background)
+          .overlay(alignment: .top) {
+            let handleHeight = topOffset == 0 && longFormHeight == .full ? geometry.safeAreaInsets.top + 12 : 25
+            VStack(spacing: 0) {
+              ZStack(alignment: .bottom) {
+                if showsHandle {
+                  Capsule().fill(colorScheme == .dark ? Color.white.opacity(0.3) : Color.black.opacity(0.3))
+                    .frame(width: 36, height: 5)
+                    .padding(.bottom, topOffset == 0 && longFormHeight == .full ? 0 : 10)
+                }
+              }
+              .frame(maxWidth: .infinity).frame(height: handleHeight)
+              .background(topOffset == 0 && longFormHeight == .full ? background : .clear)
+              .contentShape(Rectangle())
+              .gesture(DragGesture(coordinateSpace: .global)
+                .onChanged { dragOffset = max(0, $0.translation.height) }
+                .onEnded { finish(offset: $0.translation.height, velocity: $0.velocity.height, completed: true, height: height) })
+              if topOffset == 0 && longFormHeight == .full {
+                LinearGradient(colors: [background, .clear], startPoint: .top, endPoint: .bottom)
+                  .frame(height: 32).allowsHitTesting(false)
+              }
+            }
+          }
+          .clipShape(UnevenRoundedRectangle(topLeadingRadius: cornerRadius, topTrailingRadius: cornerRadius))
+          .offset(y: dragOffset + (visible ? 0 : height))
+          .onPreferenceChange(PanModalContentHeightKey.self) { contentHeight = $0 }
+          .onPreferenceChange(PanModalRootHeightKey.self) { rootHeight = $0 }
+      }
+      .ignoresSafeArea()
+      .onAppear {
+        DispatchQueue.main.async {
+          guard !closing else { return }
+          withAnimation(animation) { visible = true }
+        }
+      }
+    }
+    .ignoresSafeArea(.keyboard, edges: .bottom)
+  }
+
+  private func finish(offset: CGFloat, velocity: CGFloat, completed: Bool, height: CGFloat) {
+    // PanModalPresentationController:650-700,758-760, snapMovementSensitivity = 0.7.
+    if completed && (abs(velocity) > 300 ? velocity > 0 : offset >= height / 2) {
+      close()
+    } else {
+      withAnimation(animation) { dragOffset = 0 }
+    }
+  }
+
+  private var animation: Animation {
+    .spring(response: transitionDuration, dampingFraction: Double(springDamping))
+  }
+
+  private func close() {
+    guard !closing else { return }
+    closing = true
+    withAnimation(animation, completionCriteria: .removed) {
+      visible = false
+    } completion: {
+      var transaction = Transaction()
+      transaction.disablesAnimations = true
+      withTransaction(transaction) { dismiss() }
+    }
+  }
+}
+
+private struct PanModalScrollProbe: UIViewRepresentable {
+  let handlers: PanModalHandlers
+  func makeCoordinator() -> Coordinator { Coordinator() }
+  func makeUIView(context: Context) -> ProbeView {
+    let view = ProbeView()
+    view.isUserInteractionEnabled = false
+    view.coordinator = context.coordinator
+    return view
+  }
+  func updateUIView(_ view: ProbeView, context: Context) {
+    context.coordinator.handlers = handlers
+    view.attach()
+  }
+  static func dismantleUIView(_ view: ProbeView, coordinator: Coordinator) { coordinator.detach() }
+
+  final class ProbeView: UIView {
+    weak var coordinator: Coordinator?
+    override func didMoveToWindow() { super.didMoveToWindow(); attach() }
+    override func layoutSubviews() { super.layoutSubviews(); attach() }
+    func attach() {
+      var ancestor = superview
+      while let view = ancestor, !(view is UIScrollView) { ancestor = view.superview }
+      if let scrollView = ancestor as? UIScrollView { coordinator?.attach(to: scrollView) }
+    }
+  }
+
+  final class Coordinator: NSObject {
+    var handlers = PanModalHandlers()
+    private weak var scrollView: UIScrollView?
+    private var startTranslation: CGFloat?
+    func attach(to scrollView: UIScrollView) {
+      guard self.scrollView !== scrollView else { return }
+      detach()
+      self.scrollView = scrollView
+      scrollView.panGestureRecognizer.addTarget(self, action: #selector(handlePan(_:)))
+    }
+    func detach() {
+      scrollView?.panGestureRecognizer.removeTarget(self, action: #selector(handlePan(_:)))
+      scrollView = nil
+      startTranslation = nil
+    }
+    @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
+      guard let scrollView else { return }
+      // Window coordinates remain stationary while the sheet follows the finger.
+      let space = scrollView.window
+      let top = -scrollView.adjustedContentInset.top
+      let translation = pan.translation(in: space).y
+      switch pan.state {
+      case .began:
+        startTranslation = scrollView.contentOffset.y <= top + 1 ? 0 : nil
+      case .changed:
+        let velocity = pan.velocity(in: space)
+        if startTranslation == nil, scrollView.contentOffset.y <= top + 1,
+           velocity.y > 0, abs(velocity.y) > abs(velocity.x) { startTranslation = translation }
+        if let startTranslation {
+          let offset = max(0, translation - startTranslation)
+          if offset > 0 { scrollView.contentOffset.y = top; handlers.changed(offset) }
+        }
+      case .ended, .cancelled, .failed:
+        if let startTranslation { handlers.ended(max(0, translation - startTranslation), pan.velocity(in: space).y, pan.state == .ended) }
+        startTranslation = nil
+      default: break
+      }
+    }
+  }
+}

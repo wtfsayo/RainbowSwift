@@ -12,6 +12,14 @@ enum SwapSigner {
     let data: Data
   }
 
+  struct Broadcast {
+    let hash: String
+    let nonce: Int
+    let gasLimit: Int
+    let fee: TransferSigner.Fee
+    let call: Call
+  }
+
   static func prepare(_ quote: SwapQuote) throws -> Call {
     guard quote.chainId == 1 else { throw SwapExecutionError.unsupported }
     if quote.swapType == "wrap" {
@@ -48,7 +56,7 @@ enum SwapSigner {
                                          gasLimit: gasLimit, nonce: nonce, chainId: chainId)
   }
 
-  static func execute(_ quote: SwapQuote, owner: String, network: TransferNetwork = .active, fee: TransferSigner.Fee? = nil, outputAsset: WalletAsset? = nil) async throws -> String {
+  static func execute(_ quote: SwapQuote, owner: String, network: TransferNetwork = .active, fee: TransferSigner.Fee? = nil, outputAsset: WalletAsset? = nil) async throws -> Broadcast {
     guard network.chainID == 1, network.rpc.endpoint == TransferNetwork.localFork.rpc.endpoint,
           try await network.rpc.chainID() == network.chainID,
           owner.lowercased() == quote.from.lowercased(),
@@ -70,16 +78,15 @@ enum SwapSigner {
         _ = approve.addParamAddress(val: try address(spender), isOutput: false)
         _ = approve.addParamUInt256(val: Data(repeating: 0xff, count: 32), isOutput: false)
         let approval = Call(to: quote.sellTokenAddress, value: "0", data: EthereumAbi.encode(fn: approve))
-        let hash = try await send(approval, owner: owner, network: network, fee: fee)
-        try await waitForReceipt(hash, rpc: network.rpc)
+        let approvalResult = try await send(approval, owner: owner, network: network, fee: fee)
+        try await waitForReceipt(approvalResult.hash, rpc: network.rpc)
       }
     }
-    let hash = try await send(swap, owner: owner, network: network, fee: fee)
-    try await waitForReceipt(hash, rpc: network.rpc)
+    let result = try await send(swap, owner: owner, network: network, fee: fee)
     if let outputAsset {
       await MainActor.run { RecentSwapsStore.shared.record(outputAsset) }
     }
-    return hash
+    return result
   }
 
   static func waitForReceipt(_ hash: String, rpc: EthereumRPC) async throws {
@@ -93,7 +100,7 @@ enum SwapSigner {
     throw SwapExecutionError.receiptTimeout
   }
 
-  private static func send(_ call: Call, owner: String, network: TransferNetwork, fee: TransferSigner.Fee?) async throws -> String {
+  private static func send(_ call: Call, owner: String, network: TransferNetwork, fee: TransferSigner.Fee?) async throws -> Broadcast {
     guard try await network.rpc.chainID() == network.chainID else { throw SwapExecutionError.unsupported }
     guard let value = Decimal(string: call.value, locale: Locale(identifier: "en_US_POSIX")) else { throw SwapExecutionError.invalidQuote }
     let gas = try await network.rpc.estimateGas(from: owner, to: call.to, value: value, data: call.data)
@@ -103,9 +110,11 @@ enum SwapSigner {
     } else {
       selectedFee = .legacy(AmountFormatting.plainString(try await network.rpc.gasPrice()))
     }
-    let signed = try input(call, fee: selectedFee, gasLimit: NSDecimalNumber(decimal: gas).intValue * 12 / 10,
-                           nonce: try await network.rpc.nonce(address: owner), chainId: network.chainID)
-    return try await network.rpc.sendRawTransaction(signedHex: WalletService.shared.sign(signed))
+    let gasLimit = NSDecimalNumber(decimal: gas).intValue * 12 / 10
+    let nonce = try await network.rpc.nonce(address: owner)
+    let signed = try input(call, fee: selectedFee, gasLimit: gasLimit, nonce: nonce, chainId: network.chainID)
+    let hash = try await network.rpc.sendRawTransaction(signedHex: WalletService.shared.sign(signed))
+    return Broadcast(hash: hash, nonce: nonce, gasLimit: gasLimit, fee: selectedFee, call: call)
   }
 
   private static func address(_ value: String) throws -> Data {

@@ -210,7 +210,8 @@ struct SendSheet: View {
       }
     }
     .explainSheet(item: $explanation)
-    .sheet(isPresented: $editingGas) {
+    .panModalSheet(isPresented: $editingGas, longFormHeight: .content, backdropOpacity: 1,
+                   background: .clear, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
       if let suggestions = gasSuggestions {
         CustomGasSheet(suggestions: suggestions, gasLimit: gasLimit, initial: customFee,
                        ethPrice: selected.flatMap { app.nativeAssetPrice(chainId: $0.chainId) }, l1Fee: l1Fee,

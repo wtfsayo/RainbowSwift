@@ -18,8 +18,7 @@ struct ExpandedAssetSheet: View {
   let asset: WalletAsset
   let onSend: () -> Void
   @Environment(\.colorScheme) private var colorScheme
-  @Environment(\.expandedAssetBottomInset) private var bottomInset
-  @Environment(\.expandedAssetPanHandlers) private var panHandlers
+  @Environment(\.panModalBottomInset) private var bottomInset
   @Environment(AppModel.self) private var model
   @Environment(AppRouter.self) private var router
   @Environment(RemoteConfigStore.self) private var remoteConfig
@@ -84,7 +83,7 @@ struct ExpandedAssetSheet: View {
       .padding(.horizontal, 24)
       .padding(.top, 96)
       .padding(.bottom, 32)
-      .background(ExpandedAssetScrollPanProbe(handlers: panHandlers))
+      .panModalContent()
     }
     .scrollIndicators(.hidden)
     .background((colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white).ignoresSafeArea())
@@ -709,130 +708,6 @@ struct ExpandedAssetSheet: View {
   }
 }
 
-private struct ExpandedAssetPanHandlers {
-  var changed: (CGFloat) -> Void = { _ in }
-  var ended: (CGFloat, CGFloat, Bool) -> Void = { _, _, _ in }
-  var topInsetChanged: (CGFloat) -> Void = { _ in }
-}
-
-private struct ExpandedAssetPanHandlersKey: EnvironmentKey {
-  static let defaultValue = ExpandedAssetPanHandlers()
-}
-
-private struct ExpandedAssetScrollPanProbe: UIViewRepresentable {
-  let handlers: ExpandedAssetPanHandlers
-
-  func makeCoordinator() -> Coordinator { Coordinator() }
-
-  func makeUIView(context: Context) -> ProbeView {
-    let view = ProbeView()
-    view.isUserInteractionEnabled = false
-    view.coordinator = context.coordinator
-    return view
-  }
-
-  func updateUIView(_ view: ProbeView, context: Context) {
-    context.coordinator.handlers = handlers
-    view.attach()
-  }
-
-  static func dismantleUIView(_ view: ProbeView, coordinator: Coordinator) {
-    coordinator.detach()
-  }
-
-  final class ProbeView: UIView {
-    weak var coordinator: Coordinator?
-
-    override func didMoveToWindow() {
-      super.didMoveToWindow()
-      attach()
-    }
-
-    override func layoutSubviews() {
-      super.layoutSubviews()
-      attach()
-    }
-
-    func attach() {
-      var ancestor = superview
-      while let view = ancestor, !(view is UIScrollView) { ancestor = view.superview }
-      if let scrollView = ancestor as? UIScrollView {
-        coordinator?.attach(to: scrollView)
-      }
-      if let window {
-        let inset = window.safeAreaInsets.top
-        DispatchQueue.main.async { [weak self] in self?.coordinator?.handlers.topInsetChanged(inset) }
-      }
-    }
-  }
-
-  final class Coordinator: NSObject {
-    var handlers = ExpandedAssetPanHandlers()
-    private weak var scrollView: UIScrollView?
-    private var startTranslation: CGFloat?
-
-    func attach(to scrollView: UIScrollView) {
-      guard self.scrollView !== scrollView else { return }
-      detach()
-      self.scrollView = scrollView
-      scrollView.panGestureRecognizer.addTarget(self, action: #selector(handlePan(_:)))
-    }
-
-    func detach() {
-      scrollView?.panGestureRecognizer.removeTarget(self, action: #selector(handlePan(_:)))
-      scrollView = nil
-      startTranslation = nil
-    }
-
-    // The sheet follows the finger, so translation and velocity are read in window space: in the scroll view's own
-    // (moving) coordinates they cancel against the sheet offset and stay near zero.
-    @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
-      guard let scrollView else { return }
-      let space = scrollView.window
-      let top = -scrollView.adjustedContentInset.top
-      let translation = pan.translation(in: space).y
-      switch pan.state {
-      case .began:
-        startTranslation = scrollView.contentOffset.y <= top + 1 ? 0 : nil
-      case .changed:
-        let velocity = pan.velocity(in: space)
-        if startTranslation == nil, scrollView.contentOffset.y <= top + 1,
-           velocity.y > 0, abs(velocity.y) > abs(velocity.x) {
-          startTranslation = translation
-        }
-        if let startTranslation {
-          let offset = max(0, translation - startTranslation)
-          if offset > 0 {
-            scrollView.contentOffset.y = top
-            handlers.changed(offset)
-          }
-        }
-      case .ended, .cancelled, .failed:
-        if let startTranslation {
-          handlers.ended(max(0, translation - startTranslation), pan.velocity(in: space).y, pan.state == .ended)
-        }
-        startTranslation = nil
-      default:
-        break
-      }
-    }
-  }
-}
-
-private struct ExpandedAssetBottomInsetKey: EnvironmentKey {
-  static let defaultValue: CGFloat = 0
-}
-
-private extension EnvironmentValues {
-  var expandedAssetPanHandlers: ExpandedAssetPanHandlers {
-    get { self[ExpandedAssetPanHandlersKey.self] }
-    set { self[ExpandedAssetPanHandlersKey.self] = newValue }
-  }
-  var expandedAssetBottomInset: CGFloat {
-    get { self[ExpandedAssetBottomInsetKey.self] }
-    set { self[ExpandedAssetBottomInsetKey.self] = newValue }
-  }
-}
 
 extension View {
   func expandedAssetSheet<Content: View>(
@@ -840,87 +715,31 @@ extension View {
     onDismiss: (() -> Void)? = nil,
     @ViewBuilder content: @escaping (WalletAsset) -> Content
   ) -> some View {
-    fullScreenCover(item: item, onDismiss: onDismiss) { asset in
-      ExpandedAssetPresentation(asset: asset) { content(asset) }
-        .presentationBackground(.clear)
-    }
+    modifier(ExpandedAssetSheetModifier(item: item, onDismiss: onDismiss, sheetContent: content))
   }
 }
 
-
-private struct ExpandedAssetPresentation<Content: View>: View {
-  @Environment(\.dismiss) private var dismiss
+private struct ExpandedAssetSheetModifier<Sheet: View>: ViewModifier {
+  @Binding var item: WalletAsset?
+  let onDismiss: (() -> Void)?
+  let sheetContent: (WalletAsset) -> Sheet
   @Environment(\.colorScheme) private var colorScheme
-  let asset: WalletAsset
-  @State private var dragOffset: CGFloat = 0
-  @State private var topInset: CGFloat = 0
   @State private var accent: Color = RColor.Legacy.blueGreyDark
-  let content: Content
 
-  init(asset: WalletAsset, @ViewBuilder content: () -> Content) {
-    self.asset = asset
-    self.content = content()
-  }
-
-  var body: some View {
-    GeometryReader { geometry in
-      ZStack(alignment: .top) {
-        Color.black.opacity(0.5).ignoresSafeArea()
-        content
-          .environment(\.expandedAssetBottomInset, geometry.safeAreaInsets.bottom)
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-          .environment(\.expandedAssetPanHandlers, ExpandedAssetPanHandlers(
-            changed: { dragOffset = $0 },
-            ended: { offset, velocity, completed in
-              if completed && Self.dismisses(offset: offset, velocity: velocity, height: geometry.size.height) {
-                dismiss()
-              } else {
-                withAnimation(.spring()) { dragOffset = 0 }
-              }
-            },
-            topInsetChanged: { if topInset != $0 { topInset = $0 } }
-          ))
-          .overlay(alignment: .top) {
-            VStack(spacing: 0) {
-              Capsule()
-                .fill(colorScheme == .dark ? Color.white.opacity(0.3) : Color.black.opacity(0.3))
-                .frame(width: 36, height: 5)
-                .frame(maxWidth: .infinity)
-                .frame(height: topInset + 12, alignment: .bottom)
-                .background(colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white)
-              LinearGradient(
-                colors: [colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white, .clear],
-                startPoint: .top, endPoint: .bottom
-              ).frame(height: 32).allowsHitTesting(false)
-            }
-              .contentShape(Rectangle())
-              .gesture(
-                DragGesture(coordinateSpace: .global)
-                  .onChanged { dragOffset = max(0, $0.translation.height) }
-                  .onEnded {
-                    if Self.dismisses(offset: $0.translation.height, velocity: $0.velocity.height, height: geometry.size.height) {
-                      dismiss()
-                    } else {
-                      withAnimation(.spring()) { dragOffset = 0 }
-                    }
-                  }
-              )
-          }
-          .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-          .offset(y: dragOffset)
-      }.ignoresSafeArea()
-    .task(id: asset.id) { accent = await AssetColor.color(for: asset) }
-    }
-  }
-
-  /// PanModalPresentationController.swift:650-700,758-760 (rainbow-me/PanModal ee4b8b6, long form only): a release
-  /// faster than 1000 * (1 - snapMovementSensitivity 0.7) = 300 pt/s follows its direction; a slower one dismisses
-  /// when the sheet sits nearer the bottom of the container than its open position.
-  private static func dismisses(offset: CGFloat, velocity: CGFloat, height: CGFloat) -> Bool {
-    if abs(velocity) > 300 { return velocity > 0 }
-    return offset >= height / 2
+  func body(content: Content) -> some View {
+    content
+      .panModalSheet(item: $item, onDismiss: onDismiss, longFormHeight: .full, topOffset: 0,
+                     cornerRadius: 30, backdropOpacity: 0.7,
+                     background: colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white,
+                     transitionDuration: 0.28, springDamping: 1,
+                     content: sheetContent)
+      .task(id: item?.id) {
+        if let item { accent = await AssetColor.color(for: item) }
+      }
   }
 }
+
+
 private struct SpotSelection: Identifiable {
   let address: String
   let trade: SpotTrade?

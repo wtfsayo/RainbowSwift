@@ -18,9 +18,12 @@ struct FirestoreClient {
        let fields = try? JSONSerialization.jsonObject(with: cached) as? [String: Any] { return fields }
     do {
       guard let url = URL(string: "\(base)/\(path)") else { throw URLError(.badURL) }
-      let (data, response) = try await URLSession.shared.data(from: url)
-      guard (response as? HTTPURLResponse)?.statusCode == 200,
-            let document = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let (data, _) = try await QueryRetry.run {
+        let fetched = try await URLSession.shared.data(from: url)
+        guard (fetched.1 as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        return fetched
+      }
+      guard let document = try JSONSerialization.jsonObject(with: data) as? [String: Any],
             let raw = document["fields"] as? [String: Any] else { throw URLError(.badServerResponse) }
       let decoded = Self.fields(raw)
       let encoded = try JSONSerialization.data(withJSONObject: decoded)

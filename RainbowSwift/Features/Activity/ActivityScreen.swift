@@ -12,6 +12,8 @@ import SwiftUI
 
 struct ActivityScreen: View {
   var isTab = false
+  var onSheetDragChanged: ((CGFloat) -> Void)?
+  var onSheetDragEnded: ((CGFloat, CGFloat) -> Void)?
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
   @Environment(ActivityStore.self) private var store
@@ -20,6 +22,7 @@ struct ActivityScreen: View {
   @State private var selectedTransaction: ActivityRowModel?
   @State private var showChangeWallet = false
   @State private var scrollOffset: CGFloat = 0
+  @State private var sheetDragStartedAtTop: Bool?
 
   var body: some View {
     VStack(spacing: 0) {
@@ -96,6 +99,22 @@ struct ActivityScreen: View {
         .refreshable { if let address = app.account?.address { await store.refresh(address: address) } }
       }
     }
+    .simultaneousGesture(
+      DragGesture(coordinateSpace: .global)
+        .onChanged { value in
+          guard !isTab, onSheetDragChanged != nil else { return }
+          if sheetDragStartedAtTop == nil {
+            sheetDragStartedAtTop = scrollOffset <= 0 && abs(value.translation.height) > abs(value.translation.width)
+          }
+          if sheetDragStartedAtTop == true { onSheetDragChanged?(max(0, value.translation.height)) }
+        }
+        .onEnded { value in
+          if sheetDragStartedAtTop == true {
+            onSheetDragEnded?(max(0, value.translation.height), value.velocity.height)
+          }
+          sheetDragStartedAtTop = nil
+        }
+    )
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier(isTab ? "profile-screen" : "")
     .overlay(alignment: .top) {
@@ -111,9 +130,9 @@ struct ActivityScreen: View {
     .background(RColor.surfacePrimary.ignoresSafeArea())
     .navigationBarBackButtonHidden(true)
     .fullScreenCover(isPresented: $showChangeWallet) { ChangeWalletSheet().presentationBackground(.clear) }
-    .sheet(item: $selectedTransaction, onDismiss: {
+    .panModalSheet(item: $selectedTransaction, onDismiss: {
       if let address = app.account?.address { Task { await store.refresh(address: address) } }
-    }) { row in
+    }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7, background: RColor.surfacePrimaryElevated) { row in
       TransactionDetailsSheet(row: store.rows.first(where: { $0.id == row.id }) ?? row)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("transaction-details-sheet")

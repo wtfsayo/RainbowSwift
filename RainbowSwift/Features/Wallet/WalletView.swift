@@ -214,12 +214,18 @@ struct WalletView: View {
     } message: {
       Text(paymentError ?? "")
     }
+    // useWalletSummaryStore.ts:47-58: retry 10 (storesjs backoff), refetched every 2 min (staleTime) while mounted.
     .task(id: "\(app.account?.address ?? "")|\(currencyCode)") {
       summaryBalance = nil
       guard let address = app.account?.address else { return }
-      let balance = try? await WalletSummaryClient().balance(address: address, addresses: app.wallets.map(\.address), currency: currencyCode)
-      guard !Task.isCancelled, app.account?.address == address else { return }
-      summaryBalance = balance
+      while !Task.isCancelled {
+        let balance = try? await QueryRetry.run(retries: 10) {
+          try await WalletSummaryClient().balance(address: address, addresses: app.wallets.map(\.address), currency: currencyCode)
+        }
+        guard !Task.isCancelled, app.account?.address == address else { return }
+        if let balance { summaryBalance = balance }
+        do { try await Task.sleep(for: .seconds(120)) } catch { return }
+      }
     }
     .task(id: "\(app.account?.address ?? "")|\(currencyCode)") {
       guard let address = app.account?.address,

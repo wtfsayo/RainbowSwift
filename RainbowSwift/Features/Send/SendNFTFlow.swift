@@ -121,7 +121,8 @@ struct SendNFTFlow: View {
         try? await Task.sleep(for: .seconds(15))
       }
     }
-    .sheet(isPresented: $editingGas) {
+    .panModalSheet(isPresented: $editingGas, longFormHeight: .content, backdropOpacity: 1,
+                   background: .clear, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
       if let suggestions {
         CustomGasSheet(suggestions: suggestions, gasLimit: quote?.gasLimit, initial: customFee,
                        ethPrice: network.flatMap { app.nativeAssetPrice(chainId: $0.id) }, l1Fee: quote?.l1Fee, speed: $speed) { customFee = $0 }

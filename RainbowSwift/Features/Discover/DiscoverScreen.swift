@@ -69,7 +69,7 @@ struct DiscoverScreen: View {
           }
         }
         .padding(.leading, 24)
-        .padding(.top, 32)
+        .padding(.top, 40)
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
       } else {
@@ -86,17 +86,19 @@ struct DiscoverScreen: View {
           }
           .padding(.leading, 24)
           .padding(.trailing, 80)
-          .padding(.top, 32)
+          .padding(.top, 40)
         }
         .scrollIndicators(.hidden)
       }
-      HStack(spacing: 0) {
-        LinearGradient(colors: [.clear, colorScheme == .dark ? .black : RColor.surfacePrimary],
-                       startPoint: .leading, endPoint: .trailing)
-          .frame(width: 119)
-        (colorScheme == .dark ? Color.black : RColor.surfacePrimary).frame(width: 19)
+      if !surface.tabs.isEmpty {
+        HStack(spacing: 0) {
+          LinearGradient(colors: [.clear, colorScheme == .dark ? .black : RColor.surfacePrimary],
+                         startPoint: .leading, endPoint: .trailing)
+            .frame(width: 119)
+          (colorScheme == .dark ? Color.black : RColor.surfacePrimary).frame(width: 19)
+        }
+        .allowsHitTesting(false)
       }
-      .allowsHitTesting(false)
 
       Button {
         searching = true
@@ -112,7 +114,7 @@ struct DiscoverScreen: View {
       .accessibilityLabel("Search")
       .accessibilityIdentifier("discover-search-icon")
       .padding(.trailing, 19)
-      .padding(.top, 20)
+      .padding(.top, 28)
     }
     .frame(height: 80)
     .overlay(alignment: .bottom) { RColor.separator.frame(height: 1) }

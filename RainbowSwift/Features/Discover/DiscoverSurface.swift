@@ -68,8 +68,40 @@ struct DiscoverMarketToken: Identifiable, Sendable {
   var tokens: [String: [DiscoverMarketToken]] = [:]
   var perps: [String: [PerpsMarket]] = [:]
   var predictions: [String: [PolymarketEvent]] = [:]
+  var placementSources: [String: String] = [:]
+  @ObservationIgnored private var loadingTask: Task<Void, Never>?
 
   func load() async {
+    if let loadingTask {
+      await loadingTask.value
+      return
+    }
+    let task = Task { [self] in
+      await loadContent()
+      loadingTask = nil
+    }
+    loadingTask = task
+    await task.value
+  }
+
+  private func loadContent() async {
+    defer {
+      for section in tabs.flatMap({ $0.items ?? [] }) {
+        guard let placement = section.placement else { continue }
+        if section.display == "market_cell.list", tokens[placement] == nil, perps[placement] == nil {
+          tokens[placement] = []
+        } else if section.display == "market_pill.carousel" || section.display == "market_tile.carousel" {
+          if perps[placement] == nil { perps[placement] = [] }
+        } else if section.display == "prediction_tile_widget.carousel", predictions[placement] == nil {
+          predictions[placement] = []
+        }
+      }
+    }
+    await fetchContent()
+  }
+
+  private func fetchContent() async {
+
     if let fields = try? await FirestoreClient().document("surfaces/discover"),
        let nodes = fields["items"] as? [[String: Any]] {
       let fetched = nodes.compactMap(DiscoverSurfaceNode.init).filter { $0.id != "sports" && !($0.items ?? []).isEmpty }
@@ -80,7 +112,7 @@ struct DiscoverMarketToken: Identifiable, Sendable {
     async let perpLoad: Void = loadPerps()
     async let predictionLoad: Void = loadPredictions()
     for section in tabs.flatMap({ $0.items ?? [] }) where section.display == "market_cell.list" {
-      guard let placement = section.placement, tokens[placement] == nil,
+      guard let placement = section.placement,
             let fields = try? await FirestoreClient().document("placements/\(placement)"),
             fields["version"] as? Int == 2, fields["source"] as? String == "rainbow",
             fields["type"] as? String == "token", let items = fields["items"] as? [[String: Any]] else { continue }
@@ -126,6 +158,8 @@ struct DiscoverMarketToken: Identifiable, Sendable {
             let fields = try? await FirestoreClient().document("placements/\(placement)"),
             fields["version"] as? Int == 2, fields["source"] as? String == "hyperliquid",
             let items = fields["items"] as? [[String: Any]] else { continue }
+      placementSources[placement] = "hyperliquid"
+      if tokens[placement]?.isEmpty == true { tokens.removeValue(forKey: placement) }
       let refs = items.compactMap { $0["id"] as? String }
       for ref in refs {
         let dex = ref.contains(":") ? String(ref.prefix { $0 != ":" }) : ""
