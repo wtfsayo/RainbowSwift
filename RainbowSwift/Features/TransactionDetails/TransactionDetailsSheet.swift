@@ -28,6 +28,7 @@ private struct PlatformTransactionDetailsSheet: View {
   let row: PlatformActivityRowModel
   @Environment(AppModel.self) private var app
   @Environment(\.openURL) private var openURL
+  @Environment(\.colorScheme) private var colorScheme
   @State private var toast: String?
   @State private var toastTask: Task<Void, Never>?
   @State private var replacement: ReplacementKind?
@@ -99,6 +100,9 @@ private struct PlatformTransactionDetailsSheet: View {
       .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
         if height > UIScreen.main.bounds.height { statusIconHidden = true }
       }
+      // SlackSheet.tsx:88: the ScrollView pads SheetHandleFixedToTopHeight (17) above the measured box, while
+      // TransactionDetails.tsx:44-50 sizes the sheet from that box alone, so the last 17pt sit below the sheet edge.
+      .padding(.top, 17)
     }
     .rainbowBackgroundMode(.surfacePrimaryElevated)
     .background(RColor.surfacePrimaryElevated.ignoresSafeArea())
@@ -202,7 +206,8 @@ private struct PlatformTransactionDetailsSheet: View {
     VStack(spacing: 20) {
       Button { copy(transaction.hash, message: L.t("transaction_details.hash_copied")) } label: {
         HStack(spacing: 10) {
-          Image(systemName: "number").font(.system(size: 20, weight: .bold)).foregroundStyle(RColor.label).frame(width: 40)
+          // TransactionDetailsSymbol.tsx: 20pt bold label glyph in a 40pt-wide box.
+          RText("\u{100183}", .title20, weight: .bold, token: .label).frame(width: 40)
           RText(L.t("transaction_details.hash"), .body17, weight: .semibold, token: .label)
           Spacer()
           RText("\(transaction.hash.prefix(6))...\(transaction.hash.suffix(6))", .body17, weight: .medium, token: .labelTertiary, numberOfLines: 1)
@@ -210,13 +215,19 @@ private struct PlatformTransactionDetailsSheet: View {
       }.buttonStyle(.pressAnimation(scaleTo: 0.96))
       if let url = explorerURL {
         HStack(spacing: 8) {
+        // SheetActionButton.tsx:52,83,113-127: default height 46, borderRadius 52; Copy Link is transparent (no shadow),
+        // View Details uses lightShadows [0,10,30,shadow,0.15] + [0,5,15, dark ? shadow : appleBlue, 0.3].
           Button { copy(url.absoluteString, message: L.t("transaction_details.link_copied")) } label: {
-            RText("􀐅 " + L.t("transaction_details.copy_link"), .body17, weight: .heavy, color: RColor.Legacy.appleBlue).frame(maxWidth: .infinity).frame(height: 52)
-              .background(RColor.Legacy.appleBlue.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
+            RText("􀐅 " + L.t("transaction_details.copy_link"), .body17, weight: .heavy, color: RColor.Legacy.appleBlue).frame(maxWidth: .infinity).frame(height: 46)
+              .background(RColor.Legacy.appleBlue.opacity(0.1), in: Capsule())
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))
           Button { openURL(url) } label: {
-            RText(L.t("transaction_details.view_details"), .body17, weight: .heavy, color: .white).frame(maxWidth: .infinity).frame(height: 52)
-              .background(RColor.Legacy.appleBlue, in: RoundedRectangle(cornerRadius: 16))
+            RText(L.t("transaction_details.view_details"), .body17, weight: .heavy, color: .white).frame(maxWidth: .infinity).frame(height: 46)
+              .background(RColor.Legacy.appleBlue, in: Capsule())
+              .rainbowShadow([
+                ShadowLayer(x: 0, y: 10, blur: 30, color: RColor.Legacy.shadow, opacity: 0.15),
+                ShadowLayer(x: 0, y: 5, blur: 15, color: colorScheme == .dark ? RColor.Legacy.shadow : RColor.Legacy.appleBlue, opacity: 0.3),
+              ])
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))
         }
       }

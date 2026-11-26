@@ -153,6 +153,8 @@ enum RColor {
     static let sky = themed(0x25292E, 0xE0E8FF)
     static let blueGreyDark50 = themed(0x9DA0A8, 0x797D8B)
     static let appleBlue = themed(0x0E76FD, 0x1F87FF)
+    /// colors.ts:145 (light) / :46 (dark) `shadow`.
+    static let shadow = themed(0x25292E, 0x000000)
     static let green = themed(0x1DB847, 0x3ECF5B)
     static let purpleUniswap = themed(0xFF007A, 0xFF007A)
     /// colors.ts: orange/red = globalColors.orange60/red60 (light), orange50/red50 (dark); yellowFavorite has no dark override.

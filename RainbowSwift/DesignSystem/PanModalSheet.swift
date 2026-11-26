@@ -150,13 +150,14 @@ private struct PanModalPresentation<Content: View>: View {
           .frame(height: height, alignment: .top)
           .background(background)
           .overlay(alignment: .top) {
-            let handleHeight = topOffset == 0 && longFormHeight == .full ? geometry.safeAreaInsets.top + 12 : 25
+            // SheetHandleFixedToTop.tsx:9-17: SHEET_HANDLE_HEIGHT 5 + DEFAULT_PADDING_VERTICAL 6 * 2 = 17pt header.
+            let handleHeight = topOffset == 0 && longFormHeight == .full ? geometry.safeAreaInsets.top + 12 : 17
             VStack(spacing: 0) {
               ZStack(alignment: .bottom) {
                 if showsHandle {
                   Capsule().fill(colorScheme == .dark ? Color.white.opacity(0.3) : Color.black.opacity(0.3))
                     .frame(width: 36, height: 5)
-                    .padding(.bottom, topOffset == 0 && longFormHeight == .full ? 0 : 10)
+                    .padding(.bottom, topOffset == 0 && longFormHeight == .full ? 0 : 6)
                 }
               }
               .frame(maxWidth: .infinity).frame(height: handleHeight)
