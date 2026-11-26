@@ -6,6 +6,8 @@ struct RainbowSwiftApp: App {
   @State private var router = AppRouter()
   @State private var activity = ActivityStore()
   @State private var remoteConfig = RemoteConfigStore.shared
+  @State private var walletConnect = WalletConnectService.shared
+  @State private var deepLinkError: String?
   @AppStorage("theme") private var theme = "system"
 
   init() {
@@ -34,6 +36,36 @@ struct RainbowSwiftApp: App {
         .environment(activity)
         .environment(remoteConfig)
         .modifier(RainbowToastMount(activity: activity, config: remoteConfig, theme: theme))
+        .background(LedgerSigningWindowInstaller(theme: theme).frame(width: 0, height: 0))
+        .onOpenURL { url in
+          Task { @MainActor in
+            do {
+              if let uri = DeepLinks.walletConnectURI(from: url) {
+                try await WalletConnectService.shared.pair(uri: uri)
+              } else {
+                try DeepLinks.handleTestURL(url, app: app, router: router)
+              }
+            } catch { deepLinkError = error.localizedDescription }
+          }
+        }
+        .alert("Unable to open link", isPresented: Binding(get: { deepLinkError != nil }, set: { if !$0 { deepLinkError = nil } })) {
+          Button("OK") { deepLinkError = nil }
+        } message: { Text(deepLinkError ?? "") }
+        .task {
+          DappProvider.shared.updateAccount(app.account)
+          do { try walletConnect.configure() } catch { walletConnect.errorMessage = error.localizedDescription }
+        }
+        .onChange(of: app.account) { _, account in DappProvider.shared.updateAccount(account) }
+        .sheet(item: Binding(get: { walletConnect.proposals.first }, set: { _ in })) { proposal in
+          WalletConnectApprovalSheet(proposal: proposal).environment(app)
+        }
+        .sheet(item: Binding(get: { walletConnect.requestQueue.current }, set: { _ in })) { request in
+          DappRequestSheet(request: request, queue: walletConnect.requestQueue).environment(app)
+            .id(request.id).interactiveDismissDisabled()
+        }
+        .alert("WalletConnect", isPresented: Binding(get: { walletConnect.errorMessage != nil }, set: { if !$0 { walletConnect.errorMessage = nil } })) {
+          Button(L.t("button.ok")) { walletConnect.errorMessage = nil }
+        } message: { Text(walletConnect.errorMessage ?? "") }
         .task { await remoteConfig.run() }
         .preferredColorScheme(theme == "dark" ? .dark : theme == "light" ? .light : nil)
         .tint(Color.blue50)
@@ -44,6 +76,11 @@ struct RainbowSwiftApp: App {
 struct RootView: View {
   @Environment(ActivityStore.self) private var activity
   @Environment(AppModel.self) private var app
+  @Environment(AppRouter.self) private var router
+  @Environment(RemoteConfigStore.self) private var remoteConfig
+  @State private var revokeRequest: RevokeDelegationRequest?
+  @State private var delegationNetworks = Dictionary(uniqueKeysWithValues: ((try? BackendNetworksClient.bundledNetworks()) ?? []).map { ($0.id, $0) })
+  @AppStorage("connectedToAnvil") private var connectedToAnvil = false
   @AppStorage("onboarding.notification.pending") private var notificationPending = false
 
   var body: some View {
@@ -54,7 +91,6 @@ struct RootView: View {
         OnboardingFlow()
       }
     }
-    .animation(.easeInOut(duration: 0.3), value: app.onboardingComplete)
     .overlay {
       if notificationPending {
         GeometryReader { geometry in
@@ -71,6 +107,37 @@ struct RootView: View {
         .transition(.move(edge: .bottom))
         .zIndex(1)
       }
+    }
+    .overlay(alignment: .bottom) {
+      if app.onboardingComplete {
+        TestnetToast(chainId: 1).padding(.bottom, 60)
+      }
+    }
+    .overlay {
+      if AppEnvironment.isTest {
+        DevButton {
+          connectedToAnvil.toggle()
+          router.sheet = nil
+          router.selectedTab = .wallet
+        }.ignoresSafeArea()
+      }
+    }
+    .shouldRevokeDelegation(account: app.account) { request in
+      revokeRequest = request
+    }
+    .fullScreenCover(item: $revokeRequest) { request in
+      RevokeDelegationPanel(request: request, networks: delegationNetworks,
+        service: DelegationExecutionRevokeService(service: DelegationExecutionService(remoteConfig: remoteConfig), wallet: app.walletService),
+        gas: DelegationMeteorologyGasSource())
+        .presentationBackground(.clear)
+        .task {
+          if let loaded = try? await BackendNetworksClient().fetchNetworks() {
+            delegationNetworks = Dictionary(uniqueKeysWithValues: loaded.map { ($0.id, $0) })
+          }
+        }
+    }
+    .task(id: connectedToAnvil) {
+      if app.account != nil { await app.refreshUserAssets() }
     }
     .animation(.spring(response: 0.3, dampingFraction: 1), value: notificationPending)
     .onReceive(NotificationCenter.default.publisher(for: .pendingSendSaved)) { notification in
@@ -179,6 +246,12 @@ struct MainTabView: View {
     .background(router.selectedTab.backgroundColor(isDark: colorScheme == .dark).ignoresSafeArea())
     .sheet(item: route(fullScreen: false), content: present)
     .fullScreenCover(item: route(fullScreen: true), content: present)
+    // navigation/config.tsx:252-263: swap uses a full-height PanModal, .3s and damping 1.
+    .panModalSheet(isPresented: swapPresented, longFormHeight: .full, topOffset: 0, cornerRadius: 0,
+                   backdropOpacity: 0.9, background: .clear, showsHandle: false,
+                   transitionDuration: 0.3, springDamping: 1) {
+      present(.swap)
+    }
     .onAppear { router.isReadOnlyWallet = app.account?.isReadOnly == true }
     .onChange(of: app.account?.isReadOnly) { _, isReadOnly in
       router.isReadOnlyWallet = isReadOnly == true
@@ -188,7 +261,11 @@ struct MainTabView: View {
 
   /// Router binding filtered by presentation style, so one `router.sheet` drives both sheets and full-screen routes.
   private func route(fullScreen: Bool) -> Binding<AppRouter.Sheet?> {
-    Binding(get: { router.sheet.flatMap { $0 != .activity && $0.isFullScreen == fullScreen ? $0 : nil } }, set: { router.sheet = $0 })
+    Binding(get: { router.sheet.flatMap { $0 != .activity && $0 != .swap && $0.isFullScreen == fullScreen ? $0 : nil } }, set: { router.sheet = $0 })
+  }
+
+  private var swapPresented: Binding<Bool> {
+    Binding(get: { router.sheet == .swap }, set: { if !$0 && router.sheet == .swap { router.sheet = nil } })
   }
 
   private func present(_ sheet: AppRouter.Sheet) -> some View {
@@ -207,9 +284,22 @@ struct MainTabView: View {
       case .staking: RnbwStakingScreen()
       case .airdrops: AirdropsSheet()
       case .rnbwAirdrop: RnbwAirdropScreen()
+      case .cash:
+        if let account = app.account {
+          CashFlowScreen(walletAddress: account.address, walletService: app.walletService,
+                         signupEnabled: remoteConfig.bool("cash_signup_enabled"),
+                         isHardwareWallet: account.ledgerDeviceID != nil,
+                         reviewDelay: ((remoteConfig.value("cash_kyc_review_delay_ms") as? NSNumber)?.doubleValue ?? 60000) / 1000,
+                         onClose: { router.sheet = nil })
+            .presentationDetents([.large])
+        }
+      case .fiatOnRamp:
+        if let account = app.account {
+          FiatOnRampSheet(walletAddress: account.address, onClose: { router.sheet = nil })
+        }
       case .connectedApps:
         ConnectedAppsSheet()
-          .presentationDetents([.height(83)])
+          .presentationDetents([.height(CGFloat(83 + 80 * min(WalletConnectService.shared.sessions.count, 7)))])
           .presentationCornerRadius(30)
           .presentationDragIndicator(.hidden)
       case .importWallet:
@@ -236,21 +326,24 @@ private struct WatchingModeAlert: ViewModifier {
   let inSheet: Bool
 
   func body(content: Content) -> some View {
-    content.alert(L.t("wallet.alert.this_wallet_in_watching_mode"), isPresented: Binding(
-      get: { router.watchingAlertPresented && router.watchingAlertInSheet == inSheet },
-      set: { if !$0 { router.watchingAlertPresented = false } }
-    )) {
-      Button(L.t("wallet.alert.finish_importing")) {
-        if inSheet {
-          dismiss()
-          DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { router.present(.importWallet) }
-        } else {
-          router.present(.importWallet)
+    content.background {
+      Color.clear.alert(L.t("wallet.alert.this_wallet_in_watching_mode"), isPresented: Binding(
+        get: { router.watchingAlertPresented && router.watchingAlertInSheet == inSheet },
+        set: { if !$0 { router.watchingAlertPresented = false } }
+      )) {
+        Button(L.t("wallet.alert.finish_importing")) {
+          if inSheet {
+            dismiss()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { router.present(.importWallet) }
+          } else {
+            router.present(.importWallet)
+          }
         }
+        Button(L.t("wallet.alert.nevermind"), role: .cancel) {}
+      } message: {
+        Text(L.t("wallet.alert.looks_like_imported_public_address"))
       }
-      Button(L.t("wallet.alert.nevermind"), role: .cancel) {}
-    } message: {
-      Text(L.t("wallet.alert.looks_like_imported_public_address"))
+      .tint(Color(uiColor: .label))
     }
   }
 }
@@ -261,25 +354,3 @@ extension View {
   }
 }
 
-// ConnectedDappsSheet.js:19-26,51-69: fixed handle, title, divider, and 60pt empty list.
-private struct ConnectedAppsSheet: View {
-  var body: some View {
-    VStack(spacing: 0) {
-      RText(L.t("walletconnect.connected_apps"),
-            RainbowType(size: 18, lineHeight: 22, tracking: 0.5, weight: .heavy),
-            color: RColor.Legacy.dark, align: .center)
-        .padding(.top, 18)
-        .padding(.bottom, 16)
-      RColor.Legacy.rowDividerExtraLight.frame(height: 1).padding(.horizontal, 19)
-      RText(L.t("walletconnect.no_connected_apps"), .caption13Semibold, token: .labelSecondary, align: .center)
-        .padding(.top, 10)
-      Spacer(minLength: 0)
-    }
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    .background(RColor.surfacePrimary.ignoresSafeArea())
-    .overlay(alignment: .top) {
-      Capsule().fill(RColor.Legacy.blueGreyDark30).frame(width: 36, height: 5)
-        .padding(.top, 6).allowsHitTesting(false).accessibilityHidden(true)
-    }
-  }
-}

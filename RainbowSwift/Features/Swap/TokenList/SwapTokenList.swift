@@ -14,8 +14,12 @@ struct SwapTokenList: View {
   let onCancel: () -> Void
   let onSelect: (WalletAsset) -> Void
 
+  @AppStorage("swaps.preferredNetwork") private var preferredNetwork = 0
   @Environment(AppModel.self) private var app
+  @Environment(\.colorScheme) private var colorScheme
   @State private var store = DiscoverStore()
+  @State private var completedQuery = ""
+  @State private var favoritesLoaded = false
   @State private var query = ""
   @State private var inputMetadata: DiscoverToken?
   private let recents = RecentSwapsStore.shared
@@ -52,7 +56,8 @@ struct SwapTokenList: View {
     return items.filter { $0.id != bridge?.id && matches($0.name, $0.symbol, $0.address) }
   }
   private var results: [DiscoverToken] {
-    store.tokens.filter { token in
+    guard favoritesLoaded, completedQuery == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return [] }
+    return store.tokens.filter { token in
       (store.selectedChain == nil || token.chainId == store.selectedChain) &&
       token.id != bridge?.id && !recent.contains { $0.id == token.id } && !favorites.contains { $0.id == token.id }
     }
@@ -61,25 +66,46 @@ struct SwapTokenList: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 12) {
-        Image(systemName: "magnifyingglass").foregroundStyle(RColor.labelTertiary)
+        Image(systemName: "magnifyingglass")
+          .foregroundStyle(RColor.labelTertiary)
+          .frame(width: 36, height: 36)
+          .overlay(Circle().stroke(RColor.separator.opacity(0.4), lineWidth: 1))
         TextField(side == .buy ? L.t("swap.find_a_token_to_buy") : L.t("swap.search_your_tokens"), text: $query)
+          .font(.custom(RainbowWeight.heavy.rawValue, size: 17))
           .focused($focused).textInputAutocapitalization(.never).autocorrectionDisabled()
-        if !query.isEmpty {
-          Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(RColor.labelTertiary) }
-            .accessibilityLabel("Clear search")
+        if side == .buy && query.isEmpty {
+          Button(L.t("button.paste")) { query = UIPasteboard.general.string ?? "" }
+            .font(.custom(RainbowWeight.heavy.rawValue, size: 17))
+            .foregroundStyle(RColor.Legacy.appleBlue)
+            .padding(.horizontal, 12).frame(height: 36)
+            .overlay(Capsule().stroke(RColor.Legacy.appleBlue.opacity(0.15), lineWidth: 1))
+        } else if !query.isEmpty {
+          Button(L.t("button.cancel")) { query = ""; focused = false }
+            .font(.custom(RainbowWeight.heavy.rawValue, size: 17))
+            .foregroundStyle(RColor.labelTertiary)
+            .padding(.horizontal, 12).frame(height: 36)
+            .background(RColor.fill.opacity(0.4), in: Capsule())
+        } else {
+          Button(L.t("button.done"), action: onCancel).foregroundStyle(RColor.label)
         }
-        Button(L.t("button.done"), action: onCancel).foregroundStyle(RColor.label)
       }
-      .padding(.horizontal, 20).frame(height: 56)
-      HStack {
+      .padding(.horizontal, 20).frame(height: 76)
+      HStack(spacing: 6) {
+        Image(systemName: side == .buy ? "globe" : "wallet.pass")
+          .font(.system(size: 13, weight: .heavy)).frame(width: 16)
+        RText(L.t(side == .buy ? "exchange.filter_by_network" : "exchange.my_tokens"), .sub15, weight: .heavy, token: .labelSecondary)
+        Spacer()
         Button { showingNetworks = true } label: {
           HStack(spacing: 6) {
-            RText(store.selectedChain.flatMap { store.networks[$0]?.label } ?? L.t("exchange.all_networks"), .sub15, weight: .heavy)
-            Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
-          }.foregroundStyle(RColor.label).padding(.horizontal, 20).frame(height: 44)
+            if let icon = store.selectedChain.flatMap({ store.networks[$0]?.icons?.badgeURL }).flatMap(URL.init(string:)) {
+              AsyncImage(url: icon) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+                .frame(width: 16, height: 16)
+            }
+            RText(store.selectedChain.flatMap { store.networks[$0]?.label } ?? L.t("exchange.all_networks"), .sub15, weight: .heavy, token: .labelSecondary)
+            Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .bold))
+          }.foregroundStyle(RColor.labelTertiary)
         }.buttonStyle(.pressAnimation())
-        Spacer()
-      }
+      }.padding(.horizontal, 20).frame(height: 48)
       GeometryReader { geometry in
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 0) {
@@ -94,7 +120,7 @@ struct SwapTokenList: View {
             section(L.t("token_search.section_header.verified"), symbol: "checkmark.seal.fill", color: Color(hex: 0x268FFF), tokens: results.filter { $0.isVerified || $0.isNativeAsset })
             section(L.t("token_search.section_header.unverified"), symbol: "exclamationmark.triangle.fill", color: Color(hex: 0xFFDA24), tokens: results.filter { !$0.isVerified && !$0.isNativeAsset })
           }
-          if !store.isLoading && (side == .sell ? held.isEmpty : bridge == nil && recent.isEmpty && favorites.isEmpty && results.isEmpty) {
+          if !store.isLoading && (side == .sell ? held.isEmpty : favoritesLoaded && bridge == nil && recent.isEmpty && favorites.isEmpty && results.isEmpty) {
             VStack(spacing: 16) {
               Text("👻").font(.system(size: 26))
               RText(L.t("token_search.nothing_found"), .title20, weight: .semibold, token: .labelTertiary, align: .center)
@@ -111,17 +137,23 @@ struct SwapTokenList: View {
       }.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively)
       }
     }
-    .background(RColor.surfacePrimary.ignoresSafeArea())
+    .background(colorScheme == .dark ? Color(white: 0.07) : RColor.surfacePrimary)
     .sheet(isPresented: $showingNetworks) {
       NetworkSelector(selected: $store.selectedChain) { _ in showingNetworks = false }
     }
     .task {
-      if side == .buy { store.selectedChain = inputAsset?.chainId ?? 1 }
+      if side == .buy { store.selectedChain = inputAsset?.chainId ?? (preferredNetwork == 0 ? 1 : preferredNetwork) }
       async let networks: Void = store.loadNetworks()
-      async let favorites: Void = store.favoritesStore.loadDefaults()
-      _ = await (networks, favorites)
+      await store.favoritesStore.loadDefaults()
+      favoritesLoaded = true
+      _ = await networks
     }
-    .task(id: query) { if side == .buy { await store.search(query) } }
+    .task(id: query) {
+      guard side == .buy else { return }
+      let searched = query.trimmingCharacters(in: .whitespacesAndNewlines)
+      await store.search(searched)
+      if !Task.isCancelled { completedQuery = searched }
+    }
     .task(id: inputAsset?.id) { await loadInputMetadata() }
   }
 
@@ -172,8 +204,11 @@ struct SwapTokenList: View {
     return
     HStack(spacing: 10) {
       Button {
+        focused = false
         let held = app.userAssets?.first { $0.chainId == token.chainId && $0.address.lowercased() == token.address.lowercased() }
-        onSelect(held ?? token.walletAsset(networks: store.networks))
+        var selected = held ?? token.walletAsset(networks: store.networks)
+        if selected.type == nil { selected.type = token.type }
+        onSelect(selected)
       } label: {
         HStack(spacing: 10) {
           RainbowCoinIcon(icon: token.iconURL.flatMap(URL.init(string:)), symbol: token.symbol, size: 36,
@@ -183,8 +218,11 @@ struct SwapTokenList: View {
             RText(token.symbol, .caption13Semibold, token: .labelTertiary, numberOfLines: 1)
           }
           Spacer(minLength: 0)
-        }.contentShape(Rectangle())
+        }.frame(maxWidth: .infinity).contentShape(Rectangle())
       }.buttonStyle(.pressAnimation(scaleTo: 0.95))
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel("\(token.name), \(token.symbol)")
+      .accessibilityIdentifier("token-to-buy-\(token.name.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: "-"))-\(token.chainId)")
       Menu {
         Button(L.t("exchange.coin_row.copy_contract_address")) { UIPasteboard.general.string = token.address }
         if let base = store.networks[token.chainId]?.defaultExplorer?.url,

@@ -22,7 +22,7 @@ struct RainbowToast: Identifiable {
   private var deferred: Set<String> = []
 
   func handleTransaction(_ transaction: PendingSend) {
-    let id = "\(transaction.nonce)-\(transaction.chainID)"
+    let id = "\(transaction.relayExecutionID ?? transaction.nonce.map(String.init) ?? transaction.hash)-\(transaction.chainID)"
     timers[id]?.cancel()
     toasts.removeAll { $0.id == id }
     toasts.insert(RainbowToast(id: id, transaction: transaction, updatedAt: Date()), at: 0)
@@ -88,7 +88,7 @@ struct RainbowToastDisplay: View {
       ForEach(Array(store.toasts.prefix(3).enumerated()), id: \.element.id) { index, toast in
         ToastCapsule(toast: toast, dismiss: { store.remove(toast.id) }, expand: { store.expanded = true })
           .scaleEffect(AppEnvironment.isTest ? 1 : 1 - CGFloat(index) * 0.025)
-          .offset(y: AppEnvironment.isTest ? CGFloat(index) * 52 : CGFloat(index) * (index > 1 ? 3.5 : 4))
+          .offset(y: CGFloat(index) * (index > 1 ? 3.5 : 4) + (AppEnvironment.isTest ? CGFloat(index) * 52 : 0))
           .zIndex(Double(3 - index))
           .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
       }
@@ -109,6 +109,7 @@ struct RainbowToastDisplay: View {
             ToastExpandedRow(toast: toast)
           }
           .buttonStyle(.plain)
+          .accessibilityElement(children: .contain)
           .accessibilityIdentifier("toast-expanded-\(toast.id)")
         }
       }
@@ -136,11 +137,15 @@ private struct ToastCapsule: View {
     GeometryReader { geometry in
       HStack(spacing: 12) {
         ToastIcon(transaction: toast.transaction, size: 28)
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 3) {
           RText(toast.title, RainbowType(size: 15, lineHeight: 19, tracking: 0, weight: .heavy), token: .primary, numberOfLines: 1)
-          RText(toast.subtitle, RainbowType(size: 13, lineHeight: 17, tracking: 0, weight: .bold), color: toast.transaction.resolution == "failed" ? RColor.Legacy.red : RColor.Legacy.dark.opacity(0.5), numberOfLines: 1)
+          RText(toast.subtitle, RainbowType(size: 13, lineHeight: 17, tracking: 0, weight: .bold),
+                resolvedColor: { mode, accent in
+                  toast.transaction.resolution == "failed" ? RColor.Legacy.red : RForeground.primary.resolve(mode: mode, accent: accent).opacity(0.5)
+                }, numberOfLines: 1)
         }
         .frame(maxWidth: 200, alignment: .leading)
+        .fixedSize(horizontal: true, vertical: false)
       }
       .padding(.leading, 16).padding(.trailing, 20)
       .frame(height: 52)
@@ -172,7 +177,7 @@ private struct ToastCapsule: View {
           withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85)) { drag = 0 }
         }
       })
-      .accessibilityElement(children: .combine)
+      .accessibilityElement(children: .contain)
       .accessibilityAddTraits(.isButton)
       .accessibilityAction(named: Text("Dismiss")) { dismiss() }
       .accessibilityIdentifier("toast-\(toast.id)")

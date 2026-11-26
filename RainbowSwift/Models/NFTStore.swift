@@ -73,6 +73,15 @@ struct NFTCollectionsPage: Decodable {
   let data: [NFTCollection]
   let totalCollections: Int?
   let nextPageKey: String?
+
+  private enum CodingKeys: String, CodingKey { case data, totalCollections, nextPageKey }
+
+  init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    data = try container.decode([NFTCollection?].self, forKey: .data).compactMap { $0 }
+    totalCollections = try container.decodeIfPresent(Int.self, forKey: .totalCollections)
+    nextPageKey = try container.decodeIfPresent(String.self, forKey: .nextPageKey)
+  }
 }
 
 struct NFTGraphQLResponse<Payload: Decodable>: Decodable {

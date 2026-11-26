@@ -125,7 +125,7 @@ enum PendingTransactionMerge {
       !receiptIDs.contains(item.id) && !platform.contains { transaction in
         transaction.chainId.value == item.chainID &&
           (transaction.hash.caseInsensitiveCompare(item.hash) == .orderedSame ||
-           (transaction.nonce?.value == item.nonce && transaction.addressFrom?.caseInsensitiveCompare(item.from) == .orderedSame))
+           (item.relayExecutionID == nil && item.nonce != nil && transaction.nonce?.value == item.nonce && transaction.addressFrom?.caseInsensitiveCompare(item.from) == .orderedSame))
       }
     }
   }
@@ -149,6 +149,8 @@ struct ActivitySection: Identifiable {
   private var generation = 0
   private var minedPendingIDs: Set<String> = []
   private var pendingIndex = 0
+  private var cashPendingIndex = 0
+  private var pollCashNext = false
 
   var hasNextPage: Bool { cursor?.isEmpty == false }
 
@@ -234,8 +236,9 @@ struct ActivitySection: Identifiable {
     }
   }
   private var platformTransactions: [PlatformTransaction] {
-    rows.compactMap {
-      if case .platform(let item) = $0.source { return item.transaction }
+    let cashIDs = Set(address.map { PendingCashPurchaseStore.forAddress($0).map(\.id) } ?? [])
+    return rows.compactMap {
+      if case .platform(let item) = $0.source, !cashIDs.contains(item.id) { return item.transaction }
       return nil
     }
   }
@@ -254,23 +257,75 @@ struct ActivitySection: Identifiable {
 
   func pendingSendSaved(_ transaction: PendingSend) {
     guard address?.caseInsensitiveCompare(transaction.from) == .orderedSame else { return }
-    pendingTransactions.removeAll {
-      $0.chainID == transaction.chainID && $0.nonce == transaction.nonce
-    }
+    let wasPending = pendingTransactions.contains { $0.hasSamePendingIdentity(as: transaction) }
+    pendingTransactions.removeAll { $0.hasSamePendingIdentity(as: transaction) }
     if transaction.resolution == nil { pendingTransactions.append(transaction) }
-    RainbowToastStore.shared.handleTransaction(transaction)
+    if !wasPending || transaction.resolution != nil || transaction.relayExecutionID == nil {
+      RainbowToastStore.shared.handleTransaction(transaction)
+    }
   }
+  func pendingCashPurchaseSaved(_ purchase: PendingCashPurchase) {
+    guard address?.caseInsensitiveCompare(purchase.walletAddress) == .orderedSame else { return }
+    mergePending(platform: platformTransactions)
+  }
+
 
   func pollPending(address: String) async -> Bool {
     guard self.address?.caseInsensitiveCompare(address) == .orderedSame else { return false }
-    let active = TransferNetwork.active
-    let pending = PendingSendStore.forAddress(address).filter { $0.chainID == active.chainID && $0.resolution == nil }
+    let pending = PendingSendStore.forAddress(address).filter { $0.resolution == nil }
+    let cash = PendingCashPurchaseStore.forAddress(address).filter { $0.resolution == nil }
+    if !cash.isEmpty && (pending.isEmpty || pollCashNext) {
+      pollCashNext = false
+      let purchase = cash[cashPendingIndex % cash.count]
+      cashPendingIndex = (cashPendingIndex + 1) % cash.count
+      guard let network = TransferNetwork.broadcasting(chainId: purchase.chainID) else { return false }
+      let requestGeneration = generation
+      do {
+        guard let receipt = try await network.rpc.transactionReceipt(hash: purchase.hash),
+              !Task.isCancelled, generation == requestGeneration,
+              var current = PendingCashPurchaseStore.find(id: purchase.id), current.resolution == nil else { return false }
+        current.resolution = receipt.status ? "confirmed" : "failed"
+        current.resolvedAt = Date()
+        PendingCashPurchaseStore.save(current)
+        mergePending(platform: platformTransactions)
+        return true
+      } catch { return false }
+    }
+    pollCashNext = !cash.isEmpty
     guard !pending.isEmpty else { pendingIndex = 0; return false }
     let item = pending[pendingIndex % pending.count]
     pendingIndex = (pendingIndex + 1) % pending.count
+    if let executionID = item.relayExecutionID {
+      let requestGeneration = generation
+      do {
+        let status = try await DelegationExecutionService(remoteConfig: .shared).status(executionId: executionID)
+        guard !Task.isCancelled, generation == requestGeneration,
+              var current = PendingSendStore.find(hash: item.hash, chainID: item.chainID), current.resolution == nil else { return false }
+        let oldHash = current.hash
+        let oldDestinationHashes = current.relayDestinationTxHashes
+        if let origin = status.originHash { current.hash = origin }
+        if !status.destinationHashes.isEmpty { current.relayDestinationTxHashes = status.destinationHashes }
+        if status.status == "CONFIRMED" { current.resolution = "confirmed"; current.resolvedAt = Date() }
+        if status.status == "FAILED" || status.status == "REVERTED" { current.resolution = "failed"; current.resolvedAt = Date() }
+        if current.resolution == nil, current.hash != executionID,
+           let network = TransferNetwork.broadcasting(chainId: current.chainID),
+           let receipt = try? await network.rpc.transactionReceipt(hash: current.hash) {
+          guard !Task.isCancelled, generation == requestGeneration else { return false }
+          current.resolution = receipt.status ? "confirmed" : "failed"
+          current.resolvedAt = Date()
+        }
+        if current.resolution != nil || current.hash != oldHash || current.relayDestinationTxHashes != oldDestinationHashes {
+          PendingSendStore.save(current)
+          if current.resolution != nil { minedPendingIDs.insert(current.id) }
+          mergePending(platform: platformTransactions)
+        }
+        return current.resolution != nil
+      } catch { return false }
+    }
+    guard let network = TransferNetwork.broadcasting(chainId: item.chainID) else { return false }
     let requestGeneration = generation
     do {
-      guard let receipt = try await active.rpc.transactionReceipt(hash: item.hash),
+      guard let receipt = try await network.rpc.transactionReceipt(hash: item.hash),
             !Task.isCancelled, generation == requestGeneration,
             var current = PendingSendStore.find(hash: item.hash, chainID: item.chainID),
             current.resolution == nil else { return false }
@@ -298,19 +353,28 @@ struct ActivitySection: Identifiable {
       let indexed = visiblePlatform.contains {
         $0.status != "pending" && $0.chainId.value == pending.chainID &&
           ($0.hash.caseInsensitiveCompare(pending.hash) == .orderedSame ||
-           ($0.nonce?.value == pending.nonce && $0.addressFrom?.caseInsensitiveCompare(pending.from) == .orderedSame))
+           (pending.relayExecutionID == nil && pending.nonce != nil && $0.nonce?.value == pending.nonce && $0.addressFrom?.caseInsensitiveCompare(pending.from) == .orderedSame))
       }
       if indexed { PendingSendStore.remove(pending) }
       return !indexed
     }
     for pending in all where pending.resolution == nil && !unresolved.contains(where: { $0.id == pending.id }) {
+      // Managed executions remain tracked until relay polling settles them and updates the toast.
+      if pending.relayExecutionID != nil { continue }
       let matchingPending = visiblePlatform.contains {
         $0.chainId.value == pending.chainID && $0.hash.caseInsensitiveCompare(pending.hash) == .orderedSame && $0.status == "pending"
       }
       if !matchingPending { PendingSendStore.remove(pending) }
     }
     pendingTransactions = PendingSendStore.forAddress(address).filter { $0.resolution == nil }
-    rows = (unresolved + resolved).sorted { $0.createdAt > $1.createdAt }.map { ActivityRowModel(source: .pending($0)) } + makeRows(visiblePlatform)
+    let purchases = PendingCashPurchaseStore.forAddress(address).compactMap { purchase -> PlatformTransaction? in
+      if visiblePlatform.contains(where: { $0.chainId.value == purchase.chainID && $0.hash.caseInsensitiveCompare(purchase.hash) == .orderedSame }) {
+        PendingCashPurchaseStore.remove(purchase)
+        return nil
+      }
+      return purchase.platformTransaction
+    }
+    rows = (unresolved + resolved).sorted { $0.createdAt > $1.createdAt }.map { ActivityRowModel(source: .pending($0)) } + makeRows(purchases + visiblePlatform)
   }
   private func makeRows(_ transactions: [PlatformTransaction]) -> [ActivityRowModel] {
     let byID = Dictionary(networks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

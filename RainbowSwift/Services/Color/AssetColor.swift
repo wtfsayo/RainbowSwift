@@ -30,32 +30,40 @@ enum AssetColor {
   }
 
   static func color(for asset: WalletAsset, fallbackColor: String? = nil, forceETHColor: Bool = false) async -> Color {
-    await rgb(for: asset, fallbackColor: fallbackColor, forceETHColor: forceETHColor).color
+    await rgb(for: asset, fallbackColor: fallbackColor, forceETHColor: forceETHColor, isDark: true).color
   }
 
-  /// GasSpeedButton.tsx:179,489: makeColorMoreChill(useColorForAsset(asset || {}, fallbackColor, false, true), colors.shadowBlack).
-  /// make-color-more-chill 0.2.2 against '#000000' lightens until contrast > 2.5, black/white become #525B66.
-  /// useColorForAsset's light-theme getHighContrastColor branch is not ported, so this follows the dark-adjusted path.
-  static func gasChillColor(for asset: WalletAsset?, fallbackColor: String? = nil) async -> Color {
-    await rgb(for: asset, fallbackColor: fallbackColor, forceETHColor: true).chilled(background: RGB(0, 0, 0)).color
+  /// GasSpeedButton.tsx:179,489 and useColorForAsset.ts:42-67.
+  static func gasChillColor(for asset: WalletAsset?, nftImageURL: URL? = nil, fallbackColor: String? = nil, isDark: Bool) async -> Color {
+    let nftFallback: String?
+    if let nftImageURL {
+      nftFallback = await persistentRGB(imageURL: nftImageURL)?.hex
+    } else {
+      nftFallback = nil
+    }
+    let fallback = nftFallback ?? fallbackColor
+    return await rgb(for: asset, fallbackColor: fallback, forceETHColor: true, isDark: isDark)
+      .chilled(background: RGB(0, 0, 0)).color
   }
 
-  private static func rgb(for asset: WalletAsset?, fallbackColor: String?, forceETHColor: Bool) async -> RGB {
+  private static func rgb(for asset: WalletAsset?, fallbackColor: String?, forceETHColor: Bool, isDark: Bool) async -> RGB {
     let address = asset?.address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+    func adjusted(_ color: RGB) -> RGB { isDark ? color.darkAdjusted : color.lightAdjusted }
     if address == "eth" {
-      return forceETHColor ? RGB(hex: "#1f87ff")! : RGB(hex: "#25292e")!.brightened()
+      let color = isDark ? (forceETHColor ? RGB(31, 135, 255) : RGB(37, 41, 46).brightened()) : RGB(37, 41, 46)
+      return adjusted(color)
     }
     if let primary = asset?.primaryColor.flatMap(RGB.init(hex:)) {
-      return primary.darkAdjusted
+      return adjusted(primary)
     }
     if let url = asset?.iconURL, let imageColor = await persistentRGB(imageURL: url) {
-      return imageColor.darkAdjusted
+      return adjusted(imageColor)
     }
     if let fallback = fallbackColor.flatMap(RGB.init(hex:)) {
-      return fallback.darkAdjusted
+      return adjusted(fallback)
     }
-    if address.isEmpty { return RGB(224, 232, 255) }
-    return RGB(hex: avatarColors[index(for: address)])!.darkAdjusted
+    if address.isEmpty { return adjusted(isDark ? RGB(224, 232, 255) : RGB(60, 66, 82)) }
+    return adjusted(RGB(hex: avatarColors[index(for: address)])!)
   }
 
   private static let avatarColors = [
@@ -139,6 +147,13 @@ private struct RGB: Equatable {
   }
   var darkAdjusted: RGB {
     contrast(RGB(18, 19, 26)) < 1.5 || luminance < 0.11 ? brightened() : self
+  }
+  var lightAdjusted: RGB {
+    let contrast = 1.05 / (luminance + 0.05)
+    guard contrast < 2.125 else { return self }
+    let (l, a, b) = lab
+    let reduction = min(28, max(0, (2.125 - contrast) * (hypot(a, b) < 8 ? 32 : 24)))
+    return RGB.fromLab(l - reduction, a, b).rounded
   }
   func brightened() -> RGB {
     let lab = lab

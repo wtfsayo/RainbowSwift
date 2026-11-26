@@ -228,6 +228,7 @@ private struct PlatformTransactionDetailsSheet: View {
                 ShadowLayer(x: 0, y: 10, blur: 30, color: RColor.Legacy.shadow, opacity: 0.15),
                 ShadowLayer(x: 0, y: 5, blur: 15, color: colorScheme == .dark ? RColor.Legacy.shadow : RColor.Legacy.appleBlue, opacity: 0.3),
               ])
+          .accessibilityIdentifier("view-details-action-button")
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))
         }
       }
@@ -346,8 +347,8 @@ struct PendingSend: Codable, Identifiable {
   let to: String
   let contract: String?
   let amountUnits: String
-  let gasLimit: Int
-  let nonce: Int
+  let gasLimit: Int?
+  let nonce: Int?
   let chainID: Int
   let symbol: String
   let assetName: String
@@ -355,12 +356,22 @@ struct PendingSend: Codable, Identifiable {
   let decimals: Int
   let createdAt: Date
   let action: String
-  var maxFee: String
-  var priorityFee: String
+  var maxFee: String?
+  var priorityFee: String?
   var call: Call? = nil
   var resolution: String? = nil
   var resolvedAt: Date? = nil
   var swapOutput: SwapOutput? = nil
+  var isDelegation: Bool? = nil
+  // callsExecutionTracking.ts:47-55; managed executions are keyed by relay ID before an onchain hash exists.
+  var relayExecutionID: String? = nil
+  var relayDestinationTxHashes: [String]? = nil
+
+  func hasSamePendingIdentity(as other: PendingSend) -> Bool {
+    guard chainID == other.chainID, from.caseInsensitiveCompare(other.from) == .orderedSame else { return false }
+    if let relayExecutionID { return relayExecutionID == other.relayExecutionID }
+    return other.relayExecutionID == nil && nonce != nil && nonce == other.nonce
+  }
 }
 
 enum PendingSendStore {
@@ -381,7 +392,7 @@ enum PendingSendStore {
 
   static func save(_ transaction: PendingSend) {
     var all = records()
-    all.removeAll { $0.chainID == transaction.chainID && $0.nonce == transaction.nonce && $0.from.lowercased() == transaction.from.lowercased() }
+    all.removeAll { $0.hasSamePendingIdentity(as: transaction) }
     all.append(transaction)
     if let data = try? JSONEncoder().encode(all) { UserDefaults.standard.set(data, forKey: key) }
     NotificationCenter.default.post(name: .pendingSendSaved, object: transaction)
@@ -473,7 +484,9 @@ struct ReplacementSheet: View {
   }
 
   @MainActor private func replace() async {
-    guard !sending, let suggestions, let oldMax = Decimal(string: pending.maxFee), let oldTip = Decimal(string: pending.priorityFee) else { return }
+    guard !sending, let suggestions, let gasLimit = pending.gasLimit, let nonce = pending.nonce,
+          let maximum = pending.maxFee, let priority = pending.priorityFee,
+          let oldMax = Decimal(string: maximum), let oldTip = Decimal(string: priority) else { return }
     sending = true
     defer { sending = false }
     do {
@@ -497,7 +510,7 @@ struct ReplacementSheet: View {
         call = PendingSend.Call(to: pending.to, value: pending.amountUnits, data: Data())
       }
       let input = try TransferSigner.contractCallInput(to: call.to, valueWei: call.value, data: call.data,
-        fee: fee, gasLimit: kind == .cancel ? 21000 : pending.gasLimit, nonce: pending.nonce, chainId: network.chainID)
+        fee: fee, gasLimit: kind == .cancel ? 21000 : gasLimit, nonce: nonce, chainId: network.chainID)
       let signed = try await TransferSigner.sign(input)
       guard app.account?.address.lowercased() == pending.from.lowercased(),
             TransferNetwork.broadcasting(chainId: pending.chainID) != nil,
@@ -505,7 +518,7 @@ struct ReplacementSheet: View {
       let hash = try await network.rpc.sendRawTransaction(signedHex: signed)
       let next = PendingSend(hash: hash, from: pending.from, to: kind == .cancel ? pending.from : pending.to,
                              contract: kind == .cancel ? nil : pending.contract, amountUnits: kind == .cancel ? "0" : pending.amountUnits,
-                             gasLimit: kind == .cancel ? 21000 : pending.gasLimit, nonce: pending.nonce, chainID: pending.chainID,
+                             gasLimit: kind == .cancel ? 21000 : gasLimit, nonce: nonce, chainID: pending.chainID,
                              symbol: kind == .cancel ? "ETH" : pending.symbol, assetName: kind == .cancel ? "Ethereum" : pending.assetName,
                              iconURL: kind == .cancel ? nil : pending.iconURL, decimals: kind == .cancel ? 18 : pending.decimals,
                              createdAt: Date(), action: kind == .cancel ? "cancel" : "speed_up",
@@ -540,7 +553,7 @@ private struct PendingTransactionDetailsSheet: View {
           .font(.system(size: 30, weight: .heavy)).rainbowForeground(statusToken)
           .frame(width: 60, height: 60)
           .background(RadialGradient(colors: [statusGradientColor.opacity(0.18), statusGradientColor.opacity(0.02)], center: .center, startRadius: 0, endRadius: 30), in: Circle())
-        RText(L.t("transactions.type.\(pending.action == "speed_up" ? "speed_up" : pending.action == "cancel" ? "cancel" : "send").\(pending.resolution == "confirmed" ? "confirmed" : pending.resolution == "failed" ? "failed" : "pending")"), .heading22, weight: .heavy, token: statusToken)
+        RText(L.t("transactions.type.\(pending.action == "speed_up" ? "speed_up" : pending.action == "cancel" ? "cancel" : pending.action == "swap" ? "swap" : "send").\(pending.resolution == "confirmed" ? "confirmed" : pending.resolution == "failed" ? "failed" : "pending")"), .heading22, weight: .heavy, token: statusToken)
           .padding(.top, 16).padding(.bottom, 24)
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
         HStack(spacing: 9) {
@@ -564,13 +577,15 @@ private struct PendingTransactionDetailsSheet: View {
           }.padding(.vertical, 20)
           Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
         }
-        HStack {
-          RText(L.t("transaction_details.hash"), .body17, weight: .semibold, token: .label)
-          Spacer()
-          Button(AccountProfile.abbreviateAddress(pending.hash, truncationLength: 6, firstSectionLength: 6)) {
-            copy(pending.hash, message: L.t("transaction_details.hash_copied"))
-          }
-        }.padding(.vertical, 20)
+        if pending.relayExecutionID == nil || pending.hash != pending.relayExecutionID {
+          HStack {
+            RText(L.t("transaction_details.hash"), .body17, weight: .semibold, token: .label)
+            Spacer()
+            Button(AccountProfile.abbreviateAddress(pending.hash, truncationLength: 6, firstSectionLength: 6)) {
+              copy(pending.hash, message: L.t("transaction_details.hash_copied"))
+            }
+          }.padding(.vertical, 20)
+        }
         if let url = explorerURL {
           HStack(spacing: 8) {
             Button {
@@ -583,16 +598,19 @@ private struct PendingTransactionDetailsSheet: View {
               RText(L.t("transaction_details.view_details"), .body17, weight: .heavy, color: .white).frame(maxWidth: .infinity).frame(height: 52)
                 .background(RColor.Legacy.appleBlue, in: RoundedRectangle(cornerRadius: 16))
             }
+            .accessibilityIdentifier("view-details-action-button")
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))
         }
-        if pending.resolution == nil && app.account?.address.lowercased() == pending.from.lowercased() && pending.chainID == TransferNetwork.active.chainID {
+        if pending.resolution == nil && pending.relayExecutionID == nil && app.account?.address.lowercased() == pending.from.lowercased() && TransferNetwork.broadcasting(chainId: pending.chainID) != nil {
           HStack(spacing: 8) {
             Button(L.t("transaction_details.actions_menu.cancel")) { replacement = .cancel }
               .frame(maxWidth: .infinity).frame(height: 52)
               .background(RColor.fill, in: RoundedRectangle(cornerRadius: 16))
-            Button(L.t("transaction_details.actions_menu.speed_up")) { replacement = .speedUp }
-              .frame(maxWidth: .infinity).frame(height: 52)
-              .foregroundStyle(.white).background(Color.blue50, in: RoundedRectangle(cornerRadius: 16))
+            if pending.isDelegation != true {
+              Button(L.t("transaction_details.actions_menu.speed_up")) { replacement = .speedUp }
+                .frame(maxWidth: .infinity).frame(height: 52)
+                .foregroundStyle(.white).background(Color.blue50, in: RoundedRectangle(cornerRadius: 16))
+            }
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))
         }
       }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, 20).padding(.bottom, 20)
@@ -632,7 +650,8 @@ private struct PendingTransactionDetailsSheet: View {
   }
 
   private var explorerURL: URL? {
-    guard let base = network?.defaultExplorer?.url, let url = URL(string: base), url.scheme == "https" else { return nil }
+    guard pending.relayExecutionID == nil || pending.hash != pending.relayExecutionID,
+          let base = network?.defaultExplorer?.url, let url = URL(string: base), url.scheme == "https" else { return nil }
     return url.appendingPathComponent("tx").appendingPathComponent(pending.hash)
   }
 }

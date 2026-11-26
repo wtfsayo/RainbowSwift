@@ -51,14 +51,19 @@ struct ExpandedAssetSheet: View {
   @State private var ownTrade: SpotTrade?
   @State private var liveTokens = LiveTokenStore()
   @State private var accent: Color = RColor.Legacy.blueGreyDark
+  @State private var coinPreferences = CoinListPreferences.shared
 
 
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 32) {
         VStack(alignment: .leading, spacing: 20) {
-          RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: accent, size: 44,
-                          chainBadge: asset.chainId == 1 ? nil : asset.chainBadgeURL)
+          HStack {
+            RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: accent, size: 44,
+                            chainBadge: asset.chainId == 1 ? nil : asset.chainBadgeURL)
+            Spacer()
+            assetMenu
+          }
           RText(asset.name, .heading22, weight: .heavy, color: accent, numberOfLines: 2)
             .accessibilityIdentifier("chart-header-\(asset.name)")
           AssetChart(asset: asset, accent: accent) { price, change, inspecting, timeframe in
@@ -87,6 +92,26 @@ struct ExpandedAssetSheet: View {
     }
     .scrollIndicators(.hidden)
     .background((colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white).ignoresSafeArea())
+    .overlay(alignment: .top) {
+      let safeTop = UIApplication.shared.connectedScenes
+        .compactMap { $0 as? UIWindowScene }
+        .flatMap(\.windows)
+        .map(\.safeAreaInsets.top).max() ?? 0
+      VStack(spacing: 0) {
+        VStack {
+          Spacer(minLength: 0)
+          Capsule()
+            .fill(colorScheme == .dark ? Color.white.opacity(0.3) : Color.black.opacity(0.3))
+            .frame(width: 36, height: 5)
+        }
+        .frame(height: safeTop + 12)
+        .frame(maxWidth: .infinity)
+        .background(sheetBackground)
+        LinearGradient(colors: [sheetBackground, sheetBackground.opacity(0)], startPoint: .top, endPoint: .bottom)
+          .frame(height: 32)
+      }
+      .allowsHitTesting(false)
+    }
     .safeAreaInset(edge: .bottom, spacing: 0) {
       if showBuySell || showBuyAsset || showBuyEth || showSend {
         VStack(spacing: 0) {
@@ -140,7 +165,9 @@ struct ExpandedAssetSheet: View {
     .sheet(item: $selectedPnl) { selection in
       SpotPnlSheet(asset: asset, wallet: selection.address, initialTrade: selection.trade)
     }
-    .fullScreenCover(isPresented: $showSwapSheet) {
+    .panModalSheet(isPresented: $showSwapSheet, longFormHeight: .full, topOffset: 0, cornerRadius: 0,
+                   backdropOpacity: 0.9, background: .clear, showsHandle: false,
+                   transitionDuration: 0.3, springDamping: 1) {
       SwapScreen(prefill: swapPrefill)
     }
     .watchingModeAlert(inSheet: true)
@@ -154,12 +181,15 @@ struct ExpandedAssetSheet: View {
           ownTrade = try? await SpotData.trade(asset: asset, wallet: address)
         }
       }
-      networkSupport = try? await AssetSheetAPI.networkSupport(chainId: asset.chainId)
       marketStats = (try? await AssetSheetAPI.marketStats(asset: asset)) ?? []
       selectedMarketTimeframe = marketStats.last?.duration
       if let address = model.account?.address {
         interactions = (try? await AssetSheetAPI.interactions(asset: asset, account: address)) ?? []
       }
+    }
+    .task(id: asset.chainId) {
+      networkSupport = AssetSheetAPI.bundledNetworkSupport(chainId: asset.chainId)
+      if let updated = try? await AssetSheetAPI.networkSupport(chainId: asset.chainId) { networkSupport = updated }
     }
     .task(id: asset.id) {
       while !Task.isCancelled {
@@ -177,6 +207,46 @@ struct ExpandedAssetSheet: View {
         await airdrops.loadNextPage()
       }
     }
+  }
+
+  private var assetMenu: some View {
+    Menu {
+      if !asset.isNativeAsset {
+        if let explorer = claimNetwork?.defaultExplorer,
+           let base = explorer.tokenURL,
+           let url = URL(string: base + asset.address) {
+          Link(destination: url) {
+            Label(L.t("expanded_state.asset.menu.view_on", ["blockExplorerName": explorer.label ?? ""]), systemImage: "network")
+          }
+        }
+        Button {
+          UIPasteboard.general.string = asset.address
+        } label: {
+          Label(L.t("expanded_state.asset.menu.copy_contract_address"), systemImage: "square.on.square")
+        }
+      }
+      if let url = metadata?.links?.rainbow?.url ?? claimNetwork.map({ "https://rainbow.me/token/\($0.label.lowercased())/\(asset.address)" }) {
+        ShareLink(item: url) {
+          Label(L.t("expanded_state.asset.menu.share"), systemImage: "square.and.arrow.up")
+        }
+      }
+      Button {
+        coinPreferences.toggleHidden(asset.id)
+      } label: {
+        Label(L.t(coinPreferences.hidden.contains(asset.id) ? "expanded_state.asset.menu.unhide" : "expanded_state.asset.menu.hide"), systemImage: "eye.slash")
+      }
+      Button {
+        coinPreferences.togglePin(asset.id)
+      } label: {
+        Label(L.t(coinPreferences.pinned.contains(asset.id) ? "expanded_state.asset.menu.unpin" : "expanded_state.asset.menu.pin"), systemImage: "pin")
+      }
+    } label: {
+      RText("􀍠", RainbowType(size: 20, lineHeight: 24, tracking: 0, weight: .heavy), color: accent, align: .center)
+        .frame(width: 44, height: 44)
+        .background(accent.opacity(0.06), in: Circle())
+        .overlay(Circle().stroke(accent.opacity(0.06), lineWidth: 1))
+    }
+    .accessibilityLabel(L.t("expanded_state.asset.menu.share"))
   }
 
 
@@ -240,6 +310,9 @@ struct ExpandedAssetSheet: View {
         .background(accent, in: RoundedRectangle(cornerRadius: 16))
     }
     .buttonStyle(.pressAnimation())
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(title)
+    .accessibilityIdentifier(input ? "sell-action-button" : "buy-action-button")
   }
 
   private var claimable: Airdrop? {
@@ -550,14 +623,17 @@ struct ExpandedAssetSheet: View {
                   }
                   Spacer()
                   if let timestamp = item.interactedAt?.value {
-                    RText(Date(timeIntervalSince1970: timestamp).formatted(.dateTime.month(.abbreviated).day()), .caption13, token: .labelTertiary)
+                    RText(Date(timeIntervalSince1970: timestamp).formatted(.dateTime.month(.abbreviated).day()), .caption13, token: .labelQuaternary)
                   }
                 }
                 HStack {
                   let amount = AmountFormatting.decimalAmount(raw: item.amount ?? "0", decimals: asset.decimals)
                   HStack(spacing: 5) {
                     RText(item.direction == "IN" ? "+" : "−", .mini11, weight: .bold, token: .labelSecondary)
-                    RText(AmountFormatting.balanceDisplay(amount, decimals: asset.decimals, symbol: asset.symbol), .body17, token: .labelSecondary)
+                    HStack(spacing: 0) {
+                      RText(AmountFormatting.balanceDisplay(amount, decimals: asset.decimals, symbol: ""), .body17, token: .labelSecondary)
+                      RText(asset.symbol, .body17, token: .labelQuaternary)
+                    }
                   }
                   Spacer()
                   if let price = item.price?.value {
@@ -608,7 +684,7 @@ struct ExpandedAssetSheet: View {
           if let description = metadata?.description, !description.isEmpty {
             VStack(alignment: .leading, spacing: 24) {
               RText(L.t("expanded_state.sections.about.what_is", ["assetName": asset.name]), .title20, weight: .bold, token: .labelSecondary)
-              RText(descriptionExpanded ? description : truncatedDescription(description), RainbowType(size: 17, lineHeight: 25.5, tracking: 0, weight: .medium), token: .labelTertiary)
+              RText(descriptionExpanded ? description : truncatedDescription(description), RainbowType(size: 17, lineHeight: 25.5, tracking: 0.37, weight: .medium), token: .labelTertiary)
               if !descriptionExpanded && truncatedDescription(description) != description {
                 Button(L.t("button.more")) { descriptionExpanded = true }
                   .buttonStyle(.pressAnimation(scaleTo: 0.96))
@@ -674,13 +750,44 @@ struct ExpandedAssetSheet: View {
                        neutralTitle: Bool = false, external: Bool = false) -> some View {
     HStack(spacing: 12) {
       if let icon {
-        RText(icon, RainbowType(size: 15, lineHeight: 20, tracking: 0, weight: .medium),
-              resolvedColor: { [self] mode, contextAccent in neutralTitle ? RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) : accent }, align: .center)
-          .frame(width: 20)
+        if icon == "􀆇" || icon == "􀆈" {
+          RText(icon, RainbowType(size: 10, lineHeight: 12, tracking: 0, weight: .black), color: accent, align: .center)
+            .frame(width: 20, height: 20)
+            .background(accent.opacity(0.06), in: Circle())
+            .overlay(Circle().stroke(accent.opacity(0.04), lineWidth: 1.33))
+        } else if icon == "𝕏" {
+          Canvas { context, _ in
+            var path = Path()
+            path.addLines([
+              CGPoint(x: 3.144, y: 3.295), CGPoint(x: 7.504, y: 3.295),
+              CGPoint(x: 10.774, y: 7.955), CGPoint(x: 14.87, y: 3.295),
+              CGPoint(x: 16.549, y: 3.295), CGPoint(x: 11.521, y: 9.018),
+              CGPoint(x: 16.913, y: 16.706), CGPoint(x: 12.553, y: 16.706),
+              CGPoint(x: 9.095, y: 11.776), CGPoint(x: 4.766, y: 16.706),
+              CGPoint(x: 3.087, y: 16.706), CGPoint(x: 8.350, y: 10.715),
+              CGPoint(x: 3.144, y: 3.295)
+            ])
+            path.closeSubpath()
+            path.addLines([
+              CGPoint(x: 5.478, y: 4.541), CGPoint(x: 13.301, y: 15.500),
+              CGPoint(x: 14.571, y: 15.500), CGPoint(x: 6.748, y: 4.541),
+              CGPoint(x: 5.478, y: 4.541)
+            ])
+            path.closeSubpath()
+            context.fill(path, with: .color(accent), style: FillStyle(eoFill: true))
+          }
+          .frame(width: 20, height: 20)
+        } else {
+          RText(icon, RainbowType(size: 15, lineHeight: 20, tracking: 0, weight: .medium),
+                resolvedColor: { [self] mode, contextAccent in neutralTitle ? RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) : accent }, align: .center)
+            .frame(width: 20)
+        }
       }
-      RText(title, .body17, weight: .semibold, resolvedColor: { [self] mode, contextAccent in neutralTitle ? RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) : accent }, numberOfLines: 1)
+      RText(title, .body17, weight: neutralTitle ? .medium : .semibold, resolvedColor: { [self] mode, contextAccent in neutralTitle ? RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) : accent }, numberOfLines: 1)
       Spacer(minLength: 0)
-      RText(value, .body17, weight: .semibold, token: .labelTertiary, numberOfLines: 1, align: .trailing)
+      RText(value, .body17, weight: .semibold,
+            resolvedColor: { [self] mode, contextAccent in external ? accent.opacity(0.56) : neutralTitle ? accent : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) },
+            numberOfLines: 1, align: .trailing)
       if external {
         RText("􀄯", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .bold), color: accent, align: .center)
           .frame(width: 16)
@@ -729,9 +836,9 @@ private struct ExpandedAssetSheetModifier<Sheet: View>: ViewModifier {
   func body(content: Content) -> some View {
     content
       .panModalSheet(item: $item, onDismiss: onDismiss, longFormHeight: .full, topOffset: 0,
-                     cornerRadius: 30, backdropOpacity: 0.7,
+                     cornerRadius: 30, backdropOpacity: 1,
                      background: colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white,
-                     transitionDuration: 0.28, springDamping: 1,
+                     showsHandle: false, transitionDuration: 0.3, springDamping: 1,
                      content: sheetContent)
       .task(id: item?.id) {
         if let item { accent = await AssetColor.color(for: item) }
@@ -852,6 +959,14 @@ private struct AssetNetworkSupport: Decodable {
 }
 
 private enum AssetSheetAPI {
+  static func bundledNetworkSupport(chainId: Int) -> AssetNetworkSupport? {
+    struct Snapshot: Decodable { let networks: [AssetNetworkSupport] }
+    guard let url = Bundle.main.url(forResource: "BackendNetworksSnapshot", withExtension: "json"),
+          let data = try? Data(contentsOf: url),
+          let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) else { return nil }
+    return snapshot.networks.first { $0.id.value == chainId }
+  }
+
   private struct Envelope<T: Decodable>: Decodable { let data: Payload<T>?; struct Payload<U: Decodable>: Decodable { let token: U? } }
   static func networkSupport(chainId: Int) async throws -> AssetNetworkSupport? {
     struct Response: Decodable {
@@ -1020,6 +1135,7 @@ private struct AssetCandlestickChart: View {
           }
         }
       }
+      .padding(.top, 20)
     }
     .onChange(of: resolution, initial: true) { _, value in timeframeLabel = value.label }
     .task(id: "\(asset.id):\(resolution.rawValue):\(retry):\(NativeCurrency.selected.code)") {

@@ -2,7 +2,7 @@ import XCTest
 @testable import RainbowSwift
 
 final class PendingTransactionsTests: XCTestCase {
-  private func pending(hash: String = "0xabc", from: String = "0xSender", nonce: Int = 4, chain: Int = 1) -> PendingSend {
+  private func pending(hash: String = "0xabc", from: String = "0xSender", nonce: Int? = 4, chain: Int = 1) -> PendingSend {
     PendingSend(hash: hash, from: from, to: "0xRecipient", contract: nil, amountUnits: "1",
                 gasLimit: 21000, nonce: nonce, chainID: chain, symbol: "ETH", assetName: "Ethereum",
                 iconURL: nil, decimals: 18, createdAt: Date(timeIntervalSince1970: 1), action: "send",
@@ -35,5 +35,18 @@ final class PendingTransactionsTests: XCTestCase {
     let mined = pending()
     let unmined = pending(hash: "0xdef", nonce: 5)
     XCTAssertEqual(PendingTransactionMerge.unresolved([mined, unmined], platform: [], receiptIDs: [mined.id]).map(\.id), [unmined.id])
+  }
+
+  func testManagedExecutionsUseRelayIdentityRatherThanWalletNonce() throws {
+    var first = pending(hash: "execution-1", nonce: nil)
+    first.relayExecutionID = "execution-1"
+    var second = pending(hash: "execution-2", nonce: nil)
+    second.relayExecutionID = "execution-2"
+    XCTAssertFalse(first.hasSamePendingIdentity(as: second))
+    var updated = first
+    updated.hash = "0xorigin"
+    XCTAssertTrue(first.hasSamePendingIdentity(as: updated))
+    let unrelated = try transaction(nonce: -1)
+    XCTAssertEqual(PendingTransactionMerge.unresolved([first], platform: [unrelated], receiptIDs: []).map(\.id), [first.id])
   }
 }

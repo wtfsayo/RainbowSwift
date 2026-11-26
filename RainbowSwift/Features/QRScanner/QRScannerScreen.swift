@@ -22,8 +22,10 @@ struct QRScannerScreen: View {
   @State private var cameraAvailable = AVCaptureDevice.default(for: .video) != nil
 
   private enum ScannerAlert: Identifiable {
-    case invalid, walletConnect
-    var id: Int { self == .invalid ? 0 : 1 }
+    case invalid, walletConnect(String)
+    var id: String {
+      switch self { case .invalid: return "invalid"; case .walletConnect(let message): return message }
+    }
   }
 
   var body: some View {
@@ -84,8 +86,8 @@ struct QRScannerScreen: View {
       switch value {
       case .invalid:
         return Alert(title: Text(L.t("wallet.qr.unrecognized_qr_code_title")), message: Text(L.t("wallet.qr.sorry_could_not_be_recognized")), dismissButton: .default(Text(L.t("button.okay")), action: { scanning = true }))
-      case .walletConnect:
-        return Alert(title: Text("WalletConnect unavailable"), message: Text("WalletConnect is not available."), dismissButton: .default(Text(L.t("button.okay")), action: { scanning = true }))
+      case .walletConnect(let message):
+        return Alert(title: Text(L.t("walletconnect.connection_failed")), message: Text(message), dismissButton: .default(Text(L.t("button.okay")), action: { scanning = true }))
       }
     }
   }
@@ -151,10 +153,13 @@ struct QRScannerScreen: View {
   private func handleCode(_ value: String) {
     guard scanning, !value.isEmpty else { return }
     scanning = false
-    if value.hasPrefix("wc:") || (URLComponents(string: value).map { $0.scheme == "https" && $0.path.split(separator: "/").first == "wc" } ?? false) {
+    if let uri = value.hasPrefix("wc:") ? value : URL(string: value).flatMap(DeepLinks.walletConnectURI(from:)) {
       UINotificationFeedbackGenerator().notificationOccurred(.success)
       torch = false
-      alert = .walletConnect
+      Task {
+        do { try await WalletConnectService.shared.pair(uri: uri); dismiss() }
+        catch { alert = .walletConnect(error.localizedDescription) }
+      }
       return
     }
     var result = value

@@ -11,6 +11,7 @@ struct AddWalletSheet: View {
   /// AddWalletSheet.tsx:95-105: `replace(PAIR_HARDWARE_WALLET_NAVIGATOR)`; the host navigator swaps itself out.
   var onPairHardware: () -> Void
   @Environment(\.openURL) private var openURL
+  @Environment(\.dismiss) private var dismiss
   @State private var cloudUnavailable = false
   @State private var showRestore = false
   @AppStorage("experimental.Hardware Wallets") private var hardwareEnabled = true
@@ -27,10 +28,7 @@ struct AddWalletSheet: View {
                   description: L.t("wallet.new.add_wallet_sheet.options.cloud.description_restore_sheet", ["cloudPlatform": "iCloud"]),
                   descriptionToken: .blue) {
           Task {
-            let available = await Task.detached {
-              FileManager.default.ubiquityIdentityToken != nil &&
-                FileManager.default.url(forUbiquityContainerIdentifier: nil) != nil
-            }.value
+            let available = await Task.detached { CloudBackupService.available }.value
             if available { showRestore = true } else { cloudUnavailable = true }
           }
         }
@@ -56,7 +54,10 @@ struct AddWalletSheet: View {
     .background(RColor.surfaceSecondary)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("add-wallet-sheet")
-    .sheet(isPresented: $showRestore) { RestoreSheet() }
+    .sheet(isPresented: $showRestore) {
+      // RestoreCloudStep.tsx:118-121 pops every screen after a restore, including this sheet's navigator.
+      RestoreSheet { dismiss() }
+    }
     .alert(L.t("modal.back_up.alerts.cloud_not_enabled.label"), isPresented: $cloudUnavailable) {
       Button(L.t("modal.back_up.alerts.cloud_not_enabled.show_me")) {
         if let url = URL(string: "https://support.apple.com/en-us/HT204025") { openURL(url) }
@@ -89,6 +90,7 @@ struct AddWalletSheet: View {
           RText(description, .sub15, weight: .semibold, token: descriptionToken)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.trailing, -8)
         Image("Caret").renderingMode(.template).resizable().frame(width: 9, height: 21)
           .foregroundStyle(RColor.labelQuaternary).padding(.bottom, 5.25)
           .frame(width: 22, alignment: .trailing)

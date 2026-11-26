@@ -57,15 +57,6 @@ struct CandlestickChart: View {
   private var volume: Color { accent.opacity(0.24) }
   var body: some View {
     VStack(spacing: 0) {
-      ZStack {
-        if let selected, candles.indices.contains(selected) {
-          candleCard(candles[selected])
-            .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 1.02)))
-        }
-      }
-      .animation(reduceMotion ? nil : .timingCurve(0.25, 0.46, 0.45, 0.94, duration: 0.16), value: selected != nil)
-      .frame(height: 75)
-      .padding(.bottom, 20)
       GeometryReader { geometry in
         let size = geometry.size
         let plotHeight = max(1, size.height - 33)
@@ -100,7 +91,16 @@ struct CandlestickChart: View {
           }
         }
       }
-      .frame(height: 260)
+      .frame(height: 286)
+      .overlay(alignment: .top) {
+        if let selected, candles.indices.contains(selected) {
+          candleCard(candles[selected])
+            .frame(height: 75)
+            .offset(y: -95)
+            .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 1.02)))
+        }
+      }
+      .animation(reduceMotion ? nil : .timingCurve(0.25, 0.46, 0.45, 0.94, duration: 0.16), value: selected != nil)
     }
     .background(background)
     .onChange(of: selected) { old, new in
@@ -157,6 +157,9 @@ struct CandlestickChart: View {
     let origin = plotWidth - CGFloat(candles.count) * stride + offset
     func x(_ index: Int) -> CGFloat { origin + CGFloat(index) * stride + width / 2 }
     func y(_ price: Double) -> CGFloat { candleHeight * (1 - CGFloat((price - minPrice) / (maxPrice - minPrice))) }
+    let timeFormatter = DateFormatter()
+    let hour12 = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") == true
+    timeFormatter.dateFormat = hour12 ? "hh:mm a MMM dd, yyyy" : "HH:mm MMM dd, yyyy"
     return Canvas { context, _ in
       var gridPath = Path()
       for i in 0...3 {
@@ -190,13 +193,13 @@ struct CandlestickChart: View {
         context.stroke(line, with: .color((last.close >= last.open ? green : red).opacity(0.4)), lineWidth: 1)
       }
       if let selected, (start...end).contains(selected) {
-        let cx = x(selected), cy = min(size.height, max(0, crosshairY - 68))
+        let cx = x(selected), cy = min(size.height, max(0, crosshairY))
         var lines = Path(); lines.move(to: CGPoint(x: cx, y: 0)); lines.addLine(to: CGPoint(x: cx, y: size.height)); lines.move(to: CGPoint(x: 0, y: cy)); lines.addLine(to: CGPoint(x: plotWidth, y: cy))
         context.stroke(lines, with: .color(.white.opacity(0.6)), style: StrokeStyle(lineWidth: 2, dash: [3, 3]))
         context.fill(Path(ellipseIn: CGRect(x: cx - 3, y: cy - 3, width: 6, height: 6)), with: .color(.white))
       }
-      context.draw(Text(candles[start].date.formatted(date: .abbreviated, time: .shortened)).font(.system(size: 10)).foregroundColor(accent.opacity(0.5)), at: CGPoint(x: 16, y: size.height + 10), anchor: .topLeading)
-      context.draw(Text(candles[end].date.formatted(date: .abbreviated, time: .shortened)).font(.system(size: 10)).foregroundColor(accent.opacity(0.5)), at: CGPoint(x: size.width - 16, y: size.height + 10), anchor: .topTrailing)
+      context.draw(Text(timeFormatter.string(from: candles[start].date)).font(.system(size: 10, weight: .bold)).foregroundColor(accent.opacity(0.5)), at: CGPoint(x: 16, y: size.height + 10), anchor: .topLeading)
+      context.draw(Text(timeFormatter.string(from: candles[end].date)).font(.system(size: 10, weight: .bold)).foregroundColor(accent.opacity(0.5)), at: CGPoint(x: size.width - 16, y: size.height + 10), anchor: .topTrailing)
     }
     .overlay(alignment: .topLeading) {
       if let last = candles.last, y(last.close) >= 0, y(last.close) <= size.height {

@@ -90,7 +90,7 @@ struct ChangeWalletSheet: View {
         .overlay(alignment: .topTrailing) {
           if showEditHint {
             editHint(width: min(geo.size.width * 0.9, 350))
-              .padding(.top, 60)
+              .padding(.top, 69)
               .padding(.trailing, 4)
           }
         }
@@ -270,9 +270,18 @@ struct ChangeWalletSheet: View {
     .frame(width: width, height: 68)
     .background(RColor.FeatureHint.background, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     .overlay(alignment: .topTrailing) {
-      RoundedRectangle(cornerRadius: 3).fill(RColor.FeatureHint.background)
-        .frame(width: 16, height: 16).rotationEffect(.degrees(45))
-        .offset(x: -28, y: -5)
+      Path { path in
+        path.move(to: CGPoint(x: 0, y: 10))
+        path.addQuadCurve(to: CGPoint(x: 4, y: 6), control: CGPoint(x: 0, y: 10))
+        path.addLine(to: CGPoint(x: 6, y: 4))
+        path.addQuadCurve(to: CGPoint(x: 14, y: 4), control: CGPoint(x: 10, y: 0))
+        path.addLine(to: CGPoint(x: 16, y: 6))
+        path.addQuadCurve(to: CGPoint(x: 20, y: 10), control: CGPoint(x: 20, y: 10))
+        path.closeSubpath()
+      }
+        .fill(RColor.FeatureHint.background)
+        .frame(width: 20, height: 10)
+        .offset(x: -26, y: -10)
         .allowsHitTesting(false)
     }
     .shadow(color: .black.opacity(0.3), radius: 25, y: 10)

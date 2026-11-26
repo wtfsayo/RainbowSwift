@@ -10,6 +10,7 @@ struct DiscoverSections: View {
   @State private var selectedEvent: PolymarketEvent?
   let tab: String
   let onSelect: (DiscoverMarketToken) -> Void
+  let onTapSearch: () -> Void
 
   var body: some View {
     ScrollView {
@@ -22,7 +23,7 @@ struct DiscoverSections: View {
               if (surface.placementSources[placement] != "hyperliquid" || remoteConfig.bool("perps_enabled")) &&
                   (items == nil || !(items?.isEmpty ?? true)) {
                 VStack(alignment: .leading, spacing: 20) {
-                  title(section)
+                  title(section, root: "perps", loaded: items?.isEmpty == false)
                   ScrollView(.horizontal) {
                     HStack(spacing: 12) {
                       if let items {
@@ -48,7 +49,8 @@ struct DiscoverSections: View {
               if (surface.placementSources[placement] != "hyperliquid" || remoteConfig.bool("perps_enabled")) &&
                   (items == nil && perpItems == nil || !(items?.isEmpty ?? true) || !(perpItems?.isEmpty ?? true)) {
                 VStack(alignment: .leading, spacing: 20) {
-                  title(section)
+                  title(section, root: surface.placementSources[placement] == "hyperliquid" ? "perps" : "tokens",
+                        loaded: !(items?.isEmpty ?? true) || !(perpItems?.isEmpty ?? true))
                   VStack(spacing: 8) {
                     if let items {
                       ForEach(items) { token in
@@ -75,7 +77,7 @@ struct DiscoverSections: View {
               let items = surface.predictions[placement]
               if items == nil || !(items?.isEmpty ?? true) {
                 VStack(alignment: .leading, spacing: 20) {
-                  title(section)
+                  title(section, root: "predictions", loaded: items?.isEmpty == false)
                   ScrollView(.horizontal) {
                     HStack(spacing: 12) {
                       if let items {
@@ -94,6 +96,8 @@ struct DiscoverSections: View {
         }
         .padding(.top, 20)
         .padding(.bottom, 100)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("discover-section-page-\((surface.tabs.firstIndex(where: { $0.id == tab }) ?? 0) + 1)")
       } else {
         VStack(alignment: .leading, spacing: 32) {
           ForEach(0..<3) { section in
@@ -119,10 +123,26 @@ struct DiscoverSections: View {
     }
   }
 
-  private func title(_ section: DiscoverSurfaceNode) -> some View {
+  private func title(_ section: DiscoverSurfaceNode, root: String, loaded: Bool) -> some View {
     let localized = L.t("discover.sections.\(section.id)")
-    return RText(localized.hasPrefix("[missing ") ? section.label : localized, .heading22, weight: .heavy)
-      .padding(.leading, 24)
+    let canNavigate = loaded && section.destination?.first == root
+    return Button {
+      switch root {
+      case "tokens": onTapSearch()
+      case "predictions": router.present(.polymarket)
+      default: router.present(.perps)
+      }
+    } label: {
+      HStack(spacing: 4) {
+        RText(localized.hasPrefix("[missing ") ? section.label : localized, .heading22, weight: .heavy)
+        if canNavigate {
+          RText("\u{100BFB}", RainbowType(size: 15, lineHeight: 20, tracking: 0, weight: .heavy), weight: .heavy, token: .labelQuaternary)
+        }
+      }
+    }
+    .buttonStyle(.pressAnimation(scaleTo: 0.9))
+    .disabled(!canNavigate)
+    .padding(.leading, 24)
   }
 }
 
@@ -143,20 +163,39 @@ private struct DiscoverPerpCard: View {
   var body: some View {
     Group {
       if tile {
-        VStack(alignment: .leading, spacing: 6) {
-          HStack { icon(size: 52); Spacer(); changeText }
-          DiscoverPerpSparkline(market: market).frame(height: 52)
-          RText(market.metadata?.name ?? market.symbol, .body17, weight: .bold, numberOfLines: 1)
-          priceText
+        VStack(alignment: .leading, spacing: 0) {
+          HStack(alignment: .top) {
+            icon(size: 52)
+            Spacer(minLength: 0)
+            RText(String(format: "%@ %.2f%%", change >= 0 ? "↑" : "↓", abs(change)), .sub15, weight: .bold,
+                  color: change >= 0 ? RColor.positive : RColor.negative)
+          }
+          DiscoverPerpSparkline(market: market).frame(height: 52).padding(.top, 6)
+          Spacer(minLength: 0)
+          VStack(alignment: .leading, spacing: 12) {
+            RText(market.symbol.components(separatedBy: ":").last ?? market.symbol, .body17, weight: .bold, numberOfLines: 1)
+            RText(perpsAssetPrice(market.price), .sub15, weight: .bold, token: .labelSecondary)
+          }
         }
         .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 18)
-        .frame(width: 176, height: 186)
-        .background(RColor.surfaceSecondaryElevated.opacity(0.4), in: RoundedRectangle(cornerRadius: 24))
+        .frame(width: 176, height: 186, alignment: .topLeading)
+        .background {
+          RoundedRectangle(cornerRadius: 24, style: .continuous)
+            .fill(colorScheme == .dark ? Color(hex: 0x202429).opacity(0.4) : Color.white.opacity(0.92))
+            .overlay {
+              RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(LinearGradient(colors: [accent.opacity(colorScheme == .dark ? 0.16 : 0.06), .clear],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
+          .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.05 : 0.8), lineWidth: 5.0 / 3))
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.16 : 0.06), radius: 24, y: 4)
       } else {
         HStack(spacing: 12) {
           icon(size: 48)
           VStack(alignment: .leading, spacing: 12) {
-            RText(market.metadata?.name ?? market.symbol, .body17, weight: .bold, numberOfLines: 1)
+            RText(market.symbol.components(separatedBy: ":").last ?? market.symbol, .body17, weight: .bold, numberOfLines: 1)
             HStack(spacing: 8) { priceText; changeText }
           }
         }
@@ -177,7 +216,7 @@ private struct DiscoverPerpCard: View {
     DiscoverPerpIcon(market: market, size: size, badgeOnRight: !tile)
   }
   private var priceText: some View {
-    RText(AmountFormatting.nativeDisplay(Decimal(string: market.price) ?? 0), .caption13, weight: .bold, token: .labelSecondary)
+    RText(perpsAssetPrice(market.price), .caption13, weight: .bold, token: .labelSecondary)
   }
   private var changeText: some View {
     RText(String(format: "%@ %.2f%%", change >= 0 ? "↑" : "↓", abs(change)), .caption13, weight: .bold,
@@ -213,8 +252,13 @@ private struct DiscoverPerpSparkline: View {
   @State private var points: [Double] = []
   private var positive: Bool { (Double(market.price) ?? 0) >= (Double(market.context.prevDayPx) ?? 0) }
   var body: some View {
-    DiscoverSparkline(points: points)
-      .stroke(positive ? RColor.positive : RColor.negative, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+    ZStack {
+      DiscoverSparkline(points: points, filled: true)
+        .fill(LinearGradient(colors: [(positive ? RColor.positive : RColor.negative).opacity(0.35), .clear],
+                             startPoint: .top, endPoint: .bottom))
+      DiscoverSparkline(points: points)
+        .stroke(positive ? RColor.positive : RColor.negative, style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
+    }
       .task(id: market.symbol) {
         let end = Int64(Date().timeIntervalSince1970 * 1000)
         let candles: [PerpsCandle]? = try? await HyperliquidInfoClient().request(["type": "candleSnapshot", "req": [
@@ -410,6 +454,7 @@ struct DiscoverSearchResults: View {
   let store: DiscoverStore
   let query: String
   let onSelect: (DiscoverToken) -> Void
+  @State private var localFavorite: [String: Bool] = [:]
 
   private var favoriteTokens: [DiscoverToken] {
     let text = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -432,11 +477,11 @@ struct DiscoverSearchResults: View {
         if store.isLoading && store.tokens.isEmpty && favoriteTokens.isEmpty {
           ForEach(0..<6) { index in AssetListItemSkeleton(index: index) }
         } else {
-          section(L.t("exchange.token_sections.favoriteTokenSection"), tokens: favoriteTokens)
-          section(L.t("exchange.token_sections.verifiedTokenSection"), tokens: Array(results.filter(\.isVerified).prefix(24)))
+          section(L.t("exchange.token_sections.favoriteTokenSection"), id: "favorites", tokens: favoriteTokens)
+          section(L.t("exchange.token_sections.verifiedTokenSection"), id: "verified", tokens: Array(results.filter(\.isVerified).prefix(24)))
           if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            section(L.t("exchange.token_sections.unverifiedTokenSection"), tokens: Array(results.filter { !$0.isVerified && $0.highLiquidity }.prefix(6)))
-            section(L.t("exchange.token_sections.lowLiquidityTokenSection"), tokens: Array(results.filter { !$0.isVerified && !$0.highLiquidity }.prefix(6)))
+            section(L.t("exchange.token_sections.unverifiedTokenSection"), id: "unverified", tokens: Array(results.filter { !$0.isVerified && $0.highLiquidity }.prefix(6)))
+            section(L.t("exchange.token_sections.lowLiquidityTokenSection"), id: "low-liquidity", tokens: Array(results.filter { !$0.isVerified && !$0.highLiquidity }.prefix(6)))
           }
           if results.isEmpty && favoriteTokens.isEmpty && !store.isLoading && !query.isEmpty {
             RText(L.t("token_search.nothing_found"), .body17Semibold, token: .labelSecondary)
@@ -450,36 +495,79 @@ struct DiscoverSearchResults: View {
     .scrollDismissesKeyboard(.interactively)
   }
 
-  @ViewBuilder private func section(_ title: String, tokens: [DiscoverToken]) -> some View {
+  @ViewBuilder private func section(_ title: String, id: String, tokens: [DiscoverToken]) -> some View {
     if !tokens.isEmpty {
-      RText(title, .caption13Semibold, token: .labelSecondary)
-        .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 8)
+      let label = RText(title, .sub15, weight: .heavy,
+                        color: id == "favorites" ? RColor.Legacy.yellowFavorite : RColor.Legacy.blueGreyDark50)
+      Group {
+        if id == "verified" {
+          label.overlay {
+            LinearGradient(stops: [.init(color: Color(hex: 0x6AA2E3), location: 0),
+                                   .init(color: Color(hex: 0xFF54BB), location: 0.2867132868),
+                                   .init(color: Color(hex: 0xFFA230), location: 1)],
+                           startPoint: .leading, endPoint: .trailing).mask(label)
+          }
+        } else {
+          label
+        }
+      }
+      .padding(.leading, 20)
+      .frame(maxWidth: .infinity, minHeight: 25, alignment: .leading)
+      .accessibilityIdentifier("\(id)-\(id == "favorites" ? 0 : 1)")
       ForEach(tokens) { token in
-        Button { onSelect(token) } label: {
-          HStack(spacing: 10) {
-            RainbowCoinIcon(icon: token.iconURL.flatMap(URL.init(string:)), symbol: token.symbol, size: 40,
-              chainBadge: token.chainId == 1 ? nil : store.networks[token.chainId]?.icons?.badgeURL.flatMap(URL.init(string:)))
-            VStack(alignment: .leading, spacing: 8) {
-              RText(token.name, .deprecated16, token: .primary, numberOfLines: 1)
-              RText(token.symbol, .deprecated14, color: RColor.Legacy.blueGreyDark50, numberOfLines: 1)
+        HStack(spacing: 0) {
+          Button { onSelect(token) } label: {
+            HStack(spacing: 10) {
+              RainbowCoinIcon(icon: token.iconURL.flatMap(URL.init(string:)), symbol: token.symbol, size: 40,
+                chainBadge: token.chainId == 1 ? nil : store.networks[token.chainId]?.icons?.badgeURL.flatMap(URL.init(string:)))
+              VStack(alignment: .leading, spacing: 8) {
+                RText(token.name, .deprecated16, token: .primary, numberOfLines: 1)
+                RText(token.symbol, .deprecated14, color: RColor.Legacy.blueGreyDark50, numberOfLines: 1)
+              }
+              Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
-            if store.favorites.contains(where: { $0.id == token.id }) {
-              Image(systemName: "star.fill").foregroundStyle(Color.yellow50)
+            .padding(.leading, 19)
+            .frame(maxWidth: .infinity, minHeight: 59, alignment: .leading)
+            .contentShape(Rectangle())
+          }
+          .buttonStyle(.pressAnimation())
+          .accessibilityElement(children: .combine)
+          .accessibilityIdentifier("discover-currency-select-list-exchange-coin-row-\(token.symbol)-\(token.chainId)")
+          HStack(spacing: 4) {
+            if !token.isNativeAsset {
+              Menu {
+                Button(L.t("exchange.coin_row.copy_contract_address")) { UIPasteboard.general.string = token.address }
+                if let base = store.networks[token.chainId]?.defaultExplorer?.url,
+                   let url = URL(string: base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/address/" + token.address) {
+                  Link(L.t("exchange.coin_row.view_on", ["blockExplorerName": store.networks[token.chainId]?.defaultExplorer?.label ?? "Explorer"]), destination: url)
+                }
+              } label: {
+                actionIcon("\u{100173}", size: 16, color: RColor.Legacy.blueGreyDark.opacity(0.3))
+              }
+              .accessibilityLabel("Token info")
+            }
+            if token.chainId == 1 {
+              let favorite = localFavorite[token.address] ?? false
+              Button {
+                localFavorite[token.address] = !favorite
+                store.toggleFavorite(token)
+              } label: {
+                actionIcon("\u{1002C3}", size: 13, color: favorite ? RColor.Legacy.yellowFavorite : RColor.Legacy.blueGreyDark.opacity(0.2))
+              }
+              .accessibilityLabel(favorite ? "Remove from Favorites" : "Add to Favorites")
             }
           }
-          .frame(height: 59)
-          .padding(.horizontal, 19)
-          .contentShape(Rectangle())
+          .padding(.trailing, 17.5)
+          .frame(width: 92, height: 59, alignment: .trailing)
         }
-        .buttonStyle(.pressAnimation())
-        .contextMenu {
-          Button(store.favorites.contains(where: { $0.id == token.id }) ? "Remove from Favorites" : "Add to Favorites") {
-            store.toggleFavorite(token)
-          }
-        }
-        .accessibilityElement(children: .combine)
       }
     }
+  }
+
+  private func actionIcon(_ glyph: String, size: CGFloat, color: Color) -> some View {
+    Text(glyph).font(.custom(RainbowWeight.bold.rawValue, size: size))
+      .foregroundStyle(color)
+      .frame(width: 30, height: 30)
+      .background(RColor.fillTertiary, in: Circle())
   }
 }

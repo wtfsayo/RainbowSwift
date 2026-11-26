@@ -6,6 +6,15 @@ struct DiscoverToken: Codable, Identifiable {
     struct Capitalization: Codable { let value: Double? }
     let market_cap: Capitalization?
   }
+  struct Price: Codable {
+    let value: Double?
+    let relative_change_24h: Double?
+  }
+  struct Colors: Codable {
+    let primary: String?
+    let fallback: String?
+    let shadow: String?
+  }
   struct Network: Codable { let address: String; let decimals: Int }
   struct Bridging: Codable {
     struct Chain: Codable { let bridgeable: Bool }
@@ -19,6 +28,9 @@ struct DiscoverToken: Codable, Identifiable {
   let symbol: String
   let iconURL: String?
   let decimals: Int
+  let type: String?
+  let price: Price?
+  let colors: Colors?
   let isVerified: Bool
   let highLiquidity: Bool
   let isRainbowCurated: Bool
@@ -30,26 +42,27 @@ struct DiscoverToken: Codable, Identifiable {
   var id: String { "\(chainId):\(address.lowercased())" }
 
   enum CodingKeys: String, CodingKey {
-    case address, chainId, name, symbol, decimals, isVerified, highLiquidity, isRainbowCurated, isNativeAsset, market, networks, bridging
+    case address, chainId, name, symbol, decimals, type, price, colors, isVerified, highLiquidity, isRainbowCurated, isNativeAsset, market, networks, bridging
     case iconURL = "icon_url"
   }
 
   init(address: String, chainId: Int, name: String, symbol: String, decimals: Int) {
     self.address = address; self.chainId = chainId; self.name = name; self.symbol = symbol
-    self.decimals = decimals; iconURL = nil; isVerified = false; highLiquidity = false
+    self.decimals = decimals; type = nil; price = nil; colors = nil; iconURL = nil; isVerified = false; highLiquidity = false
     isRainbowCurated = false; isNativeAsset = false; market = nil
     networks = nil; bridging = nil
   }
 
   func asNativeEthereum() -> DiscoverToken {
-    DiscoverToken(address: "eth", chainId: 1, name: "Ethereum", symbol: "ETH", iconURL: "https://rainbowme-res.cloudinary.com/image/upload/v1668565116/assets/ethereum/eth.png", decimals: 18, isVerified: true, highLiquidity: highLiquidity, isRainbowCurated: isRainbowCurated, isNativeAsset: true, market: market, networks: nil, bridging: nil)
+    DiscoverToken(address: "eth", chainId: 1, name: "Ethereum", symbol: "ETH", iconURL: "https://rainbowme-res.cloudinary.com/image/upload/v1668565116/assets/ethereum/eth.png", decimals: 18, type: type, price: price, colors: colors, isVerified: true, highLiquidity: highLiquidity, isRainbowCurated: isRainbowCurated, isNativeAsset: true, market: market, networks: nil, bridging: nil)
   }
 
-  private init(address: String, chainId: Int, name: String, symbol: String, iconURL: String?, decimals: Int,
+  private init(address: String, chainId: Int, name: String, symbol: String, iconURL: String?, decimals: Int, type: String?, price: Price?, colors: Colors?,
                isVerified: Bool, highLiquidity: Bool, isRainbowCurated: Bool, isNativeAsset: Bool, market: Market?,
                networks: [String: Network]?, bridging: Bridging?) {
     self.address = address; self.chainId = chainId; self.name = name; self.symbol = symbol
     self.iconURL = iconURL; self.decimals = decimals; self.isVerified = isVerified
+    self.type = type; self.price = price; self.colors = colors
     self.highLiquidity = highLiquidity; self.isRainbowCurated = isRainbowCurated
     self.isNativeAsset = isNativeAsset; self.market = market
     self.networks = networks; self.bridging = bridging
@@ -63,6 +76,9 @@ struct DiscoverToken: Codable, Identifiable {
     symbol = try values.decode(String.self, forKey: .symbol)
     iconURL = try values.decodeIfPresent(String.self, forKey: .iconURL)
     decimals = try values.decodeIfPresent(Int.self, forKey: .decimals) ?? 0
+    type = try values.decodeIfPresent(String.self, forKey: .type)
+    price = try values.decodeIfPresent(Price.self, forKey: .price)
+    colors = try values.decodeIfPresent(Colors.self, forKey: .colors)
     isVerified = try values.decodeIfPresent(Bool.self, forKey: .isVerified) ?? false
     highLiquidity = try values.decodeIfPresent(Bool.self, forKey: .highLiquidity) ?? false
     isRainbowCurated = try values.decodeIfPresent(Bool.self, forKey: .isRainbowCurated) ?? false
@@ -74,7 +90,9 @@ struct DiscoverToken: Codable, Identifiable {
 
   init(_ asset: WalletAsset) {
     self.init(address: asset.address, chainId: asset.chainId, name: asset.name, symbol: asset.symbol,
-      iconURL: asset.iconURL?.absoluteString, decimals: asset.decimals, isVerified: true,
+      iconURL: asset.iconURL?.absoluteString, decimals: asset.decimals, type: asset.type,
+      price: asset.priceUSD.map { Price(value: $0, relative_change_24h: asset.relativeChange24h) },
+      colors: asset.primaryColor.map { Colors(primary: $0, fallback: nil, shadow: nil) }, isVerified: true,
       highLiquidity: false, isRainbowCurated: false, isNativeAsset: asset.isNativeAsset,
       market: nil, networks: nil, bridging: nil)
   }
@@ -82,15 +100,17 @@ struct DiscoverToken: Codable, Identifiable {
   func onNetwork(_ chainId: Int) -> DiscoverToken? {
     guard let network = networks?[String(chainId)] else { return nil }
     return DiscoverToken(address: network.address, chainId: chainId, name: name, symbol: symbol,
-      iconURL: iconURL, decimals: network.decimals, isVerified: isVerified, highLiquidity: highLiquidity,
+      iconURL: iconURL, decimals: network.decimals, type: type, price: price, colors: colors, isVerified: isVerified, highLiquidity: highLiquidity,
       isRainbowCurated: isRainbowCurated, isNativeAsset: network.address.lowercased() == "eth",
       market: market, networks: networks, bridging: bridging)
   }
 
   func walletAsset(networks: [Int: BackendNetwork]) -> WalletAsset {
     let asset = PlatformAsset(address: address, chainId: LossyInt(chainId), name: name, symbol: symbol,
-      decimals: decimals, type: nil, iconUrl: iconURL, network: nil, verified: isVerified,
-      transferable: nil, probableSpam: nil, mainnetAddress: nil, colors: nil, price: nil, networks: nil)
+      decimals: decimals, type: type ?? "token", iconUrl: iconURL, network: nil, verified: isVerified,
+      transferable: nil, probableSpam: nil, mainnetAddress: nil,
+      colors: colors.map { PlatformAsset.Colors(primary: $0.primary, fallback: $0.fallback, shadow: $0.shadow) },
+      price: price.map { PlatformAsset.Price(value: $0.value, changedAt: nil, relativeChange24h: $0.relative_change_24h) }, networks: nil)
     return WalletAsset(UserAsset(asset: asset, quantity: "0", updatedAt: nil, value: "0", smallBalance: nil), networks: networks)
   }
 }
@@ -130,7 +150,6 @@ struct DiscoverToken: Codable, Identifiable {
     error = nil
     defer { if generation == requestGeneration { isLoading = false } }
     do {
-      if !query.isEmpty { try await Task.sleep(for: .milliseconds(350)) }
       var components = URLComponents(string: Env.tokenSearchURL + "/v3/tokens" + (query.isEmpty ? "/1/" : "/"))
       components?.queryItems = query.isEmpty
         ? [URLQueryItem(name: "list", value: "verifiedAssets"), URLQueryItem(name: "query", value: "")]
@@ -140,7 +159,12 @@ struct DiscoverToken: Codable, Identifiable {
       request.setValue("application/json", forHTTPHeaderField: "Accept")
       struct Response: Decodable { let data: [DiscoverToken] }
       let response: Response = try await decodeSuccessfulResponse(request)
-      var results = response.data
+      var seenAddresses = Set<String>()
+      var results = response.data.compactMap { token -> DiscoverToken? in
+        let chain = token.networks?["1"] != nil ? 1 : (token.networks?.keys.compactMap(Int.init).min() ?? token.chainId)
+        let result = token.onNetwork(chain) ?? token
+        return seenAddresses.insert(result.address.lowercased()).inserted ? result : nil
+      }
       if results.isEmpty && AddressValidation.isValidAddress(query), let imported = await importedToken(query) {
         results = [imported]
       }

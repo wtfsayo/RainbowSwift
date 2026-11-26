@@ -36,7 +36,7 @@ struct ENSRegistration {
   static let resolver = "0x4976fb03C32e5B8cfe2b6cCB31c09Ba78EBaBa41"
   static let reverseRegistrar = "0x084b1c3c81545d370f3634392de611caabff8148"
   private static let keychainService = (Bundle.main.bundleIdentifier ?? "RainbowSwift") + ".ens.commitments"
-  var network: TransferNetwork = .active
+  var network: TransferNetwork = .mainnet
 
   func available(_ name: String) async throws -> Bool {
     let label = try Self.label(name)
@@ -211,9 +211,7 @@ struct ENSRegistration {
   }
 
   private func checkNetwork() async throws {
-    let isFork = network.chainID == 1 && network.rpc.endpoint == TransferNetwork.localFork.rpc.endpoint
-    let isSepolia = network.chainID == 11155111 && network.rpc.endpoint == TransferNetwork.sepolia.rpc.endpoint
-    guard (isFork || isSepolia), try await network.rpc.chainID() == network.chainID else { throw ENSRegistrationError.unsupportedNetwork }
+    guard network.chainID == 1, try await network.rpc.chainID() == network.chainID else { throw ENSRegistrationError.unsupportedNetwork }
   }
 
   private func read(_ signature: String, _ args: [ABIValue]) async throws -> Data {

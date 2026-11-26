@@ -2,9 +2,11 @@
 // RegisterENSNavigator
 // +-- intro: top 19; headings 34/41 gap 17; marquee 100 (90 small)
 // |   +-- info rows: icon 42, gap 13, row gap 36 (24 small); action inset 19
-// +-- search: top 19 + 28, headings gap 16, input top 37, height 64, inset 19
-// +-- assign: cover 126, avatar 70 overlaps 38, inset 19, section gap 30
-// +-- confirm: height 600, top 19, title 26/30, label 16/22, inset 30, 3 steps
+// +-- search: top 19 + 28, headings gap 16, ENSSearchInput top 37, height 64, inset 19
+// +-- assign: ENSRegistrationCover 126, ENSRegistrationAvatar 70 overlaps 19 (Stack 19, Bleed 38), inset 19, section gap 30
+// |   +-- bottom actions: body background, ENSBottomActionsShadow, ENSHideKeyboardButton above the keyboard
+// +-- confirm: height 600, top 19, avatar 60 (shadow 15px light), title 26/30, label 16/22, inset 30, 3 steps
+// All pages sit on the body background (ENSIntroSheet.tsx:159, ENSSearchSheet.tsx:88, ENSAssignRecordsSheet.tsx:143, ENSConfirmRegisterSheet.tsx:325)
 import SwiftUI
 
 struct RegisterENSFlow: View {
@@ -43,10 +45,19 @@ struct RegisterENSFlow: View {
   @State private var commitment: ENSCommitment?
   @State private var waitingSince: Date?
   @State private var error: String?
+  @State private var recordsLoading = false
+  @State private var uploading: Set<String> = []
+  @State private var nftPreviews: [String: URL] = [:]
+  @State private var nftStore = NFTStore()
+  @State private var avatarAccent: Color?
+  @State private var hasSeenExplainSheet = ENSProfilePreferences.seenOnchainDisclaimer
+  @State private var explain: ExplainType?
+  @FocusState private var focusedField: String?
 
   private let service = ENSRegistration()
   private let yearSeconds = 31_536_000
-  private let accent = Color(hex: 0x735CFF)
+  private let defaultAccent = Color(hex: 0x735CFF)
+  private var accent: Color { avatarAccent ?? defaultAccent }
 
   private enum Page { case intro, search, assign, confirm }
   private enum SearchState { case idle, loading, available, taken, failed(String) }
@@ -76,7 +87,8 @@ struct RegisterENSFlow: View {
     }
     .rainbowAccentColor(accent)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(RColor.surfacePrimary.ignoresSafeArea())
+    // body (Deprecated) backgrounds of ENSIntroSheet.tsx:159, ENSSearchSheet.tsx:88, ENSAssignRecordsSheet.tsx:143, ENSConfirmRegisterSheet.tsx:325
+    .rainbowBackground(.body)
     .foregroundStyle(RColor.label)
     .onAppear {
       if editName == nil, let initialName, query.isEmpty { query = initialName.replacingOccurrences(of: ".eth", with: ""); page = .search }
@@ -92,6 +104,15 @@ struct RegisterENSFlow: View {
       if let editName { await beginEdit(editName) }
       else { await loadOwnedNames() }
     }
+    .task(id: app.account?.address) {
+      // ENSAssignRecordsSheet.tsx:54 `hasNFTs`: the wallet owns NFT collections.
+      if let address = app.account?.address { await nftStore.load(address: address) }
+    }
+    // ENSAssignRecordsSheet.tsx:90-97: the accent follows the avatar's dominant color, else purple.
+    .task(id: imageDisplayURL("avatar")) {
+      guard let url = imageDisplayURL("avatar") else { avatarAccent = nil; return }
+      if let color = await AssetColor.persistentDominantColor(imageURL: url) { avatarAccent = color }
+    }
     .sheet(isPresented: $showSelectName) {
       SelectENSSheet(names: ownedNames ?? [], primaryName: app.account?.ens) { name in
         Task { await beginEdit(name) }
@@ -105,6 +126,7 @@ struct RegisterENSFlow: View {
     .sheet(item: Binding(get: { previewName.map(ENSPreview.init) }, set: { previewName = $0?.name })) { item in
       ProfileSheet(addressOrName: item.name, isPreview: true)
     }
+    .explainSheet(item: $explain)
   }
 
   private var intro: some View {
@@ -166,16 +188,8 @@ struct RegisterENSFlow: View {
         RText("􀠎 " + L.t("profiles.search.header"), RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .heavy), token: .primary)
         RText(L.t("profiles.search.description"), RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .bold), token: .secondary60)
       }.padding(.top, 47)
-      HStack(spacing: 0) {
-        TextField("", text: $query, prompt: Text("name").foregroundColor(RColor.secondary60))
-          .font(.custom(RainbowWeight.heavy.rawValue, size: 30)).autocorrectionDisabled()
-          .textInputAutocapitalization(.never).accessibilityIdentifier("ens-search-input")
-        RText(".eth", RainbowType(size: 30, lineHeight: 34, tracking: 0.6, weight: .heavy), token: .secondary60)
-        if case .loading = search { ProgressView().padding(.leading, 8) }
-      }
-      .padding(.horizontal, 18).frame(height: 64)
-      .overlay(RoundedRectangle(cornerRadius: 18).stroke(searchBorder, lineWidth: 3))
-      .padding(.top, 37)
+      ENSSearchInput(text: $query, isLoading: isSearching, state: searchInputState, selectionColor: searchSelectionColor)
+        .padding(.top, 37)
       searchResults
       Spacer(minLength: 12)
       switch search {
@@ -197,8 +211,19 @@ struct RegisterENSFlow: View {
     .accessibilityIdentifier("ens-search-sheet")
   }
 
-  private var searchBorder: Color {
-    switch search { case .available: RColor.Legacy.green; case .taken: .orange50; default: RColor.Legacy.appleBlue }
+  /// SearchInput `selectionColor` (ENSSearchSheet.tsx:111): green when available, yellowOrange when registered, else appleBlue.
+  private var searchSelectionColor: Color {
+    switch search { case .available: RColor.Legacy.green; case .taken: Color(hex: 0xFFC400); default: RColor.Legacy.appleBlue }
+  }
+
+  /// SearchInput `state` (ENSSearchSheet.tsx:61-64): success when available, warning when registered.
+  private var searchInputState: ENSSearchInputState? {
+    switch search { case .available: .success; case .taken: .warning; default: nil }
+  }
+
+  private var isSearching: Bool {
+    if case .loading = search { return true }
+    return false
   }
 
   @ViewBuilder private var searchResults: some View {
@@ -249,64 +274,81 @@ struct RegisterENSFlow: View {
     VStack(spacing: 0) {
       ScrollView {
         VStack(spacing: 0) {
-          ZStack {
-            Rectangle().fill(accent.gradient)
-            if let url = imageURL(records["header"]) {
-              AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
-            }
-          }.frame(height: 126).clipped()
-          ZStack {
-            Circle().fill(accent.opacity(0.1))
-            if let url = imageURL(records["avatar"]) {
-              AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
-                .frame(width: 70, height: 70).clipShape(Circle())
-            } else {
-              RText("􀣵", RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .heavy), color: accent)
-            }
-          }.frame(width: 70, height: 70)
-            .overlay(Circle().stroke(RColor.surfacePrimary, lineWidth: 4)).padding(.top, -38)
+          ENSRegistrationCover(
+            url: imageDisplayURL("header"),
+            isLoading: recordsLoading,
+            isUploading: uploading.contains("header"),
+            actions: imageActions(for: "header")
+          )
+          // Stack space 19 then Bleed top 38 (ENSAssignRecordsSheet.tsx:151-153): the avatar overlaps the cover by 19.
+          ENSRegistrationAvatar(url: imageDisplayURL("avatar"), isLoading: recordsLoading, actions: imageActions(for: "avatar"))
+            .padding(.top, -19)
           RText(fullName, RainbowType(size: 26, lineHeight: 30, tracking: 0.6, weight: .heavy), token: .primary, numberOfLines: 1)
             .padding(.top, 19)
-          RText(L.t(editing ? "profiles.edit.label" : "profiles.create.label"), .deprecated16, weight: .heavy, color: accent).padding(.top, 15)
-          VStack(spacing: 0) {
-            ForEach(ENSRecordField.all.filter { selected.contains($0.key) }) { field in
-              HStack(alignment: .top, spacing: 10) {
-                RText(field.label, .deprecated16, weight: .bold, token: .secondary80).frame(width: 92, alignment: .leading)
-                TextField(field.placeholder, text: recordBinding(field), axis: field.key == "description" ? .vertical : .horizontal)
-                  .font(.custom(RainbowWeight.medium.rawValue, size: 16)).autocorrectionDisabled()
-                  .textInputAutocapitalization(.never)
-              }.padding(.vertical, 19)
-              if let message = field.validationError(records[field.key] ?? "") {
-                RText(message, .caption13, color: RColor.negative).frame(maxWidth: .infinity, alignment: .trailing)
-                  .padding(.bottom, 10)
+          // displayTitleLabel (ENSAssignRecordsSheet.tsx:84): hidden while edit-mode records load.
+          if !recordsLoading {
+            RText(L.t(editing ? "profiles.edit.label" : "profiles.create.label"), .deprecated16, weight: .heavy, color: accent).padding(.top, 15)
+          }
+          if recordsLoading {
+            ENSRecordsFormSkeleton().padding(.horizontal, 19).padding(.top, 45)
+          } else {
+            VStack(spacing: 0) {
+              ForEach(ENSRecordField.all.filter { selected.contains($0.key) }) { field in
+                HStack(alignment: .top, spacing: 10) {
+                  RText(field.label, .deprecated16, weight: .bold, token: .secondary80).frame(width: 92, alignment: .leading)
+                  TextField(field.placeholder, text: recordBinding(field), axis: field.key == "description" ? .vertical : .horizontal)
+                    .font(.custom(RainbowWeight.medium.rawValue, size: 16)).autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .focused($focusedField, equals: field.key)
+                }.padding(.vertical, 19)
+                if let message = field.validationError(records[field.key] ?? "") {
+                  RText(message, .caption13, color: RColor.negative).frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.bottom, 10)
+                }
+                Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
               }
-              Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
-            }
-          }.padding(.horizontal, 19).padding(.top, 30)
+            }.padding(.horizontal, 19).padding(.top, 30)
+          }
         }
       }
-      VStack(spacing: 19) {
-        ENSRecordChips(selected: $selected, showAdditional: $showAdditional)
-        HStack(spacing: 12) {
-          action(L.t("profiles.create.back"), color: RColor.fill) { page = editing ? .intro : .search }
-          action(L.t(!editing && records.values.allSatisfy(\.isEmpty) ? "profiles.create.skip" : "profiles.create.review"), color: accent) {
-            error = nil
-            if fieldsAreValid {
-              setReverseRecord = app.account?.ens?.lowercased() != fullName.lowercased() && (records.values.contains { !$0.isEmpty } || editing)
-              confirmation = editing ? .editing : .details
-              page = .confirm
+      // HideKeyboardButton: Inset bottom/right 19 above the keyboard (ENSAssignRecordsSheet.tsx:275-281).
+      .overlay(alignment: .bottomTrailing) { ENSHideKeyboardButton().padding(.trailing, 19).padding(.bottom, 19) }
+      // Bottom actions stay hidden until the edit-mode records exist (ENSAssignRecordsSheet.tsx:250-256, :275).
+      if !recordsLoading {
+        VStack(spacing: 19) {
+          ENSRecordChips(selected: $selected, showAdditional: $showAdditional)
+          HStack(spacing: 12) {
+            action(L.t("profiles.create.back"), color: RColor.fill) { page = editing ? .intro : .search }
+            // ENSAssignRecordsSheet.tsx:314-334: the skip button is disabled, and the review button replaced by cancel, while `disabled`.
+            if !editing && records.values.allSatisfy(\.isEmpty) {
+              action(L.t("profiles.create.skip"), color: accent) { continueToConfirm() }
+                .disabled(assignActionsDisabled).opacity(assignActionsDisabled ? 0.5 : 1)
+            } else if assignActionsDisabled {
+              action(L.t("profiles.create.cancel"), color: RColor.fill) { if editName != nil { dismiss() } else { page = .intro } }
+            } else {
+              action(L.t("profiles.create.review"), color: accent) { continueToConfirm() }
             }
           }
         }
-      }.padding(19)
+        .padding(19)
+        // ENSAssignRecordsSheet.tsx:284 body-background actions with the Shadow cover (:290, :392-425) above them.
+        .rainbowBackground(.body)
+        .background(alignment: .top) { ENSBottomActionsShadow() }
+        .zIndex(1)
+      }
     }
+    .onChange(of: focusedField) { _, field in if field != nil { handleFocus() } }
     .accessibilityIdentifier("ens-assign-records-sheet")
   }
 
   private var confirmPage: some View {
     VStack(spacing: 0) {
-      RText(fullName, RainbowType(size: 26, lineHeight: 30, tracking: 0.6, weight: .heavy), token: .primary, numberOfLines: 1)
-      RText(stepTitle, .deprecated16, weight: .heavy, color: accent).padding(.top, 15)
+      VStack(spacing: 15) {
+        // ENSConfirmRegisterSheet.tsx:338-354: avatar 60, body background, shadow 15px light; header stack space 15
+        if let url = imageDisplayURL("avatar") { ENSAvatarCircle(url: url, size: 60) }
+        RText(fullName, RainbowType(size: 26, lineHeight: 30, tracking: 0.6, weight: .heavy), token: .primary, numberOfLines: 1)
+        RText(stepTitle, .deprecated16, weight: .heavy, color: accent)
+      }
       confirmContent.padding(.horizontal, 30)
       Spacer(minLength: 20)
       if let error {
@@ -338,6 +380,72 @@ struct RegisterENSFlow: View {
       if !Task.isCancelled && confirmation == .waiting { confirmation = .register }
     }
     .accessibilityIdentifier("ens-confirm-register-sheet")
+  }
+
+  // MARK: Avatar and cover images (RegistrationAvatar.tsx, RegistrationCover.tsx, ENSAssignRecordsSheet.tsx:118-137)
+
+  /// ENSAssignRecordsSheet.tsx:128-137 `handleFocus`: the first field focus or avatar/cover tap shows the
+  /// on-chain data warning once and remembers it.
+  private func handleFocus() {
+    guard !hasSeenExplainSheet else { return }
+    explain = .ensOnChainDataWarning
+    hasSeenExplainSheet = true
+    ENSProfilePreferences.seenOnchainDisclaimer = true
+  }
+
+  /// useENSRegistrationImage.ts: an NFT record previews through its resolved or picked image, anything else through its URL.
+  private func imageDisplayURL(_ key: String) -> URL? {
+    guard let value = records[key], !value.isEmpty else { return nil }
+    if ENSNFTRecord.isRecord(value) { return nftPreviews[key] }
+    return imageURL(value)
+  }
+
+  /// The callbacks of RegistrationAvatar.tsx:63-121 / RegistrationCover.tsx:57-117 for `key` ("avatar" or "header").
+  private func imageActions(for key: String) -> ENSImageActions {
+    ENSImageActions(
+      hasSeenExplainSheet: hasSeenExplainSheet,
+      enableNFTs: !nftStore.collections.isEmpty,
+      onShowExplainSheet: handleFocus,
+      onSelectNFT: { token in
+        let preview = key == "avatar" ? token.images.lowResUrl : (token.images.highResUrl ?? token.images.lowResUrl)
+        nftPreviews[key] = preview.flatMap { URL(string: $0) }
+        records[key] = ENSNFTRecord.stringify(token)
+      },
+      onRemove: {
+        records.removeValue(forKey: key)
+        nftPreviews.removeValue(forKey: key)
+      },
+      onUploading: { isUploading in
+        if isUploading { uploading.insert(key) } else { uploading.remove(key) }
+      },
+      onUploaded: { url in
+        nftPreviews.removeValue(forKey: key)
+        records[key] = url
+      },
+      onUploadError: {
+        nftPreviews.removeValue(forKey: key)
+        records[key] = ""
+      }
+    )
+  }
+
+  /// useENSRegistrationForm.ts:124 `disabled`: an image is uploading, or an edit has no changes.
+  private var assignActionsDisabled: Bool {
+    !uploading.isEmpty || (editing && !hasChanges)
+  }
+
+  private var hasChanges: Bool {
+    records.contains { initialRecords[$0.key] != $0.value } || initialRecords.keys.contains { records[$0] == nil }
+  }
+
+  /// The Review / Skip press of ENSAssignRecordsSheet.tsx:314-334.
+  private func continueToConfirm() {
+    error = nil
+    if fieldsAreValid {
+      setReverseRecord = app.account?.ens?.lowercased() != fullName.lowercased() && (records.values.contains { !$0.isEmpty } || editing)
+      confirmation = editing ? .editing : .details
+      page = .confirm
+    }
   }
 
   @ViewBuilder private var confirmContent: some View {
@@ -479,6 +587,8 @@ struct RegisterENSFlow: View {
     query = ""
     records = [:]
     initialRecords = [:]
+    nftPreviews = [:]
+    uploading = []
     selected = ["name", "description", "url", "com.twitter"]
     years = 1
     price = nil
@@ -490,25 +600,51 @@ struct RegisterENSFlow: View {
 
   private func beginEdit(_ name: String) async {
     ownedNamesError = nil
+    // useENSRegistrationForm.ts:54 isLoading: in edit mode the assign sheet is already shown, with skeleton
+    // avatar/cover/fields (RegistrationAvatar.tsx:132, RegistrationCover.tsx:121, TextRecordsForm.tsx:54),
+    // until the current records arrive.
+    let previous = (editing: editing, query: query, page: page)
+    editing = true
+    commitment = nil
+    query = name.replacingOccurrences(of: ".eth", with: "")
+    nftPreviews = [:]
+    uploading = []
+    recordsLoading = true
+    page = .assign
+    let resolver = EnsResolver(rpc: TransferNetwork.mainnet.rpc)
+    var fetched: [String: String] = [:]
     do {
-      let resolver = EnsResolver(rpc: TransferNetwork.active.rpc)
       let keys = ENSRecordField.all.map(\.key).filter { !["BTC", "LTC", "DOGE", "contenthash"].contains($0) } + ["avatar", "header"]
-      var fetched: [String: String] = [:]
       try await withThrowingTaskGroup(of: (String, String?).self) { group in
         for key in keys { group.addTask { (key, try await resolver.text(forName: name, key: key)) } }
         for key in ["BTC", "LTC", "DOGE"] { group.addTask { (key, try? await resolver.coinAddress(forName: name, key: key)) } }
         group.addTask { ("contenthash", try? await resolver.contenthash(forName: name)) }
         for try await (key, value) in group { fetched[key] = value }
       }
-      editing = true
-      commitment = nil
-      query = name.replacingOccurrences(of: ".eth", with: "")
       initialRecords = fetched
       records = fetched
       selected = Set(ENSRecordField.all.filter { fetched[$0.key] != nil }.map(\.key))
         .union(["name", "description", "url", "com.twitter"])
-      page = .assign
-    } catch { ownedNamesError = error.localizedDescription }
+      recordsLoading = false
+    } catch {
+      recordsLoading = false
+      editing = previous.editing
+      query = previous.query
+      page = previous.page
+      ownedNamesError = error.localizedDescription
+      return
+    }
+    await resolveNFTImagePreviews()
+  }
+
+  /// useENSRegistrationImage.ts:21-26: an NFT image record previews through its resolved image.
+  private func resolveNFTImagePreviews() async {
+    let resolver = EnsResolver(rpc: TransferNetwork.mainnet.rpc)
+    for key in ["avatar", "header"] {
+      guard let value = records[key], ENSNFTRecord.isRecord(value), nftPreviews[key] == nil,
+            let url = try? await resolver.imageURL(record: value), records[key] == value else { continue }
+      nftPreviews[key] = url
+    }
   }
 
   private func saveEdits() async {
@@ -549,6 +685,9 @@ struct RegisterENSFlow: View {
     setReverseRecord = UserDefaults.standard.bool(forKey: reversePreferenceKey(item))
     query = item.name.replacingOccurrences(of: ".eth", with: "")
     records = item.records
+    nftPreviews = [:]
+    // The same resolver as edit mode previews NFT-record avatars of a pending registration.
+    Task { await resolveNFTImagePreviews() }
     years = max(1, item.duration / yearSeconds)
     page = .confirm
     confirmation = .committing
@@ -556,7 +695,7 @@ struct RegisterENSFlow: View {
     do {
       guard let node = EnsResolver.namehash(item.name) else { throw ENSRegistrationError.invalidName }
       let registry = "0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e"
-      let result = try await TransferNetwork.active.rpc.ethCall(to: registry, data: "0x02571be3" + node.dropFirst(2))
+      let result = try await TransferNetwork.mainnet.rpc.ethCall(to: registry, data: "0x02571be3" + node.dropFirst(2))
       guard result.hasPrefix("0x"), result.count == 66 else { throw ENSRegistrationError.invalidResponse }
       let registeredOwner = "0x" + result.suffix(40)
       if registeredOwner.lowercased() == item.owner.lowercased() {

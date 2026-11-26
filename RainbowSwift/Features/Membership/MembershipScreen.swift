@@ -119,6 +119,7 @@ struct MembershipScreen: View {
     .background {
       MembershipNotchedCard(notchWidth: badgeWidth + 24)
         .fill(colorScheme == .dark ? Color(hex: 0x121416) : .white, style: FillStyle(eoFill: true))
+        .clipped()
     }
     .overlay {
       MembershipNotchedCard(notchWidth: badgeWidth + 24)

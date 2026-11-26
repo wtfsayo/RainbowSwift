@@ -97,6 +97,7 @@ struct AssetChart: View {
               .frame(height: 24)
               .background(colorScheme == .dark ? Color.white.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 10))
               .overlay(RoundedRectangle(cornerRadius: 10).stroke(accent.opacity(0.12), lineWidth: 2))
+              .padding(.vertical, -6)
           } else {
             RText(selectedPoint.map { chartTimestamp($0.timestamp) } ?? period.description,
                   .title20, weight: .bold, token: .labelQuaternary, numberOfLines: 1)
@@ -110,7 +111,8 @@ struct AssetChart: View {
       if showCandles {
         candleChart($candlePrice, $candleChange, $candleInspecting, $candleTimeframe)
           .padding(.horizontal, -24)
-          .overlay(alignment: .bottomTrailing) { chartTypeToggle.padding(.trailing, 24) }
+          .padding(.top, 5)
+          .overlay(alignment: .bottomTrailing) { chartTypeToggle.padding(.trailing, 6) }
       } else {
       VStack(spacing: 20) {
         AssetLineChart(points: points, color: accent, background: background,

@@ -79,6 +79,23 @@ struct SwapQuote: Decodable {
   let fallback: Bool?
   let swapType: String?
   let defaultGasLimit: String?
+  let routes: [Route]?
+
+  struct Route: Decodable {
+    struct UserTransaction: Decodable { let recipient: String? }
+    let recipient: String?
+    let userTxs: [UserTransaction]?
+  }
+
+  // Port of src/__swaps__/utils/quotes.ts:47-57.
+  func targets(_ recipient: String) -> Bool {
+    guard let routes else { return false }
+    let expected = recipient.lowercased()
+    return routes.allSatisfy { route in
+      (route.recipient.map { $0.lowercased() == expected } ?? true) &&
+      (route.userTxs ?? []).allSatisfy { $0.recipient.map { $0.lowercased() == expected } ?? true }
+    }
+  }
 
   struct FeeTokenAsset: Decodable {
     let decimals: Int?

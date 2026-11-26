@@ -9,6 +9,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
   private let connectionsKey = "dappOriginConnections"
 
   func updateAccount(_ selected: Account?) {
+    guard account != selected else { return }
     account = selected
     for view in views.allObjects {
       guard let origin = view.url else { continue }
@@ -31,7 +32,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     case "net_version": return .networkVersion
     case "wallet_switchEthereumChain": return .switchChain
     case "personal_sign", "eth_sign": return .personalSign
-    case "eth_signTypedData_v4": return .typedData
+    case "eth_signTypedData", "eth_signTypedData_v1", "eth_signTypedData_v3", "eth_signTypedData_v4": return .typedData
     case "eth_sendTransaction": return .sendTransaction
     case "eth_call", "eth_getBalance", "eth_blockNumber", "eth_estimateGas", "eth_getTransactionReceipt",
          "eth_getTransactionByHash", "eth_getTransactionCount", "eth_getCode", "eth_getStorageAt",
@@ -41,7 +42,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     }
   }
 
-  private struct ProviderError: LocalizedError {
+  struct ProviderError: LocalizedError {
     let code: Int
     let message: String
     var errorDescription: String? { message }
@@ -60,20 +61,36 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     return defaults.dictionary(forKey: connectionsKey)?[key] as? String
   }
 
-  func connect(_ origin: URL, address: String) {
-    guard let key = originKey(origin) else { return }
+  // ControlPanel.tsx:214–225,238–265 sends panel events to the active tab,
+  // not through the request messenger or to every tab at the origin.
+  func setPanelConnection(_ address: String?, origin: URL, tab: BrowserTab) -> Bool {
+    guard let key = originKey(origin), tab.url.flatMap(originKey) == key,
+          tab.webView.url.map({ originKey($0) == key }) ?? true else { return false }
+    let previous = connectedAddress(for: origin)
+    persistConnection(address, key: key)
+    let arguments: [String: Any] = [
+      "origin": key, "accounts": address.map { [$0] } ?? [],
+      "wasConnected": previous != nil, "chainId": "0x" + String(TransferNetwork.mainnet.chainID, radix: 16)
+    ]
+    tab.webView.callAsyncJavaScript("""
+      if (window.location.origin !== origin || !window.ethereum) return;
+      window.ethereum.emit('accountsChanged', accounts);
+      if (!accounts.length) window.ethereum.emit('disconnect', []);
+      else if (!wasConnected) window.ethereum.emit('connect', {address: accounts[0], chainId});
+      """, arguments: arguments, in: nil, in: .page, completionHandler: nil)
+    return true
+  }
+
+  private func persistConnection(_ address: String?, key: String) {
     var connections = defaults.dictionary(forKey: connectionsKey) as? [String: String] ?? [:]
     connections[key] = address
     defaults.set(connections, forKey: connectionsKey)
-    emit("accountsChanged", value: [address], origin: origin)
   }
 
-  func disconnect(_ origin: URL) {
+  private func connect(_ origin: URL, address: String) {
     guard let key = originKey(origin) else { return }
-    var connections = defaults.dictionary(forKey: connectionsKey) as? [String: String] ?? [:]
-    connections.removeValue(forKey: key)
-    defaults.set(connections, forKey: connectionsKey)
-    emit("accountsChanged", value: [String](), origin: origin)
+    persistConnection(address, key: key)
+    emit("accountsChanged", value: [address], origin: origin)
   }
 
   func install(on configuration: WKWebViewConfiguration) {
@@ -99,7 +116,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
         return
       }
       payload = accounts[0]
-    } else if event == "chainChanged" { payload = TransferNetwork.active.chainID }
+    } else if event == "chainChanged" { payload = TransferNetwork.mainnet.chainID }
     else { payload = value }
     guard let data = try? JSONSerialization.data(withJSONObject: ["topic": "> \(event):\(sourceHost)", "payload": payload]),
           let json = String(data: data, encoding: .utf8) else { return }
@@ -126,8 +143,8 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     }
   }
 
-  private func requireAccount(_ origin: URL, requested: String? = nil) throws -> String {
-    guard let connected = connectedAddress(for: origin), let account, !account.isReadOnly,
+  private func requireAccount(_ origin: URL, requested: String? = nil, sessionAddress: String? = nil) throws -> String {
+    guard let connected = sessionAddress ?? connectedAddress(for: origin), let account, !account.isReadOnly,
           account.address.caseInsensitiveCompare(connected) == .orderedSame,
           requested == nil || requested?.caseInsensitiveCompare(connected) == .orderedSame,
           (try? WalletService.shared.ethereumAddress().caseInsensitiveCompare(connected)) == .orderedSame else {
@@ -136,9 +153,9 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     return connected
   }
 
-  private func requestApproval(origin: URL, kind: DappRequest.Kind, action: @escaping (TransferSigner.Fee?) async throws -> Any) async throws -> Any {
+  private func requestApproval(origin: URL, kind: DappRequest.Kind, queue: DappRequestQueue? = nil, chainID: Int = 1, action: @escaping (TransferSigner.Fee?) async throws -> Any) async throws -> Any {
     try await withCheckedThrowingContinuation { continuation in
-      queue.enqueue(DappRequest(origin: origin, kind: kind, approve: { fee in
+      (queue ?? self.queue).enqueue(DappRequest(origin: origin, kind: kind, chainID: chainID, approve: { fee in
         do {
           let result = try await action(fee)
           continuation.resume(returning: result)
@@ -152,6 +169,15 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
   }
 
   func handle(method: String, params: Any, origin: URL) async throws -> Any {
+    try await handleRequest(method: method, params: params, origin: origin, sessionAddress: nil, requestQueue: nil, network: .mainnet, authorize: { true })
+  }
+
+  func handleWalletConnect(method: String, params: Any, origin: URL, address: String, chainID: Int, queue: DappRequestQueue, authorize: @escaping () -> Bool) async throws -> Any {
+    guard let network = TransferNetwork.broadcasting(chainId: chainID) else { throw error(4902, "Unrecognized chain ID.") }
+    return try await handleRequest(method: method, params: params, origin: origin, sessionAddress: address, requestQueue: queue, network: network, authorize: authorize)
+  }
+
+  private func handleRequest(method: String, params: Any, origin: URL, sessionAddress: String?, requestQueue: DappRequestQueue?, network: TransferNetwork, authorize: @escaping () -> Bool) async throws -> Any {
     let args = params as? [Any] ?? []
     switch Self.route(method) {
     case .connect:
@@ -166,12 +192,12 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     case .accounts:
       guard let account, let connected = connectedAddress(for: origin), account.address.caseInsensitiveCompare(connected) == .orderedSame else { return [String]() }
       return [connected]
-    case .chainID: return "0x" + String(TransferNetwork.active.chainID, radix: 16)
-    case .networkVersion: return String(TransferNetwork.active.chainID)
+    case .chainID: return "0x" + String(network.chainID, radix: 16)
+    case .networkVersion: return String(network.chainID)
     case .switchChain:
       guard let chain = (args.first as? [String: Any])?["chainId"] as? String,
             let id = Int(chain.hasPrefix("0x") ? String(chain.dropFirst(2)) : chain, radix: chain.hasPrefix("0x") ? 16 : 10) else { throw error(-32602, "Invalid chain ID.") }
-      guard id == TransferNetwork.active.chainID else { throw error(4902, "Unrecognized chain ID.") }
+      guard id == network.chainID else { throw error(4902, "Unrecognized chain ID.") }
       emit("chainChanged", value: "0x" + String(id, radix: 16), origin: origin)
       return NSNull()
     case .personalSign:
@@ -179,45 +205,48 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
       let firstIsAddress = AddressValidation.looksLikeAddress(first)
       let address = firstIsAddress ? first : second
       let message = firstIsAddress ? second : first
-      let authorized = try requireAccount(origin, requested: address)
+      let authorized = try requireAccount(origin, requested: address, sessionAddress: sessionAddress)
       let bytes: Data
       if message.hasPrefix("0x") {
         guard let decoded = Data(hexString: String(message.dropFirst(2))) else { throw error(-32602, "Invalid message.") }
         bytes = decoded
       } else { bytes = Data(message.utf8) }
-      return try await requestApproval(origin: origin, kind: .personalSign(message: bytes, address: authorized)) { _ in
-        _ = try self.requireAccount(origin, requested: authorized)
-        return try await DappMessageSigner.personal(bytes, key: WalletService.shared.signingKey())
+      return try await requestApproval(origin: origin, kind: .personalSign(message: bytes, address: authorized), queue: requestQueue, chainID: network.chainID) { _ in
+        guard authorize() else { throw self.error(4100, "The requested account is not authorized.") }
+        _ = try self.requireAccount(origin, requested: authorized, sessionAddress: sessionAddress)
+        return try await WalletService.shared.signPersonalMessage(bytes)
       }
     case .typedData:
       guard args.count >= 2 else { throw error(-32602, "Invalid typed data parameters.") }
       let firstIsAddress = (args[0] as? String).map(AddressValidation.looksLikeAddress) ?? false
       guard let address = args[firstIsAddress ? 0 : 1] as? String else { throw error(-32602, "Invalid typed data parameters.") }
       let payload = args[firstIsAddress ? 1 : 0]
-      let authorized = try requireAccount(origin, requested: address)
+      let authorized = try requireAccount(origin, requested: address, sessionAddress: sessionAddress)
       let json: String
       if let string = payload as? String { json = string }
       else if JSONSerialization.isValidJSONObject(payload), let text = String(data: try JSONSerialization.data(withJSONObject: payload), encoding: .utf8) { json = text }
       else { throw error(-32602, "Invalid typed data.") }
-      return try await requestApproval(origin: origin, kind: .signTypedData(json: json, address: authorized)) { _ in
-        _ = try self.requireAccount(origin, requested: authorized)
-        return try await DappMessageSigner.typedData(json, key: WalletService.shared.signingKey())
+      return try await requestApproval(origin: origin, kind: .signTypedData(json: json, address: authorized), queue: requestQueue, chainID: network.chainID) { _ in
+        guard authorize() else { throw self.error(4100, "The requested account is not authorized.") }
+        _ = try self.requireAccount(origin, requested: authorized, sessionAddress: sessionAddress)
+        return try await WalletService.shared.signTypedData(json)
       }
     case .sendTransaction:
       guard let tx = args.first as? [String: Any], let from = tx["from"] as? String else { throw error(-32602, "Invalid transaction.") }
-      _ = try requireAccount(origin, requested: from)
+      _ = try requireAccount(origin, requested: from, sessionAddress: sessionAddress)
       let transaction = DappTransaction(from: from, to: tx["to"] as? String, value: tx["value"] as? String, data: tx["data"] as? String, gas: tx["gas"] as? String)
-      return try await requestApproval(origin: origin, kind: .sendTransaction(transaction)) { fee in
-        _ = try self.requireAccount(origin, requested: from)
-        return try await self.send(transaction, origin: origin, selectedFee: fee)
+      return try await requestApproval(origin: origin, kind: .sendTransaction(transaction), queue: requestQueue, chainID: network.chainID) { fee in
+        guard authorize() else { throw self.error(4100, "The requested account is not authorized.") }
+        _ = try self.requireAccount(origin, requested: from, sessionAddress: sessionAddress)
+        return try await self.send(transaction, origin: origin, selectedFee: fee, sessionAddress: sessionAddress, network: network, authorize: authorize)
       }
-    case .read: return try await rpc(method: method, params: params)
+    case .read: return try await rpc(method: method, params: params, network: network)
     case .unsupported: throw error(4200, "Unsupported method.")
     }
   }
 
-  private func rpc(method: String, params: Any) async throws -> Any {
-    var request = URLRequest(url: TransferNetwork.active.rpc.endpoint)
+  private func rpc(method: String, params: Any, network: TransferNetwork = .mainnet) async throws -> Any {
+    var request = URLRequest(url: network.rpc.endpoint)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.httpBody = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "method": method, "params": params])
@@ -228,8 +257,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     return result
   }
 
-  private func send(_ transaction: DappTransaction, origin: URL, selectedFee: TransferSigner.Fee?) async throws -> String {
-    let network = TransferNetwork.active
+  private func send(_ transaction: DappTransaction, origin: URL, selectedFee: TransferSigner.Fee?, sessionAddress: String?, network: TransferNetwork, authorize: () -> Bool) async throws -> String {
     guard try await network.rpc.chainID() == network.chainID else { throw error(4901, "RPC chain mismatch.") }
     let to = transaction.to ?? ""
     guard to.isEmpty || AddressValidation.isValidAddress(to) else { throw error(-32602, "Invalid destination.") }
@@ -248,12 +276,13 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     var estimateTransaction: [String: String] = ["from": transaction.from, "data": "0x" + data.hexString]
     if !to.isEmpty { estimateTransaction["to"] = to }
     if let value = transaction.value { estimateTransaction["value"] = value }
-    async let estimate = rpc(method: "eth_estimateGas", params: [estimateTransaction])
+    async let estimate = rpc(method: "eth_estimateGas", params: [estimateTransaction], network: network)
     async let nonce = network.rpc.nonce(address: transaction.from)
     async let fees = network.rpc.transferFeeHistory()
     let (gasResult, transactionNonce, feeHistory) = try await (estimate, nonce, fees)
     guard let gasHex = gasResult as? String, let estimatedGas = Decimal(hexQuantity: gasHex) else { throw RPCError.badResponse }
-    _ = try requireAccount(origin, requested: transaction.from)
+    guard authorize() else { throw error(4100, "The requested account is not authorized.") }
+    _ = try requireAccount(origin, requested: transaction.from, sessionAddress: sessionAddress)
     let gas: Decimal
     if let supplied = transaction.gas {
       guard let parsed = Decimal(hexQuantity: supplied), parsed >= estimatedGas else { throw error(-32602, "Invalid gas limit.") }
@@ -264,6 +293,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     let fee = selectedFee ?? TransferSigner.Fee.eip1559(maxFee: AmountFormatting.plainString(feeHistory.baseFee * 2 + priority), priorityFee: AmountFormatting.plainString(priority))
     let input = try TransferSigner.contractCallInput(to: to, valueWei: AmountFormatting.plainString(value), data: data, fee: fee, gasLimit: NSDecimalNumber(decimal: gas).intValue, nonce: transactionNonce, chainId: network.chainID)
     let signed = try await TransferSigner.sign(input)
+    guard authorize() else { throw error(4100, "The requested account is not authorized.") }
     guard try await network.rpc.chainID() == network.chainID else { throw error(4901, "RPC chain mismatch.") }
     return try await network.rpc.sendRawTransaction(signedHex: signed)
   }

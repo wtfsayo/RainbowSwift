@@ -5,12 +5,12 @@
 // ├─ position and trigger orders (when present)
 // ├─ separator, About (expanded): stat rows height 36, gap 4, radius 14
 // └─ separator, History (expanded): rows 68, first 10 and More
-// Trade history: horizontal 24, separator 4/3, rows 68, bottom 32
+// Trade history screen and rows: Features/Perps/History/PerpsTradeHistoryScreen.swift
 // About sheet: horizontal 24, vertical 36, gap 20, icon 44
 // Explain sheet: 3 steps, panel height 675, title 44, subtitle 17
 import SwiftUI
 
-private let perpsBackground = Color(uiColor: UIColor { traits in
+let perpsBackground = Color(uiColor: UIColor { traits in
   traits.userInterfaceStyle == .dark
     ? UIColor(rnRed: 21, green: 23, blue: 26)
     : UIColor(rnRed: 250, green: 250, blue: 250)
@@ -32,7 +32,7 @@ struct PerpsDetailScreen: View {
   @State private var aboutExpanded = true
   @State private var historyExpanded = true
   @State private var showAll = false
-  @State private var selectedFill: PerpsFill?
+  @State private var selectedTrade: PerpsTrade?
   @State private var showNewPosition = false
   @State private var historyError: String?
 
@@ -40,7 +40,7 @@ struct PerpsDetailScreen: View {
   private var position: PerpsClearinghouse.PositionEntry.Position? {
     store.accounts.values.flatMap(\.assetPositions).map(\.position).first { $0.coin == symbol }
   }
-  private var trades: [PerpsFill] { matchedTrades(store).filter { $0.coin == symbol } }
+  private var trades: [PerpsTrade] { perpsTrades(store).filter { $0.fill.coin == symbol } }
 
   var body: some View {
     ZStack(alignment: .bottom) {
@@ -94,9 +94,9 @@ struct PerpsDetailScreen: View {
               else if trades.isEmpty { RText(L.t("perps.history.no_trades"), .body17, weight: .heavy, token: .labelQuaternary).frame(maxWidth: .infinity).padding(.vertical, 28) }
               else {
                 VStack(spacing: 0) {
-                  ForEach(Array((showAll ? trades : Array(trades.prefix(10))).enumerated()), id: \.element.id) { index, fill in
+                  ForEach(Array((showAll ? trades : Array(trades.prefix(10))).enumerated()), id: \.element.id) { index, trade in
                     if index > 0 { separator }
-                    Button { selectedFill = fill } label: { PerpsTradeRow(fill: fill, order: order(for: fill), market: market, showIcon: false) }
+                    Button { selectedTrade = trade } label: { PerpsTradeRow(trade: trade, market: market, showIcon: false) }
                       .buttonStyle(.pressAnimation(scaleTo: 0.94))
                   }
                   if trades.count > 10 && !showAll {
@@ -116,7 +116,7 @@ struct PerpsDetailScreen: View {
       } else if store.isLoading { ProgressView().tint(RColor.label) }
       else { RText(store.error ?? "Market unavailable", .body17, token: .labelSecondary) }
     }
-    .sheet(item: $selectedFill) { fill in PerpsTradeDetailsSheet(fill: fill, order: order(for: fill)) }
+    .sheet(item: $selectedTrade) { trade in PerpsTradeDetailsSheet(trade: trade) }
     .sheet(isPresented: $showNewPosition) { PerpsNewPositionScreen(symbol: symbol) }
     .task(id: app.account?.address) {
       guard let address = app.account?.address else { return }
@@ -125,7 +125,6 @@ struct PerpsDetailScreen: View {
       catch { historyError = error.localizedDescription }
     }
   }
-  private func order(for fill: PerpsFill) -> PerpsHistoricalOrder.Order? { store.historicalOrders.first { $0.order.oid == fill.oid }?.order }
 }
 
 private struct PerpsPriceChart: View {
@@ -200,55 +199,21 @@ private struct PerpsPriceChart: View {
   }
 }
 
-struct PerpsTradeHistoryScreen: View {
-  @Environment(PerpsStore.self) private var store
-  @Environment(AppModel.self) private var app
-  @State private var selectedFill: PerpsFill?
-  @State private var loading = true
-  @State private var error: String?
-  var body: some View {
-    ZStack { perpsBackground.ignoresSafeArea()
-      VStack(spacing: 12) {
-        RText(L.t("perps.common.title") + " " + L.t("perps.activity.title"), .title20, weight: .heavy)
-        RText(L.t("perps.activity.trades_count", ["count": matchedTrades(store).count]), .mini11, weight: .heavy, token: .labelQuaternary)
-        separator.padding(.top, 8)
-        if loading { ProgressView().tint(RColor.label).padding(.vertical, 40) }
-        else if let error { RText(error, .body17, color: RColor.negative).padding(.vertical, 40) }
-        else if matchedTrades(store).isEmpty { RText(L.t("perps.activity.no_previous_trades"), .title20, weight: .heavy, token: .labelSecondary).padding(.vertical, 60) }
-        else { ScrollView { LazyVStack(spacing: 0) {
-          ForEach(matchedTrades(store)) { fill in
-            Button { selectedFill = fill } label: { PerpsTradeRow(fill: fill, order: order(for: fill), market: store.markets.first { $0.symbol == fill.coin }, showIcon: true) }.buttonStyle(.pressAnimation(scaleTo: 0.94))
-            separator
-          }
-        }.padding(.bottom, 32) } }
-        Spacer(minLength: 0)
-      }.padding(.horizontal, 24).padding(.top, 32)
-    }.sheet(item: $selectedFill) { fill in PerpsTradeDetailsSheet(fill: fill, order: order(for: fill)) }
-      .task(id: app.account?.address) {
-        guard let address = app.account?.address else { loading = false; return }
-        loading = true
-        do { try await store.refreshHistory(address: address); error = nil } catch { self.error = error.localizedDescription }
-        loading = false
-      }
-  }
-  private func order(for fill: PerpsFill) -> PerpsHistoricalOrder.Order? { store.historicalOrders.first { $0.order.oid == fill.oid }?.order }
-}
-
 struct PerpsTradeDetailsSheet: View {
-  let fill: PerpsFill
-  let order: PerpsHistoricalOrder.Order?
+  let trade: PerpsTrade
   @State private var hidden = false
-  private var net: Decimal { decimal(fill.closedPnl) - decimal(fill.fee) }
+  private var fill: PerpsFill { trade.fill }
+  private var net: Decimal { trade.netPnl }
   private var opening: Bool { fill.dir.contains("Open") }
   private var entry: Decimal? {
-    let pnl = decimal(fill.closedPnl), size = decimal(fill.sz)
+    let pnl = perpsDecimal(fill.closedPnl), size = perpsDecimal(fill.sz)
     guard pnl != 0, size != 0 else { return nil }
-    return decimal(fill.px) - pnl / (fill.side == "B" ? -size : size)
+    return perpsDecimal(fill.px) - pnl / (fill.side == "B" ? -size : size)
   }
   var body: some View {
     ZStack { perpsBackground.ignoresSafeArea()
       VStack(spacing: 20) {
-        RText(tradeDescription(fill, order), .heading26, weight: .heavy)
+        RText(trade.executionType.description, .heading26, weight: .heavy)
         if !opening { RText(AmountFormatting.nativeDisplay(net), .heading44, weight: .heavy, color: net < 0 ? RColor.negative : RColor.positive) }
         VStack(spacing: 4) {
           stat(L.t("perps.trade_details_sheet.market"), fill.coin, highlighted: true)
@@ -332,42 +297,12 @@ struct PerpsExplainSheet: View {
   }
 }
 
-private struct PerpsTradeRow: View {
-  let fill: PerpsFill
-  let order: PerpsHistoricalOrder.Order?
-  let market: PerpsMarket?
-  let showIcon: Bool
-  var body: some View {
-    HStack(spacing: 10) {
-      if showIcon { if let market { marketIcon(market, size: 36) } else { RainbowCoinIcon(icon: nil, symbol: fill.coin, size: 36) } }
-      VStack(spacing: 12) {
-        HStack { RText(tradeDescription(fill, order), .caption13, weight: .semibold, token: .labelTertiary); Spacer(); RText(tradeDate(fill.time), .caption13, token: .labelQuaternary) }
-        HStack { RText("\(AmountFormatting.nativeDisplay(decimal(fill.sz) * decimal(fill.px))) @ \(usd(fill.px))", .body17, weight: .semibold); Spacer(); if decimal(fill.closedPnl) != 0 { RText(AmountFormatting.nativeDisplay(decimal(fill.closedPnl) - decimal(fill.fee)), .body17, weight: .semibold, color: decimal(fill.closedPnl) >= 0 ? RColor.positive : RColor.negative) } }
-      }.padding(.vertical, 16)
-    }
-  }
-}
-
-@MainActor private func matchedTrades(_ store: PerpsStore) -> [PerpsFill] {
-  let ids = Set(store.historicalOrders.map { $0.order.oid })
-  return store.fills.filter { ids.contains($0.oid) }
-}
-private func tradeDescription(_ fill: PerpsFill, _ order: PerpsHistoricalOrder.Order?) -> String {
-  if let order, order.isPositionTpsl {
-    if order.orderType.contains("Take Profit") { return L.t("perps.history.trade_execution.take_profit_executed") }
-    if order.orderType.contains("Stop") { return L.t("perps.history.trade_execution.stop_loss_executed") }
-  }
-  let buy = order?.side == "B", start = Double(fill.startPosition) ?? 0
-  if (buy && start >= 0) || (!buy && start <= 0) { return L.t(buy ? "perps.history.trade_execution.long_opened" : "perps.history.trade_execution.short_opened") }
-  return L.t(buy ? "perps.history.trade_execution.short_closed" : "perps.history.trade_execution.long_closed")
-}
 private func marketIcon(_ market: PerpsMarket, size: CGFloat) -> some View { RainbowCoinIcon(icon: market.metadata?.iconUrl.flatMap(URL.init(string:)), symbol: market.symbol, size: size) }
 private var separator: some View { Rectangle().fill(RColor.separatorSecondary).frame(height: 1) }
 private func pill(_ text: String) -> some View { RText(text, .sub15, weight: .heavy, token: .labelTertiary).padding(.horizontal, 6).frame(height: 24).background(perpsNeutralPill, in: RoundedRectangle(cornerRadius: 10)) }
 private func sectionHeader(_ title: String, expanded: Binding<Bool>) -> some View { Button { expanded.wrappedValue.toggle() } label: { HStack { RText(title, .title20, weight: .heavy); Spacer(); Image(systemName: expanded.wrappedValue ? "chevron.up" : "chevron.down").foregroundStyle(perpsGreen) } }.buttonStyle(.pressAnimation(scaleTo: 0.98)) }
 private func stat(_ title: String, _ value: String, highlighted: Bool = false) -> some View { HStack { RText(title, .body17, weight: .semibold, token: .labelSecondary); Spacer(); RText(value, .body17, weight: .medium) }.padding(.horizontal, 10).frame(height: 36).background(highlighted ? perpsGreen.opacity(0.03) : .clear, in: RoundedRectangle(cornerRadius: 14)) }
-private func decimal(_ value: String) -> Decimal { Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")) ?? 0 }
-private func usd(_ value: String) -> String { AmountFormatting.nativeDisplay(decimal(value)) }
-private func usdProduct(_ a: String, _ b: String) -> String { AmountFormatting.nativeDisplay(decimal(a) * decimal(b)) }
-private func percent(_ value: String) -> String { "\(AmountFormatting.plainString(decimal(value) * 100))%" }
+private func usd(_ value: String) -> String { AmountFormatting.nativeDisplay(perpsDecimal(value)) }
+private func usdProduct(_ a: String, _ b: String) -> String { AmountFormatting.nativeDisplay(perpsDecimal(a) * perpsDecimal(b)) }
+private func percent(_ value: String) -> String { "\(AmountFormatting.plainString(perpsDecimal(value) * 100))%" }
 private func tradeDate(_ time: Int64) -> String { Date(timeIntervalSince1970: Double(time) / 1000).formatted(.dateTime.month(.abbreviated).day().hour().minute()) }

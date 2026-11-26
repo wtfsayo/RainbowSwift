@@ -1,4 +1,4 @@
-// Port of src/features/delegation/screens/RevokeDelegationPanel.tsx.
+// Port of src/features/delegation/screens/RevokeDelegationPanel.tsx
 // Route: Routes.REVOKE_DELEGATION_PANEL with panelConfig (Routes.ios.tsx:295; navigation/config.tsx:197-208): clear cover over a
 // 0.7 black backdrop, tap / drag to dismiss.
 //

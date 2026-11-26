@@ -18,6 +18,12 @@ struct Account: Identifiable, Hashable, Codable {
   var groupID: UUID?
   var derivationIndex: Int?
   var groupName: String?
+  var ledgerDeviceID: UUID?
+  var ledgerDerivationPath: String?
+  var backedUp: Bool?
+  var backupType: String?
+  var backupDate: Date?
+  var backupFile: String?
 
   init(address: String, label: String? = nil, ens: String? = nil, isReadOnly: Bool = false) {
     self.id = UUID()
@@ -46,7 +52,7 @@ final class AppModel {
       if oldValue?.id != account?.id || oldValue?.avatarURL != account?.avatarURL {
         imageAccentColor = nil
       }
-      if oldValue?.id != account?.id { userAssets = nil }
+      if oldValue?.id != account?.id { userAssets = nil; userAssetsLoading = true }
       if let account, let index = wallets.firstIndex(where: { $0.id == account.id }) {
         wallets[index] = account
         persist()
@@ -56,6 +62,7 @@ final class AppModel {
   private(set) var wallets: [Account] = []
   private(set) var selectedAccountID: UUID?
   var userAssets: [WalletAsset]?
+  var userAssetsLoading = true
   private var imageAccentColor: Color?
 
   /// useAccountAccentColor.ts:14-25: image-derived accent takes precedence over the avatar palette.
@@ -88,7 +95,7 @@ final class AppModel {
   }
 
   /// Native-asset price on `chainId` from the loaded wallet assets (gas fee fiat estimates); nil when not held/loaded.
-  func nativeAssetPrice(chainId: Int = TransferNetwork.active.chainID) -> Double? {
+  func nativeAssetPrice(chainId: Int = 1) -> Double? {
     userAssets?.first { $0.chainId == chainId && $0.isNativeAsset }?.priceUSD
   }
 
@@ -109,7 +116,7 @@ final class AppModel {
     let selected = wallets.first(where: { $0.id == savedID }) ?? wallets.first
     selectedAccountID = selected?.id
     account = selected
-    walletService.selectSecret(for: selected?.isReadOnly == false ? selected?.id : nil, index: selected?.derivationIndex ?? 0, address: selected?.address)
+    walletService.selectSecret(for: selected?.isReadOnly == false ? selected?.id : nil, index: selected?.derivationIndex ?? 0, address: selected?.address, ledgerDeviceID: selected?.ledgerDeviceID, ledgerPath: selected?.ledgerDerivationPath)
     onboardingComplete = selected != nil
     walletService.onSecretLoaded = { [weak self] id, isHD in
       guard isHD, let self,
@@ -129,18 +136,20 @@ final class AppModel {
   func select(_ wallet: Account) {
     guard let stored = wallets.first(where: { $0.id == wallet.id }) else { return }
     selectedAccountID = stored.id
-    walletService.selectSecret(for: stored.isReadOnly ? nil : stored.id, index: stored.derivationIndex ?? 0, address: stored.address)
+    walletService.selectSecret(for: stored.isReadOnly ? nil : stored.id, index: stored.derivationIndex ?? 0, address: stored.address, ledgerDeviceID: stored.ledgerDeviceID, ledgerPath: stored.ledgerDerivationPath)
     account = stored
     persist()
   }
 
   func remove(_ wallet: Account) throws {
     guard wallets.contains(where: { $0.id == wallet.id }) else { return }
-    if !wallet.isReadOnly && wallet.groupID != wallet.id { try walletService.removeSecret(for: wallet.id) }
-    if let groupID = wallet.groupID, !wallets.contains(where: { $0.id != wallet.id && $0.groupID == groupID }) {
-      try walletService.removeSecret(for: groupID)
-    } else if !wallet.isReadOnly && wallet.groupID == nil {
-      try walletService.removeSecret(for: wallet.id)
+    if wallet.ledgerDeviceID == nil {
+      if !wallet.isReadOnly && wallet.groupID != wallet.id { try walletService.removeSecret(for: wallet.id) }
+      if let groupID = wallet.groupID, !wallets.contains(where: { $0.id != wallet.id && $0.groupID == groupID }) {
+        try walletService.removeSecret(for: groupID)
+      } else if !wallet.isReadOnly && wallet.groupID == nil {
+        try walletService.removeSecret(for: wallet.id)
+      }
     }
     wallets.removeAll { $0.id == wallet.id }
     if selectedAccountID == wallet.id {
@@ -164,9 +173,39 @@ final class AppModel {
     persist()
   }
 
+  // walletsStore.ts:326-358.
+  func markBackedUp(_ ids: Set<UUID>, type: BackupProvider, date: Date, file: String?) {
+    for index in wallets.indices where ids.contains(wallets[index].id) {
+      wallets[index].backedUp = true
+      wallets[index].backupType = type.rawValue
+      wallets[index].backupDate = date
+      wallets[index].backupFile = file
+    }
+    if let selected = wallets.first(where: { $0.id == selectedAccountID }) { account = selected }
+    persist()
+  }
+
   private func appendAndSelect(_ wallet: Account) {
     wallets.append(wallet)
     select(wallet)
+  }
+
+  func importLedger(address: String, deviceID: UUID, path: String) throws {
+    guard AddressValidation.isValidAddress(address) else { throw WalletError.invalidAddress }
+    if let existing = wallets.first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame && !$0.isReadOnly }) {
+      select(existing)
+      return
+    }
+    var wallet = wallets.first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame }) ?? Account(address: address)
+    wallet.isReadOnly = false
+    wallet.ledgerDeviceID = deviceID
+    wallet.ledgerDerivationPath = path
+    if let index = wallets.firstIndex(where: { $0.id == wallet.id }) {
+      wallets[index] = wallet
+      select(wallet)
+    } else {
+      appendAndSelect(wallet)
+    }
   }
 
   var hasWallet: Bool { account != nil }
@@ -178,18 +217,27 @@ final class AppModel {
     try adoptSigningAccount()
   }
 
-  func createAccount(inGroup groupID: UUID) async throws {
-    let index = (wallets.filter { $0.groupID == groupID }.compactMap(\.derivationIndex).max() ?? -1) + 1
+  func createAccount(inGroup groupID: UUID, index requestedIndex: Int? = nil) async throws {
+    let index = requestedIndex ?? ((wallets.filter { $0.groupID == groupID }.compactMap(\.derivationIndex).max() ?? -1) + 1)
     do {
       let address = try await walletService.deriveAccount(groupID: groupID, index: index)
-      var wallet = Account(address: address)
+      let existing = wallets.firstIndex { $0.address.caseInsensitiveCompare(address) == .orderedSame }
+      var wallet = existing.map { wallets[$0] } ?? Account(address: address)
       wallet.groupID = groupID
       wallet.derivationIndex = index
+      wallet.isReadOnly = false
+      wallet.ledgerDeviceID = nil
+      wallet.ledgerDerivationPath = nil
       wallet.groupName = wallets.first(where: { $0.groupID == groupID })?.groupName
       try walletService.saveSelectedSecret(for: wallet.id)
-      appendAndSelect(wallet)
+      if let existing {
+        wallets[existing] = wallet
+        select(wallet)
+      } else {
+        appendAndSelect(wallet)
+      }
     } catch {
-      walletService.selectSecret(for: account?.isReadOnly == false ? account?.id : nil, index: account?.derivationIndex ?? 0, address: account?.address)
+      walletService.selectSecret(for: account?.isReadOnly == false ? account?.id : nil, index: account?.derivationIndex ?? 0, address: account?.address, ledgerDeviceID: account?.ledgerDeviceID, ledgerPath: account?.ledgerDerivationPath)
       throw error
     }
   }
@@ -209,6 +257,8 @@ final class AppModel {
     let existing = wallets.first { $0.address.caseInsensitiveCompare(address) == .orderedSame }
     var wallet = existing ?? Account(address: address)
     wallet.isReadOnly = false
+    wallet.ledgerDeviceID = nil
+    wallet.ledgerDerivationPath = nil
     if walletService.hasMnemonic {
       wallet.groupID = wallet.groupID ?? wallet.id
       wallet.derivationIndex = wallet.derivationIndex ?? 0
@@ -216,7 +266,7 @@ final class AppModel {
     do {
       try walletService.saveSelectedSecret(for: wallet.id)
     } catch {
-      walletService.selectSecret(for: account?.isReadOnly == false ? account?.id : nil, index: account?.derivationIndex ?? 0, address: account?.address)
+      walletService.selectSecret(for: account?.isReadOnly == false ? account?.id : nil, index: account?.derivationIndex ?? 0, address: account?.address, ledgerDeviceID: account?.ledgerDeviceID, ledgerPath: account?.ledgerDerivationPath)
       throw error
     }
     if let index = wallets.firstIndex(where: { $0.id == wallet.id }) {

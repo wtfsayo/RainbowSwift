@@ -161,12 +161,12 @@ private struct PanModalPresentation<Content: View>: View {
                 }
               }
               .frame(maxWidth: .infinity).frame(height: handleHeight)
-              .background(topOffset == 0 && longFormHeight == .full ? background : .clear)
+              .background(showsHandle && topOffset == 0 && longFormHeight == .full ? background : .clear)
               .contentShape(Rectangle())
               .gesture(DragGesture(coordinateSpace: .global)
                 .onChanged { dragOffset = max(0, $0.translation.height) }
                 .onEnded { finish(offset: $0.translation.height, velocity: $0.velocity.height, completed: true, height: height) })
-              if topOffset == 0 && longFormHeight == .full {
+              if showsHandle && topOffset == 0 && longFormHeight == .full {
                 LinearGradient(colors: [background, .clear], startPoint: .top, endPoint: .bottom)
                   .frame(height: 32).allowsHitTesting(false)
               }
@@ -177,6 +177,12 @@ private struct PanModalPresentation<Content: View>: View {
           .onPreferenceChange(PanModalContentHeightKey.self) { contentHeight = $0 }
           .onPreferenceChange(PanModalRootHeightKey.self) { rootHeight = $0 }
       }
+      .background(PanModalStatusBarPan(
+        changed: { dragOffset = max(0, $0) },
+        ended: { offset, velocity, completed in
+          finish(offset: offset, velocity: velocity, completed: completed, height: height)
+        }
+      ))
       .ignoresSafeArea()
       .onAppear {
         DispatchQueue.main.async {
@@ -210,6 +216,69 @@ private struct PanModalPresentation<Content: View>: View {
       var transaction = Transaction()
       transaction.disablesAnimations = true
       withTransaction(transaction) { dismiss() }
+    }
+  }
+}
+
+// PanModalPresentationController.swift:453 installs its recognizer on the full-screen container.
+// SwiftUI's safe-area-sized host cannot hit-test the status bar, so observe that region on its window.
+private struct PanModalStatusBarPan: UIViewRepresentable {
+  let changed: (CGFloat) -> Void
+  let ended: (CGFloat, CGFloat, Bool) -> Void
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
+  func makeUIView(context: Context) -> ProbeView {
+    let view = ProbeView()
+    view.isUserInteractionEnabled = false
+    view.coordinator = context.coordinator
+    return view
+  }
+  func updateUIView(_ view: ProbeView, context: Context) {
+    context.coordinator.changed = changed
+    context.coordinator.ended = ended
+    view.attach()
+  }
+  static func dismantleUIView(_ view: ProbeView, coordinator: Coordinator) { coordinator.detach() }
+
+  final class ProbeView: UIView {
+    weak var coordinator: Coordinator?
+    override func didMoveToWindow() { super.didMoveToWindow(); attach() }
+    func attach() { coordinator?.attach(to: window) }
+  }
+
+  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    var changed: (CGFloat) -> Void = { _ in }
+    var ended: (CGFloat, CGFloat, Bool) -> Void = { _, _, _ in }
+    private weak var window: UIWindow?
+    private lazy var pan: UIPanGestureRecognizer = {
+      let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+      recognizer.maximumNumberOfTouches = 1
+      recognizer.cancelsTouchesInView = false
+      recognizer.delegate = self
+      return recognizer
+    }()
+    func attach(to window: UIWindow?) {
+      guard self.window !== window else { return }
+      detach()
+      self.window = window
+      window?.addGestureRecognizer(pan)
+    }
+    func detach() {
+      window?.removeGestureRecognizer(pan)
+      window = nil
+    }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+      guard let window else { return false }
+      return touch.location(in: window).y < window.safeAreaInsets.top
+    }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool { true }
+    @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
+      let offset = pan.translation(in: window).y
+      switch pan.state {
+      case .changed: changed(offset)
+      case .ended, .cancelled, .failed: ended(offset, pan.velocity(in: window).y, pan.state == .ended)
+      default: break
+      }
     }
   }
 }

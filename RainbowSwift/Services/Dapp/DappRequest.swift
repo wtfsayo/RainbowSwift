@@ -14,6 +14,7 @@ struct DappRequest: Identifiable {
   let id = UUID()
   let origin: URL
   let kind: Kind
+  var chainID: Int = 1
   /// Performs the approved action (sign / broadcast / connect) and returns the JSON-RPC result value sent back to the page.
   /// For `.sendTransaction`, `fee` is the gas the user chose in the sheet (nil = provider's own estimate); ignored otherwise.
   let approve: (_ fee: TransferSigner.Fee?) async throws -> Any

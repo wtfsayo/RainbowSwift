@@ -127,9 +127,13 @@ struct BrowserHomepage: View {
                   RColor.surfacePrimaryElevated
                 }
                 .frame(width: width, height: 137)
-                .blur(radius: 30)
-                .overlay(Color.black.opacity(colorScheme == .dark ? 0.42 : 0.2))
                 .clipped()
+                .overlay {
+                  BrowserCardBlur(style: colorScheme == .dark ? .regular : .light)
+                  if colorScheme != .dark {
+                    LinearGradient(colors: [.black.opacity(0.2), .black.opacity(0.28)], startPoint: .top, endPoint: .bottom)
+                  }
+                }
               } else {
                 RColor.surfacePrimaryElevated
               }
@@ -162,6 +166,18 @@ struct BrowserHomepage: View {
     }
     .frame(width: size, height: size)
     .clipShape(RoundedRectangle(cornerRadius: size == 64 ? 16 : 12))
+  }
+}
+
+private struct BrowserCardBlur: UIViewRepresentable {
+  let style: UIBlurEffect.Style
+
+  func makeUIView(context: Context) -> UIVisualEffectView {
+    UIVisualEffectView(effect: UIBlurEffect(style: style))
+  }
+
+  func updateUIView(_ view: UIVisualEffectView, context: Context) {
+    view.effect = UIBlurEffect(style: style)
   }
 }
 

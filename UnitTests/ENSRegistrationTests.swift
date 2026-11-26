@@ -4,7 +4,9 @@ import WalletCore
 @testable import RainbowSwift
 
 final class ENSRegistrationTests: XCTestCase {
-  private let network = TransferNetwork.localFork
+  private var network: TransferNetwork { TransferNetwork.mainnet }
+  override func setUp() { super.setUp(); UserDefaults.standard.set(true, forKey: "connectedToAnvil") }
+  override func tearDown() { UserDefaults.standard.removeObject(forKey: "connectedToAnvil"); super.tearDown() }
 
   func testCoinAndContenthashVectors() throws {
     let payload = Data(repeating: 0, count: 20)

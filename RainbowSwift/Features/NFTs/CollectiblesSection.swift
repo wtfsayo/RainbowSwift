@@ -20,7 +20,34 @@ struct CollectiblesSection: View {
         .frame(maxWidth: .infinity, minHeight: 48, alignment: .bottomLeading)
         .padding(.horizontal, 19)
       Color.clear.frame(height: 6)
-      NFTFamilies(store: store, address: address, onSelect: nil)
+      if store.collections.isEmpty {
+        if store.isLoading {
+          VStack(spacing: 5) {
+            ForEach(0..<5, id: \.self) { _ in
+              HStack(spacing: 12) {
+                Circle().fill(RColor.labelTertiary.opacity(0.04)).frame(width: 30, height: 30)
+                Capsule().fill(RColor.labelTertiary.opacity(0.08)).frame(width: 160, height: 14)
+                Spacer()
+              }
+              .padding(.horizontal, 19)
+              .frame(height: 50)
+            }
+          }
+          .frame(height: 250, alignment: .top)
+          .clipped()
+        } else {
+          VStack(spacing: 16) {
+            RText("🌟", RainbowType(size: 26, lineHeight: 31, tracking: 0, weight: .bold))
+            RText(L.t("nfts.empty"), .title20, weight: .semibold, token: .labelTertiary, align: .center)
+            RText(L.t("nfts.will_appear_here"), .deprecated14, weight: .regular, token: .labelQuaternary, align: .center)
+          }
+          .padding(.horizontal, 44)
+          .frame(maxWidth: .infinity)
+          .frame(height: 250)
+        }
+      } else {
+        NFTFamilies(store: store, address: address, onSelect: nil)
+      }
     }
   }
 }

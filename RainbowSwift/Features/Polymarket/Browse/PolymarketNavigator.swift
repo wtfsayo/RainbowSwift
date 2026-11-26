@@ -9,9 +9,13 @@ import SwiftUI
 
 struct PolymarketNavigator: View {
   @Environment(AppModel.self) private var app
+  @Environment(AppRouter.self) private var router
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
   @State private var store = PolymarketBrowseStore()
+  @State private var wallet = PolymarketStore()
+  @State private var showingDeposit = false
+  @State private var showingWithdrawal = false
   @State private var page: Page = .browse
   @State private var category = "trending"
   @State private var searchText = ""
@@ -71,6 +75,13 @@ struct PolymarketNavigator: View {
     .background(background.ignoresSafeArea())
     .task { await store.selectCategory(category) }
     .task(id: app.account?.address) { await store.loadPositions(address: app.account?.address) }
+    .task(id: app.account?.address) { await refreshBalance() }
+    .sheet(isPresented: $showingDeposit) {
+      PolymarketDepositScreen(refreshBalance: { await refreshBalance() })
+    }
+    .sheet(isPresented: $showingWithdrawal) {
+      PolymarketWithdrawalScreen(refreshBalance: { proxy in await wallet.refreshWithdrawalBalance(proxyAddress: proxy) })
+    }
     .task(id: searchText) {
       guard page == .search else { return }
       do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
@@ -181,6 +192,7 @@ struct PolymarketNavigator: View {
   private var portfolio: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 20) {
+        balanceCard
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
         VStack(alignment: .leading, spacing: 16) {
           RText(L.t("perps.positions.open_positions"), .body17, weight: .heavy, resolvedColor: { [self] mode, contextAccent in store.positions.isEmpty ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
@@ -214,7 +226,75 @@ struct PolymarketNavigator: View {
           }
         }.padding(.horizontal, 8)
       }.padding(.horizontal, 16).padding(.top, 8)
-    }.refreshable { await store.loadPositions(address: app.account?.address) }
+    }.refreshable {
+      async let positions: Void = store.loadPositions(address: app.account?.address)
+      async let balance: Void = refreshBalance()
+      _ = await (positions, balance)
+    }
+  }
+
+  // PolymarketAccountBalanceCard.tsx:20–115.
+  private var balanceCard: some View {
+    let balance = wallet.collateralBalance
+    let isZero = balance == 0
+    let hasNoAssets = app.userAssets?.isEmpty == true
+    return HStack(spacing: 12) {
+      AsyncImage(url: URL(string: "https://rainbowme-res.cloudinary.com/image/upload/v1668633498/assets/ethereum/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.png")) { image in
+        image.resizable().scaledToFit()
+      } placeholder: { Circle().fill(RColor.fillSecondary) }
+      .frame(width: 40, height: 40)
+      VStack(alignment: .leading, spacing: 10) {
+        RText(L.t("perps.account.available_balance").uppercased(), .mini11, weight: .heavy, token: .labelSecondary)
+        if let balance {
+          RText(balance.formatted(.currency(code: "USD")), .body17, weight: .heavy)
+            .opacity(isZero ? 0.4 : 1)
+            .shadow(color: Color(hex: 0xC55DE7).opacity(0.24), radius: 8)
+        } else {
+          ProgressView()
+        }
+      }
+      Spacer(minLength: 0)
+      if let balance {
+        if balance > 0 {
+          Button {
+            if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showingWithdrawal = true }
+          } label: {
+            Image(systemName: "arrow.up").font(.system(size: 20, weight: .black))
+              .foregroundStyle(accent).frame(width: 52, height: 40)
+              .background(accent.opacity(colorScheme == .dark ? 0.08 : 0.1), in: Capsule())
+              .overlay(Capsule().stroke(accent.opacity(colorScheme == .dark ? 0.06 : 0.03), lineWidth: 2))
+          }.buttonStyle(.pressAnimation()).accessibilityLabel(L.t("perps.withdraw.title"))
+        }
+        Button {
+          if isZero && hasNoAssets {
+            router.presentBuy()
+          } else if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) {
+            showingDeposit = true
+          }
+        } label: {
+          Group {
+            if balance > 0 {
+              Image(systemName: "plus").font(.system(size: 20, weight: .black)).frame(width: 52)
+            } else {
+              RText(L.t(hasNoAssets ? "perps.actions.fund_wallet" : "perps.deposit.title"),
+                    hasNoAssets ? .body17 : .title20, weight: .black, color: colorScheme == .dark ? .black : .white)
+                .padding(.horizontal, 16)
+            }
+          }
+          .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
+          .frame(height: 40)
+          .background(colorScheme == .dark ? Color(hex: 0xC863E8) : Color(hex: 0xE445D3), in: Capsule())
+        }.buttonStyle(.pressAnimation()).accessibilityLabel(L.t("perps.deposit.title"))
+      }
+    }
+    .padding(12).frame(height: 64)
+    .background(colorScheme == .dark ? Color(hex: 0x1C0D20) : Color.white, in: Capsule())
+    .overlay(Capsule().stroke(colorScheme == .dark ? Color(hex: 0xC55DE7).opacity(0.16) : .clear, lineWidth: 2))
+  }
+
+  @MainActor private func refreshBalance() async {
+    guard let address = app.account?.address else { wallet = PolymarketStore(); return }
+    await wallet.loadWallet(owner: address)
   }
 
   private func emptyMessage(_ text: String) -> some View {

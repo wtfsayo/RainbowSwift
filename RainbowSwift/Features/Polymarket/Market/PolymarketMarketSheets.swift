@@ -2,17 +2,30 @@
 // PanelSheet: padding 24, top 33; header image 52 radius 12, gap 16;
 // separator 1; chart; timeframe selector; outcomes gap 12, height 56 radius 28.
 // Rules: top 40, horizontal 24, title 26, gap 28, bottom 44, max height 72.5%.
-// Place Bet: horizontal 32, top 43, title 26, gap 28; submit height 48.
+// Place Bet (PolymarketTradeSheet): see the PolymarketNewPositionSheet port below.
 import SwiftUI
 
 struct PolymarketMarketMetadata: Decodable {
   let id: String
   let clobTokenIds: String?
+  let positionIds: [String]?
+  let version: String?
+  let outcomes: String?
   let sportsMarketType: String?
   let icon: String?
   var tokenIDs: [String] {
-    guard let data = clobTokenIds?.data(using: .utf8) else { return [] }
-    return (try? JSONDecoder().decode([String].self, from: data)) ?? []
+    let ids: [String]
+    if version == "v2" {
+      ids = positionIds ?? []
+    } else if version == "v1", let data = clobTokenIds?.data(using: .utf8) {
+      ids = (try? JSONDecoder().decode([String].self, from: data)) ?? []
+    } else {
+      return []
+    }
+    guard let outcomes, let data = outcomes.data(using: .utf8),
+          let labels = try? JSONDecoder().decode([String].self, from: data),
+          ids.count == labels.count, ids.allSatisfy({ !$0.isEmpty && $0.allSatisfy({ $0.isASCII && $0.isNumber }) }) else { return [] }
+    return ids
   }
 }
 
@@ -23,11 +36,13 @@ struct PolymarketOrderBook: Decodable {
   struct Level: Decodable { let price: String; let size: String }
   let bids: [Level]
   let asks: [Level]
+  let tick_size: String?
 }
 
 enum PolymarketMarketAPI {
   static func metadata(eventID: String) async throws -> [PolymarketMarketMetadata] {
     var components = URLComponents(string: "https://gamma-api.polymarket.com")!
+    components.queryItems = [URLQueryItem(name: "version", value: "v1"), URLQueryItem(name: "version", value: "v2")]
     components.path = "/events/" + eventID
     guard let url = components.url else { throw URLError(.badURL) }
     return try await fetch(MarketMetadataEvent.self, url: url).markets ?? []
@@ -39,7 +54,7 @@ enum PolymarketMarketAPI {
     return try await fetch(PriceHistory.self, url: url).history
   }
   static func book(tokenID: String) async throws -> PolymarketOrderBook {
-    var components = URLComponents(string: "https://clob.polymarket.com/book")!
+    guard var components = URLComponents(string: Env.platformBaseURL + "/v1/polymarket/clob/book") else { throw URLError(.badURL) }
     components.queryItems = [URLQueryItem(name: "token_id", value: tokenID)]
     guard let url = components.url else { throw URLError(.badURL) }
     return try await fetch(PolymarketOrderBook.self, url: url)
@@ -153,45 +168,640 @@ struct PolymarketMarketSheet: View {
   }
 }
 
+// MARK: - PolymarketNewPositionSheet
+//
+// Port of src/features/polymarket/screens/polymarket-new-position-sheet/PolymarketNewPositionSheet.tsx.
+// Quote, liquidity, and submission use live CLOB data and the RN buy execution rules.
+//
+// PolymarketTradeSheet                         RN PolymarketNewPositionSheet (:45-71)
+// ├── background                               :51-63 grey100 / POLYMARKET_BACKGROUND_LIGHT + accent gradient
+// └── VStack padding 32/43/24, gap 28          :64-70 (NewPositionContent children are siblings of the title)
+//     ├── title heading26 heavy                :66-68
+//     └── content                              NewPositionContent :75-110
+//         ├── details failed   → BetDetailsError(retry details)    :96-98
+//         ├── details loading  → NewPositionSkeleton               :95
+//         ├── balance failed   → BetDetailsError(retry balance)    :102
+//         ├── balance loading  → NewPositionSkeleton               :102
+//         └── loaded           → NewPositionForm (keyed by token)  :105-109
+
+/// `undefined` / `null` / value of RN's store reads: `loading` is an unresolved request, `failed` a settled miss.
+private enum NewPositionLoad<Value> {
+  case loading, failed, loaded(Value)
+}
+
 struct PolymarketTradeSheet: View {
   let market: PolymarketMarket
   let event: PolymarketEvent
   let outcomeIndex: Int
   let tokenID: String?
-  @State private var amount = ""
-  @State private var book: PolymarketOrderBook?
+  @Environment(AppModel.self) private var app
+  @Environment(\.colorMode) private var colorMode
+  @Environment(\.colorScheme) private var colorScheme
+  @State private var wallet = PolymarketStore()
+  @State private var details: NewPositionLoad<String>
+  @State private var balance: NewPositionLoad<Decimal> = .loading
+  @State private var detailsAttempt = 0
+  @State private var balanceAttempt = 0
+  @State private var showingDeposit = false
+
+  init(market: PolymarketMarket, event: PolymarketEvent, outcomeIndex: Int, tokenID: String?) {
+    self.market = market
+    self.event = event
+    self.outcomeIndex = outcomeIndex
+    self.tokenID = tokenID
+    // RN `routeDetails ?? fetchedDetails` (:90-92): details handed in by the route skip the fetch and the skeleton.
+    _details = State(initialValue: tokenID.map { NewPositionLoad<String>.loaded($0) } ?? .loading)
+  }
+
+  private var mode: RColorMode { colorMode ?? (colorScheme == .dark ? .dark : .light) }
+  private var isDark: Bool { mode.isDark }
+  private var accent: Color { wallet.outcomeAccent(market: market, outcomeIndex: outcomeIndex).color(for: mode) }
+  /// RN :223 / :375 `isDarkMode ? opacity(accentColor, 0.08) : white(0.9)`.
+  private var cardColor: Color { isDark ? accent.opacity(0.08) : Color(hex: 0xFFFFFF).opacity(0.9) }
+  private var buttonColor: Color { newPositionButtonColor(accent: accent) }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 28) {
       RText(L.t("predictions.new_position.title"), .heading26, weight: .heavy)
-      VStack(alignment: .leading, spacing: 12) {
-        VStack(alignment: .leading, spacing: 12) {
-          RText(event.title, .sub15, token: .labelSecondary)
-          RText(market.outcomeNames[outcomeIndex], .body17, weight: .bold)
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(20).background(RColor.fill, in: RoundedRectangle(cornerRadius: 26))
-        VStack(alignment: .leading, spacing: 20) {
-          RText(L.t("predictions.new_position.amount"), .sub15, weight: .bold, token: .labelSecondary)
-          TextField("$0", text: $amount).keyboardType(.decimalPad).font(.custom(RainbowWeight.heavy.rawValue, size: 34)).accessibilityLabel("Amount in dollars")
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(20).background(RColor.fill, in: RoundedRectangle(cornerRadius: 28))
+      content
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, 32).padding(.top, 43).padding(.bottom, 24)
+    .background { background }
+    .task(id: detailsAttempt) { await resolveDetails() }
+    .task(id: balanceAttempt) { await loadBalance() }
+    .task(id: event.id) { await wallet.loadTeams(for: event) }
+    .sheet(isPresented: $showingDeposit, onDismiss: { balanceAttempt += 1 }) {
+      PolymarketDepositScreen(refreshBalance: { await loadBalance() })
+    }
+  }
+
+  @ViewBuilder private var content: some View {
+    switch details {
+    case .failed:
+      NewPositionBetDetailsError { detailsAttempt += 1 }
+    case .loading:
+      NewPositionSkeleton(accent: accent, cardColor: cardColor, buttonColor: buttonColor)
+    case .loaded(let resolvedTokenID):
+      switch balance {
+      case .failed:
+        NewPositionBetDetailsError { balanceAttempt += 1 }
+      case .loading:
+        NewPositionSkeleton(accent: accent, cardColor: cardColor, buttonColor: buttonColor)
+      case .loaded(let available):
+        NewPositionForm(
+          market: market, event: event, outcomeIndex: outcomeIndex, tokenID: resolvedTokenID,
+          balance: available, mode: mode, accent: accent, cardColor: cardColor, buttonColor: buttonColor,
+          onDeposit: { showingDeposit = true }, refreshBalance: { await loadBalance() }
+        )
+        .id(resolvedTokenID)
       }
-      VStack(spacing: 24) {
-        summary(L.t("predictions.new_position.spread"), spread)
-        summary(L.t("predictions.new_position.average_price"), "—")
-        summary(L.t("predictions.new_position.to_win"), "—")
-      }.padding(.horizontal, 16)
-      RText(L.t("predictions.new_position.hold_to_place_bet"), .title20, weight: .black, token: .labelTertiary)
-        .frame(maxWidth: .infinity).frame(height: 48).background(RColor.fill, in: Capsule())
-        .accessibilityAddTraits(.isButton)
-    }.padding(.horizontal, 32).padding(.top, 43).padding(.bottom, 24)
-      .background(RColor.surfacePrimary.ignoresSafeArea())
-      .task(id: tokenID) { if let tokenID { book = try? await PolymarketMarketAPI.book(tokenID: tokenID) } }
+    }
   }
-  private var spread: String {
-    guard let book, let bid = book.bids.compactMap({ Double($0.price) }).max(), let ask = book.asks.compactMap({ Double($0.price) }).min(), bid.isFinite, ask.isFinite else { return "—" }
-    return "\(((ask - bid) * 100).formatted(.number.precision(.fractionLength(0...1))))¢"
+
+  /// RN :50-63: grey100 in dark, POLYMARKET_BACKGROUND_LIGHT (#F5F5F7) in light, under the accent gradient.
+  private var background: some View {
+    ZStack {
+      isDark ? Color(hex: 0x000000) : Color(hex: 0xF5F5F7)
+      LinearGradient(
+        colors: isDark ? [accent.opacity(0.22), accent.opacity(0)] : [accent.opacity(0), accent.opacity(0.06)],
+        startPoint: isDark ? .top : UnitPoint(x: 0.5, y: 0.12),
+        endPoint: isDark ? .bottom : UnitPoint(x: 0.5, y: 0.82)
+      )
+    }.ignoresSafeArea()
   }
-  private func summary(_ label: String, _ value: String) -> some View {
-    HStack { RText(label, .sub15, weight: .semibold, token: .labelTertiary); Spacer(); RText(value, .body17, weight: .bold) }
+
+  /// RN `usePolymarketOrderStore.fetch({ outcome }, { force: true })` (:97): look the outcome's CLOB token up again.
+  /// An outcome the event does not list resolves to `failed`, as RN's store resolves unavailable outcomes to `null`.
+  @MainActor private func resolveDetails() async {
+    guard tokenID == nil else { return }
+    details = .loading
+    do {
+      let metadata = try await PolymarketMarketAPI.metadata(eventID: event.id)
+      guard !Task.isCancelled else { return }
+      let ids = metadata.first { $0.id == market.id }?.tokenIDs ?? []
+      details = outcomeIndex >= 0 && outcomeIndex < ids.count ? .loaded(ids[outcomeIndex]) : .failed
+    } catch {
+      guard !Task.isCancelled else { return }
+      details = .failed
+    }
   }
+
+  /// RN `useAvailablePolymarketBalance` (:84): `balance === null` is loading, or an error once the load settles.
+  @MainActor private func loadBalance() async {
+    balance = .loading
+    guard let address = app.account?.address else {
+      balance = .failed
+      return
+    }
+    await wallet.loadWallet(owner: address)
+    guard !Task.isCancelled else { return }
+    balance = wallet.collateralBalance.map { NewPositionLoad<Decimal>.loaded($0) } ?? .failed
+  }
+}
+
+/// RN NewPositionForm (:112–307).
+private struct NewPositionForm: View {
+  let market: PolymarketMarket
+  let event: PolymarketEvent
+  let outcomeIndex: Int
+  let tokenID: String
+  let balance: Decimal
+  let mode: RColorMode
+  let accent: Color
+  let cardColor: Color
+  let buttonColor: Color
+  let onDeposit: () -> Void
+  let refreshBalance: @MainActor () async -> Void
+  @Environment(AppModel.self) private var app
+  @Environment(\.dismiss) private var dismiss
+  @State private var processing = false
+  @State private var showingError = false
+  @State private var errorTitle = ""
+  @State private var errorMessage = ""
+  @State private var amount = ""
+  @State private var book: PolymarketOrderBook?
+  @State private var feeInfo: PolymarketFeeInfo?
+
+  private var quote: PolymarketBuyOrderExecution {
+    PolymarketBuyOrderQuote.calculate(feeInfo: feeInfo, orderBook: book, buyAmountUsd: amount.isEmpty ? "0" : amount)
+  }
+  private var validation: PolymarketBuyOrderValidation {
+    PolymarketBuyOrderQuote.validate(buyAmount: amount.isEmpty ? "0" : amount,
+                                    availableBalance: NSDecimalNumber(decimal: balance).stringValue,
+                                    minBuyAmountUsd: quote.formMinBuyAmountUsd)
+  }
+
+  var body: some View {
+    let outcome = outcomeIndex < market.outcomeNames.count ? market.outcomeNames[outcomeIndex] : ""
+    let subtitle: String = {
+      guard let line = market.line, line != 0 else {
+        return market.groupItemTitle.flatMap { $0.isEmpty ? nil : $0 } ?? outcome
+      }
+      let value = abs(line).formatted(.number.precision(.fractionLength(0...8)))
+      return line > 0 ? "\(outcome) \(value)" : "\(outcome) \(outcomeIndex == 0 ? "-" : "+")\(value)"
+    }()
+    Group {
+    VStack(alignment: .leading, spacing: 12) {
+      NewPositionOutcomeCard(
+        mode: mode, accent: accent, cardColor: cardColor,
+        iconURL: market.icon.flatMap(URL.init(string:)),
+        title: event.title.isEmpty ? market.question : event.title, subtitle: subtitle,
+        groupItemTitle: market.groupItemTitle, outcome: outcome, outcomeIndex: outcomeIndex
+      )
+      NewPositionAmountCard(mode: mode, accent: accent, cardColor: cardColor, balance: balance, amount: $amount,
+                            minimum: Decimal(string: quote.formMinBuyAmountUsd) ?? 1)
+    }
+    NewPositionOrderSummary(
+      spread: quote.isQuoteReady ? cents(quote.spread) : nil,
+      averagePrice: quote.isQuoteReady ? cents(quote.averagePrice) : nil,
+      amountToWin: quote.isQuoteReady ? Decimal(string: quote.tokensBought)?.formatted(.currency(code: "USD")) : nil
+    )
+    if quote.hasBlockedLiquidity {
+      NewPositionLiquidityCard(noSellers: quote.hasNoLiquidityAtMarketPrice)
+    }
+    if balance > 0 {
+      NewPositionHoldButton(color: buttonColor,
+                            disabled: !PolymarketBuyOrderQuote.canSubmit(validation: validation, execution: quote),
+                            processing: processing) { Task { await submit() } }
+    } else {
+      Button(action: onDeposit) {
+        RText(L.t("predictions.new_position.deposit_funds"), .title20, weight: .heavy, color: .white)
+          .frame(maxWidth: .infinity).frame(height: 48)
+          .background(buttonColor, in: Capsule())
+          .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 2))
+      }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+    }
+    }
+    .task(id: tokenID) {
+      async let fetchedBook = PolymarketMarketAPI.book(tokenID: tokenID)
+      async let fetchedFee = PolymarketFeeInfoStore.shared.feeInfo(conditionID: market.conditionId)
+      book = try? await fetchedBook
+      feeInfo = try? await fetchedFee
+    }
+    .alert(errorTitle, isPresented: $showingError) {
+      Button(L.t("button.ok"), role: .cancel) { }
+    } message: { Text(errorMessage) }
+  }
+
+  @MainActor private func submit() async {
+    guard !processing, app.account?.isReadOnly == false,
+          PolymarketBuyOrderQuote.canSubmit(validation: validation, execution: quote),
+          let conditionID = market.conditionId,
+          let versionName = market.version, let version = PolymarketMarketVersion(rawValue: versionName),
+          outcomeIndex >= 0, outcomeIndex < market.tokenIDs.count, market.tokenIDs[outcomeIndex] == tokenID,
+          let negRisk = market.negRisk, let tick = market.orderPriceMinTickSize,
+          let delay = market.secondsDelay, delay.isFinite, delay >= 0, delay < Double(Int.max),
+          let spend = Decimal(string: quote.orderSpendCap),
+          let tokens = Decimal(string: quote.tokensBought), let average = Decimal(string: quote.averagePrice),
+          let fee = Decimal(string: quote.fee), let rainbowFee = Decimal(string: quote.rainbowFee),
+          let best = Decimal(string: quote.bestPrice), let worst = Decimal(string: quote.worstPrice),
+          let spread = Decimal(string: quote.spread) else {
+      showOrderAlert(title: "predictions.errors.title", message: "predictions.errors.failed_to_place_bet")
+      return
+    }
+    processing = true
+    defer { processing = false }
+    do {
+      let request = PolymarketBuyOrder(
+        tokenID: tokenID, conditionID: conditionID, version: version, negRisk: negRisk,
+        secondsDelay: Int(delay), minTickSize: tick, bookTickSize: book?.tick_size.flatMap(Double.init),
+        orderSpendCapUsd: spend, availableBalanceUsd: balance,
+        quote: PolymarketOrderQuote(expectedTokens: tokens, expectedUsd: tokens * average,
+                                   quotedTotalFeeUsd: fee, quotedRainbowFeeUsd: rainbowFee,
+                                   bestPriceUsd: best, orderPriceUsd: worst, spread: spread))
+      let submission = try await PolymarketTrading.buy(request)
+      Task {
+        _ = await submission.settlement.value
+        await refreshBalance()
+      }
+      if submission.isDelayed {
+        showOrderAlert(title: "predictions.errors.order.unconfirmed.title", message: "predictions.errors.order.unconfirmed.message")
+      } else {
+        dismiss()
+      }
+    } catch let error as PolymarketError {
+      if error.isUnfilledOrder {
+        showOrderAlert(title: "predictions.errors.order.unfilled.title", message: "predictions.errors.order.unfilled.message")
+      } else if case .buyPosition(let reason, _) = error {
+        showOrderAlert(title: "predictions.new_position.errors.\(reason.rawValue)_title",
+                       message: "predictions.new_position.errors.\(reason.rawValue)_message")
+      } else {
+        showOrderAlert(title: "predictions.errors.title", message: "predictions.errors.failed_to_place_bet")
+      }
+    } catch {
+      showOrderAlert(title: "predictions.errors.title", message: "predictions.errors.failed_to_place_bet")
+    }
+  }
+
+  private func showOrderAlert(title: String, message: String) {
+    errorTitle = L.t(title)
+    errorMessage = L.t(message)
+    showingError = true
+  }
+
+  private func cents(_ value: String) -> String {
+    let cents = (Double(value) ?? 0) * 100
+    return "\(cents.formatted(.number.precision(.fractionLength(0...1))))¢"
+  }
+}
+
+/// RN PolymarketOutcomeCard (components/PolymarketOutcomeCard.tsx:31-65).
+private struct NewPositionOutcomeCard: View {
+  let mode: RColorMode
+  let accent: Color
+  let cardColor: Color
+  let iconURL: URL?
+  let title: String
+  let subtitle: String
+  let groupItemTitle: String?
+  let outcome: String
+  let outcomeIndex: Int
+
+  var body: some View {
+    let showsBadge = !(groupItemTitle ?? "").isEmpty && !subtitle.lowercased().contains(outcome.lowercased())
+    HStack(spacing: 12) {
+      AsyncImage(url: iconURL) { $0.resizable().scaledToFill() } placeholder: { Color.clear }
+        .frame(width: 38, height: 38).clipShape(RoundedRectangle(cornerRadius: 10))
+      VStack(alignment: .leading, spacing: 10) {
+        HStack(spacing: 6) {
+          RText(title, .sub15, weight: .semibold, token: .labelTertiary, numberOfLines: 1)
+          Spacer(minLength: 0)
+          if showsBadge { NewPositionOutcomeBadge(mode: mode, outcome: outcome, outcomeIndex: outcomeIndex, color: accent) }
+        }
+        RText(subtitle, .body17, weight: .bold)
+      }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .padding(20)
+    .frame(maxWidth: .infinity, minHeight: polymarketOutcomeCardMinHeight, alignment: .leading)
+    .background(cardColor, in: RoundedRectangle(cornerRadius: 26))
+    .overlay { if mode.isDark { RoundedRectangle(cornerRadius: 26).strokeBorder(accent.opacity(0.03), lineWidth: 2.5) } }
+  }
+}
+
+/// RN OutcomeBadge (components/OutcomeBadge.tsx:20-58).
+private struct NewPositionOutcomeBadge: View {
+  let mode: RColorMode
+  let outcome: String
+  let outcomeIndex: Int
+  let color: Color
+
+  var body: some View {
+    let redGreen = ["yes", "no", "over", "under"].contains(outcome.lowercased())
+    let green = RForeground.green.resolve(mode: mode)
+    let red = Color(hex: mode.isDark ? 0xFF655A : 0xFF584D)
+    let primary = redGreen ? (outcomeIndex == 0 ? green : red) : color
+    RText(outcome.uppercased(), .mini11, weight: .heavy, color: primary, align: .center)
+      .shadow(color: primary.opacity(0.24), radius: 6)
+      .padding(.horizontal, 6).frame(height: 18)
+      .background(primary.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+      .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(primary.opacity(0.08), lineWidth: 4.0 / 3.0))
+  }
+}
+
+/// RN AmountInputCard (components/amount-input-card/AmountInputCard.tsx:392-445) with the typed field and a drag track
+/// standing in for the slider; `NewPositionSkeleton` mirrors its 106pt frame.
+private struct NewPositionAmountCard: View {
+  let mode: RColorMode
+  let accent: Color
+  let cardColor: Color
+  let balance: Decimal
+  @Binding var amount: String
+  var minimum: Decimal
+
+  private var hasBalance: Bool { balance > 0 }
+  private var isAboveMax: Bool { (Decimal(string: amount) ?? 0) > balance }
+  private var isBelowMin: Bool { (Decimal(string: amount) ?? 0) < minimum }
+
+  var body: some View {
+    VStack(spacing: 20) {
+      HStack(alignment: .center) {
+        VStack(alignment: .leading, spacing: 12) {
+          RText(L.t("predictions.new_position.amount"), .title20, weight: .heavy, color: accent)
+          subtitle
+        }
+        Spacer(minLength: 0)
+        TextField("", text: displayedAmount, prompt: Text("$0").foregroundColor(accent.opacity(0.24)))
+          .keyboardType(.decimalPad)
+          .font(.custom(RainbowWeight.heavy.rawValue, size: 30)).foregroundStyle(accent)
+          .multilineTextAlignment(.trailing).frame(width: 200)
+          .accessibilityLabel(L.t("predictions.new_position.amount"))
+      }
+      NewPositionAmountSlider(mode: mode, accent: accent, balance: balance, amount: $amount)
+    }
+    .padding(20)
+    .frame(maxWidth: .infinity)
+    .frame(height: polymarketInputCardHeight, alignment: .top)
+    .background(cardColor, in: RoundedRectangle(cornerRadius: 28))
+    .overlay { if mode.isDark { RoundedRectangle(cornerRadius: 28).strokeBorder(accent.opacity(0.06), lineWidth: 2) } }
+  }
+
+  /// AmountInputCardSubtitle.tsx:35-45: balance + "Available", "No Balance" at zero, red + "Max" above the balance.
+  @ViewBuilder private var subtitle: some View {
+    if hasBalance {
+      HStack(spacing: 4) {
+        RText((isBelowMin ? minimum : balance).formatted(.currency(code: "USD")), .sub15, weight: .heavy, token: isAboveMax || isBelowMin ? .red : .labelSecondary)
+        RText(L.t(isAboveMax ? "perps.inputs.max" : isBelowMin ? "perps.inputs.minimum" : "perps.inputs.available"), .sub15, weight: .bold, token: .labelQuaternary)
+      }
+    } else {
+      RText(L.t("perps.inputs.no_balance"), .sub15, weight: .heavy, token: .labelSecondary)
+    }
+  }
+
+  private var displayedAmount: Binding<String> {
+    Binding(
+      get: { amount.isEmpty ? "" : "$" + amount },
+      set: { amount = Self.formatInputForEditing($0) }
+    )
+  }
+
+  /// AmountInputCard.tsx:107-123 formatInputForEditing: digits and one point, no leading zeros, two decimals.
+  static func formatInputForEditing(_ text: String) -> String {
+    let cleaned = text.filter { ("0"..."9").contains($0) || $0 == "." }
+    guard !cleaned.isEmpty else { return "" }
+    let parts = cleaned.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+    let integer = String(parts[0].drop { $0 == "0" })
+    guard parts.count > 1 else { return integer.isEmpty ? "0" : integer }
+    let fraction = parts[1].filter { $0 != "." }.prefix(2)
+    return "\(integer.isEmpty ? "0" : integer).\(fraction)"
+  }
+}
+
+/// Amount track: AmountSlider colors (AmountInputCard.tsx:74-81), 10pt tall as in the skeleton (PolymarketNewPositionSheet.tsx:399).
+private struct NewPositionAmountSlider: View {
+  let mode: RColorMode
+  let accent: Color
+  let balance: Decimal
+  @Binding var amount: String
+
+  private var progress: Double {
+    guard balance > 0 else { return 0 }
+    let ratio = NSDecimalNumber(decimal: (Decimal(string: amount) ?? 0) / balance).doubleValue
+    return ratio.isFinite ? min(1, max(0, ratio)) : 0
+  }
+
+  var body: some View {
+    GeometryReader { proxy in
+      ZStack(alignment: .leading) {
+        Capsule().fill(mode.isDark ? Color(hex: 0xF5F8FF).opacity(0.06) : accent.opacity(0.12))
+        Capsule().fill(accent).frame(width: max(10, proxy.size.width * progress))
+      }
+      .contentShape(Rectangle().inset(by: -12))
+      .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+        guard balance > 0, proxy.size.width > 0 else { return }
+        let fraction = Decimal(min(1, max(0, Double(value.location.x / proxy.size.width))))
+        var raw = balance * fraction
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &raw, 2, .down)
+        amount = rounded == 0 ? "" : "\(rounded)"
+      })
+    }
+    .frame(height: 10)
+    .disabled(balance <= 0)
+    .accessibilityElement()
+    .accessibilityLabel(L.t("predictions.new_position.amount"))
+    .accessibilityValue("\(Int((progress * 100).rounded()))%")
+    .accessibilityAdjustableAction { direction in
+      let step: Decimal = direction == .increment ? 0.1 : -0.1
+      var raw = min(balance, max(0, (Decimal(string: amount) ?? 0) + balance * step))
+      var rounded = Decimal()
+      NSDecimalRound(&rounded, &raw, 2, .down)
+      amount = rounded == 0 ? "" : "\(rounded)"
+    }
+  }
+}
+
+/// RN OrderSummary (:309-346). `nil` renders as `—`.
+private struct NewPositionOrderSummary: View {
+  @Environment(\.colorMode) private var colorMode
+  @Environment(\.colorScheme) private var colorScheme
+  var spread: String?
+  var averagePrice: String?
+  var amountToWin: String?
+
+  var body: some View {
+    VStack(spacing: 24) {
+      row(L.t("predictions.new_position.spread"), spread)
+      row(L.t("predictions.new_position.average_price"), averagePrice)
+      row(L.t("predictions.new_position.to_win"), amountToWin, weight: .heavy, token: .green, glow: true)
+    }
+  }
+
+  /// `glow` is RN `<TextShadow blur={6} shadowOpacity={0.24}>` (:338) around the green value.
+  private func row(_ label: String, _ value: String?, weight: RainbowWeight = .bold, token: RForeground = .label, glow: Bool = false) -> some View {
+    let glowColor = token.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light)).opacity(glow ? 0.24 : 0)
+    return HStack {
+      RText(label, .sub15, weight: .semibold, token: .labelTertiary)
+      Spacer()
+      RText(value ?? "—", .body17, weight: weight, token: token)
+        .shadow(color: glowColor, radius: 3)
+    }.padding(.horizontal, 16)
+  }
+}
+
+/// RN HoldToActivateButton / deposit button chrome (:262-298): 48pt capsule, `getButtonColor` fill, 2pt white@0.08 stroke,
+/// white@0.5 label while disabled.
+private struct NewPositionButton: View {
+  let label: String
+  let color: Color
+
+  var body: some View {
+    RText(label, .title20, weight: .heavy, color: Color(hex: 0xFFFFFF).opacity(0.5), align: .center)
+      .frame(maxWidth: .infinity).frame(height: 48)
+      .background(color, in: Capsule())
+      .overlay(Capsule().strokeBorder(Color(hex: 0xFFFFFF).opacity(0.08), lineWidth: 2))
+      .accessibilityAddTraits(.isButton)
+      .accessibilityElement(children: .combine)
+  }
+}
+
+// PolymarketNoLiquidityCard.tsx:10–27.
+private struct NewPositionLiquidityCard: View {
+  let noSellers: Bool
+
+  var body: some View {
+    HStack(spacing: 12) {
+      Image(systemName: "exclamationmark.triangle.fill")
+        .font(.system(size: 20, weight: .heavy)).rainbowForeground(.orange)
+      VStack(alignment: .leading, spacing: 8) {
+        RText(L.t(noSellers ? "predictions.new_position.no_liquidity_title" : "predictions.new_position.insufficient_liquidity_title"), .sub15, weight: .bold)
+        RText(L.t(noSellers ? "predictions.new_position.no_liquidity_description" : "predictions.new_position.insufficient_liquidity_description"), .caption13, weight: .medium, token: .labelTertiary)
+      }
+      Spacer(minLength: 0)
+    }
+    .padding(.horizontal, 20).padding(.vertical, 16)
+    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(RColor.separatorSecondary, lineWidth: 2))
+  }
+}
+
+// HoldToActivateButton.tsx:29–32; PolymarketNewPositionSheet.tsx:272–287.
+private struct NewPositionHoldButton: View {
+  let color: Color
+  let disabled: Bool
+  let processing: Bool
+  let action: () -> Void
+  @State private var pressing = false
+  @State private var progress: CGFloat = 0
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    GeometryReader { geometry in
+      ZStack(alignment: .leading) {
+        Capsule().fill(color)
+        Capsule().fill(Color.white.opacity(0.22)).frame(width: geometry.size.width * progress)
+        RText(L.t(processing ? "predictions.new_position.placing_bet" : "predictions.new_position.hold_to_place_bet"),
+              .title20, weight: .heavy, color: Color.white.opacity(disabled ? 0.5 : 1), align: .center)
+          .frame(maxWidth: .infinity)
+      }
+      .clipShape(Capsule())
+      .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 2))
+      .scaleEffect(pressing ? 0.96 : 1)
+      .contentShape(Capsule())
+      .onLongPressGesture(minimumDuration: 0.5, maximumDistance: 30, pressing: { down in
+        guard !disabled && !processing else { return }
+        pressing = down
+        withAnimation(reduceMotion ? nil : (down ? .linear(duration: 0.5) : .spring())) {
+          progress = down ? 1 : 0
+        }
+      }, perform: {
+        guard !disabled && !processing else { return }
+        action()
+      })
+      .accessibilityElement()
+      .accessibilityLabel(L.t("predictions.new_position.hold_to_place_bet"))
+      .accessibilityAddTraits(.isButton)
+      .accessibilityAction { if !disabled && !processing { action() } }
+    }
+    .frame(height: 48)
+  }
+}
+
+/// RN BetDetailsError (:348-363): copy `sports.entry_error`, retry pill fillTertiary radius 22 height 44.
+private struct NewPositionBetDetailsError: View {
+  let onRetry: () -> Void
+
+  var body: some View {
+    VStack(spacing: 20) {
+      RText(L.t("sports.entry_error"), .body17, weight: .bold, token: .labelSecondary, align: .center)
+      Button(action: onRetry) {
+        RText(L.t("sports.retry"), .body17, weight: .bold, token: .accent)
+          .frame(height: 44).padding(.horizontal, 20)
+          .rainbowBackground(.fillTertiary, in: RoundedRectangle(cornerRadius: 22))
+      }.buttonStyle(.pressAnimation())
+    }.frame(maxWidth: .infinity).padding(.vertical, 28)
+  }
+}
+
+/// RN NewPositionSkeleton (:365-419). Static fillTertiary shapes, no shimmer.
+// NewPositionSkeleton
+// ├── outcome card height 78, radius 26, padding 20, gap 12      :372-388
+// │   ├── icon 38×38 radius 10                                   :383
+// │   └── column gap 12: bar full×10 r4; bar 75%×12 r4           :384-387
+// ├── input card height 106, radius 28, padding 20, gap 20       :389-400
+// │   ├── row: [Amount 20 heavy accent, bar 96×12 r4] | bar 110×30 r8   :390-398
+// │   └── bar full×10 r10                                        :399
+// ├── NewPositionOrderSummary (all `—`)                          :402
+// └── disabled Place Bet button 48                               :403-416
+private struct NewPositionSkeleton: View {
+  let accent: Color
+  let cardColor: Color
+  let buttonColor: Color
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      HStack(spacing: 12) {
+        bar(width: 38, height: 38, radius: 10)
+        VStack(alignment: .leading, spacing: 12) {
+          bar(height: 10, radius: 4)
+          // styles.skeletonSubtitle: width '75%' of the column.
+          GeometryReader { proxy in bar(width: proxy.size.width * 0.75, height: 12, radius: 4) }.frame(height: 12)
+        }.frame(maxWidth: .infinity)
+      }
+      .padding(20)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .frame(height: polymarketOutcomeCardMinHeight)
+      .background(cardColor, in: RoundedRectangle(cornerRadius: 26))
+      .accessibilityHidden(true)
+
+      VStack(alignment: .leading, spacing: 20) {
+        HStack {
+          VStack(alignment: .leading, spacing: 12) {
+            RText(L.t("predictions.new_position.amount"), .title20, weight: .heavy, color: accent)
+            bar(width: 96, height: 12, radius: 4)
+          }
+          Spacer(minLength: 0)
+          bar(width: 110, height: 30, radius: 8)
+        }
+        bar(height: 10, radius: 10)
+      }
+      .padding(20)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .frame(height: polymarketInputCardHeight, alignment: .top)
+      .background(cardColor, in: RoundedRectangle(cornerRadius: 28))
+    }
+    NewPositionOrderSummary()
+    NewPositionButton(label: L.t("predictions.new_position.hold_to_place_bet"), color: buttonColor)
+      .disabled(true)
+  }
+
+  /// `<Box background="fillTertiary">`: the token resolves against the inherited color mode.
+  private func bar(width: CGFloat? = nil, height: CGFloat, radius: CGFloat) -> some View {
+    Color.clear
+      .frame(width: width, height: height)
+      .rainbowBackground(.fillTertiary, in: RoundedRectangle(cornerRadius: radius))
+  }
+}
+
+/// perps/constants.ts:35 INPUT_CARD_HEIGHT and PolymarketOutcomeCard.tsx:14 POLYMARKET_OUTCOME_CARD_MIN_HEIGHT.
+private let polymarketInputCardHeight: CGFloat = 106
+private let polymarketOutcomeCardMinHeight: CGFloat = 78
+
+/// RN getButtonColor (:421-423): getSolidColorEquivalent({ background: accent, foreground: '#000000', opacity: 0.4 }),
+/// i.e. the accent blended 40% toward black.
+private func newPositionButtonColor(accent: Color) -> Color {
+  var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+  UIColor(accent).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+  return Color(UIColor(red: red * 0.6, green: green * 0.6, blue: blue * 0.6, alpha: 1))
 }
 
 struct PolymarketMarketDescriptionSheet: View {

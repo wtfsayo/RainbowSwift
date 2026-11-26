@@ -1,4 +1,4 @@
-// Port of src/features/delegation/components/SmartWalletActivationCallout.tsx.
+// Port of src/features/delegation/components/SmartWalletActivationCallout.tsx
 // Box (centered, caller style) → Text center, labelQuinary, 11pt heavy: wallet.delegations.will_delegate_callout (:53-59).
 // Renders nothing unless execution will delegate: useWillExecuteDelegation (willDelegate.ts:227-236) =
 //   delegation flag (featureFlags.ts) ∧ wallet exists and is not hardware/read-only (willDelegate.ts:238-240) ∧ the SDK's

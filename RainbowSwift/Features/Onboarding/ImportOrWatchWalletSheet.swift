@@ -31,6 +31,17 @@ struct ImportOrWatchWalletSheet: View {
   @State private var hasRefocused = false
   @State private var isVisible = false
   @State private var inputFocused = false
+  @State private var keyboardHeight: CGFloat = {
+    let height = UIScreen.main.bounds.height
+    switch height {
+    case 568, 667: return 216
+    case 736: return 226
+    case 812, 844, 852, 874: return 291
+    case 896: return 301
+    case 956: return 318
+    default: return floor(height / 3)
+    }
+  }()
 
   private struct PendingProfile: Identifiable {
     enum Source { case address(String), mnemonic(String), privateKey(String) }
@@ -46,6 +57,8 @@ struct ImportOrWatchWalletSheet: View {
   private var placeholder: String { L.t(type == .import ? "wallet.new.import_or_watch_wallet_sheet.import.placeholder" : "wallet.new.import_or_watch_wallet_sheet.watch.placeholder") }
 
   var body: some View {
+    GeometryReader { geometry in
+      let keyboardInset = max(0, keyboardHeight - geometry.safeAreaInsets.bottom)
     ZStack {
       RColor.surfaceSecondary.ignoresSafeArea()
       VStack(spacing: 20) {
@@ -73,7 +86,7 @@ struct ImportOrWatchWalletSheet: View {
             .accessibilityHidden(true)
         }
       }
-      .offset(y: -8.5)
+      .offset(y: -8.5 - keyboardInset / 2)
       VStack {
         Spacer()
         HStack {
@@ -100,6 +113,7 @@ struct ImportOrWatchWalletSheet: View {
           .accessibilityIdentifier("import-sheet-button")
         }
         .padding(20)
+        .padding(.bottom, keyboardInset)
       }
       if busy {
         Color.black.opacity(0.7).ignoresSafeArea()
@@ -107,6 +121,13 @@ struct ImportOrWatchWalletSheet: View {
           .tint(RColor.Legacy.blueGreyDark)
           .padding(.top, 19).padding(.horizontal, 19).padding(.bottom, 22)
           .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+      }
+    }
+    }
+    .ignoresSafeArea(.keyboard)
+    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { notification in
+      if let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect, frame.height > 0 {
+        keyboardHeight = floor(frame.height)
       }
     }
     .fullScreenCover(item: $profile, onDismiss: {

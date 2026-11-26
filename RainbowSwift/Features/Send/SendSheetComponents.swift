@@ -33,20 +33,18 @@ struct SendGasSuggestions: Decodable {
   }
   let data: Payload
 
-  static func fetch(network: TransferNetwork = .active) async throws -> SendGasSuggestions {
-    if network.chainID != TransferNetwork.sepolia.chainID {
-      let history = try await network.rpc.transferFeeHistory()
-      let priorities = Payload.Priorities(normal: AmountFormatting.plainString(history.priorities[0]),
-                                          fast: AmountFormatting.plainString(history.priorities[1]),
-                                          urgent: AmountFormatting.plainString(history.priorities[2]))
-      return Self(data: Payload(currentBaseFee: AmountFormatting.plainString(history.baseFee),
-                                baseFeeSuggestion: AmountFormatting.plainString(history.baseFee * 2),
-                                maxPriorityFeeSuggestions: priorities, baseFeeTrend: nil,
-                                blocksToConfirmationByBaseFee: nil, blocksToConfirmationByPriorityFee: nil,
-                                secondsPerNewBlock: nil))
+  static func fetch(network: TransferNetwork = .mainnet) async throws -> SendGasSuggestions {
+    if AppEnvironment.isTest && TransferNetwork.connectedToAnvil {
+      return Self(data: Payload(currentBaseFee: "3574694345", baseFeeSuggestion: "4659422459",
+        maxPriorityFeeSuggestions: .init(normal: "80328581", fast: "765220124", urgent: "1325069176"),
+        baseFeeTrend: 1,
+        blocksToConfirmationByBaseFee: ["4": "4385338784", "8": "4127377679", "40": "3884590757", "120": "3656085418", "240": "3441021570"],
+        blocksToConfirmationByPriorityFee: ["1": "765220123", "2": "80328580", "3": "75063929", "4": "100"],
+        secondsPerNewBlock: 12))
     }
-    guard let base = URL(string: Env.metadataBaseURL) else { throw RPCError.badResponse }
-    let url = base.appendingPathComponent("meteorology/v1/gas/sepolia")
+    guard let base = URL(string: Env.metadataBaseURL),
+          let name = TransferNetwork.chainName(network.chainID) else { throw RPCError.badResponse }
+    let url = base.appendingPathComponent("meteorology/v1/gas/\(name)")
     let (bytes, response) = try await URLSession.shared.data(from: url)
     guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw RPCError.badResponse }
     let result = try JSONDecoder().decode(Self.self, from: bytes)
@@ -112,7 +110,7 @@ struct SendGasButton: View {
 
   init(suggestions: SendGasSuggestions?, speed: Binding<SendGasSpeed>, gasLimit: Int?,
        customFee: (base: Decimal, priority: Decimal)?, ethPrice: Double?, l1Fee: Decimal? = 0,
-       chainId: Int = TransferNetwork.active.chainID, networkName: String = TransferNetwork.active.name, openCustom: @escaping () -> Void) {
+       chainId: Int = 1, networkName: String = TransferNetwork.mainnet.name, openCustom: @escaping () -> Void) {
     self.suggestions = suggestions
     self._speed = speed
     self.gasLimit = gasLimit
@@ -200,7 +198,6 @@ struct SendGasButton: View {
       .accessibilityLabel(L.t("gas.gas_settings"))
       .disabled(suggestions == nil)
     }
-    .padding(.top, 18).padding(.bottom, 20)
     .task(id: chainId) {
       network = try? await BackendNetworksClient().fetchNetworks().first { $0.id == chainId }
     }
@@ -221,6 +218,7 @@ struct CustomGasSheet: View {
   @Binding var speed: SendGasSpeed
   @State private var selectedSpeed: SendGasSpeed
   @Environment(\.panModalDismiss) private var dismiss
+  @Environment(\.colorScheme) private var colorScheme
   @State private var base: String
   @State private var priority: String
   @State private var showingWarning = false
@@ -229,19 +227,21 @@ struct CustomGasSheet: View {
   @State private var keyboardHeight: CGFloat = 0
   // GasSpeedButton.tsx:179,489: the Done border is makeColorMoreChill(useColorForAsset(asset, fallbackColor, false, true), shadowBlack) || colors.appleBlue.
   private let asset: WalletAsset?
+  private let nft: UniqueToken?
   private let fallbackColor: String?
   @State private var doneColor: Color?
   private enum FeeField: Hashable { case base, priority }
   @FocusState private var focusedFee: FeeField?
 
   init(suggestions: SendGasSuggestions, gasLimit: Int?, initial: (base: Decimal, priority: Decimal)?, ethPrice: Double?,
-       l1Fee: Decimal? = 0, chainId: Int = TransferNetwork.active.chainID, asset: WalletAsset? = nil, fallbackColor: String? = nil, speed: Binding<SendGasSpeed>, save: @escaping ((base: Decimal, priority: Decimal)) -> Void) {
+       l1Fee: Decimal? = 0, chainId: Int = 1, asset: WalletAsset? = nil, nft: UniqueToken? = nil, fallbackColor: String? = nil, speed: Binding<SendGasSpeed>, save: @escaping ((base: Decimal, priority: Decimal)) -> Void) {
     self.suggestions = suggestions
     self.gasLimit = gasLimit
     self.ethPrice = ethPrice
     self.l1Fee = l1Fee
     self.chainId = chainId
     self.asset = asset
+    self.nft = nft
     self.fallbackColor = fallbackColor
     self._speed = speed
     self._selectedSpeed = State(initialValue: speed.wrappedValue)
@@ -397,8 +397,9 @@ struct CustomGasSheet: View {
     .panModalContent()
     .background(Color.clear)
     .ignoresSafeArea(.keyboard, edges: .bottom)
-    .task(id: asset?.id) {
-      doneColor = await AssetColor.gasChillColor(for: asset, fallbackColor: fallbackColor)
+    .task(id: "\(asset?.id ?? nft?.id ?? "")-\(fallbackColor ?? "")-\(colorScheme == .dark)") {
+      let nftFallback = nft == nil ? fallbackColor : (colorScheme == .dark ? "#1F87FF" : "#0E76FD")
+      doneColor = await AssetColor.gasChillColor(for: asset, nftImageURL: nft?.images.lowResUrl.flatMap(URL.init(string:)), fallbackColor: nftFallback, isDark: colorScheme == .dark)
     }
     .task(id: chainId) {
       network = try? await BackendNetworksClient().fetchNetworks().first { $0.id == chainId }
@@ -555,13 +556,15 @@ struct SendAssetRow: View {
   var body: some View {
     Button(action: action) {
       HStack(spacing: 10) {
-        RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: nil, size: 40, chainBadge: asset.chainBadgeURL)
+        RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: nil, size: 40, chainBadge: asset.chainId == 1 ? nil : asset.chainBadgeURL)
         VStack(alignment: .leading, spacing: 5) {
-          RText(asset.name, .deprecated16, weight: .semibold, token: .label)
-          RText(asset.balanceDisplay, .deprecated14, weight: .bold, token: .secondary60)
+          RText(asset.name, .deprecated16, weight: .regular, token: .label)
+          RText(asset.balanceDisplay, .deprecated14, weight: .regular, token: .secondary60)
         }
         Spacer()
-        RText(asset.nativeDisplay, .deprecated16, weight: .bold, token: .label)
+        RText(asset.nativeDisplay, .deprecated16, weight: .bold, token: .secondary60)
+          .padding(.horizontal, 10).frame(height: 30)
+          .background(RColor.fill, in: Capsule())
       }
       .frame(minHeight: 59)
       .contentShape(Rectangle())
@@ -586,12 +589,14 @@ struct SendConfirmation: View {
   let networkName: String
   let send: () -> Void
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.panModalBottomInset) private var bottomInset
   @State private var pressing = false
   @State private var progress: CGFloat = 0
   @State private var shimmer = false
   @State private var biometry: LABiometryType = .none
   @State private var explanation: ExplainType?
   @State private var interactionCounts: (total: Int, chain: Int)?
+  @State private var recipientAvatarURL: URL?
   @State private var historyLoading = false
   @State private var supportsNetwork = false
   @State private var tokenColor: Color = RColor.Legacy.blueGreyDark
@@ -601,6 +606,8 @@ struct SendConfirmation: View {
   }
 
   private var canSend: Bool { !sending && (!requiresNetworkCheck || supportsNetwork) }
+  private var tapToSend: Bool { biometry == .none || biometry == .faceID }
+  private var sendLabel: String { tapToSend ? L.t("button.hold_to_send").replacingOccurrences(of: L.t("button.hold_to_authorize.hold_keyword"), with: L.t("button.hold_to_authorize.tap_keyword")) : L.t("button.hold_to_send") }
   private var chainId: Int { asset?.chainId ?? nftChainId ?? 0 }
   private var badgeURL: URL? { asset?.chainBadgeURL ?? nftBadgeURL }
   private var chainName: String { asset?.chainName ?? networkName }
@@ -645,7 +652,7 @@ struct SendConfirmation: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      RText(L.t("wallet.transaction.sending_title"), .heading22, weight: .heavy, token: .label)
+      RText(L.t("wallet.transaction.sending_title"), .body17, weight: .heavy, token: .label)
         .frame(maxWidth: .infinity).padding(.top, 17)
       HStack {
         if let asset {
@@ -656,7 +663,7 @@ struct SendConfirmation: View {
             RText("\(amount) \(asset.symbol)", .deprecated16, weight: .heavy, color: assetColor)
           }
           Spacer()
-          RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: nil, size: 50, chainBadge: asset.chainBadgeURL)
+          RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: nil, size: 50, chainBadge: asset.chainId == 1 ? nil : asset.chainBadgeURL)
         } else if let nft {
           VStack(alignment: .leading, spacing: 12) {
             RText(nft.name ?? "\(nft.collectionName ?? "NFT") #\(nft.tokenId)", .heading26, weight: .heavy, numberOfLines: 2)
@@ -671,26 +678,39 @@ struct SendConfirmation: View {
         RText(L.t("account.tx_to_lowercase"), .deprecated16, weight: .heavy, token: .secondary60)
           .padding(.horizontal, 10).frame(height: 30).background(RColor.fill, in: Capsule())
         Spacer()
-        Image(systemName: "chevron.down").foregroundStyle(RColor.secondary60)
+        VStack(spacing: -6) {
+          Image(systemName: "chevron.down")
+          Image(systemName: "chevron.down")
+        }
+        .font(.system(size: 16, weight: .heavy))
+        .foregroundStyle(RColor.secondary60.opacity(0.3))
+        .frame(width: 50, height: 34.5)
       }.padding(.vertical, 19)
       HStack {
-        RText(AddressValidation.looksLikeAddress(recipient) ? AccountProfile.abbreviateAddress(recipient, truncationLength: 4, firstSectionLength: 8) : recipient, .heading26, weight: .heavy, token: .label, numberOfLines: 1)
+        VStack(alignment: .leading, spacing: 12) {
+          HStack(spacing: 4) {
+            RText(AddressValidation.looksLikeAddress(recipient) ? AccountProfile.abbreviateAddress(recipient, truncationLength: 4, firstSectionLength: 8) : recipient, .heading26, weight: .heavy, token: .label, numberOfLines: 1)
+            Image(systemName: "ellipsis.circle").foregroundStyle(RColor.secondary60)
+          }
+          if isOwnWallet {
+            RText(L.t("wallet.transaction.you_own_this_wallet"), .deprecated16, weight: .bold, token: .secondary60)
+          } else if historyLoading {
+            Skeleton { FakeText(width: 140, height: 18) }.frame(width: 140, height: 18)
+          } else if let counts = interactionCounts {
+            RText(counts.total == 0 ? L.t("wallet.transaction.first_time_send") : L.t(counts.total == 1 ? "wallet.transaction.previous_send" : "wallet.transaction.previous_sends", ["number": counts.total]),
+                  .deprecated16, weight: .bold, token: .secondary60)
+          }
+        }
         Spacer()
-        Text(AccountProfile.addressHashedEmoji(recipientAddress))
-          .frame(width: 50, height: 50)
-          .background(RColor.avatarPalette[AccountProfile.addressHashedColorIndex(recipientAddress)], in: Circle())
+        if let recipientAvatarURL {
+          ENSAvatarCircle(url: recipientAvatarURL, size: 50)
+        } else {
+          Text(AccountProfile.addressHashedEmoji(recipientAddress))
+            .frame(width: 50, height: 50)
+            .background(RColor.avatarPalette[AccountProfile.addressHashedColorIndex(recipientAddress)], in: Circle())
+        }
       }
-      if isOwnWallet {
-        RText(L.t("wallet.transaction.you_own_this_wallet"), .deprecated16, weight: .bold, token: .secondary60).padding(.top, 12)
-      } else if historyLoading {
-        Skeleton { FakeText(width: 140, height: 18) }.frame(width: 140, height: 18).padding(.top, 12)
-      } else if let counts = interactionCounts {
-        RText(counts.total == 0 ? L.t("wallet.transaction.first_time_send") : L.t(counts.total == 1 ? "wallet.transaction.previous_send" : "wallet.transaction.previous_sends", ["number": counts.total]),
-              .deprecated16, weight: .bold, token: .secondary60).padding(.top, 12)
-      }
-      RText("From: \(from) · \(networkName)", .deprecated14, weight: .bold, token: .secondary60).padding(.top, 12)
-      RText("Network fee: \(fee) ETH", .deprecated14, weight: .bold, token: .secondary60).padding(.top, 8)
-      Rectangle().fill(RColor.separator).frame(height: 1).padding(.vertical, 30)
+      .padding(.bottom, 60)
       if chainId == 8453 {
         Button {
           explanation = .network(name: chainName, icon: badgeURL)
@@ -733,16 +753,15 @@ struct SendConfirmation: View {
           .frame(width: 31, height: 31).rotationEffect(.degrees(-90)).padding(.leading, 15)
           .opacity(Double(min(1, progress * 4)))
           .scaleEffect(0.85 + 0.15 * max(0, min(1, (progress - 0.3) / 0.7)))
-        if biometry != .none && !sending {
-          Image(systemName: biometry == .faceID ? "faceid" : "touchid")
-            .font(.system(size: 22, weight: .semibold))
-            .foregroundStyle(RColor.label)
-            .frame(width: 31, height: 31).padding(.leading, 15)
-            .opacity(1 - Double(min(1, progress * 4)))
+        HStack(spacing: 6) {
+          if !sending {
+            Image(systemName: tapToSend ? "lock.circle" : (biometry == .touchID ? "touchid" : "faceid"))
+              .font(.system(size: 21, weight: .bold))
+          }
+          Text(sending ? L.t("wallet.transaction.sending_title") + "…" : sendLabel)
+            .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
         }
-        Text(sending ? L.t("wallet.transaction.sending_title") + "…" : L.t("button.hold_to_send"))
-          .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
-          .foregroundStyle(RColor.label).frame(maxWidth: .infinity)
+        .foregroundStyle(RColor.label).frame(maxWidth: .infinity)
         if !AppEnvironment.isTest && !reduceMotion {
           GeometryReader { geometry in
             LinearGradient(colors: [.clear, .white.opacity(0.2), .clear], startPoint: .trailing, endPoint: .leading)
@@ -760,8 +779,7 @@ struct SendConfirmation: View {
       ])
       .onAppear {
         let context = LAContext()
-        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
-        biometry = context.biometryType
+        biometry = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) ? context.biometryType : .none
         guard !AppEnvironment.isTest, !reduceMotion else { return }
         withAnimation(.timingCurve(0.76, 0, 0.24, 1, duration: 2.5).repeatForever(autoreverses: false)) {
           shimmer = true
@@ -769,26 +787,41 @@ struct SendConfirmation: View {
       }
       .scaleEffect(reduceMotion ? 1 : (pressing ? 0.97 : 1))
       .contentShape(Capsule())
+      .onTapGesture {
+        guard tapToSend, canSend else { return }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        send()
+      }
       .onLongPressGesture(minimumDuration: 0.5, maximumDistance: 30, pressing: { down in
-        guard canSend else { return }
+        guard !tapToSend, canSend else { return }
         withAnimation(reduceMotion ? nil : .linear(duration: down ? 0.5 : 0.15)) {
           pressing = down
           progress = down ? 1 : 0
         }
       }, perform: {
-        guard canSend else { return }
+        guard !tapToSend, canSend else { return }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         send()
       })
       .accessibilityAddTraits(.isButton)
-      .accessibilityLabel(L.t("button.hold_to_send"))
+      .accessibilityIdentifier("send-confirmation-button")
+      .accessibilityLabel(sendLabel)
       .accessibilityAction { if canSend { send() } }
-      Spacer(minLength: 24)
+      .padding(.horizontal, -5)
     }
     .padding(.horizontal, 24)
+    .padding(.bottom, bottomInset + 19)
+    .fixedSize(horizontal: false, vertical: true)
+    .panModalContent()
     .background(RColor.surfacePrimary)
     .explainSheet(item: $explanation)
     .task { await loadInteractionHistory() }
+    .task(id: recipient) {
+      guard AddressValidation.getNameService(recipient) == .ens else { recipientAvatarURL = nil; return }
+      let resolver = EnsResolver()
+      guard let record = try? await resolver.text(forName: recipient, key: "avatar") else { return }
+      recipientAvatarURL = try? await resolver.imageURL(record: record)
+    }
     .task(id: asset?.id) {
       if let asset { tokenColor = await AssetColor.color(for: asset) }
     }

@@ -1,9 +1,5 @@
 // Port of src/features/dapp-browser/screens/ControlPanel.tsx
-// Panel: width screen - 16, radius 42, height 334, padding top 28 / horizontal 20 / bottom 20
-// |- dapp: icon 44 radius 12, gap 14, title 20 heavy, URL 15 bold
-// |- actions: gap 24 above; Swap / Bridge / Connect / Favorite, circle 44, label 12 bold, gap 10
-// `- wallet + network: gap 12, rows height 60 radius 30, icon 36, gap 12, chevron
-// Switch wallet: header height 65; rows height 56, avatar 36, selected background white10.
+// ControlPanel.tsx:79–81,139–168,355–385,429–474,694–772,1030–1192.
 import SwiftUI
 
 struct DappControlPanel: View {
@@ -16,26 +12,61 @@ struct DappControlPanel: View {
   @State private var showingWallets = false
   @State private var showingNetwork = false
   @State private var connectedAddress: String?
+  @State private var balances: [String: Decimal] = [:]
+  @State private var dragOffset: CGFloat = 0
+  private static let mainnet = try? BackendNetworksClient.bundledNetworks().first { $0.id == 1 }
 
   private var host: String { origin?.host ?? origin?.absoluteString ?? "" }
   private var site: BrowserSite {
-    browser.recents.first(where: { $0.url == origin?.absoluteString }) ?? BrowserSite(name: host, url: origin?.absoluteString ?? "", image: nil)
+    BrowserSite(name: browser.active.title, url: origin?.absoluteString ?? "", image: browser.active.favicon)
   }
   private var favorite: Bool { browser.favorites.contains { $0.url == origin?.absoluteString } }
   private var selected: Account? {
     app.wallets.first { $0.address.lowercased() == connectedAddress?.lowercased() } ?? app.account
   }
-  private var accent: Color { selected?.accentColor ?? .blue50 }
+  private var accent: Color { selected?.id == app.account?.id ? app.accentColor : (selected?.accentColor ?? .blue50) }
+  private var rowFill: Color { colorScheme == .dark ? Color(hex: 0x1B1C1E) : Color(hex: 0xF7F7F9) }
+  private var connectionColor: Color {
+    let token: RForeground = connectedAddress == nil ? .green : .red
+    return token.resolve(mode: colorScheme == .dark ? .dark : .light)
+  }
 
   var body: some View {
-    VStack(spacing: 0) {
-      if showingWallets { walletPanel }
-      else if showingNetwork { networkPanel }
-      else { homePanel }
+    GeometryReader { geo in
+      ZStack(alignment: .bottom) {
+        // navigation/config.tsx:197–207; ControlPanel.tsx:1152–1189.
+        Color.black.opacity(0.7).onTapGesture { dismiss() }
+          .accessibilityHidden(true)
+        Group {
+          if showingWallets { walletPanel(maxListHeight: geo.size.height + geo.safeAreaInsets.bottom - 182 - 65 - 56) }
+          else if showingNetwork { networkPanel }
+          else { homePanel.frame(height: origin == nil ? 266 : 334, alignment: .top) }
+        }
+        .background(RColor.listPanelBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 42, style: .continuous))
+        .overlay {
+          if colorScheme == .dark {
+            RoundedRectangle(cornerRadius: 42, style: .continuous)
+              .strokeBorder(Color.black.opacity(0.4), lineWidth: 2 / 3)
+              .overlay(RoundedRectangle(cornerRadius: 42 - 2 / 3, style: .continuous)
+                .strokeBorder(RColor.separatorSecondary, lineWidth: 4 / 3).padding(2 / 3))
+              .allowsHitTesting(false)
+          }
+        }
+        .offset(y: max(0, dragOffset))
+        .padding(.horizontal, 8)
+        .padding(.bottom, max(geo.safeAreaInsets.bottom + 5, 8))
+      }
+      .ignoresSafeArea()
+      // navigation/config.tsx:63–65,197–205, matching the other floating wallet panels.
+      .simultaneousGesture(DragGesture(minimumDistance: 10)
+        .onChanged { dragOffset = $0.translation.height }
+        .onEnded { value in
+          if value.translation.height > 60 || value.predictedEndTranslation.height > 200 { dismiss() }
+          else { withAnimation(.spring(response: 0.3, dampingFraction: 1)) { dragOffset = 0 } }
+        })
     }
-    .background(colorScheme == .dark ? Color(hex: 0x191A1C) : .white, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
-    .overlay(RoundedRectangle(cornerRadius: 42, style: .continuous).stroke(RColor.separatorSecondary, lineWidth: 2 / 3))
-    .padding(.horizontal, 8)
+    .accessibilityAction(.escape) { dismiss() }
     .onAppear { if let origin { connectedAddress = DappProvider.shared.connectedAddress(for: origin) } }
     .watchingModeAlert(inSheet: true)
   }
@@ -50,76 +81,77 @@ struct DappControlPanel: View {
             RText(host, .sub15, weight: .bold, token: .labelTertiary, numberOfLines: 1)
           }
           Spacer()
-        }.padding(.horizontal, 8)
+        }.frame(height: 44).padding(.horizontal, 8)
       }
       HStack(alignment: .top) {
-        action(L.t("dapp_browser.control_panel.swap"), icon: "arrow.left.arrow.right", color: accent) { openSwap() }
+        action(L.t("dapp_browser.control_panel.swap"), icon: "\u{100585}", color: accent) { openSwap() }
         Spacer(minLength: 0)
-        action(L.t("dapp_browser.control_panel.bridge"), icon: "arrow.up.arrow.down", color: accent) { openSwap() }
+        action(L.t("dapp_browser.control_panel.bridge"), icon: "\u{100139}", color: accent) { openSwap() }
         Spacer(minLength: 0)
-        action(L.t(connectedAddress == nil ? "dapp_browser.control_panel.connect" : "dapp_browser.control_panel.disconnect"), icon: connectedAddress == nil ? "link" : "link.badge.plus", color: connectedAddress == nil ? RColor.positive : RColor.negative, tinted: true) { toggleConnection() }
+        action(L.t(connectedAddress == nil ? "dapp_browser.control_panel.connect" : "dapp_browser.control_panel.disconnect"), icon: connectedAddress == nil ? "\u{1002E6}" : "\u{1002EA}", color: connectionColor, tinted: true) { toggleConnection() }
+          .accessibilityIdentifier("connect-button")
           .disabled(origin == nil).opacity(origin == nil ? 0.35 : 1)
         Spacer(minLength: 0)
-        action(L.t(favorite ? "dapp_browser.control_panel.undo_favorite" : "dapp_browser.control_panel.favorite"), icon: favorite ? "star.fill" : "star", color: accent) { browser.toggleFavorite(site) }
+        action(L.t(favorite ? "dapp_browser.control_panel.undo_favorite" : "dapp_browser.control_panel.favorite"), icon: favorite ? "\u{1002C7}" : "\u{1002C2}", color: accent) { browser.toggleFavorite(site) }
           .disabled(origin == nil).opacity(origin == nil ? 0.35 : 1)
       }.padding(.horizontal, 8)
       VStack(spacing: 12) {
         Button { showingWallets = true } label: {
-          row(title: selected?.displayName ?? "", subtitle: selected?.isReadOnly == true ? L.t("wallet.change_wallet.watching") : nil) {
+          row(title: selected.map(walletLabel) ?? "", subtitle: selected.map(walletSubtitle)) {
             if let selected { avatar(selected, size: 36) }
           }
         }.buttonStyle(.pressAnimation(scaleTo: 0.94))
+        .task(id: selected?.address) { if let selected { await loadBalance(selected) } }
         Button { showingNetwork = true } label: {
-          row(title: TransferNetwork.active.name, subtitle: L.t(connectedAddress == nil ? "dapp_browser.control_panel.not_connected" : "dapp_browser.control_panel.connected")) {
-            Image(systemName: "network").font(.system(size: 20, weight: .bold)).foregroundStyle(accent).frame(width: 36, height: 36)
+          row(title: Self.mainnet?.label ?? TransferNetwork.mainnet.name, subtitle: L.t(connectedAddress == nil ? "dapp_browser.control_panel.not_connected" : "dapp_browser.control_panel.connected")) {
+            networkIcon
           }
         }.buttonStyle(.pressAnimation(scaleTo: 0.94))
       }
     }.padding(.top, 28).padding(.horizontal, 20).padding(.bottom, 20)
   }
-  private var walletPanel: some View {
+  private func walletPanel(maxListHeight: CGFloat) -> some View {
     VStack(spacing: 0) {
       panelHeader(L.t("dapp_browser.control_panel.switch_wallet")) { showingWallets = false }
       ScrollView {
         VStack(spacing: 0) {
           ForEach(app.wallets) { wallet in
             Button {
-              app.select(wallet)
               if connectedAddress != nil, let origin {
-                DappProvider.shared.connect(origin, address: wallet.address)
+                guard DappProvider.shared.setPanelConnection(wallet.address, origin: origin, tab: browser.active) else { return }
                 connectedAddress = wallet.address
               }
+              app.select(wallet)
               showingWallets = false
             } label: {
               HStack(spacing: 12) {
                 avatar(wallet, size: 36)
                 VStack(alignment: .leading, spacing: 8) {
-                  RText(wallet.displayName, .body17, weight: .semibold, resolvedColor: { [self] mode, contextAccent in wallet.id == selected?.id ? accent : RForeground.label.resolve(mode: mode, accent: contextAccent) }, numberOfLines: 1)
-                  if wallet.isReadOnly { RText(L.t("wallet.change_wallet.watching"), .caption13, weight: .bold, token: .labelQuaternary) }
+                  RText(walletLabel(wallet), .body17, weight: wallet.id == selected?.id ? .bold : .semibold, resolvedColor: { [self] mode, contextAccent in wallet.id == selected?.id ? accent : RForeground.label.resolve(mode: mode, accent: contextAccent) }, numberOfLines: 1)
+                  RText(walletSubtitle(wallet), .caption13, weight: .bold, token: .labelQuaternary, numberOfLines: 1)
                 }
                 Spacer()
-                if wallet.id == selected?.id { Image(systemName: "checkmark").foregroundStyle(accent) }
               }.padding(.horizontal, 10).frame(height: 56)
-                .background(wallet.id == selected?.id ? RColor.fill.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: 28))
+                .background(wallet.id == selected?.id ? rowFill : .clear, in: RoundedRectangle(cornerRadius: 28))
             }.buttonStyle(.pressAnimation(scaleTo: 0.94))
+            .task(id: wallet.address) { await loadBalance(wallet) }
           }
-        }.padding(.horizontal, 14).padding(.vertical, 8)
-      }.frame(maxHeight: 440)
+        }.padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 14)
+      }.frame(height: min(CGFloat(app.wallets.count) * 56 + 22, max(56, maxListHeight)))
     }
   }
   private var networkPanel: some View {
     VStack(spacing: 0) {
       panelHeader(L.t("dapp_browser.control_panel.switch_network")) { showingNetwork = false }
       HStack(spacing: 12) {
-        Image(systemName: "network").font(.system(size: 20, weight: .bold)).frame(width: 36, height: 36)
+        networkIcon
         VStack(alignment: .leading, spacing: 8) {
-          RText(TransferNetwork.active.name, .body17, weight: .bold, color: accent)
+          RText(Self.mainnet?.label ?? TransferNetwork.mainnet.name, .body17, weight: .bold, color: accent)
           RText(L.t(connectedAddress == nil ? "dapp_browser.control_panel.not_connected" : "dapp_browser.control_panel.connected"), .caption13, weight: .bold, token: .labelQuaternary)
         }
         Spacer()
-        Image(systemName: "checkmark").foregroundStyle(accent)
       }.padding(.horizontal, 10).frame(height: 56)
-        .background(RColor.fill.opacity(0.5), in: RoundedRectangle(cornerRadius: 28))
+        .background(rowFill, in: RoundedRectangle(cornerRadius: 28))
         .padding(14)
     }
   }
@@ -139,38 +171,101 @@ struct DappControlPanel: View {
       Spacer()
       Image(systemName: "chevron.right").font(.system(size: 17, weight: .heavy)).foregroundStyle(accent).frame(width: 24, height: 24)
     }.padding(.leading, 12).padding(.trailing, 16).frame(height: 60)
-      .background(RColor.fill.opacity(0.5), in: RoundedRectangle(cornerRadius: 30))
+      .background(rowFill, in: RoundedRectangle(cornerRadius: 30))
+      .overlay {
+        RoundedRectangle(cornerRadius: 30).strokeBorder(
+          Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x09111F).opacity(colorScheme == .dark ? 0.02 : 0.015),
+          lineWidth: 4 / 3)
+      }
   }
   private func action(_ title: String, icon: String, color: Color, tinted: Bool = false, perform: @escaping () -> Void) -> some View {
     Button(action: perform) {
       VStack(spacing: 10) {
-        Image(systemName: icon).font(.system(size: 20, weight: .heavy))
-          .foregroundStyle(tinted ? color : (RAccentColor(color).contrastWithWhite < 2 ? Color.black : Color.white))
-          .frame(width: 44, height: 44).background(tinted ? color.opacity(0.16) : color, in: Circle())
+        RText(icon, RainbowType(size: 20, lineHeight: 24, tracking: 0, weight: .heavy), weight: .heavy,
+              color: tinted && colorScheme == .dark ? color : (RAccentColor(color).contrastWithWhite < 2 && !tinted ? Color.black : Color.white),
+              align: .center)
+          .shadow(color: tinted ? color.opacity(0.8) : .clear, radius: 16)
+          .frame(width: 44, height: 44)
+          .background(tinted ? color.opacity(colorScheme == .dark ? 0.16 : 0.9) : color, in: Circle())
+          .overlay { if tinted { Circle().strokeBorder(color.opacity(colorScheme == .dark ? 0.08 : 0.3), lineWidth: 4 / 3) } }
+          .accessibilityHidden(true)
         RText(title, RainbowType(size: 12, lineHeight: 16, tracking: 0.5, weight: .bold), token: .labelQuaternary, numberOfLines: 1)
-      }
+          .fixedSize()
+      }.frame(width: 44)
     }.buttonStyle(.pressAnimation(scaleTo: 0.82))
   }
   private var siteIcon: some View {
     ZStack {
-      RColor.fill
+      RColor.fillTertiary
       if let image = site.image, let url = URL(string: image) {
         AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
-      } else { Image(systemName: "globe").foregroundStyle(RColor.labelTertiary) }
+      }
     }.frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 12))
   }
+  // ControlPanel.tsx:150–165; useWalletsWithBalancesAndNames.ts:22–34.
+  private func walletLabel(_ wallet: Account) -> String {
+    var label = wallet.label ?? ""
+    if let first = label.first, first.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation || $0.value == 0xFE0F }) {
+      label = String(label.dropFirst()).trimmingCharacters(in: .whitespaces)
+    }
+    return label.isEmpty || label == wallet.address
+      ? AccountProfile.abbreviateAddress(wallet.address, truncationLength: 6, firstSectionLength: 4) : label
+  }
+
+  private func walletSubtitle(_ wallet: Account) -> String {
+    if wallet.isReadOnly { return L.t("wallet.change_wallet.watching") }
+    guard let total = balances[wallet.address] else { return L.t("wallet.change_wallet.loading_balance") }
+    return AmountFormatting.nativeDisplay(total)
+  }
+
+  private func loadBalance(_ wallet: Account) async {
+    guard !wallet.isReadOnly, balances[wallet.address] == nil,
+          let total = try? await WalletSummaryClient().balance(address: wallet.address, addresses: [wallet.address], currency: NativeCurrency.selected.code) else { return }
+    let hiddenCoins = CoinListPreferences.shared.hidden(for: wallet.address)
+    var hidden: Decimal = 0
+    if !hiddenCoins.isEmpty {
+      if wallet.id == app.account?.id, let assets = app.userAssets {
+        hidden = assets.reduce(0) { $0 + (hiddenCoins.contains($1.id) ? $1.nativeValue : 0) }
+      } else {
+        guard let chains = try? BackendNetworksClient.bundledNetworks(),
+              let assets = try? await PlatformClient().fetchUserAssets(address: wallet.address, currency: NativeCurrency.selected.code, chainIds: chains.map(\.id)) else { return }
+        for item in assets where hiddenCoins.contains("\(item.asset.address)_\(item.asset.chainId.value)") {
+          hidden += Decimal(string: item.value) ?? 0
+        }
+      }
+    }
+    guard !Task.isCancelled else { return }
+    balances[wallet.address] = total - hidden
+  }
+
+  // ChainImage.tsx:38–53,63–70,103–120.
+  private var networkIcon: some View {
+    let size: CGFloat = 36
+    let extra = size * 0.6
+    return AsyncImage(url: Self.mainnet?.icons?.badgeURL.flatMap(URL.init(string:))) { image in
+      image.resizable().scaledToFit()
+    } placeholder: { Color.clear }
+      .frame(width: size + extra, height: size + extra)
+      .offset(x: -extra / 2, y: -extra / 3)
+      .frame(width: size, height: size, alignment: .topLeading)
+      .clipShape(RoundedRectangle(cornerRadius: colorScheme == .dark ? size / 2 : 0))
+  }
+
   private func avatar(_ account: Account, size: CGFloat) -> some View {
-    Text(account.emoji).font(.system(size: size * 0.55)).frame(width: size, height: size).background(account.accentColor, in: Circle())
+    Group {
+      if let url = account.avatarURL {
+        AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { RColor.fillTertiary }
+      } else {
+        Text(account.emoji).font(.system(size: 18, weight: .heavy))
+          .frame(width: size, height: size).background(account.accentColor)
+      }
+    }.frame(width: size, height: size).clipShape(Circle())
   }
   private func toggleConnection() {
     guard let origin else { return }
-    if connectedAddress != nil {
-      DappProvider.shared.disconnect(origin)
-      connectedAddress = nil
-    } else if let wallet = selected {
-      DappProvider.shared.connect(origin, address: wallet.address)
-      connectedAddress = wallet.address
-    }
+    let address = connectedAddress == nil ? selected?.address : nil
+    guard DappProvider.shared.setPanelConnection(address, origin: origin, tab: browser.active) else { return }
+    connectedAddress = address
   }
   private func openSwap() {
     guard let wallet = selected else { return }

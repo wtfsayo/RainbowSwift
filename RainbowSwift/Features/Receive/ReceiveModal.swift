@@ -73,10 +73,7 @@ struct ReceiveModal: View {
           .accessibilityLabel("\(L.t("wallet.settings.copy_address")), \(address)")
 
           ShareLink(item: address, subject: Text(L.t("wallet.my_account_address"))) {
-            HStack(spacing: 6) {
-              Image(systemName: "square.and.arrow.up")
-              Text(L.t("button.share"))
-            }
+            Text("\u{100202} \(L.t("button.share"))")
             .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
             .tracking(0.6)
             .foregroundStyle(.white)

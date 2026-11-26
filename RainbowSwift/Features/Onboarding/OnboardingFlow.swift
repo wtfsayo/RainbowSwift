@@ -23,7 +23,7 @@ struct OnboardingFlow: View {
         defer { isCreatingWallet = false }
         do {
           try app.createWallet()
-          app.navigateAfterOnboarding()
+          await app.navigateAfterOnboarding()
         } catch {
           Logger().error("[WelcomeScreen]: Error creating wallet: \(error.localizedDescription, privacy: .public)")
           errorMessage = error.localizedDescription
@@ -58,15 +58,13 @@ struct OnboardingFlow: View {
           }
           .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .transition(.opacity)
         .zIndex(1)
       }
     }
-    .animation(.easeInOut(duration: 0.3), value: isCreatingWallet)
     .sheet(isPresented: $showingWalletSheet, onDismiss: {
       if importedWallet {
         importedWallet = false
-        app.navigateAfterOnboarding()
+        Task { await app.navigateAfterOnboarding() }
       }
     }) {
       AddWalletNavigator(isFirstWallet: true) { _ in

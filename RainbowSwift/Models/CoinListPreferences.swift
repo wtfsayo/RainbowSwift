@@ -2,6 +2,8 @@ import Foundation
 
 @Observable
 final class CoinListPreferences {
+  static let shared = CoinListPreferences()
+
   enum Action { case none, unhide, unpin, standard }
 
   private(set) var pinned: Set<String> = []
@@ -16,11 +18,28 @@ final class CoinListPreferences {
   }
 
   func load(address: String) {
+    guard self.address != address.lowercased() else { return }
     self.address = address.lowercased()
     pinned = Set(defaults.stringArray(forKey: "pinned-coins-obj-" + self.address) ?? [])
     hidden = Set(defaults.stringArray(forKey: "hidden-coins-" + self.address) ?? [])
     selected.removeAll()
     isEditing = false
+  }
+
+  func hidden(for address: String) -> Set<String> {
+    let address = address.lowercased()
+    if self.address == address { return hidden }
+    return Set(defaults.stringArray(forKey: "hidden-coins-" + address) ?? [])
+  }
+
+  func togglePin(_ id: String) {
+    if pinned.contains(id) { pinned.remove(id) } else { pinned.insert(id) }
+    defaults.set(Array(pinned), forKey: "pinned-coins-obj-" + address)
+  }
+
+  func toggleHidden(_ id: String) {
+    if hidden.contains(id) { hidden.remove(id) } else { hidden.insert(id) }
+    defaults.set(Array(hidden), forKey: "hidden-coins-" + address)
   }
 
   var action: Action {

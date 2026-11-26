@@ -1,0 +1,137 @@
+// Port of features/delegation/utils/{sponsoredCalls,willDelegate,calls}.ts and SDK callsPlanner.ts.
+import Foundation
+
+struct SponsoredCallsReview {
+  fileprivate let client: RainbowRelayClient
+  fileprivate let prepared: RelayPreparedExecution
+  fileprivate let expected: RelayExpectedExecution
+  fileprivate let attempt = RainbowRelayClient.ExecuteAttempt()
+  var executionId: String { prepared.executionId }
+  var terms: RelayQuoteTerms { prepared.terms }
+  var sourceCalls: [RelayCall] { prepared.calls }
+  var walletRequests: [[String: Any]] { prepared.walletProgram }
+
+  init(client: RainbowRelayClient, prepared: RelayPreparedExecution, expected: RelayExpectedExecution) {
+    self.client = client
+    self.prepared = prepared
+    self.expected = expected
+  }
+}
+
+struct DelegationExecutionService {
+  let remoteConfig: RemoteConfigStore
+
+  enum Failure: LocalizedError {
+    case unavailable, runtimeMismatch, execution(String)
+    var errorDescription: String? {
+      switch self {
+      case .unavailable: return "Delegated execution is not available for this account and network."
+      case .runtimeMismatch: return "The delegation contract does not match the supported Calibur runtime."
+      case .execution(let message): return message
+      }
+    }
+  }
+
+  static let implementation = "0x612373D7003d694220f7800EeaF8E3924c0951D3"
+  private static let chains: Set<Int> = [1, 8453, 10, 42161, 137, 56, 747474, 57073, 130, 42220, 100, 80094, 143, 4663, 5042, 99901]
+  private static let disabledKey = "delegationStatus.disabledAddresses"
+
+  static func isEnabled(address: String) -> Bool {
+    !(UserDefaults.standard.stringArray(forKey: disabledKey) ?? []).contains(address.lowercased())
+  }
+
+  @MainActor static func setEnabled(_ enabled: Bool, address: String) {
+    guard AddressValidation.isValidAddress(address) else { return }
+    var disabled = Set(UserDefaults.standard.stringArray(forKey: disabledKey) ?? [])
+    if enabled { disabled.remove(address.lowercased()) } else { disabled.insert(address.lowercased()) }
+    UserDefaults.standard.set(Array(disabled), forKey: disabledKey)
+  }
+
+  func canUseDelegatedExecution(account: Account?) -> Bool {
+    guard let account, !account.isReadOnly, account.ledgerDeviceID == nil, AddressValidation.isValidAddress(account.address) else { return false }
+    return DelegationStatusClient.enabled(remoteConfig: remoteConfig) && Self.isEnabled(address: account.address)
+  }
+
+  func willDelegate(account: Account, chainId: Int) async -> Bool {
+    guard canUseDelegatedExecution(account: account),
+          let status = try? await DelegationStatusClient().network(address: account.address, chainId: chainId) else { return false }
+    // useWillDelegate selects the backend decision without the runtime check used at preparation.
+    return Self.authority(status: status, chainId: chainId, onchain: nil)?.code == 2
+  }
+
+  // resolveExecutionDelegationDecision: a stale NOT_DELEGATED status may race a mined authorization.
+  static func authority(status: DelegationStatus?, chainId: Int, onchain: String?) -> (code: UInt8, address: String)? {
+    guard let status else { return nil }
+    let canonical = implementation.lowercased()
+    if status.delegationStatus == "DELEGATION_STATUS_RAINBOW_DELEGATED" {
+      guard let onchain, onchain.lowercased() == canonical else { return nil }
+      return (1, onchain)
+    }
+    let notDelegated = status.delegationStatus == "DELEGATION_STATUS_NOT_DELEGATED"
+    guard chains.contains(chainId), notDelegated || status.delegationStatus == "DELEGATION_STATUS_THIRD_PARTY_DELEGATED",
+          let reason = status.updates?.reason, ["UPDATE_REASON_RAINBOW_ONBOARDING", "UPDATE_REASON_UPGRADE_AVAILABLE"].contains(reason),
+          status.updates?.latest.map({ $0.address.lowercased() == canonical }) ?? true else { return nil }
+    if notDelegated, let onchain, onchain.lowercased() == canonical { return (1, onchain) }
+    return (2, implementation)
+  }
+
+  func prepareSponsoredCalls(account: Account, chainId: Int, calls: [RelayCall]) async throws -> SponsoredCallsReview? {
+    guard let network = try BackendNetworksClient.bundledNetworks().first(where: { $0.id == chainId }) else { return nil }
+    return try await prepareSponsoredCalls(account: account, network: network, calls: calls)
+  }
+
+  @MainActor
+  func execute(_ review: SponsoredCallsReview, wallet: WalletService) async throws -> ManagedExecutionStatus {
+    let expected = review.expected
+    guard DelegationStatusClient.enabled(remoteConfig: remoteConfig), Self.isEnabled(address: expected.account),
+          wallet.canSignDelegation(account: expected.account) else { throw Failure.unavailable }
+    let status: ManagedExecutionStatus
+    do {
+      let update = try await review.client.execute(review.prepared, expected: expected, wallet: wallet, attempt: review.attempt)
+      status = try ManagedExecutionStatus(executionId: review.executionId, update: update)
+    } catch RainbowRelayClient.ExecutionFailure.submissionPending {
+      status = ManagedExecutionStatus(pending: review.executionId)
+    }
+    if let failure = status.failureMessage {
+      let refreshed = try? await review.client.request(.status(review.executionId))
+      let detail = refreshed.flatMap { try? ManagedExecutionStatus(executionId: review.executionId, update: $0) }
+      throw Failure.execution(detail?.failureMessage ?? failure)
+    }
+    if ["SUBMITTING", "PENDING", "CONFIRMED"].contains(status.status) {
+      for request in expected.walletProgram {
+        if case .signAuthorization(let chainId, let address, _) = request {
+          await DelegationStatusClient.record(address: expected.account, chainId: chainId, contract: address)
+          break
+        }
+      }
+    }
+    return status
+  }
+
+  func status(executionId: String) async throws -> ManagedExecutionStatus {
+    let client = try RainbowRelayClient.configured(remoteConfig: remoteConfig)
+    return try await ManagedExecutionStatus(executionId: executionId, update: client.request(.status(executionId)))
+  }
+
+  func waitForConfirmation(executionId: String) async throws {
+    let clock = ContinuousClock()
+    let start = clock.now
+    var lastStatus: String?, lastError: String?
+    while start.duration(to: clock.now) <= .seconds(120) {
+      let update: ManagedExecutionStatus
+      do { update = try await status(executionId: executionId) }
+      catch {
+        try Task.checkCancellation()
+        lastError = error.localizedDescription
+        try await Task.sleep(for: .seconds(2)); continue
+      }
+      lastStatus = update.status
+      lastError = nil
+      if update.status == "CONFIRMED" { return }
+      if let failure = update.failureMessage { throw Failure.execution(failure) }
+      try await Task.sleep(for: .seconds(2))
+    }
+    let detail = lastError.map { ", last error: \($0)" } ?? ""
+    throw Failure.execution("Timed out waiting for managed relay confirmation (\(executionId), last status: \(lastStatus ?? "unknown")\(detail))")
+  }
+}

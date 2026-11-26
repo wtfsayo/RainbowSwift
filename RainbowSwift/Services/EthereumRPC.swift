@@ -6,16 +6,18 @@ struct TransferNetwork {
   let name: String
   let explorer: URL?
 
+  private static let networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
+  static var connectedToAnvil: Bool { UserDefaults.standard.bool(forKey: "connectedToAnvil") }
+  static var mainnet: TransferNetwork { broadcasting(chainId: 1)! }
+  static func chainName(_ chainID: Int) -> String? { networks.first { $0.id == chainID }?.name }
   static let sepolia = TransferNetwork(rpc: .sepolia, chainID: 11155111, name: "Sepolia", explorer: URL(string: "https://sepolia.etherscan.io"))
-  static let localFork = TransferNetwork(rpc: EthereumRPC(endpoint: URL(string: "http://127.0.0.1:8545")!), chainID: 1, name: "Mainnet fork", explorer: nil)
-  /// Base-only flows (e.g. RNBW staking, STAKING_CHAIN_ID 8453) run against a second local fork: `CHAIN=base scripts/anvil-fork.sh`.
-  static let localBaseFork = TransferNetwork(rpc: EthereumRPC(endpoint: URL(string: "http://127.0.0.1:8546")!), chainID: 8453, name: "Base fork", explorer: nil)
-  static let active: TransferNetwork = UserDefaults.standard.bool(forKey: "RPC_FORK") ? .localFork : .sepolia
 
-  /// The network that may broadcast for `chainId`: the matching local fork in fork mode, Sepolia otherwise; nil when unsupported.
   static func broadcasting(chainId: Int) -> TransferNetwork? {
-    if UserDefaults.standard.bool(forKey: "RPC_FORK") { return [localFork, localBaseFork].first { $0.chainID == chainId } }
-    return chainId == sepolia.chainID ? sepolia : nil
+    guard let network = networks.first(where: { $0.id == chainId }),
+          let endpoint = network.defaultRPC?.url,
+          let url = URL(string: chainId == 1 && connectedToAnvil ? "http://127.0.0.1:8545" : endpoint + Env.rpcProxyAPIKey) else { return nil }
+    return TransferNetwork(rpc: EthereumRPC(endpoint: url), chainID: chainId, name: network.label,
+                           explorer: network.defaultExplorer?.url.flatMap(URL.init(string:)))
   }
 }
 

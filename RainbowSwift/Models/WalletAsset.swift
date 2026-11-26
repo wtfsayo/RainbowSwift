@@ -11,6 +11,8 @@ struct WalletAsset: Identifiable, Hashable {
   let symbol: String
   let name: String
   let decimals: Int
+  /// Backend asset classification (e.g. "stablecoin"); used by swap amount formatting.
+  var type: String?
   let iconURL: URL?
   let primaryColor: String?
   let isNativeAsset: Bool
@@ -38,6 +40,7 @@ struct WalletAsset: Identifiable, Hashable {
     symbol = "ETH"
     name = "Ethereum"
     decimals = 18
+    type = "native"
     iconURL = URL(string: "https://rainbowme-res.cloudinary.com/image/upload/v1668565116/assets/ethereum/eth.png")
     primaryColor = nil
     isNativeAsset = true
@@ -65,6 +68,7 @@ struct WalletAsset: Identifiable, Hashable {
     symbol = asset.symbol
     name = asset.name
     decimals = asset.decimals
+    type = asset.type
     iconURL = asset.iconUrl.flatMap(URL.init(string:))
     primaryColor = asset.colors?.primary ?? asset.colors?.fallback
     isNativeAsset = network?.nativeAsset.map { $0.address.lowercased() == asset.address.lowercased() } ?? false
@@ -82,7 +86,7 @@ struct WalletAsset: Identifiable, Hashable {
   /// (buildSyntheticRnbwSourceAsset / navigateToBuyRnbw.ts:4-8 pass such assets to the swap screen).
   init(token address: String, chainId: Int, chainName: String?, symbol: String, name: String, decimals: Int,
        iconURL: URL?, primaryColor: String?, isNativeAsset: Bool = false, chainBadgeURL: URL? = nil,
-       priceUSD: Double? = nil, relativeChange24h: Double? = nil) {
+       priceUSD: Double? = nil, relativeChange24h: Double? = nil, type: String? = nil) {
     id = "\(address)_\(chainId)"
     self.address = address
     self.chainId = chainId
@@ -90,6 +94,7 @@ struct WalletAsset: Identifiable, Hashable {
     self.symbol = symbol
     self.name = name
     self.decimals = decimals
+    self.type = type
     self.iconURL = iconURL
     self.primaryColor = primaryColor
     self.isNativeAsset = isNativeAsset

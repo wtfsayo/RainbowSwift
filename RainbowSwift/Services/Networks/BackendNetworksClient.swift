@@ -23,6 +23,11 @@ struct BackendNetwork: Decodable, Hashable {
     let decimals: Int
     let iconURL: String?
   }
+  struct RPC: Decodable, Hashable { let url: String }
+  struct EnabledServices: Decodable, Hashable {
+    struct Sponsorship: Decodable, Hashable { let enabled: Bool }
+    let sponsorship: Sponsorship?
+  }
 
   let id: Int
   let name: String
@@ -32,8 +37,12 @@ struct BackendNetwork: Decodable, Hashable {
   let icons: Icons?
   let defaultExplorer: Explorer?
   let nativeAsset: NativeAsset?
+  let defaultRPC: RPC?
+  let enabledServices: EnabledServices?
+  // backendNetworksStore.ts:399-408.
+  var sponsorshipEligible: Bool { enabledServices?.sponsorship?.enabled ?? (id != 1) }
 
-  private enum CodingKeys: String, CodingKey { case id, name, label, testnet, icons, defaultExplorer, nativeAsset; case isInternal = "internal" }
+  private enum CodingKeys: String, CodingKey { case id, name, label, testnet, icons, defaultExplorer, nativeAsset, defaultRPC, enabledServices; case isInternal = "internal" }
   private init(id: Int, name: String) {
     self.id = id
     self.name = name
@@ -43,6 +52,8 @@ struct BackendNetwork: Decodable, Hashable {
     self.icons = nil
     self.defaultExplorer = nil
     self.nativeAsset = nil
+    self.defaultRPC = nil
+    self.enabledServices = nil
   }
 
   static let anvil = BackendNetwork(id: 1337, name: "Anvil")
@@ -59,6 +70,8 @@ struct BackendNetwork: Decodable, Hashable {
     icons = try c.decodeIfPresent(Icons.self, forKey: .icons)
     defaultExplorer = try c.decodeIfPresent(Explorer.self, forKey: .defaultExplorer)
     nativeAsset = try c.decodeIfPresent(NativeAsset.self, forKey: .nativeAsset)
+    defaultRPC = try c.decodeIfPresent(RPC.self, forKey: .defaultRPC)
+    enabledServices = try c.decodeIfPresent(EnabledServices.self, forKey: .enabledServices)
   }
 }
 
@@ -77,6 +90,8 @@ struct BackendNetworksClient {
       icons { badgeURL }
       defaultExplorer { url label transactionURL tokenURL }
       nativeAsset { address name symbol decimals iconURL }
+      defaultRPC { url }
+      enabledServices { sponsorship { enabled } }
     }
   }
   """

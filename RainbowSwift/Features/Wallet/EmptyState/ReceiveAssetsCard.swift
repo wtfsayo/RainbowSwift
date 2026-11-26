@@ -16,6 +16,7 @@ struct ReceiveAssetsCard: View {
   let accent: Color
   let onPressQRCode: () -> Void
   let onPressCopy: () -> Void
+  @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
     GenericCard(type: .stretch) {
@@ -34,9 +35,11 @@ struct ReceiveAssetsCard: View {
           .buttonStyle(.pressAnimation(scaleTo: 0.8))
           .accessibilityLabel(L.t("button.my_qr_code"))
         }
-        TintButton(title: "\u{100405} \(L.t("cards.receive.copy_address"))", accent: accent, height: 36, onPress: onPressCopy)
+        TintButton(title: "\u{100405} \(L.t("cards.receive.copy_address"))", accent: accent, height: 36, style: colorScheme == .dark ? .translucent : .tint, onPress: onPressCopy)
           .accessibilityIdentifier("copy-address-button")
       }
     }
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("receive-card")
   }
 }

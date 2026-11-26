@@ -7,25 +7,23 @@ import WebKit
 struct BrowserWebView: UIViewRepresentable {
   let tab: BrowserTab
   let store: BrowserStore
-  @Environment(\.colorScheme) private var colorScheme
+  // RNCWebViewImpl.m:1469–1483 clears opacity only during provisional navigation.
 
   func makeCoordinator() -> Coordinator { Coordinator(tab: tab, store: store) }
 
   func makeUIView(context: Context) -> WKWebView {
     let webView = tab.webView
-    webView.isOpaque = false
-    webView.backgroundColor = colorScheme == .dark ? .black : .white
-    webView.scrollView.backgroundColor = webView.backgroundColor
+    webView.isOpaque = webView.url != nil && !webView.isLoading
+    webView.backgroundColor = webView.isOpaque ? webView.underPageBackgroundColor : .clear
+    webView.scrollView.backgroundColor = .clear
+    webView.allowsBackForwardNavigationGestures = true
     webView.navigationDelegate = context.coordinator
     webView.uiDelegate = context.coordinator
     context.coordinator.observe(webView)
     return webView
   }
 
-  func updateUIView(_ webView: WKWebView, context: Context) {
-    webView.backgroundColor = colorScheme == .dark ? .black : .white
-    webView.scrollView.backgroundColor = webView.backgroundColor
-  }
+  func updateUIView(_ webView: WKWebView, context: Context) {}
 
   final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
     let tab: BrowserTab
@@ -56,6 +54,17 @@ struct BrowserWebView: UIViewRepresentable {
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
       tab.error = nil
+      tab.title = ""
+      webView.backgroundColor = .clear
+      webView.isOpaque = false
+      webView.underPageBackgroundColor = nil
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+      tab.url = webView.url
+      webView.isOpaque = true
+      // useWebViewHandlers.ts:78–83 uses WebKit's own under-page color, not the wallet theme.
+      webView.backgroundColor = webView.underPageBackgroundColor
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

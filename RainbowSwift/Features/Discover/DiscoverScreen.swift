@@ -2,7 +2,7 @@
 //
 // DiscoverHeader.tsx:23-30,155-193: CMS tabs and 36pt search button.
 // DiscoverSectionsPager.tsx:61-66: placeholder only until a surface is available.
-// Search mode: 80pt header, 40pt round input + Done, debounce 350ms.
+// Search mode: 80pt header, 40pt round input + Done.
 import SwiftUI
 
 struct DiscoverScreen: View {
@@ -16,7 +16,6 @@ struct DiscoverScreen: View {
   @State private var searching = false
   @State private var query = ""
   @State private var selectedAsset: WalletAsset?
-  @State private var showingNetworks = false
   @FocusState private var searchFocused: Bool
 
   var body: some View {
@@ -32,14 +31,19 @@ struct DiscoverScreen: View {
           }
           .task(id: query) { await store.search(query) }
         } else {
-          DiscoverSections(surface: surface, tab: activeTab) { token in
+          // DiscoverScreenContent.tsx:27-28: the sections pager keeps its own testID inside discover-home.
+          DiscoverSections(surface: surface, tab: activeTab, onSelect: { token in
             selectedAsset = app.userAssets?.first { $0.chainId == token.chainId && $0.address.lowercased() == token.address.lowercased() }
               ?? token.walletAsset(networks: store.networks)
-          }
+          }, onTapSearch: {
+            searching = true
+            searchFocused = true
+          })
           .accessibilityElement(children: .contain)
           .accessibilityIdentifier("discover-sections-pager")
         }
       }
+      // DiscoverScreenContent.tsx:21: discover-home wraps both search and the pager.
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("discover-home")
     }
@@ -53,9 +57,6 @@ struct DiscoverScreen: View {
     }
     .expandedAssetSheet(item: $selectedAsset) { asset in
       ExpandedAssetSheet(asset: asset) { selectedAsset = nil; router.present(.send) }
-    }
-    .sheet(isPresented: $showingNetworks) {
-      NetworkSelector(selected: $store.selectedChain) { _ in showingNetworks = false }
     }
   }
 
@@ -129,31 +130,35 @@ struct DiscoverScreen: View {
     HStack(spacing: 16) {
       HStack(spacing: 4) {
         Image(systemName: "magnifyingglass")
-          .foregroundStyle(RColor.secondary60)
-        TextField(L.t("discover.search.search_ethereum"), text: $query)
-          .font(.custom(RainbowWeight.semibold.rawValue, size: 17))
+          .font(.system(size: 18, weight: .semibold))
+          .foregroundStyle(RColor.Legacy.blueGreyDark.opacity(0.6))
+        TextField("", text: $query, prompt: Text(L.t("discover.search.search_ethereum")).foregroundStyle(RColor.Legacy.blueGreyDark.opacity(0.6)))
+          .font(.custom(RainbowWeight.semibold.rawValue, size: 18))
           .foregroundStyle(RColor.secondary80)
           .autocorrectionDisabled()
           .textInputAutocapitalization(.never)
           .keyboardType(.asciiCapable)
           .focused($searchFocused)
-          .accessibilityIdentifier("discover-search")
-        if !query.isEmpty {
-          Button { query = "" } label: {
-            Image(systemName: "xmark.circle.fill").foregroundStyle(RColor.Legacy.blueGreyDark.opacity(0.4))
-          }
-          .accessibilityLabel("Clear search")
-        }
+          .padding(.leading, 4)
+          .accessibilityLabel(L.t("discover.search.search_ethereum"))
+          .accessibilityIdentifier("discover-search-input")
       }
-      .padding(.horizontal, 12)
+      .padding(.leading, 12).padding(.trailing, 37)
       .frame(height: 40)
       .background(LinearGradient(colors: RColor.Gradients.searchBar, startPoint: .trailing, endPoint: .leading), in: Capsule())
-      Button { showingNetworks = true } label: {
-        Image(systemName: "line.3.horizontal.decrease.circle")
-          .font(.system(size: 20, weight: .semibold))
-          .foregroundStyle(store.selectedChain == nil ? RColor.labelSecondary : RColor.Legacy.appleBlue)
+      .overlay(alignment: .trailing) {
+        if !query.isEmpty {
+          Button { query = "" } label: {
+            Image(systemName: "xmark.circle.fill")
+              .font(.system(size: 18, weight: .bold))
+              .foregroundStyle(RColor.Legacy.blueGreyDark.opacity(0.4))
+              .frame(width: 40, height: 40)
+          }
+          .buttonStyle(.pressAnimation(scaleTo: 0.8))
+          .accessibilityLabel("Clear search")
+          .accessibilityIdentifier("discover-search-clear-input")
+        }
       }
-      .accessibilityLabel("Filter networks")
       Button {
         searchFocused = false
         searching = false
@@ -162,6 +167,7 @@ struct DiscoverScreen: View {
         RText(L.t("button.done"), .body17Semibold, color: RColor.Legacy.appleBlue)
       }
       .buttonStyle(.pressAnimation())
+      .accessibilityIdentifier("done-button")
     }
     .padding(.horizontal, 20)
     .frame(height: 80)

@@ -1,3 +1,4 @@
+// Port of src/features/delegation/types/revokeReason.ts
 // Port of src/features/delegation/{types/revokeReason.ts,utils/status.ts,utils/featureFlags.ts,utils/willDelegate.ts:227-240,
 // hooks/useShouldRevokeDelegation.ts} and the SDK pieces they read (@rainbow-me/sdk dist/index.js:42-67,6933-6954).
 import SwiftUI

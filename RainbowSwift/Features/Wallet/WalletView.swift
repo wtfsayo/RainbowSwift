@@ -51,10 +51,11 @@ struct WalletView: View {
   @State private var ethBadgeURL: URL?
   @State private var nftStore = NFTStore()
   @State private var summaryBalance: Decimal?
+  @State private var liveTokens = LiveTokenStore()
   @State private var balancePositions = PositionsStore()
   @State private var balanceClaimables = ClaimablesStore()
   @State private var smallBalancesOpen = false
-  @State private var coinPreferences = CoinListPreferences()
+  private let coinPreferences = CoinListPreferences.shared
   @State private var selectedAsset: WalletAsset?
   @State private var sendAfterAssetDismissal = false
   @State private var assetSendPrefill: SendPrefill?
@@ -96,9 +97,10 @@ struct WalletView: View {
             content
           }
           .padding(.bottom, 100 + geo.safeAreaInsets.bottom)
+          .background(WalletScrollConfiguration())
         }
         .modifier(ScrollOffsetReader(offset: $scrollY))
-        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.never)
         .refreshable {
           await app.refreshUserAssets()
           await ethCard.load()
@@ -238,6 +240,14 @@ struct WalletView: View {
     .task(id: app.account?.address ?? "") {
       guard let address = app.account?.address else { return }
       await nftStore.load(address: address)
+    }
+    .task(id: "\(app.account?.address ?? "")|\(currencyCode)|\(ownedAssets.map(\.id).joined(separator: ","))") {
+      while !Task.isCancelled {
+        do { try await liveTokens.refresh(assets: ownedAssets, currency: currencyCode) }
+        catch { }
+        do { try await Task.sleep(for: LiveTokenStore.refreshInterval) }
+        catch { return }
+      }
     }
     .task(id: currencyCode) {
       async let networks = try? BackendNetworksClient().fetchNetworks()
@@ -386,9 +396,7 @@ struct WalletView: View {
         ClaimablesSection(address: address)
         PositionsSection(address: address)
       }
-      if !nftStore.collections.isEmpty {
-        CollectiblesSection(address: address, store: nftStore)
-      }
+      CollectiblesSection(address: address, store: nftStore)
     }
   }
 
@@ -592,7 +600,7 @@ struct WalletView: View {
   private var assetsBelowDivider: [WalletAsset] { groupedAssets.below }
 
   private func coinRow(_ asset: WalletAsset) -> some View {
-    BalanceCoinRow(asset: asset, isEditing: coinPreferences.isEditing,
+    BalanceCoinRow(asset: asset, liveQuote: liveTokens.quotes["\(asset.address):\(asset.chainId)".lowercased()], isEditing: coinPreferences.isEditing,
                    isHidden: coinPreferences.hidden.contains(asset.id),
                    isPinned: coinPreferences.pinned.contains(asset.id),
                    isSelected: coinPreferences.selected.contains(asset.id)) {
@@ -602,11 +610,14 @@ struct WalletView: View {
   }
 
   private var hasTokens: Bool { !ownedAssets.isEmpty }
-  private var isLoadingUserAssets: Bool { app.userAssets == nil }
+  private var isLoadingUserAssets: Bool { app.userAssets == nil && app.userAssetsLoading }
   private var showsBalanceRow: Bool { hasTokens || isLoadingUserAssets || summaryBalance == nil }
 
   private var liveBalanceDisplay: String? {
-    let assets = ownedAssets.reduce(Decimal.zero) { $0 + $1.nativeValue }
+    let assets = ownedAssets.reduce(Decimal.zero) { total, asset in
+      let quote = liveTokens.quotes["\(asset.address):\(asset.chainId)".lowercased()]
+      return total + (quote?.walletValue(amount: asset.amount) ?? asset.nativeValue)
+    }
     if assets == 0 && isLoadingUserAssets { return nil }
     let totals = balancePositions.positions?.totals
     let positions = max(0, (Decimal(string: totals?.total.amount ?? "") ?? 0) -
@@ -726,6 +737,40 @@ private struct ScrollOffsetReader: ViewModifier {
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in offset = y }
     } else {
       content
+    }
+  }
+}
+
+/// ExternalScrollView's RCTScrollView defaults (normal deceleration, no keyboard dismiss, no touch delay).
+/// The safe-area top stays SwiftUI's automatic inset: RN's paddingTop(insets.top) equivalent that keeps
+/// RefreshControl's resting position correct.
+private struct WalletScrollConfiguration: UIViewRepresentable {
+  func makeUIView(context: Context) -> ConfigurationView { ConfigurationView() }
+  func updateUIView(_ view: ConfigurationView, context: Context) { view.configureScrollView() }
+
+  final class ConfigurationView: UIView {
+    override func didMoveToSuperview() {
+      super.didMoveToSuperview()
+      configureScrollView()
+    }
+
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      configureScrollView()
+    }
+
+    func configureScrollView() {
+      var ancestor = superview
+      while let view = ancestor {
+        if let scrollView = view as? UIScrollView {
+          scrollView.decelerationRate = .normal
+          scrollView.keyboardDismissMode = .none
+          scrollView.delaysContentTouches = false
+          scrollView.bounces = true
+          return
+        }
+        ancestor = view.superview
+      }
     }
   }
 }

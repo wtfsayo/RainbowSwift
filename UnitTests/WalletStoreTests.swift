@@ -59,6 +59,10 @@ final class WalletStoreTests: XCTestCase {
     app.select(second)
     let selectedSecondSignature = try await service.sign(input)
     XCTAssertEqual(selectedSecondSignature, secondSignature)
+    let scoped = service.delegationWallet(for: first)
+    let scopedSignature = try await scoped.signDelegationCall(input, account: first.address)
+    XCTAssertEqual(scopedSignature, firstSignature)
+    XCTAssertEqual(try service.ethereumAddress(), second.address)
     app.watch(address: "0x1111111111111111111111111111111111111111")
     do {
       _ = try await service.sign(input)

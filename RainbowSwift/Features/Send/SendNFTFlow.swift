@@ -61,8 +61,8 @@ struct SendNFTFlow: View {
   @Environment(AppModel.self) private var app
   @Environment(\.dismiss) private var dismiss
   @State private var networks: [BackendNetwork] = []
-  @State private var confirmation = false
   @State private var sending = false
+  @State private var dismissAfterSend = false
   @State private var error: String?
   @State private var quote: Quote?
   @State private var suggestions: SendGasSuggestions?
@@ -70,7 +70,8 @@ struct SendNFTFlow: View {
   @State private var customFee: (base: Decimal, priority: Decimal)?
   @State private var editingGas = false
 
-  private struct Quote {
+  private struct Quote: Identifiable {
+    let id = UUID()
     let recipient: String
     let owner: String
     let network: TransferNetwork
@@ -125,22 +126,23 @@ struct SendNFTFlow: View {
                    background: .clear, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
       if let suggestions {
         CustomGasSheet(suggestions: suggestions, gasLimit: quote?.gasLimit, initial: customFee,
-                       ethPrice: network.flatMap { app.nativeAssetPrice(chainId: $0.id) }, l1Fee: quote?.l1Fee, speed: $speed) { customFee = $0 }
+                       ethPrice: network.flatMap { app.nativeAssetPrice(chainId: $0.id) }, l1Fee: quote?.l1Fee, nft: token, speed: $speed) { customFee = $0 }
       }
     }
     .alert("Unable to send", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
       Button("OK", role: .cancel) { error = nil }
     } message: { Text(error ?? "") }
-    .sheet(isPresented: $confirmation) {
-      if let quote {
-        SendConfirmation(nft: token, chainId: quote.network.chainID, badgeURL: network?.icons?.badgeURL.flatMap(URL.init(string:)),
-                         recipient: recipientLabel.isEmpty ? quote.recipient : recipientLabel, recipientAddress: quote.recipient,
-                         from: app.account?.displayName ?? "", fromAddress: quote.owner,
-                         isOwnWallet: app.wallets.contains { $0.address.caseInsensitiveCompare(quote.recipient) == .orderedSame && !$0.isReadOnly },
-                         fee: AmountFormatting.plainString((quote.maxFee * Decimal(quote.gasLimit) + quote.l1Fee) / pow(10, 18)),
-                         sending: sending, networkName: network?.label ?? quote.network.name) {
-          Task { await broadcast(quote) }
-        }.presentationDetents(quote.network.chainID == 8453 ? [.large] : [.medium, .large])
+    .panModalSheet(item: $quote, onDismiss: {
+      if dismissAfterSend { dismissAfterSend = false; dismiss() }
+    }, longFormHeight: .content, backdropOpacity: 0.7,
+                   background: RColor.surfacePrimary) { quote in
+      SendConfirmation(nft: token, chainId: quote.network.chainID, badgeURL: network?.icons?.badgeURL.flatMap(URL.init(string:)),
+                       recipient: recipientLabel.isEmpty ? quote.recipient : recipientLabel, recipientAddress: quote.recipient,
+                       from: app.account?.displayName ?? "", fromAddress: quote.owner,
+                       isOwnWallet: app.wallets.contains { $0.address.caseInsensitiveCompare(quote.recipient) == .orderedSame && !$0.isReadOnly },
+                       fee: AmountFormatting.plainString((quote.maxFee * Decimal(quote.gasLimit) + quote.l1Fee) / pow(10, 18)),
+                       sending: sending, networkName: network?.label ?? quote.network.name) {
+        Task { await broadcast(quote) }
       }
     }
   }
@@ -170,7 +172,6 @@ struct SendNFTFlow: View {
       guard app.account?.address == account.address, self.recipient == recipient else { return }
       self.suggestions = suggestions
       quote = Quote(recipient: recipient, owner: account.address, network: network, gasLimit: limit, maxFee: fee, priority: priority, l1Fee: l1Fee, data: data)
-      confirmation = true
     } catch { self.error = error.localizedDescription }
   }
 
@@ -202,9 +203,9 @@ struct SendNFTFlow: View {
                                         maxFee: AmountFormatting.plainString(quote.maxFee), priorityFee: AmountFormatting.plainString(quote.priority),
                                         call: PendingSend.Call(to: contract, value: "0", data: quote.data)))
       await refresh()
-      confirmation = false
-      dismiss()
-    } catch { confirmation = false; self.error = error.localizedDescription }
+      dismissAfterSend = true
+      self.quote = nil
+    } catch { self.quote = nil; self.error = error.localizedDescription }
   }
 }
 

@@ -22,6 +22,7 @@ import SwiftUI
 
 struct BalanceCoinRow: View {
   let asset: WalletAsset
+  var liveQuote: LiveTokenStore.Quote?
   var isEditing = false
   var isHidden = false
   var isPinned = false
@@ -64,14 +65,15 @@ struct BalanceCoinRow: View {
             RText(asset.name, .deprecated16, weight: .semibold, token: .primary, numberOfLines: 1)
               .padding(.trailing, 19)
               .frame(maxWidth: .infinity, alignment: .leading)
-            RText(asset.nativeDisplay, .deprecated16, weight: .bold, color: RColor.Legacy.dark, align: .trailing)
+            RText(liveBalanceDisplay, .deprecated16, weight: .bold, color: RColor.Legacy.dark, align: .trailing)
               .fixedSize()
+              .accessibilityIdentifier("balance-coin-row-value-\(asset.name)")
           }
           HStack(alignment: .top, spacing: 0) {
             RText(asset.balanceDisplay, .deprecated14, weight: .bold, color: RColor.Legacy.blueGreyDark50, numberOfLines: 1)
               .padding(.trailing, 19)
               .frame(maxWidth: .infinity, alignment: .leading)
-            RText(AmountFormatting.percentChange(asset.relativeChange24h), .deprecated14, weight: .bold, color: changeColor, align: .trailing)
+            RText(AmountFormatting.percentChange(liveQuote?.dayChange ?? asset.relativeChange24h), .deprecated14, weight: .bold, color: changeColor, align: .trailing)
               .fixedSize()
           }
           .padding(.top, 10)
@@ -91,6 +93,12 @@ struct BalanceCoinRow: View {
     .accessibilityIdentifier("balance-coin-row-\(asset.name)")
   }
 
+  private var liveBalanceDisplay: String {
+    guard let quote = liveQuote, let value = quote.walletValue(amount: asset.amount) else { return asset.nativeDisplay }
+    let uncapped = Decimal(string: quote.price).map { asset.amount * $0 }
+    return (uncapped.map { $0 > value } == true ? "~" : "") + AmountFormatting.nativeDisplay(value)
+  }
+
   private var assetColor: Color? {
     guard let value = asset.primaryColor else { return nil }
     let hex = value.hasPrefix("#") ? String(value.dropFirst()) : value
@@ -99,7 +107,7 @@ struct BalanceCoinRow: View {
   }
 
   private var changeColor: Color {
-    guard let change = asset.relativeChange24h, change > 0 else { return RColor.Legacy.blueGreyDark50 }
+    guard let change = liveQuote?.dayChange ?? asset.relativeChange24h, change > 0 else { return RColor.Legacy.blueGreyDark50 }
     return RColor.Legacy.green
   }
 }

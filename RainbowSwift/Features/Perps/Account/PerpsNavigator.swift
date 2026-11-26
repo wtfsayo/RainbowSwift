@@ -1,26 +1,26 @@
 // Port of src/features/perps/screens/PerpsNavigator.tsx
-// Navigator: sheet header, account content padding horizontal 20/top 8/bottom 118,
+// Navigator: sheet handle + PerpsNavbar (account route: history button → PerpsTradeHistoryScreen,
+// Routes.PERPS_TRADE_HISTORY_SCREEN); account content padding horizontal 20/top 8/bottom 118,
 // balance card padding 12/icon 40/radius 110; stack gaps 20 and 24; positions
 // summary and cards; markets header and first 8 rows; footer button height 48.
 import SwiftUI
 
 struct PerpsNavigator: View {
   @Environment(AppModel.self) private var app
-  @Environment(\.dismiss) private var dismiss
   @State private var store = PerpsStore()
+  @State private var showingHistory = false
 
   var body: some View {
     NavigationStack {
-      PerpsAccountScreen()
-        .navigationTitle(L.t("perps.common.title"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-          ToolbarItem(placement: .topBarTrailing) {
-            Button(L.t("perps.common.close"), systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
-          }
-        }
+      VStack(spacing: 0) {
+        PerpsNavbar { showingHistory = true }
+        PerpsAccountScreen()
+      }
+      .background(perpsBackground.ignoresSafeArea())
+      .toolbar(.hidden, for: .navigationBar)
     }
     .environment(store)
+    .sheet(isPresented: $showingHistory) { PerpsTradeHistoryScreen() }
     .task(id: app.account?.address) {
       if let address = app.account?.address { await store.refresh(address: address) }
     }

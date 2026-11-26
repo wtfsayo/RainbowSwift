@@ -39,7 +39,7 @@ struct DappRequestSheet: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.openURL) private var openURL
 
-  private var chainID: Int { TransferNetwork.active.chainID }
+  private var chainID: Int { request.chainID }
   private var hasEnoughBalance: Bool? {
     guard case .sendTransaction(let transaction) = request.kind else { return true }
     guard let balanceWei, let gasLimit, let suggestions else { return nil }
@@ -74,7 +74,7 @@ struct DappRequestSheet: View {
   }
   private var nativeAsset: WalletAsset? {
     guard app.account?.address.lowercased() == signingAddress?.lowercased() else { return nil }
-    return app.userAssets?.first { $0.isNativeAsset && $0.chainId == TransferNetwork.active.chainID }
+    return app.userAssets?.first { $0.isNativeAsset && $0.chainId == chainID }
   }
   private var message: String {
     switch request.kind {
@@ -108,7 +108,7 @@ struct DappRequestSheet: View {
     .panModalSheet(isPresented: $showingCustomGas, longFormHeight: .content, backdropOpacity: 1,
                    background: .clear, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
       if let suggestions {
-        CustomGasSheet(suggestions: suggestions, gasLimit: gasLimit, initial: customFee, ethPrice: app.nativeAssetPrice(chainId: chainID), chainId: chainID, speed: $gasSpeed) { fee in
+        CustomGasSheet(suggestions: suggestions, gasLimit: gasLimit, initial: customFee, ethPrice: app.nativeAssetPrice(chainId: chainID), chainId: chainID, fallbackColor: simulation?.error == nil ? nil : (colorScheme == .dark ? "#FF584D" : "#FA423C"), speed: $gasSpeed) { fee in
           customFee = fee
           gasSpeed = .custom
         }
@@ -138,7 +138,7 @@ struct DappRequestSheet: View {
               RText(L.t("walletconnect.simulation.profile_section.signing_with"), .sub15, weight: .semibold, token: .labelTertiary)
               RText(signingAccount?.displayName ?? signingAddress ?? "", .sub15, weight: .bold, numberOfLines: 1)
             }
-            RText(isMessage ? L.t("walletconnect.simulation.profile_section.free_to_sign") : "\(nativeAsset.map { $0.balanceDisplay + " " } ?? "")\(L.t("walletconnect.simulation.profile_section.on_network", ["network": TransferNetwork.active.name]))", .caption13, weight: .semibold, token: .labelQuaternary)
+            RText(isMessage ? L.t("walletconnect.simulation.profile_section.free_to_sign") : "\(nativeAsset.map { $0.balanceDisplay + " " } ?? "")\(L.t("walletconnect.simulation.profile_section.on_network", ["network": network?.label ?? TransferNetwork.mainnet.name]))", .caption13, weight: .semibold, token: .labelQuaternary)
           }
           Spacer(minLength: 0)
         }.padding(.horizontal, 12)
@@ -186,7 +186,7 @@ struct DappRequestSheet: View {
       }
       if expanded {
         if insufficient {
-          RText(L.t("walletconnect.simulation.simulation_card.messages.need_more_native", ["symbol": nativeSymbol, "network": network?.label ?? TransferNetwork.active.name]), .caption13, weight: .semibold, token: .labelQuaternary)
+          RText(L.t("walletconnect.simulation.simulation_card.messages.need_more_native", ["symbol": nativeSymbol, "network": network?.label ?? TransferNetwork.mainnet.name]), .caption13, weight: .semibold, token: .labelQuaternary)
         } else if simulationFailed {
           simulationMessage("tx_api_error")
         } else if simulation?.error != nil {
@@ -281,7 +281,7 @@ struct DappRequestSheet: View {
           }
         }.buttonStyle(.pressAnimation(scaleTo: 0.96)).disabled(simulationLoading)
         if detailsExpanded || noChanges {
-          detail("chain", network?.label ?? TransferNetwork.active.name, icon: "network")
+          detail("chain", network?.label ?? TransferNetwork.mainnet.name, icon: "network")
           if let to = simulation?.simulation?.meta?.to?.address ?? transaction.to ?? simulation?.simulation?.meta?.transferTo?.address {
             let target = simulation?.simulation?.meta?.to
             let contract = target?.function != nil || methodName != nil || target?.created != nil || target?.sourceCodeStatus != nil
@@ -352,7 +352,7 @@ struct DappRequestSheet: View {
         Spacer()
         VStack(alignment: .trailing, spacing: 8) {
           RText(L.t("walletconnect.approval_sheet_network"), .caption13, weight: .bold, token: .labelTertiary)
-          RText(TransferNetwork.active.name, .sub15, weight: .bold).frame(height: 38)
+          RText(network?.label ?? TransferNetwork.mainnet.name, .sub15, weight: .bold).frame(height: 38)
         }
       }.padding(.bottom, 21)
     }.padding(.top, 17).padding(.horizontal, 24)
@@ -422,7 +422,7 @@ struct DappRequestSheet: View {
     if signature?.isEmpty != false {
       let registrySelector = Hash.keccak256(data: Data("entries(bytes4)".utf8)).prefix(4).hexString
       let input = "0x" + registrySelector + String(selector.dropFirst(2)) + String(repeating: "0", count: 56)
-      if let hex = try? await TransferNetwork.active.rpc.ethCall(to: "0x44691B39d1a75dC4E0A0346CBB15E310e6ED1E86", data: input),
+      if let hex = try? await TransferNetwork.mainnet.rpc.ethCall(to: "0x44691B39d1a75dC4E0A0346CBB15E310e6ED1E86", data: input),
          let bytes = Data(hexString: hex.hasPrefix("0x") ? String(hex.dropFirst(2)) : hex), bytes.count >= 64,
          bytes.prefix(31).allSatisfy({ $0 == 0 }), bytes[31] == 32,
          bytes[32..<56].allSatisfy({ $0 == 0 }) {
@@ -501,12 +501,12 @@ struct DappRequestSheet: View {
         "from": transaction.from, "data": transaction.data ?? "0x", "value": transaction.value ?? "0x0"
       ]
       if let to = transaction.to { input["to"] = to }
-      variables = ["chainId": TransferNetwork.active.chainID, "transactions": [input],
+      variables = ["chainId": chainID, "transactions": [input],
                    "domain": request.origin.absoluteString, "currency": NativeCurrency.selected.code.lowercased()]
       query = DappSimulationResult.query
       operation = "simulateTransactions"
     case .signTypedData(let json, let address):
-      variables = ["address": address, "chainId": TransferNetwork.active.chainID,
+      variables = ["address": address, "chainId": chainID,
                    "message": ["method": "eth_signTypedData_v4", "params": [json]],
                    "domain": request.origin.absoluteString]
       query = DappSimulationResult.messageQuery
@@ -518,7 +518,7 @@ struct DappRequestSheet: View {
     defer { simulationLoading = false }
     do {
       if case .sendTransaction(let transaction) = request.kind {
-        simulationNonce = try? await TransferNetwork.active.rpc.nonce(address: transaction.from)
+        simulationNonce = try? await TransferNetwork.broadcasting(chainId: chainID)?.rpc.nonce(address: transaction.from)
       }
       guard let url = URL(string: Env.metadataGraphQLURL) else { throw RPCError.badResponse }
       var urlRequest = URLRequest(url: url)
@@ -546,14 +546,16 @@ struct DappRequestSheet: View {
     guard case .sendTransaction(let transaction) = request.kind else { return }
     gasError = nil
     do {
-      guard try await TransferNetwork.active.rpc.chainID() == TransferNetwork.active.chainID else { throw RPCError.badResponse }
-      balanceWei = try await TransferNetwork.active.rpc.balance(address: transaction.from)
-      async let fetchedSuggestions = SendGasSuggestions.fetch()
+      guard let network = TransferNetwork.broadcasting(chainId: chainID) else { throw RPCError.badResponse }
+      let rpc = network.rpc
+      guard try await rpc.chainID() == chainID else { throw RPCError.badResponse }
+      balanceWei = try await rpc.balance(address: transaction.from)
+      async let fetchedSuggestions = SendGasSuggestions.fetch(network: network)
       let limit: Decimal
       if let gas = transaction.gas, let supplied = Decimal(hexQuantity: gas) { limit = supplied }
       else if let to = transaction.to {
         let data = transaction.data.flatMap { Data(hexString: $0.hasPrefix("0x") ? String($0.dropFirst(2)) : $0) }
-        limit = try await TransferNetwork.active.rpc.estimateGas(from: transaction.from, to: to, value: transaction.value.flatMap(Decimal.init(hexQuantity:)), data: data)
+        limit = try await rpc.estimateGas(from: transaction.from, to: to, value: transaction.value.flatMap(Decimal.init(hexQuantity:)), data: data)
       } else { throw RPCError.badResponse }
       guard limit > 0, limit <= Decimal(Int.max) else { throw RPCError.badResponse }
       gasLimit = NSDecimalNumber(decimal: limit).intValue

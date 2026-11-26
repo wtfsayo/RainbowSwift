@@ -103,14 +103,9 @@ struct EthCard: View {
     .accessibilityIdentifier("eth-card")
   }
 
+  /// EthCard.tsx:37-43,204: `ethAsset.native.price.display`, formatted in the selected native currency.
   static func formatPrice(_ value: Double) -> String {
-    let formatter = NumberFormatter()
-    formatter.locale = Locale(identifier: "en_US")
-    formatter.numberStyle = .decimal
-    formatter.minimumFractionDigits = 2
-    formatter.maximumFractionDigits = 2
-    formatter.roundingMode = .halfUp
-    return "$" + (formatter.string(from: NSNumber(value: value)) ?? "")
+    AmountFormatting.nativeDisplay(Decimal(value))
   }
 
   static func formatChange(_ value: Double) -> String {

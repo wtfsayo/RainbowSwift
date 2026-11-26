@@ -14,12 +14,32 @@ settings:
     # Simulator builds are ad-hoc signed so the Keychain (wallet secrets) is available.
     "CODE_SIGNING_ALLOWED[sdk=iphonesimulator*]": "YES"
     "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+packages:
+  Reown:
+    url: https://github.com/reown-com/reown-swift.git
+    exactVersion: 2.4.0
+
 targets:
   RainbowSwift:
     type: application
     platform: iOS
     sources:
       - path: RainbowSwift
+    entitlements:
+      path: RainbowSwift/RainbowSwift.entitlements
+      properties:
+        com.apple.developer.icloud-container-identifiers:
+          - iCloud.me.rainbowswift.app
+        com.apple.developer.ubiquity-container-identifiers:
+          - iCloud.me.rainbowswift.app
+        com.apple.developer.icloud-services:
+          - CloudDocuments
+        com.apple.security.application-groups:
+          - group.me.rainbowswift.app
+        keychain-access-groups:
+          - "$(AppIdentifierPrefix)$(CFBundleIdentifier)"
+          - "$(AppIdentifierPrefix)group.me.rainbowswift.app"
+          - group.me.rainbowswift.app
     info:
       path: RainbowSwift/Info.plist
       properties:
@@ -38,6 +58,8 @@ targets:
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         CFBundleDisplayName: Rainbow
+        CFBundleURLTypes:
+          - CFBundleURLSchemes: [rainbow]
         CFBundleShortVersionString: "0.1.0"
         ITSAppUsesNonExemptEncryption: false
         # Usage strings copied verbatim from rainbow/ios/Rainbow/Info.plist.
@@ -78,6 +100,9 @@ targets:
     configFiles:
       Debug: Pods/Target Support Files/Pods-RainbowSwift/Pods-RainbowSwift.debug.xcconfig
       Release: Pods/Target Support Files/Pods-RainbowSwift/Pods-RainbowSwift.release.xcconfig
+    dependencies:
+      - package: Reown
+        product: ReownWalletKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: me.rainbowswift.app

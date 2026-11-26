@@ -110,9 +110,9 @@ struct WalletProfileModal: View {
           }.buttonStyle(.pressAnimation())
         }
         .frame(maxWidth: max(0, geometry.size.width - 110))
-        .background(RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .rainbowShadow(RShadow.s18)
-        .padding(.top, geometry.safeAreaInsets.top + 18)
+        .padding(.top, geometry.safeAreaInsets.bottom)
         .padding(.bottom, 10 + (additionalKeyboardPadding ? 80 : 0))
         if showAvatarBuilder {
           AvatarBuilder(emoji: $emoji, colorIndex: $colorIndex, onChange: { emoji, color in

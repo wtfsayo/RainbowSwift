@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Generates RainbowSwift/Generated/Env.swift (git-ignored) from ../rainbow/.env.
-# Only backend endpoints this app uses are exported; the RPC proxy is intentionally excluded.
+# Export the backend settings used by the app, including the RPC proxy credential.
 # Missing .env or keys produce empty strings, so the app builds without secrets and keyed
 # features report "missing key" at runtime.
 set -euo pipefail
@@ -20,14 +20,26 @@ KEYS=(
   metadataBaseURL:METADATA_BASE_URL
   metadataGraphQLURL:METADATA_GRAPHQL_URL
   metadataGraphQLAPIKey:METADATA_GRAPHQL_API_KEY
+  rpcProxyAPIKey:RPC_PROXY_API_KEY
   tokenSearchURL:TOKEN_SEARCH_URL
   arcGraphQLURL:ARC_GRAPHQL_URL
   arcGraphQLAPIKey:ARC_GRAPHQL_API_KEY
   swapBaseURL:SWAP_BASE_URL
+  rainbowRelayURL:RAINBOW_RELAY_URL
+  rainbowRelayAPIKey:RAINBOW_RELAY_API_KEY
+  rainbowRelayQuoteSigner:RAINBOW_RELAY_QUOTE_SIGNER
+  rainbowRelayGoBackendQuoteSigner:RAINBOW_RELAY_GO_BACKEND_QUOTE_SIGNER
   googleServiceAPIKey:GOOGLE_SERVICE_API_KEY
   firebaseProjectID:FIREBASE_PROJECT_ID
   firebaseAppID:FIREBASE_APP_ID
   firebaseSenderID:FIREBASE_SENDER_ID
+  walletConnectProjectID:WC_PROJECT_ID
+  bivoEnvironment:BIVO_ENV
+  bivoVaultID:BIVO_VAULT_ID
+  pinataAPIKey:PINATA_API_KEY
+  pinataAPISecret:PINATA_API_SECRET
+  pinataAPIURL:PINATA_API_URL
+  pinataGatewayURL:PINATA_GATEWAY_URL
 )
 
 value_of() {

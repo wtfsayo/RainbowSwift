@@ -27,7 +27,7 @@ struct TransactionRow: View {
                 .foregroundStyle(pending.resolution == "failed" ? RColor.Legacy.red : RColor.labelTertiary)
                 .frame(width: 12, height: 12)
             }
-            RText(L.t("transactions.type.\(pending.action == "speed_up" ? "speed_up" : pending.action == "cancel" ? "cancel" : "send").\(pending.resolution == "confirmed" ? "confirmed" : pending.resolution == "failed" ? "failed" : "pending")"), .deprecated14, weight: .semibold, resolvedColor: { [self] mode, contextAccent in pending.resolution == "failed" ? RColor.Legacy.red : pending.resolution == nil ? RColor.Legacy.appleBlue : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
+            RText(L.t("transactions.type.\(pending.action == "speed_up" ? "speed_up" : pending.action == "cancel" ? "cancel" : pending.action == "swap" ? "swap" : "send").\(pending.resolution == "confirmed" ? "confirmed" : pending.resolution == "failed" ? "failed" : "pending")"), .deprecated14, weight: .semibold, resolvedColor: { [self] mode, contextAccent in pending.resolution == "failed" ? RColor.Legacy.red : pending.resolution == nil ? RColor.Legacy.appleBlue : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
           }
           RText(pending.assetName, .deprecated16, weight: .regular, token: .label, numberOfLines: 1)
         }
@@ -83,6 +83,7 @@ private struct PlatformTransactionRow: View {
         .frame(height: 22)
       }
       .frame(maxWidth: .infinity)
+      .offset(y: 5)
     }
     .padding(.horizontal, 19)
     .frame(height: 59)

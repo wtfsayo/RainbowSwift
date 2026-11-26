@@ -9,33 +9,47 @@ struct ContactProfileSheet: View {
   let ens: String?
   let existing: Contact?
   let store: ContactsStore
-  @Environment(\.dismiss) private var dismiss
+  let initialAvatarURL: URL?
+  let onClose: (Contact?) -> Void
   @State private var nickname: String
   @State private var colorIndex: Int
+  @State private var avatarURL: URL?
+  @FocusState private var nameFocused: Bool
 
-  init(address: String, ens: String? = nil, existing: Contact? = nil, store: ContactsStore) {
+  init(address: String, ens: String? = nil, existing: Contact? = nil, store: ContactsStore, initialAvatarURL: URL? = nil, onClose: @escaping (Contact?) -> Void) {
     self.address = address
     self.ens = ens
     self.existing = existing
     self.store = store
+    self.initialAvatarURL = initialAvatarURL
+    self.onClose = onClose
     _nickname = State(initialValue: existing?.nickname ?? ens ?? "")
     _colorIndex = State(initialValue: existing?.colorIndex ?? AccountProfile.addressHashedColorIndex(address))
+    _avatarURL = State(initialValue: initialAvatarURL)
   }
 
   var body: some View {
     VStack(spacing: 0) {
-      Text(AccountProfile.addressHashedEmoji(address))
-        .font(.system(size: 42))
-        .frame(width: 80, height: 80)
-        .background(RColor.avatarPalette[colorIndex], in: Circle())
-        .padding(.top, 24)
+      Group {
+        if let avatarURL {
+          ENSAvatarCircle(url: avatarURL, size: 60)
+        } else {
+          Text(AccountProfile.addressHashedEmoji(address))
+            .font(.system(size: 32))
+            .frame(width: 60, height: 60)
+            .background(RColor.avatarPalette[colorIndex], in: Circle())
+        }
+      }
+      .padding(.top, 24)
       TextField(L.t("contacts.input_placeholder"), text: $nickname)
-        .font(.custom(RainbowWeight.heavy.rawValue, size: 26))
+        .font(.custom(RainbowWeight.heavy.rawValue, size: 22))
         .multilineTextAlignment(.center)
         .textInputAutocapitalization(.words)
+        .focused($nameFocused)
+        .accessibilityIdentifier("wallet-info-input")
         .submitLabel(.done)
         .onSubmit(save)
-        .padding(.top, 20)
+        .padding(.top, 16)
       Button {
         UIPasteboard.general.string = address
       } label: {
@@ -43,39 +57,36 @@ struct ContactProfileSheet: View {
       }
       .accessibilityLabel(L.t("wallet.settings.copy_address"))
       .padding(.top, 6)
-      ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: 10) {
-          ForEach(RColor.avatarPalette.indices, id: \.self) { index in
-            Button { colorIndex = index } label: {
-              Circle().fill(RColor.avatarPalette[index]).frame(width: 30, height: 30)
-                .overlay { if index == colorIndex { Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(.white) } }
-                .frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Color \(index + 1)")
-            .accessibilityAddTraits(index == colorIndex ? .isSelected : [])
-          }
-        }
-      }.padding(.top, 12)
-      Rectangle().fill(RColor.separator).frame(height: 1).padding(.top, 30)
+      Color.clear.frame(height: 30)
       Button(L.t("contacts.options.add"), action: save)
-        .font(.custom(RainbowWeight.heavy.rawValue, size: 20)).foregroundStyle(RColor.label)
+        .font(.custom(RainbowWeight.heavy.rawValue, size: 20)).foregroundStyle(RColor.Legacy.appleBlue)
         .frame(maxWidth: .infinity).frame(height: 58)
         .buttonStyle(.pressAnimation())
+        .accessibilityIdentifier("wallet-info-submit-button")
         .disabled(nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-      Rectangle().fill(RColor.separator).frame(height: 1)
-      Button(L.t("contacts.options.cancel")) { dismiss() }
+      Button(L.t("contacts.options.cancel")) { onClose(nil) }
         .font(.custom(RainbowWeight.medium.rawValue, size: 20)).foregroundStyle(RColor.secondary60)
         .frame(maxWidth: .infinity).frame(height: 58)
         .buttonStyle(.pressAnimation())
     }
     .padding(.horizontal, 19)
     .background(RColor.surfacePrimary)
+    .onAppear { nameFocused = true }
+    .onChange(of: initialAvatarURL) { _, url in
+      if let url { avatarURL = url }
+    }
+    .task(id: ens) {
+      guard let ens else { avatarURL = nil; return }
+      let resolver = EnsResolver()
+      guard let record = try? await resolver.text(forName: ens, key: "avatar") else { return }
+      avatarURL = try? await resolver.imageURL(record: record)
+    }
   }
 
   private func save() {
     let name = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !name.isEmpty else { return }
     store.save(address: address, nickname: name, colorIndex: colorIndex, ens: ens ?? existing?.ens)
-    dismiss()
+    onClose(Contact(address: address.lowercased(), nickname: name, colorIndex: colorIndex, ens: ens ?? existing?.ens))
   }
 }

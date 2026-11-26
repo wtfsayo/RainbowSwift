@@ -16,7 +16,6 @@ struct SwapReviewPanel: View {
   @Binding var slippageTenths: Int
   let gas: AnyView?
   @State private var showFeePercent = false
-  @State private var explanation: ExplainType?
   @Environment(\.colorScheme) private var colorScheme
 
   private var valueColor: Color { colorScheme == .dark ? RColor.labelSecondary : RColor.label }
@@ -34,10 +33,14 @@ struct SwapReviewPanel: View {
             value(networkName.capitalized)
           }
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("review-panel-network-label")
         row(isInputBased ? L.t("expanded_state.swap_details_v2.minimum_received") : L.t("expanded_state.swap_details_v2.maximum_sold"), icon: "arrow.down") {
           value(minimumOrMaximum)
         }
-        row(L.t("expanded_state.swap_details_v2.rainbow_fee"), icon: "sparkles") {
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("review-panel-min-received-or-max-sold-label")
+        row(L.t("expanded_state.swap_details_v2.rainbow_fee"), icon: "percent") {
           Button {
             showFeePercent.toggle()
           } label: {
@@ -45,20 +48,10 @@ struct SwapReviewPanel: View {
               .padding(12).contentShape(Rectangle())
           }.padding(-12)
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("review-panel-rainbow-fee-label")
         separator
-        HStack(spacing: 10) {
-          label(L.t("exchange.slippage_tolerance"), icon: "slider.horizontal.3")
-          Button { explanation = .slippage } label: {
-            Image(systemName: "questionmark.circle.fill").font(.system(size: 13, weight: .semibold))
-              .foregroundStyle(RColor.labelTertiary.opacity(0.24))
-              .frame(width: 32, height: 32)
-          }.buttonStyle(.pressAnimation(scaleTo: 0.8))
-          Spacer(minLength: 0)
-          stepButton("minus") { slippageTenths = max(5, slippageTenths - 5) }
-          value("\(AmountFormatting.plainString(Decimal(slippageTenths) / 10))%")
-            .frame(minWidth: 60)
-          stepButton("plus") { slippageTenths += 5 }
-        }.frame(height: 16)
+        SwapSlippageRow(slippageTenths: $slippageTenths)
         if let gas {
           separator
           gas
@@ -66,7 +59,6 @@ struct SwapReviewPanel: View {
       }
     }
     .padding(.horizontal, 12)
-    .explainSheet(item: $explanation)
   }
 
   private var separator: some View { Rectangle().fill(RColor.separator.opacity(0.03)).frame(height: 1) }
@@ -75,16 +67,54 @@ struct SwapReviewPanel: View {
     HStack(spacing: 12) {
       Image(systemName: icon).font(.system(size: 13, weight: .bold))
         .foregroundStyle(RColor.labelTertiary).frame(width: 16, height: 9)
-      RText(title, .sub15, weight: .semibold, token: .labelTertiary)
+      RText(title, .sub15, weight: .semibold, token: .labelTertiary, numberOfLines: 1)
+        .fixedSize(horizontal: true, vertical: false)
     }
   }
 
   private func value(_ text: String) -> some View {
     RText(text, .sub15, weight: .bold, color: valueColor, numberOfLines: 1, align: .trailing)
+      .fixedSize(horizontal: true, vertical: false)
   }
 
   private func row<Content: View>(_ title: String, icon: String, @ViewBuilder content: () -> Content) -> some View {
     HStack(spacing: 10) { label(title, icon: icon); Spacer(minLength: 0); content() }
+      .frame(height: 10) // constants.ts:22 REVIEW_SHEET_ROW_HEIGHT
+  }
+
+}
+
+// SettingsPanel.tsx:117–120 and ReviewPanel.tsx SlippageRow.
+struct SwapSlippageRow: View {
+  @Binding var slippageTenths: Int
+  @State private var explanation: ExplainType?
+  @Environment(\.colorScheme) private var colorScheme
+
+  var body: some View {
+    HStack(spacing: 6) {
+      HStack(spacing: 12) {
+        Image(systemName: "stopwatch").font(.system(size: 13, weight: .bold))
+          .rainbowForeground(.labelTertiary).frame(width: 16, height: 9)
+        RText(L.t("exchange.slippage_tolerance"), .sub15, weight: .semibold, token: .labelTertiary)
+          .fixedSize(horizontal: true, vertical: false)
+      }
+      Button { explanation = .slippage } label: {
+        Image(systemName: "info.circle").font(.system(size: 13, weight: .semibold))
+          .rainbowForeground(.labelTertiary).opacity(0.24).frame(width: 20, height: 32)
+      }.buttonStyle(.pressAnimation(scaleTo: 0.8))
+      Spacer(minLength: 0)
+      stepButton("minus") { slippageTenths = max(5, slippageTenths - 5) }
+      HStack(spacing: 1) {
+        RText(String(format: "%.1f", Double(slippageTenths) / 10), .sub15, weight: .bold,
+              color: colorScheme == .dark ? RColor.labelSecondary : RColor.label, numberOfLines: 1)
+        RText("%", .sub15, weight: .bold, color: colorScheme == .dark ? RColor.labelSecondary : RColor.label)
+      }
+      .accessibilityElement(children: .contain)
+      .frame(minWidth: 60)
+      stepButton("plus") { slippageTenths += 5 }
+    }
+    .frame(height: 10) // ReviewPanel.tsx:154
+    .explainSheet(item: $explanation)
   }
 
   private func stepButton(_ icon: String, action: @escaping () -> Void) -> some View {
@@ -93,8 +123,9 @@ struct SwapReviewPanel: View {
         .rainbowForeground(.labelTertiary).frame(width: 20, height: 16)
         .rainbowBackground(.fillSecondary, in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(RColor.separator.opacity(0.06), lineWidth: 1))
-        .frame(width: 44, height: 44).contentShape(Rectangle())
+        .frame(width: 32, height: 44).contentShape(Rectangle())
     }.buttonStyle(.plain).accessibilityLabel(icon == "plus" ? "Increase slippage" : "Decrease slippage")
+      .accessibilityIdentifier(icon == "plus" ? "slippage-increment-button" : "slippage-decrement-button")
   }
 }
 
@@ -260,6 +291,8 @@ struct SwapHoldButton: View {
           RText(isBridge ? L.t("swap.actions.hold_to_bridge") : L.t("swap.actions.hold_to_swap"), .title20, weight: .heavy, color: textColor)
           Spacer()
         }
+        Image(systemName: "faceid").font(.system(size: 20, weight: .heavy))
+          .foregroundStyle(textColor).padding(.leading, 20).accessibilityHidden(true)
       }
       .clipShape(Capsule())
       .opacity(disabled ? 0.6 : 1)
@@ -283,6 +316,7 @@ struct SwapHoldButton: View {
       .accessibilityLabel(isBridge ? L.t("swap.actions.hold_to_bridge") : L.t("swap.actions.hold_to_swap"))
       .accessibilityAddTraits(.isButton)
       .accessibilityAction { if !disabled { action() } }
+      .accessibilityIdentifier("swap-bottom-action-button")
     }
     .frame(height: 48)
   }

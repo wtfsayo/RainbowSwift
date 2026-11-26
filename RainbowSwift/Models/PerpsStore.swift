@@ -120,6 +120,13 @@ struct PerpsFill: Decodable, Identifiable {
   let tid: Int64
   let fee: String
   let cloid: String?
+  /// types.ts:129 UserFill.liquidation; present only on liquidation fills (hlTradesStore.ts:177).
+  let liquidation: Liquidation?
+  struct Liquidation: Decodable {
+    let liquidatedUser: String?
+    let markPx: String?
+    let method: String?
+  }
   var id: Int64 { tid }
 }
 

@@ -14,7 +14,7 @@ struct ClaimClaimablePanel: View {
   @State private var error: String?
 
   private var canClaim: Bool {
-    claimable.network == 1 && TransferNetwork.active.chainID == 1 &&
+    claimable.network == 1 &&
       (claimable.actionType == "transaction" || claimable.actionType == "multi_transaction") &&
       model.account?.isReadOnly == false && model.account?.address.lowercased() == address.lowercased()
   }
@@ -64,7 +64,7 @@ struct ClaimClaimablePanel: View {
     error = nil
     defer { busy = false }
     do {
-      let network = TransferNetwork.active
+      let network = TransferNetwork.mainnet
       guard network.chainID == 1, try await network.rpc.chainID() == network.chainID else { throw RPCError.badResponse }
       guard actions.allSatisfy({ action in
         guard (action.chainID ?? claimable.network) == network.chainID,

@@ -1,3 +1,4 @@
+// Port of src/features/delegation/hooks/useShouldRevokeDelegation.ts
 // Live bindings for the delegation UI boundaries.
 //  - DelegationExecutionRevokeService → DelegationExecutionService.revoke (Services/Delegation/DelegationExecutionService.swift),
 //    which signs the zero-address authorization, uses the pending nonce and applies the 96_000 intrinsic-gas fallback.

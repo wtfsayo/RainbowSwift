@@ -1,0 +1,135 @@
+import Foundation
+
+struct CloudBackupFile: Identifiable {
+  let name: String
+  let date: Date
+  var id: String { name }
+}
+
+enum CloudBackupError: LocalizedError {
+  case unavailable, invalidBackup, encryptionFailed, decryptionFailed
+
+  var errorDescription: String? {
+    switch self {
+    case .unavailable: return "iCloud Drive is unavailable."
+    case .invalidBackup: return "Backup data is malformed."
+    case .encryptionFailed: return "Could not encrypt the backup."
+    case .decryptionFailed: return "Could not decrypt the backup. Check your password."
+    }
+  }
+}
+
+// rainbow/src/handlers/cloudBackup.ts and src/features/backup/{backup,backupFile}.ts.
+// Call off the main thread: coordinated reads of an evicted document wait for iCloud to download it.
+enum CloudBackupService {
+  private static let containerID = "iCloud.me.rainbowswift.app"
+
+  static var available: Bool {
+    FileManager.default.url(forUbiquityContainerIdentifier: containerID) != nil
+  }
+
+  private static func directory() throws -> URL {
+    guard let container = FileManager.default.url(forUbiquityContainerIdentifier: containerID) else {
+      throw CloudBackupError.unavailable
+    }
+    return container.appendingPathComponent("Documents/rainbow.me/wallet-backups", isDirectory: true)
+  }
+
+  static func list() throws -> [CloudBackupFile] {
+    let directory = try Self.directory()
+    do {
+      return try coordinate(directory, .read(.immediatelyAvailableMetadataOnly)) { directory in
+        let entries = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey])
+        var files = [String: CloudBackupFile]()
+        for entry in entries {
+          var name = entry.lastPathComponent
+          if name.hasPrefix("."), name.hasSuffix(".icloud") {
+            name = String(name.dropFirst().dropLast(".icloud".count))
+          }
+          guard let milliseconds = timestamp(in: name),
+                try entry.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { continue }
+          files[name] = CloudBackupFile(name: name, date: Date(timeIntervalSince1970: Double(milliseconds) / 1000))
+        }
+        return files.values.sorted { $0.date > $1.date }
+      }
+    } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+      return []
+    }
+  }
+
+  static func save(_ data: Data, password: String) throws {
+    let directory = try Self.directory()
+    let milliseconds = try payloadTimestamp(data)
+    let encrypted = try RainbowBackupCipher.encrypt(data, password: password)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let destination = directory.appendingPathComponent("backup_\(milliseconds).json", isDirectory: false)
+    try coordinate(destination, .write([])) { url in
+      let placeholder = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).icloud")
+      guard !FileManager.default.fileExists(atPath: url.path), !FileManager.default.fileExists(atPath: placeholder.path) else {
+        throw CocoaError(.fileWriteFileExists)
+      }
+      try encrypted.write(to: url, options: .atomic)
+    }
+  }
+
+  static func read(_ file: CloudBackupFile, password: String) throws -> Data {
+    let url = try fileURL(file)
+    // Foundation waits for the contents before granting this access (unlike the metadata-only list).
+    let encrypted = try coordinate(url, .read(.withoutChanges)) { try Data(contentsOf: $0) }
+    let plaintext = try RainbowBackupCipher.decrypt(encrypted, password: password)
+    _ = try payloadTimestamp(plaintext)
+    return plaintext
+  }
+
+  static func delete(_ file: CloudBackupFile) throws {
+    try coordinate(try fileURL(file), .write(.forDeleting)) { url in
+      guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { throw CloudBackupError.invalidBackup }
+      try FileManager.default.removeItem(at: url)
+    }
+  }
+
+  private static func fileURL(_ file: CloudBackupFile) throws -> URL {
+    guard timestamp(in: file.name) != nil else { throw CloudBackupError.invalidBackup }
+    return try directory().appendingPathComponent(file.name, isDirectory: false)
+  }
+
+  private static func timestamp(in name: String) -> Int64? {
+    guard name.hasPrefix("backup_"), name.hasSuffix(".json") else { return nil }
+    let digits = name.dropFirst("backup_".count).dropLast(".json".count)
+    guard digits.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+    return Int64(digits)
+  }
+
+  private struct Payload: Decodable {
+    let createdAt: Int64
+    let secrets: [String: String]
+  }
+
+  private static func payloadTimestamp(_ data: Data) throws -> Int64 {
+    guard let payload = try? JSONDecoder().decode(Payload.self, from: data), payload.createdAt >= 0 else {
+      throw CloudBackupError.invalidBackup
+    }
+    return payload.createdAt
+  }
+
+  private enum Access {
+    case read(NSFileCoordinator.ReadingOptions)
+    case write(NSFileCoordinator.WritingOptions)
+  }
+
+  private static func coordinate<T>(_ url: URL, _ access: Access, _ body: @escaping (URL) throws -> T) throws -> T {
+    let coordinator = NSFileCoordinator(filePresenter: nil)
+    var coordinationError: NSError?
+    var result: Result<T, Error>?
+    let accessor: (URL) -> Void = { resolved in result = Result { try body(resolved) } }
+    switch access {
+    case .read(let options):
+      coordinator.coordinate(readingItemAt: url, options: options, error: &coordinationError, byAccessor: accessor)
+    case .write(let options):
+      coordinator.coordinate(writingItemAt: url, options: options, error: &coordinationError, byAccessor: accessor)
+    }
+    if let coordinationError { throw coordinationError }
+    guard let result else { throw CocoaError(.userCancelled) }
+    return try result.get()
+  }
+}

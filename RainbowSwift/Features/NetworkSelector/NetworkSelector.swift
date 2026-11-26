@@ -5,10 +5,13 @@
 // `- More Networks / unpinned, search when expanded
 import SwiftUI
 import UniformTypeIdentifiers
+import UIKit
 
 struct NetworkSelector: View {
   @Binding var selected: Int?
   var onSelect: (Int?) -> Void
+  var preferredNetworks: [BackendNetwork]? = nil
+  @Environment(\.colorScheme) private var colorScheme
   @State private var networks: [BackendNetwork] = []
   @State private var pinned: [Int] = UserDefaults.standard.array(forKey: "networkSelectorPinned") as? [Int] ?? [8453, 1, 10, 42161, 137]
   @State private var editing = false
@@ -26,6 +29,9 @@ struct NetworkSelector: View {
   private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
   var body: some View {
+    if let preferredNetworks {
+      preferredSelector(preferredNetworks)
+    } else {
     VStack(spacing: 0) {
       HStack {
         Spacer()
@@ -116,6 +122,85 @@ struct NetworkSelector: View {
     .presentationDragIndicator(.visible)
     .task { await load() }
     .onDisappear { save() }
+    }
+  }
+
+  private func preferredSelector(_ available: [BackendNetwork]) -> some View {
+    let supported = available.filter { $0.testnet != true }
+    let favorites = pinned.compactMap { id in supported.first { $0.id == id } }
+    let remainder = supported.filter { !pinned.contains($0.id) }
+      .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    let ordered = favorites + remainder
+    let height = UIScreen.main.bounds.height
+    let topInset = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0
+    let rows = max(1, Int((height * 0.875 - topInset - 66 - 76 - 68) / 60) - 1)
+    let visibleCount = min(ordered.count, rows * 2)
+    let visible = Array(ordered.prefix(expanded ? ordered.count : visibleCount))
+    let firstCount = min(visible.count, max(6, ((favorites.count + 1) / 2) * 2))
+    return VStack(spacing: 0) {
+      RText(L.t("expanded_state.swap_details_v2.preferred_network"), .title20, weight: .heavy)
+        .frame(maxWidth: .infinity).frame(height: 66)
+      ScrollView {
+        VStack(spacing: 0) {
+          Button { choose(nil) } label: {
+            RText(L.t("expanded_state.swap_details_v2.automatic"), .body17, weight: .bold)
+              .frame(maxWidth: .infinity).frame(height: 48)
+              .overlay(alignment: .leading) {
+                RText("􀒙", RainbowType(size: 23, lineHeight: 28, tracking: 0, weight: .bold), token: .labelSecondary)
+                  .padding(.leading, 20)
+              }
+              .background(selected == nil ? RColor.fill : RColor.fill.opacity(0.1), in: Capsule())
+              .overlay(Capsule().stroke(RColor.labelSecondary.opacity(selected == nil ? 0.16 : 0.02), lineWidth: 4.0 / 3.0))
+          }.buttonStyle(.pressAnimation(scaleTo: 0.94))
+          .padding(.top, 14).padding(.bottom, 28)
+          preferredGrid(Array(visible.prefix(firstCount)))
+          if visible.count > firstCount {
+            Color.clear.frame(height: 60)
+            preferredGrid(Array(visible.dropFirst(firstCount)))
+          }
+          if ordered.count > visibleCount {
+            Button { withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { expanded.toggle() } } label: {
+              HStack(spacing: 8) {
+                if !expanded {
+                  RText("\(ordered.count - visibleCount)", .sub15, weight: .bold, token: .labelQuaternary)
+                    .frame(width: 24, height: 24).background(RColor.fill.opacity(0.1), in: Circle())
+                }
+                RText(L.t(expanded ? "network_selector.show_less" : "network_selector.show_more"), .body17, weight: .bold, token: .labelQuaternary)
+                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                  .font(.system(size: 13, weight: .heavy)).foregroundStyle(RColor.labelQuaternary)
+              }.frame(maxWidth: .infinity).frame(height: 68)
+            }.buttonStyle(.pressAnimation(scaleTo: 0.925))
+          }
+        }
+        .padding(.bottom, 18)
+      }.scrollIndicators(.hidden)
+    }
+    .padding(.horizontal, 18)
+    .frame(maxHeight: height * 0.875 - topInset)
+    .background(colorScheme == .dark ? Color(hex: 0x191A1C) : RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: 42, style: .continuous).stroke(RColor.separatorSecondary, lineWidth: 4.0 / 3.0))
+    .overlay(alignment: .top) {
+      Capsule().fill(RColor.secondary60.opacity(0.4)).frame(width: 36, height: 5).padding(.top, 6)
+    }
+    .clipShape(RoundedRectangle(cornerRadius: 42, style: .continuous))
+  }
+
+  private func preferredGrid(_ items: [BackendNetwork]) -> some View {
+    LazyVGrid(columns: columns, spacing: 12) {
+      ForEach(items, id: \.id) { network in
+        Button { choose(network.id) } label: {
+          RText(network.label, .body17, weight: .bold, numberOfLines: 1, align: .center)
+            .frame(maxWidth: .infinity).frame(height: 48)
+            .overlay(alignment: .leading) {
+              AsyncImage(url: network.icons?.badgeURL.flatMap(URL.init(string:))) { image in image.resizable().scaledToFit() } placeholder: { Circle().fill(RColor.fill) }
+                .frame(width: 24, height: 24).clipShape(Circle()).padding(.leading, 12)
+            }
+            .background(RColor.fill.opacity(selected == network.id ? 0.3 : 0.06), in: Capsule())
+            .overlay(Capsule().stroke(RColor.separatorSecondary.opacity(0.1), lineWidth: 4.0 / 3.0))
+        }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+      }
+    }
   }
 
   private func grid(_ items: [BackendNetwork]) -> some View {

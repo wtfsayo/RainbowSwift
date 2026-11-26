@@ -27,7 +27,7 @@ struct SwapPrefill: Equatable {
 final class AppRouter {
   enum Sheet: String, Identifiable {
     case send, receive, changeWallet, settings, swap, activity, connectedApps, importWallet
-    case perps, polymarket, rewards, membership, staking, airdrops, rnbwAirdrop
+    case perps, polymarket, rewards, membership, staking, airdrops, rnbwAirdrop, cash, fiatOnRamp
     var id: String { rawValue }
 
     /// Container ids the UI tests query.
@@ -48,6 +48,8 @@ final class AppRouter {
       case .rnbwAirdrop: "rnbw-airdrop-screen"
       case .connectedApps: "connected-apps-sheet"
       case .importWallet: "import-wallet-sheet"
+      case .cash: "cash-flow"
+      case .fiatOnRamp: "fiat-on-ramp-sheet"
       }
     }
 
@@ -55,8 +57,8 @@ final class AppRouter {
     /// panel over a dimmed backdrop (change-wallet ListPanel), drawn by ChangeWalletSheet itself on a clear cover.
     var isFullScreen: Bool {
       switch self {
-      case .swap, .perps, .polymarket, .rewards, .membership, .staking, .rnbwAirdrop, .changeWallet: true
-      case .send, .receive, .settings, .airdrops, .activity, .connectedApps, .importWallet: false
+      case .swap, .perps, .polymarket, .rewards, .membership, .staking, .rnbwAirdrop, .changeWallet, .fiatOnRamp: true
+      case .send, .receive, .settings, .airdrops, .activity, .connectedApps, .importWallet, .cash: false
       }
     }
   }
@@ -105,7 +107,8 @@ final class AppRouter {
 
   // useAddCashRoute.ts:20-27 gates the add-cash route before navigation.
   func presentBuy() {
-    _ = allowsWalletAction()
+    guard allowsWalletAction() else { return }
+    sheet = RemoteConfigStore.shared.bool("cash_enabled") || ExperimentalFlags.isOn(.cash) ? .cash : .fiatOnRamp
   }
 
   /// SwipeNavigator focused route. Lives here (Observation) so the tab bar, the scene switcher and any screen that

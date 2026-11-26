@@ -44,16 +44,14 @@ struct AddWalletNavigator: View {
     }
     .rainbowBackgroundMode(.surfaceSecondary)
     .overlay(alignment: .top) {
-      if !pairingHardware {
         Capsule()
           .fill(RColor.Legacy.blueGreyDark30.opacity(path.isEmpty || path.last == .create ? 0.7 : 1))
           .frame(width: 36, height: 5)
           .padding(.top, 6)
           .allowsHitTesting(false)
           .accessibilityHidden(true)
-      }
     }
-    .presentationDragIndicator(pairingHardware ? .visible : .hidden)
+    .presentationDragIndicator(.hidden)
     .presentationDetents([.large])
   }
 }

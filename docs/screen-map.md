@@ -142,7 +142,6 @@ Portable = buildable with Rainbow backend + public RPC + Sepolia, or a local anv
 ## Platform notes
 
 - Theme: System / Light / Dark from `palettes.ts` + `colors.ts` (dynamic RColor tokens).
-- Forks: `scripts/anvil-fork.sh` (mainnet, :8545) and `CHAIN=base scripts/anvil-fork.sh` (Base, :8546); the app uses them with `-RPC_FORK YES`
-  or Settings → Developer. Real mainnet / Base broadcasts never happen.
+- Anvil: `scripts/anvil-fork.sh` starts a mainnet fork on :8545. Enable it with the test-mode dev button or Settings → Developer; normal mode broadcasts on the selected asset's network.
 - Secrets: Keychain with USER_PRESENCE ACL when a passcode exists; every signing path authenticates through WalletService.
 - Experimental flags + remote-config defaults (src/config/experimental.ts, remoteConfig.ts) gate RNBW tab/card, featured results, etc.
