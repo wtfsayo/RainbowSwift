@@ -67,6 +67,18 @@ final class AppRouter {
 
   var sheet: Sheet?
   private(set) var pendingAfterDismiss: Sheet?
+  private(set) var settingsRoute: SettingsRoute = .root
+
+  func presentSettingsAfterPrompt(_ route: SettingsRoute) {
+    settingsRoute = route
+    pendingAfterDismiss = .settings
+    if sheet != nil { sheet = nil }
+  }
+
+  func presentSettings() {
+    settingsRoute = .root
+    present(.settings)
+  }
 
   func presentAfterDismiss(_ next: Sheet) {
     pendingAfterDismiss = next

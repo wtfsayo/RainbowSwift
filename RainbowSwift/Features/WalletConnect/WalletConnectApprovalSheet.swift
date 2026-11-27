@@ -22,6 +22,11 @@ struct WalletConnectApprovalSheet: View {
   private var displayName: String { proposal?.value.proposer.name ?? dappName ?? request?.origin.host ?? "" }
   private var iconURL: String? { proposal?.value.proposer.icons.first ?? dappIcon }
   private var isScam: Bool { proposal?.isScam == true || dappStatus?.lowercased() == "scam" }
+  private var isConnect: Bool {
+    guard let request else { return true }
+    if case .connect = request.kind { return true }
+    return false
+  }
   private var chainNames: [String] {
     if let request { return ["eip155:\(request.chainID)"] }
     guard let proposal else { return [] }
@@ -40,9 +45,9 @@ struct WalletConnectApprovalSheet: View {
       }
       .frame(width: 72, height: 72).background(RColor.fill).clipShape(RoundedRectangle(cornerRadius: 12)).padding(.bottom, 24)
       RText(displayName, RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .heavy), numberOfLines: 1)
-      RText(request.map { item in
-        L.t("walletconnect.wants_to_connect_to_network", ["network": networks.first(where: { $0.id == item.chainID })?.label ?? String(item.chainID)])
-      } ?? L.t("walletconnect.wants_to_connect"), RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .semibold), token: .secondary60, align: .center).padding(.top, 12)
+      RText(!isConnect && request != nil
+        ? L.t("walletconnect.wants_to_connect_to_network", ["network": networks.first(where: { $0.id == request?.chainID })?.label ?? String(request?.chainID ?? 1)])
+        : L.t("walletconnect.wants_to_connect"), RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .semibold), token: .secondary60, align: .center).padding(.top, 12)
       HStack(spacing: 4) {
         if isScam { Image(systemName: "exclamationmark.triangle.fill") }
         if request?.isBrowser == true && dappStatus?.lowercased() == "verified" { Image(systemName: "checkmark.seal.fill") }
@@ -80,7 +85,7 @@ struct WalletConnectApprovalSheet: View {
                 Text(account.emoji).frame(width: 22, height: 22).background(account.accentColor, in: Circle())
                 RText(account.displayName, .sub15, weight: .bold, numberOfLines: 1)
               }
-              RText("􀁰", RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .bold))
+              if isConnect { RText("􀁰", RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .bold)) }
             }.frame(height: 38)
           }
         }
@@ -88,7 +93,7 @@ struct WalletConnectApprovalSheet: View {
         VStack(alignment: .trailing, spacing: 8) {
           RText(L.t("walletconnect.approval_sheet_network"), .caption13, weight: .bold, token: .labelTertiary)
           Button { showingNetworks = true } label: {
-            RText(request.flatMap { item in networks.first(where: { $0.id == item.chainID })?.label } ?? chainNames.joined(separator: ", "), .sub15, weight: .bold).lineLimit(1).frame(height: 38)
+            RText(request.flatMap { item in networks.first(where: { $0.id == (isConnect ? selectedNetwork ?? item.chainID : item.chainID) })?.label } ?? chainNames.joined(separator: ", "), .sub15, weight: .bold).lineLimit(1).frame(height: 38)
           }
         }
       }.padding(.bottom, 21)
@@ -99,6 +104,7 @@ struct WalletConnectApprovalSheet: View {
     .background(Color.black.opacity(0.7))
     .interactiveDismissDisabled()
     .onAppear {
+      if selectedNetwork == nil { selectedNetwork = request?.chainID }
       if let address = request?.proposedAddress,
          let account = app.wallets.first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame }) {
         approvalAccount = account
@@ -113,7 +119,7 @@ struct WalletConnectApprovalSheet: View {
     }
     .sheet(isPresented: $showingNetworks) {
       NetworkSelector(selected: $selectedNetwork, onSelect: { _ in },
-        allowedNetworks: chainNames.compactMap { Int($0.split(separator: ":").last ?? "") },
+        allowedNetworks: request == nil ? chainNames.compactMap { Int($0.split(separator: ":").last ?? "") } : [],
         selectorTitle: chainNames.count > 1 ? L.t("walletconnect.approval_sheet_networks", ["length": String(chainNames.count)]) : L.t("walletconnect.approval_sheet_network"))
     }
     .alert("Oops!", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
@@ -128,7 +134,6 @@ struct WalletConnectApprovalSheet: View {
       if let request, let queue {
         if approved {
           if case .connect = request.kind, let account = approvalAccount {
-            app.select(account)
             _ = try await DappProvider.shared.approveConnection(request: request, account: account, chainID: selectedNetwork ?? request.chainID)
           } else {
             _ = try await request.approve(nil)

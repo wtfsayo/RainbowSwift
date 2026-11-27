@@ -137,7 +137,7 @@ final class BrowserStore {
 
   func search(_ query: String) -> [BrowserSite] {
     let text = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    guard !text.isEmpty else { return [] }
+    guard !text.isEmpty, !searchableApps.isEmpty else { return [] }
     let queryTokens = Set(text.split(separator: " ").map(String.init))
     let ranked = searchableApps.compactMap { site -> (BrowserSite, Double)? in
       let name = site.name.lowercased().split(separator: " ").joined(separator: " ")

@@ -10,6 +10,7 @@ struct ClaimablesSection: View {
   @State private var isOpen = false
   @State private var selected: AddysClaimable?
   @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
+  @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
     Group {
@@ -66,14 +67,19 @@ struct ClaimablesSection: View {
         AsyncImage(url: URL(string: claimable.dapp.iconURL)) { image in image.resizable().scaledToFill() }
           placeholder: { RColor.fill }
           .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 11))
+          .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Color.black.opacity(0.03), lineWidth: 1))
         if let url = networks.first(where: { $0.id == claimable.network })?.icons?.badgeURL.flatMap(URL.init(string:)) {
-          AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: { Circle().fill(RColor.fill) }
-            .frame(width: 20, height: 20).offset(x: -10)
+          let badge = AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
+            .frame(width: 32, height: 32).offset(x: -6, y: -4)
+            .frame(width: 20, height: 20, alignment: .topLeading)
+          Group {
+            if colorScheme == .dark { badge.clipShape(Circle()) } else { badge }
+          }.offset(x: -10)
         }
       }
       VStack(alignment: .leading, spacing: 11) {
         RText(claimable.displayName, .body17, weight: .semibold, numberOfLines: 1)
-        RText(claimable.amountDisplay, .caption13, weight: .semibold, token: .labelTertiary, numberOfLines: 1)
+        amountDisplay(claimable)
       }
       Spacer(minLength: 0)
       RText(AmountFormatting.nativeDisplay(claimable.totalValue), .body17, weight: .semibold)
@@ -82,6 +88,30 @@ struct ClaimablesSection: View {
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(red: 7/255, green: 17/255, blue: 32/255).opacity(0.02), lineWidth: 1.333))
     }
     .padding(.horizontal, 20).padding(.vertical, 10).contentShape(Rectangle())
+  }
+
+  @ViewBuilder private func amountDisplay(_ claimable: AddysClaimable) -> some View {
+    if claimable.assets.count == 1, let amount = claimable.assets.first {
+      RText(AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: amount.amount, decimals: amount.asset.decimals), decimals: amount.asset.decimals, symbol: amount.asset.symbol), .caption13, weight: .semibold, token: .labelTertiary, numberOfLines: 1)
+    } else {
+      let symbols = claimable.displayedSymbols
+      if symbols.isEmpty {
+        RText("\(claimable.assets.count) Tokens", .caption13, weight: .semibold, token: .labelTertiary, numberOfLines: 1)
+      } else {
+        HStack(spacing: 4) {
+          ForEach(Array(symbols.enumerated()), id: \.offset) { index, symbol in
+            if index > 0 {
+              RText("|", .caption13, weight: .semibold, color: Color(rnRed: 26, green: 28, blue: 31, opacity: 0.1))
+            }
+            RText(symbol, .caption13, weight: .semibold, token: .labelTertiary)
+          }
+          if claimable.assets.count > symbols.count {
+            RText("|", .caption13, weight: .semibold, color: Color(rnRed: 26, green: 28, blue: 31, opacity: 0.1))
+            RText("+\(claimable.assets.count - symbols.count)", .caption13, weight: .semibold, token: .labelTertiary)
+          }
+        }
+      }
+    }
   }
 }
 
@@ -93,10 +123,7 @@ private extension AddysClaimable {
     default: return name
     }
   }
-  var amountDisplay: String {
-    if assets.count == 1, let amount = assets.first {
-      return AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: amount.amount, decimals: amount.asset.decimals), decimals: amount.asset.decimals, symbol: amount.asset.symbol)
-    }
+  var displayedSymbols: [String] {
     let maxChars = Int((UIScreen.main.bounds.width - 250) / 7)
     var displayed: [String] = []
     var count = 0
@@ -106,8 +133,6 @@ private extension AddysClaimable {
       displayed.append(symbol)
       count += length
     }
-    guard !displayed.isEmpty else { return "\(assets.count) Tokens" }
-    let remaining = assets.count - displayed.count
-    return (displayed + (remaining > 0 ? ["+\(remaining)"] : [])).joined(separator: " | ")
+    return displayed
   }
 }

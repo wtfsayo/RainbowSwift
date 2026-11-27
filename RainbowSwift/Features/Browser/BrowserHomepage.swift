@@ -16,11 +16,12 @@ struct BrowserHomepage: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 44) {
           if !store.trending.isEmpty {
-            sectionTitle(L.t("dapp_browser.homepage.trending"), icon: "􀙭", color: .red50)
-            cards(store.trending, width: width, recent: false)
-              .padding(.top, -22)
+            VStack(alignment: .leading, spacing: 20) {
+              sectionTitle(L.t("dapp_browser.homepage.trending"), icon: "􀙭", color: .red50)
+              cards(store.trending, width: width, recent: false)
+            }
           }
-          VStack(alignment: .leading, spacing: 18) {
+          VStack(alignment: .leading, spacing: 20) {
             sectionTitle(L.t("dapp_browser.homepage.favorites"), icon: "􀋃", color: .yellow50)
             if store.favorites.isEmpty {
               HStack {
@@ -36,9 +37,11 @@ struct BrowserHomepage: View {
               LazyVGrid(columns: Array(repeating: GridItem(.fixed(64), spacing: max(0, (geometry.size.width - 48 - 4 * 64) / 3)), count: 4), alignment: .leading, spacing: 16) {
                 ForEach(store.favorites) { site in
                   Button { store.open(site.url) } label: {
-                    VStack(spacing: 8) {
+                    VStack(spacing: 0) {
                       siteIcon(site, size: 64)
-                      RText(site.name, .caption13, weight: .bold, numberOfLines: 1, align: .center)
+                      RText(site.name, .caption13, weight: .bold, token: .labelSecondary, numberOfLines: 1, align: .center)
+                        .frame(width: 88)
+                        .padding(.top, 10)
                     }
                     .frame(width: 64)
                   }
@@ -53,7 +56,7 @@ struct BrowserHomepage: View {
               }
             }
           }
-          VStack(alignment: .leading, spacing: 18) {
+          VStack(alignment: .leading, spacing: 20) {
             sectionTitle(L.t("dapp_browser.homepage.recents"), icon: "􀐫", color: .blue50)
             if store.recents.isEmpty {
               HStack(spacing: 12) {

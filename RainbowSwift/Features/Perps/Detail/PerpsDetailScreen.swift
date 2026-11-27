@@ -41,7 +41,7 @@ struct PerpsDetailScreen: View {
   @State private var showDeposit = false
   @State private var showTakeProfit = false
   @State private var showStopLoss = false
-  @State private var cancellingOrder = false
+  @State private var cancellingOrders: Set<Int64> = []
   @State private var orderError: String?
 
   private var market: PerpsMarket? { store.markets.first { $0.symbol == symbol } }
@@ -90,23 +90,33 @@ struct PerpsDetailScreen: View {
                   let projected = orderSize * difference * (perpsDecimal(position.szi) > 0 ? 1 : -1)
                   HStack {
                     VStack(alignment: .leading, spacing: 12) {
-                      RText(L.t(takeProfit ? "perps.trigger_orders.take_profit" : "perps.trigger_orders.stop_loss"), .caption13, weight: .bold, token: .labelSecondary)
-                      RText("\(usd(order.triggerPx))  \(L.t("perps.trigger_orders.sell")) \(AmountFormatting.plainString(percentage))%", .body17, weight: .heavy)
-                      RText("\(L.t(takeProfit ? "perps.trigger_orders.gain" : "perps.trigger_orders.loss")) \(AmountFormatting.nativeDisplay(projected))", .caption13, weight: .bold, color: takeProfit ? RColor.positive : RColor.negative)
+                      HStack(spacing: 5) {
+                        RText(takeProfit ? "􀑁" : "􁘳", .mini11, weight: .heavy, color: takeProfit ? RColor.positive : RColor.negative)
+                        RText(L.t(takeProfit ? "perps.trigger_orders.take_profit" : "perps.trigger_orders.stop_loss"), .caption13, weight: .bold, token: .labelSecondary)
+                      }
+                      HStack(spacing: 8) {
+                        RText(usd(order.triggerPx), .body17, weight: .heavy)
+                        HStack(spacing: 4) {
+                          RText(L.t("perps.trigger_orders.sell"), .body17, weight: .bold, token: .labelTertiary)
+                          RText("\(AmountFormatting.plainString(percentage))%", .body17, weight: .bold, token: .labelSecondary)
+                        }
+                      }
+                      HStack(spacing: 5) {
+                        RText(L.t(takeProfit ? "perps.trigger_orders.gain" : "perps.trigger_orders.loss"), .caption13, weight: .bold, token: .labelTertiary)
+                        RText(AmountFormatting.nativeDisplay(projected), .caption13, weight: .bold, color: takeProfit ? RColor.positive : RColor.negative)
+                      }
                     }
                     Spacer()
-                    Button {
-                      if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) {
-                        Task { await cancel(order, market: market) }
-                      }
-                    } label: {
-                      if cancellingOrder { ProgressView().frame(width: 44, height: 44) }
-                      else { Image(systemName: "trash").frame(width: 44, height: 44) }
-                    }.disabled(cancellingOrder).accessibilityLabel(L.t("button.cancel"))
-                  }.padding(20).background(perpsGreen.opacity(0.05), in: RoundedRectangle(cornerRadius: 28))
+                    Button { Task { await cancel(order, market: market) } } label: {
+                      if cancellingOrders.contains(order.oid) { ProgressView().tint(perpsGreen).frame(width: 44, height: 44) }
+                      else { RText("􀈒", .body17, weight: .heavy, color: perpsGreen).frame(width: 44, height: 44) }
+                    }.disabled(cancellingOrders.contains(order.oid)).accessibilityLabel(L.t("button.delete"))
+                  }.padding(20)
+                    .background(colorScheme == .dark ? Color(hex: 0x171E20) : Color(hex: 0x09111F).opacity(0.02), in: RoundedRectangle(cornerRadius: 28))
+                    .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(colorScheme == .dark ? perpsGreen.opacity(0.08) : Color(hex: 0x09111F).opacity(0.02), lineWidth: 2))
                     .transition(.opacity)
                 }
-                .animation(.easeInOut(duration: 0.1), value: triggerOrders.map(\.oid))
+                .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.1), value: triggerOrders.map(\.oid))
                 VStack(spacing: 12) {
                   Button {
                     if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showTakeProfit = true }
@@ -159,11 +169,11 @@ struct PerpsDetailScreen: View {
         }
         HStack(spacing: 12) {
           if position != nil {
-            Button { if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showClosePosition = true } } label: {
+            Button { showClosePosition = true } label: {
               RText(L.t("perps.common.close"), .title20, weight: .black, color: colorScheme == .dark ? .black : .white)
                 .frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16))
             }.buttonStyle(.pressAnimation(scaleTo: 0.96))
-            Button { if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showAddPosition = true } } label: {
+            Button { showAddPosition = true } label: {
               RText(L.t("perps.common.add"), .title20, weight: .black, color: colorScheme == .dark ? .black : .white)
                 .frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16))
             }.buttonStyle(.pressAnimation(scaleTo: 0.96))
@@ -211,9 +221,9 @@ struct PerpsDetailScreen: View {
   }
 
   @MainActor private func cancel(_ order: PerpsOpenOrder, market: PerpsMarket) async {
-    guard !cancellingOrder, order.oid >= 0, let account = app.account, !account.isReadOnly else { return }
-    cancellingOrder = true
-    defer { cancellingOrder = false }
+    guard !cancellingOrders.contains(order.oid), order.oid >= 0, let account = app.account else { return }
+    cancellingOrders.insert(order.oid)
+    defer { cancellingOrders.remove(order.oid) }
     do {
       let id = try await HyperliquidExchangeClient.shared.assetID(symbol: market.symbol, dex: market.dex)
       try await HyperliquidExchangeClient.shared.cancel(asset: id, orderID: UInt64(order.oid), address: account.address)

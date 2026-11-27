@@ -74,6 +74,7 @@ struct DiscoverMarketToken: Identifiable, Sendable {
   var perps: [String: [PerpsMarket]] = [:]
   var predictions: [String: [PolymarketEvent]] = [:]
   var placementSources: [String: String] = [:]
+  @ObservationIgnored private var nonemptyPerpsPlacements: Set<String> = []
   @ObservationIgnored private var loadingTask: Task<Void, Never>?
 
   func load() async {
@@ -92,6 +93,14 @@ struct DiscoverMarketToken: Identifiable, Sendable {
   func refresh() async {
     if let loadingTask { await loadingTask.value }
     await fetchContent(force: true)
+    if RemoteConfigStore.shared.bool("perps_enabled"),
+       tabs.contains(where: { tab in
+         (tab.items ?? []).contains { section in
+           section.placement.map { nonemptyPerpsPlacements.contains($0) } ?? false
+         }
+       }) {
+      await PerpsStore.shared.refreshMarkets(force: true)
+    }
   }
 
   private func loadContent() async {
@@ -138,6 +147,11 @@ struct DiscoverMarketToken: Identifiable, Sendable {
           let source = fields["source"] as? String,
           let items = fields["items"] as? [[String: Any]] else { return }
     placementSources[placement] = source
+    if source == "hyperliquid" && !items.isEmpty {
+      nonemptyPerpsPlacements.insert(placement)
+    } else {
+      nonemptyPerpsPlacements.remove(placement)
+    }
     let refs = items.compactMap { $0["id"] as? String }
 
     if source == "rainbow", fields["type"] as? String == "token", section.display == "market_cell.list" {
@@ -166,6 +180,7 @@ struct DiscoverMarketToken: Identifiable, Sendable {
       }
     } else if source == "hyperliquid",
               ["market_pill.carousel", "market_tile.carousel", "market_cell.list"].contains(section.display ?? "") {
+      guard RemoteConfigStore.shared.bool("perps_enabled") else { return }
       if tokens[placement]?.isEmpty == true { tokens.removeValue(forKey: placement) }
       var snapshots: [String: PerpsMarketSnapshot] = [:]
       for ref in refs {

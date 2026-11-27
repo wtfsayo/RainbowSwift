@@ -178,7 +178,7 @@ struct ExpandedAssetSheet: View {
       ClaimAirdropSheet(airdrop: claim, network: claimNetwork, hideViewTokenButton: true) { airdrops.markClaimed(claim.id) }
     }
     .sheet(item: $selectedPnl) { selection in
-      SpotPnlSheet(asset: asset, wallet: selection.address, initialTrade: selection.trade)
+      SpotPnlSheet(asset: asset, wallet: selection.address, initialTrade: selection.trade, marketCap: metadata?.marketCap?.value)
     }
     .panModalSheet(isPresented: $showSwapSheet, longFormHeight: .full, topOffset: 0, cornerRadius: 0,
                    backdropOpacity: 0.9, background: .clear, showsHandle: false,

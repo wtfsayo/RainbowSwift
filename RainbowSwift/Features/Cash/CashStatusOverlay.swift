@@ -19,6 +19,7 @@ struct CashStatusOverlay: View {
   let identifier: String
 
   var body: some View {
+    GeometryReader { geometry in
     ZStack(alignment: .bottom) {
       Color.black.opacity(0.44).ignoresSafeArea()
       VStack(alignment: .leading, spacing: 0) {
@@ -52,7 +53,16 @@ struct CashStatusOverlay: View {
       }
       .padding(.horizontal, 32).padding(.top, 52).padding(.bottom, 20)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .background(RColor.surfacePrimaryElevated, in: UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32))
+      .background(RColor.listPanelBackground, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
+      .overlay {
+        if colorScheme == .dark {
+          RoundedRectangle(cornerRadius: 42, style: .continuous)
+            .strokeBorder(Color.black.opacity(0.4), lineWidth: 2 / 3)
+          RoundedRectangle(cornerRadius: 42 - 2 / 3, style: .continuous)
+            .strokeBorder(RColor.separatorSecondary, lineWidth: 4 / 3)
+            .padding(2 / 3)
+        }
+      }
       .overlay(alignment: .top) {
         Capsule()
           .fill(colorScheme == .dark ? Color(hex: 0xF5F8FF).opacity(0.3) : Color(hex: 0x3B4253).opacity(0.3))
@@ -60,6 +70,9 @@ struct CashStatusOverlay: View {
           .accessibilityHidden(true)
       }
       .accessibilityIdentifier(identifier)
+      .padding(.horizontal, 8)
+      .padding(.bottom, max(0, 8 - geometry.safeAreaInsets.bottom))
+    }
     }
     .accessibilityIdentifier("\(identifier)-overlay")
   }

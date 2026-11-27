@@ -19,6 +19,7 @@ struct WalletAsset: Identifiable, Hashable, Codable {
   /// Chain badge (network icons.badgeURL); RainbowCoinIcon shows it only off mainnet.
   let chainBadgeURL: URL?
   let priceUSD: Double?
+  var priceChangedAt: String?
   /// Percent, e.g. -1.38 (asset.price.relativeChange24h).
   let relativeChange24h: Double?
   /// Decimal balance (convertRawAmountToDecimalFormat).
@@ -75,6 +76,7 @@ struct WalletAsset: Identifiable, Hashable, Codable {
     isNativeAsset = network?.nativeAsset.map { $0.address.lowercased() == asset.address.lowercased() } ?? false
     chainBadgeURL = network?.icons?.badgeURL.flatMap(URL.init(string:))
     priceUSD = asset.price?.value
+    priceChangedAt = asset.price?.changedAt
     relativeChange24h = asset.price?.relativeChange24h
     self.amount = amount
     balanceDisplay = AmountFormatting.balanceDisplay(amount, decimals: displayDecimals, symbol: asset.symbol)

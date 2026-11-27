@@ -90,7 +90,14 @@ struct DappBrowserScreen: View {
         .allowsHitTesting(!showingTabs)
         .accessibilityHidden(showingTabs)
     }
-    .background(browserBackground.ignoresSafeArea())
+    .background {
+      browserBackground
+        .overlay {
+          RColor.browserTabViewBackground
+            .modifier(TabViewBackgroundOpacity(progress: tabViewProgress))
+        }
+        .ignoresSafeArea()
+    }
     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { notification in
       guard addressFocused, let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
             frame.height > 0 else { return }
@@ -326,6 +333,12 @@ struct DappBrowserScreen: View {
               searchRowContent(name: "\(L.t("dapp_browser.search.search")) \"\(query)\"", detail: "Google", image: nil, google: true)
             }
             .background(results.isEmpty ? RColor.fill : .clear, in: RoundedRectangle(cornerRadius: 18))
+            .overlay {
+              if results.isEmpty {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                  .strokeBorder(colorScheme == .dark ? RColor.separatorSecondary : RColor.separatorTertiary, lineWidth: 4 / 3)
+              }
+            }
             .buttonStyle(.pressAnimation(scaleTo: 0.95))
             ForEach(Array(results.dropFirst())) { site in searchRow(site, highlighted: false) }
           }
@@ -418,9 +431,9 @@ struct DappBrowserScreen: View {
                 .zIndex(tab.id == store.activeID ? 2 : 1)
                 .allowsHitTesting(showingTabs || tab.id == store.activeID)
                 .overlay(alignment: .top) {
-                  if showingTabs {
-                    tabHeader(tab)
-                      .frame(width: size.width * transform.scale)
+                  if showingTabs && !(store.tabs.count == 1 && tab.isHome) {
+                    tabCloseButton(tab, scale: transform.scale)
+                      .frame(width: size.width * transform.scale, alignment: .trailing)
                       .offset(x: transform.x + transform.surroundingX + (tabDragOffsets[tab.id] ?? 0),
                         y: transform.y + tabScrollOffset * (1 - min(1, max(0, tabViewProgress / 100))))
                   }
@@ -449,20 +462,21 @@ struct DappBrowserScreen: View {
       }
     }
     .overlay(alignment: .bottom) {
-      if showingTabs {
-        HStack {
-          iconButton(L.t("dapp_browser.menus.new_tab"), image: "􀅼") {
-            store.newTab()
-            setTabViewVisible(false)
-          }
-          Spacer()
-          Button(L.t("button.done")) { setTabViewVisible(false) }
-            .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
-            .padding(.horizontal, 20).frame(height: 44)
-            .background(RColor.fillSecondary, in: Capsule())
+      HStack {
+        iconButton(L.t("dapp_browser.menus.new_tab"), image: "􀅼") {
+          store.newTab()
+          setTabViewVisible(false)
         }
-        .padding(16)
+        Spacer()
+        Button(L.t("button.done")) { setTabViewVisible(false) }
+          .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
+          .padding(.horizontal, 20).frame(height: 44)
+          .background(RColor.fillSecondary, in: Capsule())
       }
+      .padding(16)
+      .modifier(TabViewToolbarAnimation(progress: tabViewProgress))
+      .allowsHitTesting(showingTabs)
+      .accessibilityHidden(!showingTabs)
     }
   }
 
@@ -477,7 +491,9 @@ struct DappBrowserScreen: View {
         if showingTabs, let screenshot = tab.screenshot,
            screenshotURLs[tab.id] == tab.url?.absoluteString,
            Date().timeIntervalSince(screenshotDates[tab.id] ?? .distantPast) < 60 {
-          Image(uiImage: screenshot).resizable().scaledToFill().allowsHitTesting(false)
+          Image(uiImage: screenshot).resizable().scaledToFit()
+            .frame(width: size.width, height: size.height + 62, alignment: .top)
+            .allowsHitTesting(false)
         }
         if let error = tab.error {
           VStack(spacing: 12) {
@@ -490,23 +506,28 @@ struct DappBrowserScreen: View {
           .background(browserBackground)
         }
       } else if let screenshot = tab.screenshot, screenshotURLs[tab.id] == tab.url?.absoluteString {
-        Image(uiImage: screenshot).resizable().scaledToFill()
+        Image(uiImage: screenshot).resizable().scaledToFit()
+          .frame(width: size.width, height: size.height + 62, alignment: .top)
       }
     }
   }
 
-  private func tabHeader(_ tab: BrowserTab) -> some View {
-    HStack(spacing: 8) {
-      if let favicon = tab.favicon, let url = URL(string: favicon) {
-        AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color.clear }
-          .frame(width: 20, height: 20).clipShape(RoundedRectangle(cornerRadius: 5))
-      }
-      RText(tab.isHome ? L.t("dapp_browser.menus.home") : (tab.title.isEmpty ? tab.url?.host ?? "" : tab.title), .caption13, weight: .bold, numberOfLines: 1)
-      Spacer(minLength: 0)
-      Button { animateCloseTab(tab) } label: {
-        RText("􀆄", RainbowType(size: 28, lineHeight: 32, tracking: 0, weight: .bold), token: .labelTertiary, align: .center).frame(width: 44, height: 44)
-      }.accessibilityLabel(L.t("dapp_browser.menus.close_tab"))
+  private func tabCloseButton(_ tab: BrowserTab, scale: CGFloat) -> some View {
+    let iconSize: CGFloat = (store.tabs.count > 1 ? 28 : 17) * scale
+    return Button { animateCloseTab(tab) } label: {
+      RText("􀆄", RainbowType(size: iconSize, lineHeight: iconSize, tracking: 0, weight: .bold), token: .labelTertiary, align: .center)
+        .frame(width: 22, height: 22)
+        .background {
+          BrowserCloseBlur(style: colorScheme == .dark
+            ? (store.tabs.count > 1 ? .systemMaterialDark : .systemChromeMaterialDark)
+            : .systemMaterialLight)
+          .overlay(RColor.fillSecondary)
+          .clipShape(Circle())
+        }
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
     }
+    .accessibilityLabel(L.t("dapp_browser.menus.close_tab"))
   }
 
   private func tabCloseGesture(_ tab: BrowserTab, width: CGFloat) -> some Gesture {
@@ -765,5 +786,43 @@ struct DappBrowserScreen: View {
     } else {
       address = url.host?.replacingOccurrences(of: "^www\\.", with: "", options: .regularExpression) ?? url.absoluteString
     }
+  }
+}
+
+private struct TabViewBackgroundOpacity: AnimatableModifier {
+  var progress: CGFloat
+  var animatableData: CGFloat {
+    get { progress }
+    set { progress = newValue }
+  }
+
+  func body(content: Content) -> some View {
+    content.opacity(min(1, max(0, progress / 100)))
+  }
+}
+
+private struct TabViewToolbarAnimation: AnimatableModifier {
+  var progress: CGFloat
+  var animatableData: CGFloat {
+    get { progress }
+    set { progress = newValue }
+  }
+
+  func body(content: Content) -> some View {
+    content
+      .opacity(min(1, max(0, progress / 75)))
+      .scaleEffect(0.95 + 0.05 * progress / 100)
+  }
+}
+
+private struct BrowserCloseBlur: UIViewRepresentable {
+  let style: UIBlurEffect.Style
+
+  func makeUIView(context: Context) -> UIVisualEffectView {
+    UIVisualEffectView(effect: UIBlurEffect(style: style))
+  }
+
+  func updateUIView(_ view: UIVisualEffectView, context: Context) {
+    view.effect = UIBlurEffect(style: style)
   }
 }

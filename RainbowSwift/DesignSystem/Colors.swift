@@ -86,6 +86,8 @@ enum RColor {
   static let surfacePrimaryElevated = themed(0xFFFFFF, 0x12131A)
   static let surfaceSecondary = themed(0xF5F5F7, 0x12131A)
   static let surfaceSecondaryElevated = themed(0xFFFFFF, 0x1E2028)
+  /// dapp-browser constants.ts:34-35 tab view background.
+  static let browserTabViewBackground = themed(0xF2F2F5, 0x0A0A0A)
 
   static let label = themed(0x000000, 0xFFFFFF)
   static let labelSecondary = themed(0x1B1D1F, 0xF5F8FF, lightAlpha: 0.7, darkAlpha: 0.76)
@@ -121,6 +123,11 @@ enum RColor {
     ]
     /// colors.ts gradients.appleBlueTintToAppleBlue: ['#15B1FE', appleBlue] light, ['#2FC3FF', appleBlue] dark.
     static let appleBlueTintToAppleBlue: [Color] = [themed(0x15B1FE, 0x2FC3FF), Legacy.appleBlue]
+    /// colors.ts:200 (light) / :289 (dark) gradients.lightGreyWhite.
+    static let lightGreyWhite: [Color] = [
+      themed(0xF0F2F5, 0xF0F2F5, lightAlpha: 0.5, darkAlpha: 0.05),
+      themed(0xFFFFFF, 0xFFFFFF, lightAlpha: 0.5, darkAlpha: 0.01),
+    ]
   }
 
   /// palettes.ts globalColors grey60 / grey80 (light-only literals, used by FeatureHintTooltip).

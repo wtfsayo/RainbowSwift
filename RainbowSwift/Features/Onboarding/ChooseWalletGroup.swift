@@ -10,6 +10,7 @@ import SwiftUI
 
 struct ChooseWalletGroup: View {
   @Environment(AppModel.self) private var app
+  @Environment(AppRouter.self) private var router
   @Environment(\.dismiss) private var dismiss
   var onComplete: () -> Void
   @State private var selectedGroup: UUID?
@@ -25,7 +26,8 @@ struct ChooseWalletGroup: View {
   private var groups: [[Account]] {
     var result: [[Account]] = []
     for wallet in app.wallets {
-      guard let groupID = wallet.groupID else { continue }
+      guard let groupID = wallet.groupID, wallet.derivationIndex != nil,
+            !wallet.isReadOnly, wallet.ledgerDeviceID == nil else { continue }
       if let index = result.firstIndex(where: { $0.first?.groupID == groupID }) {
         result[index].append(wallet)
       } else {
@@ -88,9 +90,9 @@ struct ChooseWalletGroup: View {
                     }.padding(5).frame(width: 40, height: 40, alignment: .topLeading)
                       .background(RColor.separatorSecondary, in: RoundedRectangle(cornerRadius: 10))
                     VStack(alignment: .leading, spacing: 8) {
-                      RText(first.groupName ?? "My Wallet", .sub15, weight: .semibold)
+                      RText(Self.groupName(first.groupName ?? "My Wallet"), .sub15, weight: .semibold)
                       HStack(spacing: 5) {
-                        RText(first.ens ?? AccountProfile.abbreviateAddress(first.address, truncationLength: 4, firstSectionLength: 4), .caption13, weight: .bold, token: .labelQuaternary)
+                        RText(first.ens.map(Self.abbreviateName) ?? AccountProfile.abbreviateAddress(first.address, truncationLength: 4, firstSectionLength: 4), .caption13, weight: .bold, token: .labelQuaternary)
                         if group.count > 1 {
                           RText("+\(group.count - 1)", .mini11, weight: .bold, token: .labelQuaternary)
                             .padding(.horizontal, 3.5).frame(height: 16)
@@ -127,6 +129,7 @@ struct ChooseWalletGroup: View {
     }
     .sheet(isPresented: $showingBackup, onDismiss: {
       BackupsStore.recordPromptDismissal()
+      router.sheetDidDismiss()
       onComplete()
     }) {
       if BackupsStore.backupProvider == .cloud {
@@ -138,6 +141,22 @@ struct ChooseWalletGroup: View {
     .alert(L.t("wallet.new.alert.oops"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
       Button(L.t("button.ok"), role: .cancel) { error = nil }
     } message: { Text(error ?? "") }
+  }
+
+  private static func groupName(_ name: String) -> String {
+    guard let first = name.first, first.unicodeScalars.contains(where: {
+      ($0.properties.isEmoji && $0.value > 0x7F) || $0.value == 0xFE0F
+    }) else { return name }
+    return String(name.dropFirst(2))
+  }
+
+  private static func abbreviateName(_ name: String) -> String {
+    guard !name.hasPrefix("0x"), let dot = name.firstIndex(of: ".") else { return name }
+    let label = String(name[..<dot])
+    guard label.utf16.count > 22 else { return name }
+    let units = Array(label.utf16)
+    return String(decoding: units.prefix(16), as: UTF16.self) + "..."
+      + String(decoding: units.suffix(4), as: UTF16.self) + name[dot...]
   }
 
   private func create(name: String) async {

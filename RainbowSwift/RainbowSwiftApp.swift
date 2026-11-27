@@ -284,7 +284,7 @@ struct MainTabView: View {
       case .send: SendSheet()
       case .receive: ReceiveModal()
       case .changeWallet: ChangeWalletSheet().presentationBackground(.clear)
-      case .settings: SettingsSheet()
+      case .settings: SettingsSheet(route: router.settingsRoute)
       case .activity: EmptyView()
       case .swap: SwapScreen()
       case .perps: PerpsNavigator()

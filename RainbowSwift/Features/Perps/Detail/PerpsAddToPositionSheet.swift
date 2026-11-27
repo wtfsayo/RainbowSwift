@@ -74,15 +74,30 @@ struct PerpsAddToPositionSheet: View {
           RText(AmountFormatting.nativeDisplay(liquidation), .body17, weight: .heavy)
         }
       }
+      Rectangle().fill(RColor.separatorTertiary).frame(height: 1)
       HStack {
-        RText(L.t("perps.add_to_position.new_total"), .body17, token: .labelSecondary)
+        HStack(spacing: 12) {
+          RText("􁎢", .sub15, weight: .medium, token: .labelSecondary)
+          RText(L.t("perps.add_to_position.new_total"), .body17, weight: .medium, token: .labelSecondary)
+        }
         Spacer()
-        RText(AmountFormatting.nativeDisplay((Decimal(string: position.marginUsed) ?? 0) + (value ?? 0)), .body17, weight: .heavy)
+        RText(AmountFormatting.nativeDisplay((Decimal(string: position.marginUsed) ?? 0) + (value ?? 0)), .body17, weight: .semibold, token: .labelSecondary)
       }
-      HStack {
-        Button(L.t("button.cancel")) { dismiss() }.frame(maxWidth: .infinity)
-        Button(L.t("button.confirm")) { Task { await submit() } }.disabled(!valid || processing).frame(maxWidth: .infinity)
-      }
+      .padding(12)
+      .background(Color(hex: 0x677483).opacity(0.03), in: RoundedRectangle(cornerRadius: 14))
+      .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(RForeground.buttonStroke.resolve(mode: colorScheme == .dark ? .dark : .light), lineWidth: 2))
+      HStack(spacing: 12) {
+        Button { dismiss() } label: {
+          RText(L.t("perps.common.cancel"), .title20, weight: .bold, token: .labelTertiary)
+            .frame(maxWidth: .infinity).frame(height: 48)
+            .background(Color(hex: 0xF5F8FF).opacity(0.06), in: Capsule())
+            .overlay(Capsule().strokeBorder(RForeground.buttonStroke.resolve(mode: colorScheme == .dark ? .dark : .light), lineWidth: 2))
+        }.buttonStyle(.pressAnimation())
+        Button { Task { await submit() } } label: {
+          RText(L.t(processing ? "perps.common.submitting" : "perps.common.add"), .title20, weight: .black, color: colorScheme == .dark ? .black : .white)
+            .frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: Capsule())
+        }.buttonStyle(.pressAnimation()).disabled(!valid || processing).opacity(!valid || processing ? 0.5 : 1)
+      }.padding(.horizontal, -6)
     }.padding(.horizontal, 24).padding(.top, 40).padding(.bottom, 20)
       .background(colorScheme == .dark ? Color(uiColor: UIColor(rnHex: 0x191A1C)) : .white, in: RoundedRectangle(cornerRadius: 42))
       .overlay(alignment: .top) { Capsule().fill(Color.primary.opacity(0.3)).frame(width: 36, height: 5).padding(.top, 14) }

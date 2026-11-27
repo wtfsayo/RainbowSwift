@@ -307,7 +307,9 @@ struct PerpsNewPositionScreen: View {
         disabled: !canSubmit, isProcessing: submitting,
         label: L.t(isLong ? "perps.new_position.hold_to_long" : "perps.new_position.hold_to_short"),
         processingLabel: L.t("perps.common.submitting"),
-        showBiometryIcon: false, height: 48, textColor: colorScheme == .dark && isLong ? .black : .white
+        showBiometryIcon: false, height: 48,
+        textColor: canSubmit ? (colorScheme == .dark && isLong ? .black : .white) : (isLong ? Color(hex: 0x23D246) : Color(hex: 0xC4362D)).opacity(0.4),
+        progressColor: canSubmit ? (colorScheme == .dark && isLong ? .black : .white) : (isLong ? Color(hex: 0x23D246) : Color(hex: 0xC4362D)).opacity(0.4)
       ) { Task { await submit(market) } }
     }.padding(.horizontal, 20).padding(.bottom, 12)
   }

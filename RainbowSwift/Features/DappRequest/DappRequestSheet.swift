@@ -77,6 +77,11 @@ struct DappRequestSheet: View {
     guard app.account?.address.lowercased() == signingAddress?.lowercased() else { return nil }
     return app.userAssets?.first { $0.isNativeAsset && $0.chainId == chainID }
   }
+  private var nativeBalanceDisplay: String? {
+    if let nativeAsset { return nativeAsset.balanceDisplay }
+    guard let balanceWei else { return nil }
+    return AmountFormatting.balanceDisplay(balanceWei / pow(Decimal(10), 18), decimals: 18, symbol: nativeSymbol)
+  }
   private var message: String {
     switch request.kind {
     case .personalSign(let data, _): return String(data: data, encoding: .utf8) ?? "0x" + data.hexString
@@ -139,7 +144,7 @@ struct DappRequestSheet: View {
               RText(L.t("walletconnect.simulation.profile_section.signing_with"), .sub15, weight: .semibold, token: .labelTertiary)
               RText(signingAccount?.displayName ?? signingAddress ?? "", .sub15, weight: .bold, numberOfLines: 1)
             }
-            RText(isMessage ? L.t("walletconnect.simulation.profile_section.free_to_sign") : "\(nativeAsset.map { $0.balanceDisplay + " " } ?? "")\(L.t("walletconnect.simulation.profile_section.on_network", ["network": network?.label ?? TransferNetwork.mainnet.name]))", .caption13, weight: .semibold, token: .labelQuaternary)
+            RText(isMessage ? L.t("walletconnect.simulation.profile_section.free_to_sign") : "\(nativeBalanceDisplay.map { $0 + " " } ?? "")\(L.t("walletconnect.simulation.profile_section.on_network", ["network": network?.label ?? TransferNetwork.mainnet.name]))", .caption13, weight: .semibold, token: .labelQuaternary)
           }
           Spacer(minLength: 0)
         }.padding(.horizontal, 12)

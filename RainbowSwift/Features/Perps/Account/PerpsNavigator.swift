@@ -4,7 +4,7 @@ import SwiftUI
 
 struct PerpsNavigator: View {
   @Environment(AppModel.self) private var app
-  @State private var store = PerpsStore()
+  @State private var store = PerpsStore.shared
 
   var body: some View {
     NavigationStack {
@@ -51,7 +51,7 @@ struct PerpsAccountScreen: View {
     }
   }
   private var equity: Decimal {
-    positions.reduce(.zero) { $0 + (Decimal(string: $1.marginUsed) ?? 0) + (Decimal(string: $1.unrealizedPnl) ?? 0) }
+    positions.reduce(.zero) { $0 + positionEquity($1) }
   }
   private var pnl: Decimal { positions.reduce(.zero) { $0 + (Decimal(string: $1.unrealizedPnl) ?? 0) } }
 
@@ -71,7 +71,7 @@ struct PerpsAccountScreen: View {
       Button {
         if store.availableBalance == 0 {
           if app.userAssets?.isEmpty == true { router.presentBuy() }
-          else if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showingDeposit = true }
+          else { showingDeposit = true }
         } else { onSearch(true) }
       } label: {
         let label = app.userAssets?.isEmpty == true ? "perps.actions.fund_wallet" : store.availableBalance == 0 ? "perps.deposit.title" : "perps.actions.new_position"
@@ -109,27 +109,32 @@ struct PerpsAccountScreen: View {
       }
       Spacer()
       if let balance = store.availableBalance {
-        if balance > 0 {
-          Button {
-            if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showingWithdrawal = true }
-          } label: {
-            RText("\u{10017D}", .title20, weight: .black, color: accent).frame(width: 52, height: 40).background(accent.opacity(0.1), in: Capsule())
-          }.buttonStyle(.pressAnimation()).accessibilityLabel(L.t("perps.withdraw.title"))
-        }
-        Button {
-          if balance == 0 && app.userAssets?.isEmpty == true { router.presentBuy() }
-          else if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showingDeposit = true }
-        } label: {
+        HStack(spacing: 10) {
           if balance > 0 {
-            RText("\u{10017C}", .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(width: 52, height: 40).background(accent, in: Capsule())
-          } else {
-            RText(L.t(app.userAssets?.isEmpty == true ? "perps.actions.fund_wallet" : "perps.deposit.title"), app.userAssets?.isEmpty == true ? .body17 : .title20, weight: .black, color: colorScheme == .dark ? .black : .white).padding(.horizontal, 16).frame(height: 40).background(accent, in: Capsule())
+            Button {
+              if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showingWithdrawal = true }
+            } label: {
+              RText("\u{10017D}", .title20, weight: .black, color: accent)
+                .frame(width: 52, height: 40)
+                .background(accent.opacity(colorScheme == .dark ? 0.08 : 0.10), in: Capsule())
+                .overlay(Capsule().strokeBorder(accent.opacity(colorScheme == .dark ? 0.06 : 0.03), lineWidth: 2))
+            }.buttonStyle(.pressAnimation()).accessibilityLabel(L.t("perps.withdraw.title"))
           }
-        }.buttonStyle(.pressAnimation()).accessibilityLabel(L.t("perps.deposit.title"))
+          Button {
+            if balance == 0 && app.userAssets?.isEmpty == true { router.presentBuy() }
+            else if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showingDeposit = true }
+          } label: {
+            if balance > 0 {
+              RText("\u{10017C}", .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(width: 52, height: 40).background(accent, in: Capsule())
+            } else {
+              RText(L.t(app.userAssets?.isEmpty == true ? "perps.actions.fund_wallet" : "perps.deposit.title"), app.userAssets?.isEmpty == true ? .body17 : .title20, weight: .black, color: colorScheme == .dark ? .black : .white).padding(.horizontal, 16).frame(height: 40).background(accent, in: Capsule())
+            }
+          }.buttonStyle(.pressAnimation()).accessibilityLabel(L.t("perps.deposit.title"))
+        }
       }
     }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-      .background(accent.opacity(0.08), in: Capsule())
-      .overlay(Capsule().strokeBorder(accent.opacity(0.06), lineWidth: 2))
+      .background(colorScheme == .dark ? Color(hex: 0x171E20) : .white, in: Capsule())
+      .overlay(Capsule().strokeBorder(colorScheme == .dark ? accent.opacity(0.06) : .clear, lineWidth: 2))
       .rainbowShadow(RShadow.s18)
   }
 
@@ -168,17 +173,7 @@ struct PerpsAccountScreen: View {
         VStack(spacing: 20) {
           ForEach(positions, id: \.coin) { position in
             NavigationLink { PerpsDetailScreen(symbol: position.coin) } label: {
-              HStack {
-                VStack(alignment: .leading, spacing: 12) {
-                  RText(position.coin, .body17, weight: .heavy)
-                  RText("\(position.leverage.value)x \(L.t((Double(position.szi) ?? 0) >= 0 ? "perps.position_side.long" : "perps.position_side.short"))", .sub15, weight: .bold, token: .labelSecondary)
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 12) {
-                  RText(AmountFormatting.nativeDisplay(Decimal(string: position.positionValue) ?? 0), .body17, weight: .heavy)
-                  RText(AmountFormatting.nativeDisplay(Decimal(string: position.unrealizedPnl) ?? 0), .sub15, weight: .heavy, color: (Double(position.unrealizedPnl) ?? 0) >= 0 ? RColor.positive : RColor.negative)
-                }
-              }.padding(16).background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 24))
+              positionCard(position)
             }.buttonStyle(.pressAnimation(scaleTo: 0.975))
               .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
                 closePosition = position
@@ -186,6 +181,61 @@ struct PerpsAccountScreen: View {
           }
         }
       }
+    }
+  }
+
+  private func positionEquity(_ position: PerpsClearinghouse.PositionEntry.Position) -> Decimal {
+    let margin = Decimal(string: position.marginUsed) ?? 0
+    return margin + (position.leverage.type == "isolated" ? 0 : (Decimal(string: position.unrealizedPnl) ?? 0))
+  }
+
+  private func positionCard(_ position: PerpsClearinghouse.PositionEntry.Position) -> some View {
+    let market = store.markets.first { $0.symbol == position.coin }
+    let isLong = (Decimal(string: position.szi) ?? 0) > 0
+    let sideColor = isLong ? RColor.positive : RColor.negative
+    let pnl = Decimal(string: position.unrealizedPnl) ?? 0
+    let surface = colorScheme == .dark ? Color(hex: 0x677483).opacity(0.08) : Color.white.opacity(0.8)
+    return VStack(spacing: 12) {
+      HStack(spacing: 12) {
+        RainbowCoinIcon(icon: market?.metadata?.iconUrl.flatMap(URL.init(string:)), symbol: position.coin, size: 40)
+        VStack(spacing: 12) {
+          HStack {
+            RText(position.coin.components(separatedBy: ":").last ?? position.coin, .body17, weight: .bold)
+            RText("􀯻", .caption13, weight: .bold, token: .labelTertiary)
+            Spacer()
+            RText(perpsFormatUSD(positionEquity(position)), .body17, weight: .bold)
+          }
+          HStack(spacing: 5) {
+            RText("\(position.leverage.value)x", .mini11, weight: .heavy, color: colorScheme == .dark ? Color(hex: 0x9CA4AD) : RColor.labelTertiary)
+              .padding(.horizontal, 5.5).frame(height: 18)
+              .background(colorScheme == .dark ? Color(hex: 0x677483).opacity(0.16) : Color(hex: 0x09111F).opacity(0.04), in: Capsule())
+            RText(L.t(isLong ? "perps.position_side.long" : "perps.position_side.short"), .mini11, weight: .heavy, color: sideColor)
+              .padding(.horizontal, 6).frame(height: 18).background(sideColor.opacity(0.08), in: Capsule())
+            Spacer()
+            RText("\(pnl < 0 ? "-" : "+") \(perpsFormatUSD(abs(pnl)))", .sub15, weight: .bold, color: pnl < 0 ? RColor.negative : RColor.positive)
+          }
+        }
+      }
+      Rectangle().fill(RColor.separatorTertiary).frame(height: 1).padding(.horizontal, -6)
+      HStack(alignment: .top) {
+        positionPrice(L.t("perps.positions.entry"), value: position.entryPx.map(perpsAssetPrice) ?? L.t("perps.common.not_available"))
+        Spacer()
+        PerpsPositionMarkPrice(symbol: position.coin, fallback: market?.price)
+        Spacer()
+        positionPrice(L.t("perps.common.liq_price").uppercased(), value: position.liquidationPx.map(perpsAssetPrice) ?? L.t("perps.common.not_available"), trailing: true)
+      }
+    }
+    .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 18)
+    .frame(maxWidth: .infinity)
+    .background(surface, in: RoundedRectangle(cornerRadius: 32))
+    .overlay(RoundedRectangle(cornerRadius: 32).strokeBorder(colorScheme == .dark ? surface : .clear, lineWidth: 2))
+    .rainbowShadow(colorScheme == .dark ? [] : RShadow.s18)
+  }
+
+  private func positionPrice(_ label: String, value: String, highlighted: Bool = false, trailing: Bool = false) -> some View {
+    VStack(alignment: trailing ? .trailing : .leading, spacing: 10) {
+      RText(label, .mini11, weight: .bold, token: .labelQuaternary)
+      RText(value, .sub15, weight: highlighted ? .heavy : .bold, color: highlighted ? RColor.label : RColor.labelSecondary)
     }
   }
 
@@ -216,6 +266,27 @@ struct PerpsAccountScreen: View {
           RText(L.t("perps.markets.view_all"), .body17, weight: .bold, color: accent).frame(maxWidth: .infinity).padding(12).background(accent.opacity(0.03), in: RoundedRectangle(cornerRadius: 18)).overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(accent.opacity(0.06), lineWidth: 1))
         }.buttonStyle(.pressAnimation()).padding(.top, 12)
       }.padding(.bottom, 20)
+    }
+  }
+}
+
+private struct PerpsPositionMarkPrice: View {
+  let symbol: String
+  let fallback: String?
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var liveTokens = LiveTokenStore()
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      RText(L.t("perps.positions.mark_price"), .mini11, weight: .bold, token: .labelQuaternary)
+      RText((liveTokens.quote?.midPrice ?? liveTokens.quote?.price ?? fallback).map(perpsAssetPrice) ?? "-", .sub15, weight: .heavy)
+    }
+    .task(id: "\(symbol)-\(scenePhase)") {
+      guard scenePhase == .active else { return }
+      while !Task.isCancelled {
+        try? await liveTokens.refresh(address: symbol, chainId: 1337, currency: "USD")
+        do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
+      }
     }
   }
 }

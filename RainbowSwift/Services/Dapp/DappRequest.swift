@@ -1,6 +1,11 @@
 import Foundation
 import Observation
 
+final class DappConnectionSelection {
+  var account: Account?
+  var chainID: Int?
+}
+
 /// A wallet request raised by a dapp page that needs the user's decision (RN: dapp-browser handlers → Routes.CONFIRM_REQUEST /
 /// connect approval). The provider bridge creates it; the request UI resolves it with `approve()` or `reject()`.
 struct DappRequest: Identifiable {
@@ -18,6 +23,7 @@ struct DappRequest: Identifiable {
   var chainID: Int = 1
   var isBrowser = true
   var proposedAddress: String? = nil
+  var connectionSelection: DappConnectionSelection? = nil
   /// Performs the approved action (sign / broadcast / connect) and returns the JSON-RPC result value sent back to the page.
   /// For `.sendTransaction`, `fee` is the gas the user chose in the sheet (nil = provider's own estimate); ignored otherwise.
   let approve: (_ fee: TransferSigner.Fee?) async throws -> Any

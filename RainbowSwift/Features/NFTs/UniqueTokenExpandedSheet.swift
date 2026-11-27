@@ -23,6 +23,7 @@ struct UniqueTokenExpandedSheet: View {
   @State private var networks: [BackendNetwork] = []
   @State private var ensRecords: [(String, String)] = []
   @State private var ensCoins: [(String, String)] = []
+  @State private var hasENSProfileRecords = false
   @State private var ensRecordsLoading = false
   @State private var ensConfigurationLoading = false
   @State private var primaryName: String?
@@ -146,6 +147,7 @@ struct UniqueTokenExpandedSheet: View {
           .scaleEffect(zoom)
           .gesture(MagnifyGesture().onChanged { zoom = max(1, $0.magnification) }.onEnded { _ in withAnimation { zoom = 1 } })
         VStack(alignment: .leading, spacing: 30) {
+          VStack(alignment: .leading, spacing: 42) {
           HStack {
             if app.account?.address.caseInsensitiveCompare(ownerAddress) == .orderedSame, app.account?.isReadOnly == false {
               let showcased = store.showcaseTokens.contains { $0.caseInsensitiveCompare(token.id) == .orderedSame }
@@ -223,6 +225,7 @@ struct UniqueTokenExpandedSheet: View {
               }
             }
           }
+          }
           HStack(spacing: 15) {
             if canEditENS {
               Button { editingRecord = nil; editingENS = true } label: {
@@ -250,12 +253,17 @@ struct UniqueTokenExpandedSheet: View {
               explanation = .network(name: network?.label ?? token.network ?? "", icon: network?.icons?.badgeURL.flatMap(URL.init(string:)))
             } label: {
               HStack(spacing: 8) {
-                AsyncImage(url: network?.icons?.badgeURL.flatMap(URL.init(string:))) { $0.resizable().scaledToFit() } placeholder: { Circle().fill(RColor.fill) }
-                  .frame(width: 20, height: 20)
+                if let badge = network?.icons?.badgeURL.flatMap(URL.init(string:)) {
+                  AsyncImage(url: badge) { $0.resizable().scaledToFill() } placeholder: { Color.clear }
+                    .frame(width: 32, height: 32)
+                    .offset(x: 0, y: 2)
+                    .frame(width: 20, height: 20)
+                    .clipShape(Circle())
+                }
                 RText(L.t("expanded_state.asset.l2_disclaimer", ["symbol": "NFT", "network": network?.label ?? token.network ?? ""]), .deprecated14, weight: .bold, token: .secondary60)
                   .frame(maxWidth: .infinity, alignment: .leading)
                 RText("􀅵", .deprecated14, weight: .heavy, color: RColor.Legacy.blueGreyDark.opacity(0.3))
-              }.padding(10).background(RColor.fill, in: RoundedRectangle(cornerRadius: 16))
+              }.padding(10).background(RadialGradient(colors: RColor.Gradients.lightGreyWhite, center: .bottomLeading, startRadius: 0, endRadius: 600), in: RoundedRectangle(cornerRadius: 16))
             }.buttonStyle(.pressAnimation(scaleTo: 0.95))
           }
           if let expiry = ensConfiguration?.expiry {
@@ -298,18 +306,21 @@ struct UniqueTokenExpandedSheet: View {
               RText("\(floorPrice.formatted()) ETH", .sub15Semibold)
             }
           }
-          if token.type == "ens", ensRecordsLoading || !ensRecords.isEmpty || !ensCoins.isEmpty {
+          if token.type == "ens", hasENSProfileRecords {
             section(L.t("expanded_state.unique_expanded.profile_info"), emoji: "🤿", showEdit: canEditENS) {
-              VStack(alignment: .leading, spacing: 15) {
-                if ensRecordsLoading { ProgressView() }
-                ForEach(Array(ensRecords.filter { ["header", "name", "description"].contains($0.0) }.enumerated()), id: \.offset) { _, record in
-                  ensProfileRow(record.0, value: record.1, isAddress: false)
-                }
-                ForEach(Array(ensCoins.enumerated()), id: \.offset) { _, record in
-                  ensProfileRow(record.0, value: record.1, isAddress: true)
-                }
-                ForEach(Array(ensRecords.filter { !["header", "name", "description"].contains($0.0) }.enumerated()), id: \.offset) { _, record in
-                  ensProfileRow(record.0, value: record.1, isAddress: false)
+              VStack(alignment: .leading, spacing: 16) {
+                if ensRecordsLoading {
+                  ForEach(0..<4, id: \.self) { _ in ensRowSkeleton }
+                } else {
+                  ForEach(Array(ensRecords.filter { ["header", "name", "description"].contains($0.0) }.enumerated()), id: \.offset) { _, record in
+                    ensProfileRow(record.0, value: record.1, isAddress: false)
+                  }
+                  ForEach(Array(ensCoins.enumerated()), id: \.offset) { _, record in
+                    ensProfileRow(record.0, value: record.1, isAddress: true)
+                  }
+                  ForEach(Array(ensRecords.filter { !["header", "name", "description"].contains($0.0) }.enumerated()), id: \.offset) { _, record in
+                    ensProfileRow(record.0, value: record.1, isAddress: false)
+                  }
                 }
               }
             }
@@ -317,19 +328,24 @@ struct UniqueTokenExpandedSheet: View {
           if token.type == "ens" {
             section(L.t("expanded_state.unique_expanded.configuration"), emoji: "⚙️") {
               VStack(alignment: .leading, spacing: 15) {
-                if ensConfigurationLoading { ProgressView() }
-                if let config = ensConfiguration {
+                if ensConfigurationLoading {
+                  ForEach(0..<2, id: \.self) { _ in ensRowSkeleton }
+                } else if let config = ensConfiguration {
                   if ExperimentalFlags.isOn(.profiles), app.account?.isReadOnly == false,
                      app.account?.address.caseInsensitiveCompare(ownerAddress) == .orderedSame,
                      ensCoins.first(where: { $0.0 == "ETH" })?.1.caseInsensitiveCompare(app.account?.address ?? "") == .orderedSame {
                     HStack {
                       Button { explanation = .ensPrimaryName } label: {
-                        Label(L.t("expanded_state.unique_expanded.set_primary_name"), systemImage: "questionmark.circle")
+                        HStack(spacing: 4) {
+                          RText(L.t("expanded_state.unique_expanded.set_primary_name"), .deprecated16, weight: .bold, token: .secondary60)
+                          RText("􀅵", .deprecated16, weight: .bold, color: RColor.Legacy.blueGreyDark.opacity(0.25))
+                        }
                       }
                       Spacer()
                       Toggle("", isOn: Binding(get: { primaryName?.caseInsensitiveCompare(token.name ?? "") == .orderedSame },
                                                set: { _ in confirmingPrimary = true }))
                         .labelsHidden().disabled(primaryName?.caseInsensitiveCompare(token.name ?? "") == .orderedSame)
+                        .tint(actionColor)
                         .accessibilityIdentifier("ens-reverse-record-switch")
                     }
                   }
@@ -422,6 +438,7 @@ struct UniqueTokenExpandedSheet: View {
   }
 
   private func applyENSRecords(_ records: ENSRecords) async {
+    hasENSProfileRecords = records.text.keys.contains { $0 != "avatar" }
     if let header = records.text["header"] {
       headerImage = try? await EnsResolver().imageURL(record: header)
     } else {
@@ -441,11 +458,27 @@ struct UniqueTokenExpandedSheet: View {
     }
   }
 
+  private var ensRowSkeleton: some View {
+    HStack(spacing: 24) {
+      ENSInfoSkeleton(width: 100)
+      Spacer(minLength: 0)
+      ENSInfoSkeleton(width: 150)
+    }
+    .accessibilityHidden(true)
+  }
+
   private func ensConfigurationRow(_ label: String, value: String, explanation type: ExplainType) -> some View {
-    HStack {
-      Button { explanation = type } label: { Label(label, systemImage: "questionmark.circle") }
-      Spacer()
-      RText(value, .sub15Semibold)
+    HStack(spacing: 24) {
+      Button { explanation = type } label: {
+        HStack(spacing: 4) {
+          RText(label, .deprecated16, weight: .bold, token: .secondary60)
+          RText("􀅵", .deprecated16, weight: .bold, color: RColor.Legacy.blueGreyDark.opacity(0.25))
+        }
+      }
+      Spacer(minLength: 0)
+      RText(value, .deprecated16, weight: .bold, color: actionColor)
+        .padding(10)
+        .background(actionColor.opacity(16.0 / 255), in: RoundedRectangle(cornerRadius: 16))
     }
   }
 
@@ -455,8 +488,13 @@ struct UniqueTokenExpandedSheet: View {
     let urlString = value.hasPrefix("http") ? value : (prefix[key].map { $0 + value.replacingOccurrences(of: "@", with: "") }
       ?? (["url", "website"].contains(key) ? "https://" + value : ""))
     let url = URL(string: urlString)
-    return HStack {
-      RText(isAddress ? "\(key) address" : (ENSRecordField.all.first { $0.key == key }?.label ?? key.capitalized), .sub15, token: .labelSecondary)
+    let icon = [
+      "com.twitter": "X", "com.github": "GitHub", "com.instagram": "Instagram",
+      "com.snapchat": "Snapchat", "com.discord": "Discord", "com.reddit": "Reddit",
+      "org.telegram": "Telegram", "BTC": "BTC", "LTC": "LTC", "DOGE": "DOGE"
+    ][key]
+    return HStack(spacing: 24) {
+      RText(isAddress ? "\(key) address" : (ENSRecordField.all.first { $0.key == key }?.label ?? key.capitalized), .deprecated16, weight: .bold, token: .secondary60)
       Spacer()
       if key == "header", let headerImage {
         Button { showingHeader = true } label: {
@@ -473,7 +511,15 @@ struct UniqueTokenExpandedSheet: View {
         }
         Button(L.t("expanded_state.unique_expanded.copy"), systemImage: "square.on.square") { UIPasteboard.general.string = value }
       } label: {
-        RText(isAddress ? AccountProfile.abbreviateAddress(value, truncationLength: 4, firstSectionLength: 6) : value, .sub15Semibold, numberOfLines: 1)
+        HStack(spacing: 6) {
+          if let icon {
+            Image("ENSRecord\(icon)").renderingMode(.template).resizable().scaledToFit()
+              .frame(width: 18, height: 18).foregroundStyle(RColor.label).accessibilityHidden(true)
+          }
+          RText(isAddress ? AccountProfile.abbreviateAddress(value, truncationLength: 4, firstSectionLength: 4) : value, .deprecated16, weight: .bold)
+        }
+        .padding(10)
+        .background(RColor.label.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
       }
       }
     }
@@ -492,6 +538,30 @@ struct UniqueTokenExpandedSheet: View {
       content()
     }
     .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+private struct ENSInfoSkeleton: View {
+  let width: CGFloat
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var phase: CGFloat = -1.5
+
+  var body: some View {
+    ZStack {
+      RColor.Legacy.blueGreyDark.opacity(0.04)
+      if !reduceMotion {
+        LinearGradient(colors: [.clear, RColor.Legacy.blueGreyDark.opacity(0.06), .clear], startPoint: .trailing, endPoint: .leading)
+          .offset(x: phase * width)
+      }
+    }
+    .frame(width: width, height: 24)
+    .clipShape(RoundedRectangle(cornerRadius: 12))
+    .onAppear {
+      guard !reduceMotion else { return }
+      withAnimation(.timingCurve(0.76, 0, 0.24, 1, duration: 2.5).repeatForever(autoreverses: false)) {
+        phase = 1.5
+      }
+    }
   }
 }
 

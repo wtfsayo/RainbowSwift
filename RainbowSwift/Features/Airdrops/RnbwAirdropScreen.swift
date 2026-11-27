@@ -200,8 +200,11 @@ struct RnbwAirdropScreen: View {
 
   private func tokenAmount(_ value: String) -> String {
     guard let amount = Decimal(string: value) else { return value }
-    if amount == 0 { return "0" }
-    if amount < Decimal(string: "0.01")! { return "<0.01" }
-    return AmountFormatting.grouped(AmountFormatting.round(amount, places: 1), fractionDigits: 1)
+    if value == "0" { return "0" }
+    var input = amount
+    var truncated = Decimal()
+    NSDecimalRound(&truncated, &input, 1, .down)
+    if truncated < Decimal(string: "0.01")! { return "< 0.01" }
+    return AmountFormatting.grouped(truncated, fractionDigits: AmountFormatting.decimalPlaces(truncated))
   }
 }

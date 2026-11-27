@@ -191,8 +191,10 @@ struct QRScannerScreen: View {
        components.host == "rainbow.me",
        components.path.hasPrefix("/profile/") {
       profile = String(components.path.dropFirst("/profile/".count))
-    } else if value.hasPrefix("0x"), AddressValidation.isValidAddress(value) {
-      profile = value
+    } else if value.hasPrefix("0x"),
+              let address = value.split(separator: ":", omittingEmptySubsequences: false).first.map(String.init),
+              AddressValidation.isValidAddress(address) {
+      profile = address
     } else {
       UINotificationFeedbackGenerator().notificationOccurred(.error)
       alert = .invalid

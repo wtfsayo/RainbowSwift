@@ -103,7 +103,7 @@ struct DiscoverSections: View {
           }
         }
         .padding(.top, 20)
-        .padding(.bottom, 100)
+        .padding(.bottom, 24)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("discover-section-page-\((surface.tabs.firstIndex(where: { $0.id == tab }) ?? 0) + 1)")
       } else {

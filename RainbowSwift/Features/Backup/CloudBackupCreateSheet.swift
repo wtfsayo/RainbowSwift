@@ -14,6 +14,7 @@ func isCloudBackupPasswordValid(_ password: String) -> Bool {
 struct CloudBackupCreateSheet: View {
   var onSuccess: (() -> Void)?
   var account: Account?
+  var addToCurrentBackup: Bool
   @Environment(AppModel.self) private var app
   @Environment(\.dismiss) private var dismiss
   @Environment(\.openURL) private var openURL
@@ -25,8 +26,9 @@ struct CloudBackupCreateSheet: View {
   @FocusState private var focus: Field?
   private enum Field { case password, confirm }
 
-  init(account: Account? = nil, onSuccess: (() -> Void)? = nil) {
+  init(account: Account? = nil, addToCurrentBackup: Bool = true, onSuccess: (() -> Void)? = nil) {
     self.account = account
+    self.addToCurrentBackup = addToCurrentBackup
     self.onSuccess = onSuccess
   }
 
@@ -128,7 +130,7 @@ struct CloudBackupCreateSheet: View {
         return
       }
       do {
-        try await Self.createBackup(app: app, account: account, password: password)
+        try await Self.createBackup(app: app, account: account, password: password, addToCurrentBackup: addToCurrentBackup)
         onSuccess?()
         dismiss()
       } catch {
@@ -138,17 +140,18 @@ struct CloudBackupCreateSheet: View {
   }
 
   @MainActor
-  static func createBackup(app: AppModel, account: Account?, password: String) async throws {
+  static func createBackup(app: AppModel, account: Account?, password: String, addToCurrentBackup: Bool = true) async throws {
     let date = Date()
     let accounts = app.wallets.filter {
       !$0.isReadOnly && $0.ledgerDeviceID == nil &&
       (account == nil || $0.id == account?.id || (account?.groupID != nil && $0.groupID == account?.groupID))
     }
     let data = try await CloudBackupPayload.make(app: app, account: account, now: date)
-    let existing = try await Task.detached { try CloudBackupService.list().first }.value
+    let existing = account != nil && addToCurrentBackup
+      ? try await Task.detached { try CloudBackupService.list().first }.value : nil
     let file: String
     let backupDate: Date
-    if account != nil, let existing {
+    if account != nil, addToCurrentBackup, let existing {
       try await Task.detached { try CloudBackupService.addWallet(data, password: password, to: existing) }.value
       file = existing.name
       backupDate = existing.date

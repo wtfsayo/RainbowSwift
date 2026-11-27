@@ -51,15 +51,20 @@ struct ConnectedAppsSheet: View {
                   }
                 }
                 Spacer()
-                HStack(spacing: -4) {
-                  ForEach(networks.filter { network in
-                    session.namespaces["eip155"]?.chains?.contains { $0.reference == String(network.id) } == true
-                  }.sorted { $0.id == 1 && $1.id != 1 }, id: \.id) { network in
-                    AsyncImage(url: network.icons?.badgeURL.flatMap(URL.init(string:))) { image in
-                      image.resizable().scaledToFit()
-                    } placeholder: { Color.clear }
-                      .frame(width: 20, height: 20)
+                let availableNetworks = networks.filter { network in
+                  session.namespaces["eip155"]?.chains?.contains { $0.reference == String(network.id) } == true
+                }.sorted { $0.id == 1 && $1.id != 1 }
+                if !availableNetworks.isEmpty {
+                  HStack(spacing: -4) {
+                    ForEach(availableNetworks, id: \.id) { network in
+                      AsyncImage(url: network.icons?.badgeURL.flatMap(URL.init(string:))) { image in
+                        image.resizable().scaledToFit()
+                      } placeholder: { Color.clear }
+                        .frame(width: 20, height: 20)
+                    }
                   }
+                  .padding(.horizontal, 12).padding(.vertical, 8)
+                  .background(RadialGradient(colors: RColor.Gradients.lightGreyWhite, center: .bottomLeading, startRadius: 0, endRadius: 600), in: Capsule())
                 }
               }
               .padding(.horizontal, 15).frame(height: 80)

@@ -93,8 +93,7 @@ struct NFTFamilies: View {
               await store.loadNextPage()
             }
             .task(id: open.contains(key)) {
-              let specialIDs = (open.contains("hidden") ? store.hiddenTokens : []) + (open.contains("showcase") ? store.showcaseTokens : [])
-              if open.contains(key) || specialIDs.contains(where: { $0.hasPrefix(key + "_") }) { await store.loadCollection(collection) }
+              if open.contains(key) { await store.loadCollection(collection) }
             }
           if open.contains(key) {
             if let tokens = store.tokens[key] {
@@ -151,10 +150,12 @@ struct NFTFamilies: View {
       for collection in store.collections where open.contains(collection.id.lowercased()) {
         await store.loadCollection(collection)
       }
-      if open.contains("hidden") || open.contains("showcase") {
-        let ids = (open.contains("hidden") ? store.hiddenTokens : []) + (open.contains("showcase") ? store.showcaseTokens : [])
-        for family in store.collections where ids.contains(where: { $0.hasPrefix(family.id.lowercased() + "_") }) {
-          await store.loadCollection(family)
+    }
+    .task(id: [address] + store.collections.map(\.id) + store.hiddenTokens + store.showcaseTokens + open.sorted()) {
+      let ids = (open.contains("hidden") ? store.hiddenTokens : []) + (open.contains("showcase") ? store.showcaseTokens : [])
+      for family in store.collections where ids.contains(where: { $0.hasPrefix(family.id.lowercased() + "_") }) {
+        if store.tokens[family.id.lowercased()] == nil {
+          Task { await store.loadCollection(family) }
         }
       }
     }

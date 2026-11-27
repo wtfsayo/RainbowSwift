@@ -28,6 +28,7 @@ struct ChangeWalletSheet: View {
   @Environment(AppModel.self) private var app
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var editMode = false
   @State private var editing: Account?
   @State private var removing: Account?
@@ -228,12 +229,12 @@ struct ChangeWalletSheet: View {
     }
   }
 
-  private func walletMenuTitle(_ wallet: Account) -> String {
+  private func walletMenuTitle(_ wallet: Account, firstSectionLength: Int = 6) -> String {
     var label = wallet.label ?? ""
     if let first = label.first, first.unicodeScalars.contains(where: { ($0.properties.isEmoji && $0.value > 0x7F) || $0.value == 0xFE0F }) {
       label = String(label.dropFirst(2))
     }
-    return label.isEmpty ? AccountProfile.abbreviateAddress(wallet.address, truncationLength: 4, firstSectionLength: 6) : label
+    return label.isEmpty ? AccountProfile.abbreviateAddress(wallet.address, truncationLength: 4, firstSectionLength: firstSectionLength) : label
   }
 
   private func rowContent(_ wallet: Account) -> some View {
@@ -253,9 +254,9 @@ struct ChangeWalletSheet: View {
       .frame(width: 40, height: 40)
       .rainbowShadow(RShadow.s12)
       VStack(alignment: .leading, spacing: 10) {
-        RText(wallet.label?.isEmpty == false ? wallet.label! : AccountProfile.abbreviateAddress(wallet.address, truncationLength: 4, firstSectionLength: 6), .body17,
+        RText(walletMenuTitle(wallet), .body17,
               resolvedColor: { [self] mode, contextAccent in isSelected(wallet) ? .blue50 : RForeground.label.resolve(mode: mode, accent: contextAccent) }, numberOfLines: 1)
-          .accessibilityIdentifier("change-wallet-address-row-label-\(wallet.label?.isEmpty == false ? wallet.label! : AccountProfile.abbreviateAddress(wallet.address, truncationLength: 4, firstSectionLength: 6))")
+          .accessibilityIdentifier("change-wallet-address-row-label-\(walletMenuTitle(wallet))")
         if let balance = balances[wallet.id] {
           RText(balance, .caption13, token: .labelSecondary, numberOfLines: 1)
         } else if !failedBalances.contains(wallet.id) {
@@ -351,26 +352,31 @@ struct ChangeWalletSheet: View {
   private func pinnedWalletContent(_ wallet: Account, width: CGFloat) -> some View {
     let size = min(105, (width - 108) / 3)
     return VStack(spacing: 12) {
-      ZStack(alignment: .bottomTrailing) {
-        Group {
-          if let url = wallet.avatarURL {
-            AccountAvatarImage(url: url) { RColor.Legacy.skeleton }.clipShape(Circle())
-          } else {
-            Text(wallet.emoji).font(.system(size: 38, weight: .heavy))
-              .frame(width: size, height: size).background(wallet.accentColor, in: Circle())
+      TimelineView(.animation(paused: !editMode || reduceMotion)) { timeline in
+        ZStack(alignment: .bottomTrailing) {
+          Group {
+            if let url = wallet.avatarURL {
+              AccountAvatarImage(url: url) { RColor.Legacy.skeleton }.clipShape(Circle())
+            } else {
+              Text(wallet.emoji).font(.system(size: 38, weight: .heavy))
+                .frame(width: size, height: size).background(wallet.accentColor, in: Circle())
+            }
+          }
+          .frame(width: size, height: size)
+          .overlay(Circle().strokeBorder(isSelected(wallet) ? Color.blue50 : .clear, lineWidth: 4))
+          if isSelected(wallet) {
+            Image(systemName: "checkmark").font(.system(size: 12, weight: .bold))
+              .foregroundStyle(.white).frame(width: 22, height: 22).background(Color.blue50, in: Circle())
+              .padding(4)
+          }
+          if editMode {
+            Button { pinStore.unpin(wallet.address) } label: {
+              Image(systemName: "minus").font(.system(size: 12, weight: .heavy))
+                .frame(width: 28, height: 28).background(.ultraThinMaterial, in: Circle())
+            }.accessibilityLabel(L.t("wallet.action.remove"))
           }
         }
-        .frame(width: size, height: size)
-        .overlay(Circle().strokeBorder(isSelected(wallet) ? Color.blue50 : .clear, lineWidth: 4))
-        if editMode {
-          Button { pinStore.unpin(wallet.address) } label: {
-            Image(systemName: "minus").font(.system(size: 12, weight: .heavy))
-              .frame(width: 28, height: 28).background(.ultraThinMaterial, in: Circle())
-          }.accessibilityLabel(L.t("wallet.action.remove"))
-        } else if isSelected(wallet) {
-          Image(systemName: "checkmark").font(.system(size: 12, weight: .bold))
-            .foregroundStyle(.white).frame(width: 22, height: 22).background(Color.blue50, in: Circle())
-        }
+        .rotationEffect(.degrees(editMode && !reduceMotion ? 2 * sin(timeline.date.timeIntervalSinceReferenceDate * .pi * 8) : 0))
       }
       HStack(spacing: 4) {
         if wallet.ledgerDeviceID != nil { RText("􀤃", .caption13, token: .labelTertiary) }
@@ -378,8 +384,9 @@ struct ChangeWalletSheet: View {
         if !wallet.isReadOnly && Self.showsDelegation && DelegationGates.isEnabled(remoteConfig: remoteConfig) {
           WalletDelegationBadge(address: wallet.address, compact: true)
         }
-        RText(walletMenuTitle(wallet), .caption13, weight: .bold, token: .label, numberOfLines: 1)
-          .accessibilityIdentifier("change-wallet-address-row-label-\(wallet.label?.isEmpty == false ? wallet.label! : AccountProfile.abbreviateAddress(wallet.address, truncationLength: 4, firstSectionLength: 6))")
+        RText(walletMenuTitle(wallet, firstSectionLength: 4), .caption13, weight: .bold, token: .label, numberOfLines: 1)
+          .truncationMode(.middle)
+          .accessibilityIdentifier("change-wallet-address-row-label-\(walletMenuTitle(wallet, firstSectionLength: 4))")
       }
       if let balance = balances[wallet.id] {
         RText(balance, .caption13, token: .labelSecondary, numberOfLines: 1)
@@ -501,11 +508,12 @@ private struct WalletDelegationBadge: View {
     Group {
       if compact {
         RText("􀋦", RainbowType(size: 10, lineHeight: 13, tracking: 0, weight: .bold),
-              color: disabled ? .red : delegated ? .green : .gray)
+              token: disabled ? .red : delegated ? .green : thirdParty ? .labelTertiary : .labelQuaternary)
       } else {
         RText(L.t("wallet.change_wallet.\(key)"), .caption13, weight: .bold, color: .white)
           .padding(.horizontal, 8).padding(.vertical, 6)
-          .background(disabled ? Color.red : delegated ? Color.green : Color.gray, in: Capsule())
+          .background(disabled ? Color.red60 : delegated ? Color.green60 : RColor.grey60, in: Capsule())
+          .overlay(Capsule().strokeBorder(Color.white20.opacity(0.25), lineWidth: 1))
       }
     }
       .task(id: address) {

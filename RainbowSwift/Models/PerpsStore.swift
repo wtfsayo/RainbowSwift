@@ -223,6 +223,7 @@ struct HyperliquidInfoClient {
 }
 
 @MainActor @Observable final class PerpsStore {
+  static let shared = PerpsStore()
   private(set) var markets: [PerpsMarket] = []
   private(set) var accounts: [String: PerpsClearinghouse] = [:]
   private(set) var spot: PerpsSpotState?
@@ -286,6 +287,47 @@ struct HyperliquidInfoClient {
     fills = []
     historicalOrders = []
     portfolio = []
+  }
+
+  func refreshMarkets(force: Bool = false) async {
+    guard force || markets.isEmpty else { return }
+    do {
+      let dexes: [PerpsDex?]
+      do { dexes = try await client.request(["type": "perpDexs"]) }
+      catch { dexes = [] }
+      var ids = dexes.compactMap { $0?.name }
+      for defaultID in ["xyz", ""] where !ids.contains(defaultID) { ids.insert(defaultID, at: 0) }
+      let snapshots = try await withThrowingTaskGroup(of: (String, PerpsMarketSnapshot).self) { group in
+        for dex in ids {
+          group.addTask { [client] in
+            let snapshot: PerpsMarketSnapshot = try await client.request(["type": "metaAndAssetCtxs", "dex": dex])
+            return (dex, snapshot)
+          }
+        }
+        var result: [(String, PerpsMarketSnapshot)] = []
+        for try await item in group { result.append(item) }
+        return result
+      }
+      let byID = Dictionary(uniqueKeysWithValues: snapshots)
+      let unadorned = ids.flatMap { dex in
+        guard let snapshot = byID[dex], snapshot.meta.collateralToken == 0 else { return [PerpsMarket]() }
+        return zip(snapshot.meta.universe, snapshot.contexts).compactMap { asset, context in
+          asset.isDelisted == true ? nil : PerpsMarket(dex: dex, asset: asset, context: context, metadata: nil, marginTiers: snapshot.meta.marginTables?.first(where: { $0.id == asset.marginTableId })?.value.marginTiers ?? [])
+        }
+      }
+      let tokenIDs = unadorned.map { $0.symbol.lowercased() + ":1337" }.joined(separator: ",")
+      let tokens: PerpsTokensResponse = try await platform.get("/tokens/GetTokens", query: [
+        URLQueryItem(name: "tokenIds", value: tokenIDs)
+      ])
+      markets = unadorned.map { market in
+        PerpsMarket(dex: market.dex, asset: market.asset, context: market.context,
+                    metadata: tokens.result[market.symbol.lowercased() + ":1337"], marginTiers: market.marginTiers)
+      }
+      dexIDs = ids
+      error = nil
+    } catch {
+      self.error = error.localizedDescription
+    }
   }
 
   func refresh(address: String) async {

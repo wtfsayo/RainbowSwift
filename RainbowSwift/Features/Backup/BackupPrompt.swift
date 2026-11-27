@@ -16,13 +16,9 @@ struct BackupPrompt: View {
   let onDone: () -> Void
   let onBackup: (() -> Void)?
   @Environment(AppModel.self) private var app
-  @State private var cloudUnavailable = false
-  @Environment(\.openURL) private var openURL
+  @Environment(AppRouter.self) private var router
   @State private var showingBackup = false
-  @State private var showingCloudBackup = false
   @State private var latestBackup: Date?
-  @State private var cloudFailure: String?
-  @State private var isBackingUpToCloud = false
 
   init(variant: BackupPromptVariant, onDone: @escaping () -> Void) {
     self.variant = variant
@@ -70,22 +66,9 @@ struct BackupPrompt: View {
           .padding(.horizontal, 24).padding(.bottom, 44)
           RColor.separatorSecondary.frame(height: 1).padding(.horizontal, -24)
           Button {
-            guard let account = app.account, !isBackingUpToCloud else { return }
-            guard CloudBackupService.available else { cloudUnavailable = true; return }
-            isBackingUpToCloud = true
-            Task { @MainActor in
-              defer { isBackingUpToCloud = false }
-              do {
-                if let password = try LocalBackupPassword.load(), !password.isEmpty {
-                  try await CloudBackupCreateSheet.createBackup(app: app, account: account, password: password)
-                  onDone()
-                } else {
-                  showingCloudBackup = true
-                }
-              } catch {
-                cloudFailure = error.localizedDescription
-              }
-            }
+            guard let account = app.account else { return }
+            onDone()
+            router.presentSettingsAfterPrompt(.backup(account, addToCurrentBackup: true))
           } label: {
             HStack(spacing: 5) {
               RText("\u{1003BD}", .title20, weight: .bold, token: .action)
@@ -120,20 +103,6 @@ struct BackupPrompt: View {
         WalletBackupFlow(groupID: account.groupID ?? account.id)
       }
     }
-    .sheet(isPresented: $showingCloudBackup) {
-      CloudBackupCreateSheet(account: app.account, onSuccess: onDone)
-    }
-    .alert(L.t("back_up.cloud.backup_failed"), isPresented: Binding(get: { cloudFailure != nil }, set: { if !$0 { cloudFailure = nil } })) {
-      Button(L.t("button.ok"), role: .cancel) {}
-    } message: { Text(cloudFailure ?? "") }
-    .alert(L.t("modal.back_up.alerts.cloud_not_enabled.label"), isPresented: $cloudUnavailable) {
-      Button(L.t("modal.back_up.alerts.cloud_not_enabled.show_me")) {
-        if let url = URL(string: "https://support.apple.com/en-us/HT204025") { openURL(url) }
-      }
-      Button(L.t("modal.back_up.alerts.cloud_not_enabled.no_thanks"), role: .cancel) {}
-    } message: {
-      Text(L.t("modal.back_up.alerts.cloud_not_enabled.description"))
-    }
   }
 
   private static func formatBackupDate(_ date: Date) -> String {
@@ -147,10 +116,7 @@ struct BackupPrompt: View {
 struct BackupChoicePrompt: View {
   let onDone: () -> Void
   @Environment(AppModel.self) private var app
-  @State private var showingBackup = false
-  @State private var cloudUnavailable = false
-  @State private var showingCloudBackup = false
-  @Environment(\.openURL) private var openURL
+  @Environment(AppRouter.self) private var router
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -158,8 +124,9 @@ struct BackupChoicePrompt: View {
         .frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.bottom, 44)
       RColor.separatorSecondary.frame(height: 1).padding(.horizontal, -24)
       Button {
-        if CloudBackupService.available { showingCloudBackup = true }
-        else { cloudUnavailable = true }
+        guard let account = app.account else { return }
+        onDone()
+        router.presentSettingsAfterPrompt(.backup(account, addToCurrentBackup: false))
       } label: {
         HStack(spacing: 8) {
           VStack(alignment: .leading, spacing: 12) {
@@ -173,7 +140,9 @@ struct BackupChoicePrompt: View {
       }.buttonStyle(.pressAnimation(scaleTo: 0.95))
       RColor.separatorSecondary.frame(height: 1).padding(.horizontal, -24)
       Button {
-        if app.account != nil { showingBackup = true }
+        guard let account = app.account else { return }
+        onDone()
+        router.presentSettingsAfterPrompt(.secretWarning(account))
       } label: {
         HStack(spacing: 8) {
           VStack(alignment: .leading, spacing: 12) {
@@ -189,17 +158,5 @@ struct BackupChoicePrompt: View {
     .padding(.horizontal, 24).padding(.vertical, 44)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .background(RColor.surfaceSecondary)
-    .sheet(isPresented: $showingBackup, onDismiss: onDone) {
-      if let account = app.account { SettingsSheet(route: .secretWarning(account)) }
-    }
-    .sheet(isPresented: $showingCloudBackup) { CloudBackupCreateSheet() }
-    .alert(L.t("modal.back_up.alerts.cloud_not_enabled.label"), isPresented: $cloudUnavailable) {
-      Button(L.t("modal.back_up.alerts.cloud_not_enabled.show_me")) {
-        if let url = URL(string: "https://support.apple.com/en-us/HT204025") { openURL(url) }
-      }
-      Button(L.t("modal.back_up.alerts.cloud_not_enabled.no_thanks"), role: .cancel) {}
-    } message: {
-      Text(L.t("modal.back_up.alerts.cloud_not_enabled.description"))
-    }
   }
 }

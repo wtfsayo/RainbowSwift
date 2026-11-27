@@ -40,7 +40,7 @@ struct PositionSheet: View {
         }
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
         VStack(alignment: .leading, spacing: 20) {
-          section(L.t("positions.deposits"), items: position.deposits)
+          section(L.t("positions.deposits"), items: position.deposits, showTokenVersion: true)
           section(L.t("positions.pools"), items: position.pools)
           section(L.t("positions.stakes"), items: position.stakes)
           section(L.t("positions.borrows"), items: position.borrows)
@@ -58,7 +58,7 @@ struct PositionSheet: View {
     .task { if let fetched = try? await BackendNetworksClient().fetchNetworks() { networks = fetched } }
   }
 
-  @ViewBuilder private func section(_ title: String, items: [PositionItem]) -> some View {
+  @ViewBuilder private func section(_ title: String, items: [PositionItem], showTokenVersion: Bool = false) -> some View {
     if !items.isEmpty {
       RText(title, .body17, weight: .heavy)
       ForEach(Array(items.enumerated()), id: \.offset) { _, item in
@@ -76,27 +76,27 @@ struct PositionSheet: View {
             isNativeAsset: asset.address.lowercased() == chain?.nativeAsset?.address.lowercased(),
             chainBadgeURL: chain?.icons?.badgeURL.flatMap(URL.init(string:)),
             priceUSD: asset.price?.value, relativeChange24h: asset.price?.relativeChange24h, type: asset.type)
-        } label: { row(item, asset: asset) }
+        } label: { row(item, asset: asset, showTokenVersion: showTokenVersion) }
         .buttonStyle(.pressAnimation())
       }
     }
   }
 
-  @ViewBuilder private func row(_ item: PositionItem, asset: PlatformAsset) -> some View {
+  @ViewBuilder private func row(_ item: PositionItem, asset: PlatformAsset, showTokenVersion: Bool) -> some View {
     if item.isLP {
       poolRow(item)
     } else {
-      tokenRow(item, asset: asset)
+      tokenRow(item, asset: asset, showVersion: showTokenVersion)
     }
   }
 
-  private func tokenRow(_ item: PositionItem, asset: PlatformAsset) -> some View {
+  private func tokenRow(_ item: PositionItem, asset: PlatformAsset, showVersion: Bool) -> some View {
     HStack(spacing: 10) {
       RainbowCoinIcon(icon: asset.iconUrl.flatMap(URL.init(string:)), symbol: asset.symbol)
       VStack(alignment: .leading, spacing: 10) {
         HStack {
           RText(item.name.map { "\(asset.symbol) for \($0)" } ?? asset.name, .body17, weight: .semibold, numberOfLines: 1)
-          if let version = item.dappVersion { versionBadge(version) }
+          if showVersion, let version = item.dappVersion { versionBadge(version) }
           Spacer(minLength: 0)
           RText(item.value.display, .body17, weight: .medium, numberOfLines: 1)
         }
@@ -126,10 +126,25 @@ struct PositionSheet: View {
       + (item.name.map { " for \($0)" } ?? "")
     let range = L.t("positions.lp_range_status.\(item.rangeStatus ?? "full_range")")
     return HStack(spacing: 10) {
-      ZStack {
-        ForEach(Array(displayAssets.enumerated()), id: \.offset) { index, underlying in
-          RainbowCoinIcon(icon: underlying.asset.iconUrl.flatMap(URL.init(string:)), symbol: underlying.asset.symbol, size: 28)
-            .offset(x: index == 0 ? -6 : 6, y: index == 0 ? -6 : 6)
+      ZStack(alignment: .topLeading) {
+        if displayAssets.count >= 2 {
+          let over = displayAssets[0].asset
+          let under = displayAssets[1].asset
+          RainbowCoinIcon(icon: under.iconUrl.flatMap(URL.init(string:)), symbol: under.symbol, size: 30)
+          RainbowCoinIcon(icon: over.iconUrl.flatMap(URL.init(string:)), symbol: over.symbol, size: 34)
+            .padding(2)
+            .background(RColor.surfacePrimary, in: Circle())
+            .offset(x: 4, y: 4)
+          if over.chainId.value != 1,
+             let url = networks.first(where: { $0.id == over.chainId.value })?.icons?.badgeURL.flatMap(URL.init(string:)) {
+            PositionChainBadge(url: url).offset(x: -9, y: 20)
+          }
+        } else if let asset = displayAssets.first?.asset {
+          RainbowCoinIcon(
+            icon: asset.iconUrl.flatMap(URL.init(string:)), symbol: asset.symbol,
+            color: (asset.colors?.primary ?? asset.colors?.fallback).flatMap { UInt32($0.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) }.map(Color.init(hex:)),
+            chainBadge: asset.chainId.value == 1 ? nil : networks.first(where: { $0.id == asset.chainId.value })?.icons?.badgeURL.flatMap(URL.init(string:))
+          )
         }
       }.frame(width: 40, height: 40)
       VStack(alignment: .leading, spacing: 10) {
@@ -159,7 +174,7 @@ struct PositionSheet: View {
     let assets = item.underlying.filter { $0.quantity != "0" }
     return HStack(spacing: 2) {
       ForEach(Array(assets.enumerated()), id: \.offset) { index, underlying in
-        let percentage = Double(item.allocation?.indices.contains(index) == true ? item.allocation![index] : 0) / 100
+        let percentage = Double(item.allocation?.indices.contains(index) == true ? item.allocation![index] : 0)
         let hex = (underlying.asset.colors?.primary ?? underlying.asset.colors?.fallback ?? "000000").trimmingCharacters(in: CharacterSet(charactersIn: "#"))
         let badgeColor = UInt32(hex, radix: 16).map(Color.init(hex:)) ?? .black
         let first = index == 0
@@ -183,5 +198,18 @@ struct PositionSheet: View {
   private func versionBadge(_ version: String) -> some View {
     RText(version, .caption13, weight: .bold, token: .labelQuaternary)
       .padding(4.5).overlay(RoundedRectangle(cornerRadius: 7).stroke(RColor.separatorSecondary, lineWidth: 1.5))
+  }
+}
+
+private struct PositionChainBadge: View {
+  @Environment(\.colorScheme) private var colorScheme
+  let url: URL
+
+  var body: some View {
+    let image = AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
+      .frame(width: 32, height: 32)
+      .offset(x: -6, y: -4)
+      .frame(width: 20, height: 20, alignment: .topLeading)
+    if colorScheme == .dark { image.clipShape(Circle()) } else { image }
   }
 }

@@ -89,7 +89,7 @@ struct WalletView: View {
   @AppStorage("experimental.RNBW Rewards") private var rewardsEnabled = false
   @AppStorage("experimental.RNBW Membership") private var membershipEnabled = false
   @AppStorage("dismissed-rnbw-feature-card") private var dismissedRnbwCard = false
-  @State private var perps = PerpsStore()
+  @State private var perps = PerpsStore.shared
   @State private var polymarket = PolymarketBrowseStore()
   @State private var polymarketWallet = PolymarketStore()
 
@@ -130,7 +130,7 @@ struct WalletView: View {
           onPressQR: { showScanner = true },
           onSelectQRCode: { router.present(.receive) },
           onPressActivity: onOpenActivity,
-          onPressSettings: { router.present(.settings) },
+          onPressSettings: { router.presentSettings() },
           onPressConnectedApps: { router.present(.connectedApps) },
           onPressProfile: { router.present(.changeWallet) }
         )
@@ -189,7 +189,10 @@ struct WalletView: View {
         showRestore = false
       }
     }
-    .sheet(isPresented: $showBackupPrompt, onDismiss: { BackupsStore.recordPromptDismissal() }) {
+    .sheet(isPresented: $showBackupPrompt, onDismiss: {
+      BackupsStore.recordPromptDismissal()
+      router.sheetDidDismiss()
+    }) {
       BackupPrompt(variant: .cloud) { showBackupPrompt = false }
     }
     .sheet(isPresented: $showAvatarPicker) {

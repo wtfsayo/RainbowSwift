@@ -20,6 +20,7 @@ import Observation
     }
     let price: String
     let midPrice: String?
+    let updateTime: String?
     let change: Change
     let marketData: MarketData?
     let reliability: Reliability?

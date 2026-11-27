@@ -3,6 +3,7 @@ import SwiftUI
 
 struct NoNeedWCSheet: View {
   @Environment(\.dismiss) private var dismiss
+  @State private var contentHeight: CGFloat = 1
 
   var body: some View {
     VStack(spacing: 0) {
@@ -28,10 +29,12 @@ struct NoNeedWCSheet: View {
     }
     .padding(.horizontal, 24)
     .padding(.bottom, 12)
+    .fixedSize(horizontal: false, vertical: true)
+    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .background(RColor.surfacePrimaryElevated)
     .accessibilityIdentifier("wc-redirect-sheet")
-    .presentationDetents([.height(360)])
+    .presentationDetents([.height(max(1, contentHeight))])
     .presentationDragIndicator(.hidden)
   }
 }

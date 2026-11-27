@@ -15,7 +15,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     for view in views.allObjects {
       guard let origin = view.url else { continue }
       let address = connectedAddress(for: origin)
-      let accounts = address.flatMap { selected?.address.caseInsensitiveCompare($0) == .orderedSame ? $0 : nil }.map { [$0] } ?? []
+      let accounts = address.map { [$0] } ?? []
       emit("accountsChanged", value: accounts, origin: origin)
     }
   }
@@ -88,8 +88,9 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
   }
 
   func approveConnection(request: DappRequest, account: Account, chainID: Int) async throws -> Any {
-    updateAccount(account)
-    if let key = originKey(request.origin) { saveChainID(chainID, key: chainKey(key, address: account.address)) }
+    guard let selection = request.connectionSelection else { throw error(4100, "No connection request available.") }
+    selection.account = account
+    selection.chainID = chainID
     return try await request.approve(nil)
   }
 
@@ -177,19 +178,25 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     }
   }
 
+  private func walletAccount(_ address: String) -> Account? {
+    if let account, account.address.caseInsensitiveCompare(address) == .orderedSame { return account }
+    guard let data = defaults.data(forKey: "wallets"),
+          let wallets = try? JSONDecoder().decode([Account].self, from: data) else { return nil }
+    return wallets.first { $0.address.caseInsensitiveCompare(address) == .orderedSame }
+  }
+
   private func requireAccount(_ origin: URL, requested: String? = nil, sessionAddress: String? = nil) throws -> String {
-    guard let connected = sessionAddress ?? connectedAddress(for: origin), let account, !account.isReadOnly,
-          account.address.caseInsensitiveCompare(connected) == .orderedSame,
-          requested == nil || requested?.caseInsensitiveCompare(connected) == .orderedSame,
-          (try? WalletService.shared.ethereumAddress().caseInsensitiveCompare(connected)) == .orderedSame else {
+    guard let connected = sessionAddress ?? connectedAddress(for: origin),
+          let account = walletAccount(connected), !account.isReadOnly,
+          requested == nil || requested?.caseInsensitiveCompare(connected) == .orderedSame else {
       throw error(4100, "The requested account is not authorized.")
     }
     return connected
   }
 
-  private func requestApproval(origin: URL, kind: DappRequest.Kind, queue: DappRequestQueue? = nil, chainID: Int = 1, proposedAddress: String? = nil, action: @escaping (TransferSigner.Fee?) async throws -> Any) async throws -> Any {
+  private func requestApproval(origin: URL, kind: DappRequest.Kind, queue: DappRequestQueue? = nil, chainID: Int = 1, proposedAddress: String? = nil, connectionSelection: DappConnectionSelection? = nil, action: @escaping (TransferSigner.Fee?) async throws -> Any) async throws -> Any {
     try await withCheckedThrowingContinuation { continuation in
-      (queue ?? self.queue).enqueue(DappRequest(origin: origin, kind: kind, chainID: chainID, proposedAddress: proposedAddress, approve: { fee in
+      (queue ?? self.queue).enqueue(DappRequest(origin: origin, kind: kind, chainID: chainID, proposedAddress: proposedAddress, connectionSelection: connectionSelection, approve: { fee in
         do {
           let result = try await action(fee)
           continuation.resume(returning: result)
@@ -218,13 +225,23 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     switch Self.route(method) {
     case .connect:
       guard account != nil else { throw error(4100, "No account available.") }
-      return try await requestApproval(origin: origin, kind: .connect, proposedAddress: connectedAddress(for: origin)) { _ in
-        guard let selected = self.account else { throw self.error(4100, "No account available.") }
+      let proposed = (args.first as? [String: Any])?["chainId"]
+      let proposedChain: Int?
+      if let value = proposed as? String {
+        proposedChain = Int(value.hasPrefix("0x") ? String(value.dropFirst(2)) : value, radix: value.hasPrefix("0x") ? 16 : 10)
+      } else {
+        proposedChain = (proposed as? NSNumber)?.intValue
+      }
+      let selection = DappConnectionSelection()
+      return try await requestApproval(origin: origin, kind: .connect, chainID: proposedChain ?? network.chainID, proposedAddress: connectedAddress(for: origin), connectionSelection: selection) { _ in
+        guard let selected = selection.account, let chainID = selection.chainID,
+              let key = self.originKey(origin) else { throw self.error(4100, "No account available.") }
+        self.saveChainID(chainID, key: self.chainKey(key, address: selected.address))
         self.connect(origin, address: selected.address)
         return [selected.address]
       }
     case .accounts:
-      guard let account, let connected = connectedAddress(for: origin), account.address.caseInsensitiveCompare(connected) == .orderedSame else { return [String]() }
+      guard let connected = connectedAddress(for: origin), walletAccount(connected) != nil else { return [String]() }
       return [connected]
     case .chainID: return "0x" + String(network.chainID, radix: 16)
     case .networkVersion: return String(network.chainID)
@@ -255,7 +272,8 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
       return try await requestApproval(origin: origin, kind: .personalSign(message: bytes, address: authorized), queue: requestQueue, chainID: network.chainID) { _ in
         guard authorize() else { throw self.error(4100, "The requested account is not authorized.") }
         _ = try self.requireAccount(origin, requested: authorized, sessionAddress: sessionAddress)
-        return try await WalletService.shared.signPersonalMessage(bytes)
+        guard let account = self.walletAccount(authorized) else { throw self.error(4100, "The requested account is not authorized.") }
+        return try await WalletService.shared.delegationWallet(for: account).signPersonalMessage(bytes)
       }
     case .typedData:
       guard args.count >= 2 else { throw error(-32602, "Invalid typed data parameters.") }
@@ -270,7 +288,8 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
       return try await requestApproval(origin: origin, kind: .signTypedData(json: json, address: authorized), queue: requestQueue, chainID: network.chainID) { _ in
         guard authorize() else { throw self.error(4100, "The requested account is not authorized.") }
         _ = try self.requireAccount(origin, requested: authorized, sessionAddress: sessionAddress)
-        return try await WalletService.shared.signTypedData(json)
+        guard let account = self.walletAccount(authorized) else { throw self.error(4100, "The requested account is not authorized.") }
+        return try await WalletService.shared.delegationWallet(for: account).signTypedData(json)
       }
     case .sendTransaction:
       guard let tx = args.first as? [String: Any], let from = tx["from"] as? String else { throw error(-32602, "Invalid transaction.") }
@@ -333,7 +352,8 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     let priority = feeHistory.priorities[1]
     let fee = selectedFee ?? TransferSigner.Fee.eip1559(maxFee: AmountFormatting.plainString(feeHistory.baseFee * 2 + priority), priorityFee: AmountFormatting.plainString(priority))
     let input = try TransferSigner.contractCallInput(to: to, valueWei: AmountFormatting.plainString(value), data: data, fee: fee, gasLimit: NSDecimalNumber(decimal: gas).intValue, nonce: transactionNonce, chainId: network.chainID)
-    let signed = try await TransferSigner.sign(input)
+    guard let account = walletAccount(transaction.from) else { throw error(4100, "The requested account is not authorized.") }
+    let signed = try await WalletService.shared.delegationWallet(for: account).sign(input)
     guard authorize() else { throw error(4100, "The requested account is not authorized.") }
     guard try await network.rpc.chainID() == network.chainID else { throw error(4901, "RPC chain mismatch.") }
     return try await network.rpc.sendRawTransaction(signedHex: signed)

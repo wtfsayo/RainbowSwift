@@ -19,6 +19,7 @@ import UserNotifications
 import UniformTypeIdentifiers
 enum SettingsRoute {
   case root
+  case backup(Account, addToCurrentBackup: Bool)
   case walletBackup(Account)
   case walletNotifications(Account)
   case secretWarning(Account)
@@ -36,6 +37,9 @@ struct SettingsSheet: View {
     switch route {
     case .root:
       break
+    case .backup(let account, let addToCurrentBackup):
+      _path = State(initialValue: [.backup])
+      _pendingCloudBackup = State(initialValue: (account, addToCurrentBackup))
     case .walletBackup(let account):
       _backupAccount = State(initialValue: account)
       _hasPhrase = State(initialValue: account.groupID != nil)
@@ -72,6 +76,10 @@ struct SettingsSheet: View {
   @State private var cloudListError: String?
   @State private var showingNewWalletGroup = false
   @State private var showingNewWalletBackup = false
+  @State private var pendingCloudBackup: (account: Account, addToCurrentBackup: Bool)?
+  @State private var cloudBackupAccount: Account?
+  @State private var cloudBackupAddToCurrent = false
+  @State private var cloudBackupError: String?
   @State private var walletCreationError: String?
   @State private var selectedIcon = UIApplication.shared.alternateIconName
   @State private var diagnosticsPresented = false
@@ -192,7 +200,13 @@ struct SettingsSheet: View {
     .alert(L.t("wallet.new.alert.oops"), isPresented: Binding(get: { notificationError != nil }, set: { if !$0 { notificationError = nil } })) {
       Button(L.t("button.ok"), role: .cancel) { notificationError = nil }
     } message: { Text(notificationError ?? "") }
-    .sheet(isPresented: $showingCloudBackup, onDismiss: refreshCloudBackups) { CloudBackupCreateSheet() }
+    .sheet(isPresented: $showingCloudBackup, onDismiss: {
+      cloudBackupAccount = nil
+      cloudBackupAddToCurrent = false
+      refreshCloudBackups()
+    }) {
+      CloudBackupCreateSheet(account: cloudBackupAccount, addToCurrentBackup: cloudBackupAddToCurrent)
+    }
     .sheet(isPresented: $showingCloudBackups, onDismiss: refreshCloudBackups) { RestoreSheet() }
     .sheet(isPresented: $showingNewWalletBackup, onDismiss: { BackupsStore.recordPromptDismissal() }) {
       BackupChoicePrompt { showingNewWalletBackup = false }
@@ -220,6 +234,9 @@ struct SettingsSheet: View {
     .alert(L.t("back_up.cloud.failed_to_fetch_backups"), isPresented: Binding(get: { cloudListError != nil }, set: { if !$0 { cloudListError = nil } })) {
       Button(L.t("button.ok"), role: .cancel) { cloudListError = nil }
     } message: { Text(cloudListError ?? "") }
+    .alert(L.t("back_up.cloud.backup_failed"), isPresented: Binding(get: { cloudBackupError != nil }, set: { if !$0 { cloudBackupError = nil } })) {
+      Button(L.t("button.ok"), role: .cancel) {}
+    } message: { Text(cloudBackupError ?? "") }
     .alert(L.t("modal.back_up.alerts.cloud_not_enabled.label"), isPresented: $cloudUnavailable) {
       Button(L.t("modal.back_up.alerts.cloud_not_enabled.show_me")) { open("https://support.apple.com/en-us/HT204025") }
       Button(L.t("modal.back_up.alerts.cloud_not_enabled.no_thanks"), role: .cancel) {}
@@ -517,7 +534,7 @@ struct SettingsSheet: View {
           Button { path.append(.notificationWallet(wallet)) } label: {
             HStack(spacing: 0) {
               Text(wallet.emoji).font(.system(size: 18)).frame(width: 46)
-                .opacity(enabled && notificationValue(wallet, "enabled") ? 1 : 0.25)
+                .opacity(enabled && notificationValue(wallet, "enabled") && notificationTopics.contains { notificationValue(wallet, $0.key) } ? 1 : 0.25)
               VStack(alignment: .leading, spacing: 2) {
                 RText(wallet.displayName, itemType, numberOfLines: 1)
                 RText(notificationSummary(wallet, groupEnabled: enabled), .deprecated14, token: .secondary60, numberOfLines: 1)
@@ -669,7 +686,34 @@ struct SettingsSheet: View {
       }.padding(.horizontal, 19).padding(.top, 12)
     }
     .background(RColor.surfacePrimary)
-    .onAppear(perform: refreshCloudBackups)
+    .onAppear {
+      refreshCloudBackups()
+      startPendingCloudBackup()
+    }
+  }
+
+  private func startPendingCloudBackup() {
+    guard let pending = pendingCloudBackup else { return }
+    pendingCloudBackup = nil
+    guard CloudBackupService.available else { cloudUnavailable = true; return }
+    do {
+      if let password = try LocalBackupPassword.load(), !password.isEmpty {
+        Task { @MainActor in
+          do {
+            try await CloudBackupCreateSheet.createBackup(app: app, account: pending.account, password: password, addToCurrentBackup: pending.addToCurrentBackup)
+            refreshCloudBackups()
+          } catch {
+            cloudBackupError = error.localizedDescription
+          }
+        }
+      } else {
+        cloudBackupAccount = pending.account
+        cloudBackupAddToCurrent = pending.addToCurrentBackup
+        showingCloudBackup = true
+      }
+    } catch {
+      cloudBackupError = error.localizedDescription
+    }
   }
 
   private var cloudBackupButton: some View {
