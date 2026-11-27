@@ -60,6 +60,8 @@ struct SwapScreen: View {
   @State private var buy: SwapAsset?
   @State private var amount = ""
   @State private var amountFromSlider = false
+  @State private var sliderDerivedAmount: String?
+  @State private var sliderFraction = 0.5
   @State private var nativeAmount = ""
   @State private var outputAmount = ""
   @State private var outputNativeAmount = ""
@@ -74,6 +76,7 @@ struct SwapScreen: View {
   @State private var slippageTenths = AppEnvironment.isTest ? 1000 : 10
   @State private var quote: SwapQuote?
   @State private var quoteRequestID = ""
+  @State private var quoteFetchID: UUID?
   @State private var error: String?
   @State private var searchingSell: Bool? = false
   @State private var searchFocused = false
@@ -92,6 +95,7 @@ struct SwapScreen: View {
   @State private var atomicReviewKey: String?
   @State private var willDelegate = false
   @State private var nativeGasReserve: Decimal?
+  @State private var nativeGasFeeRange: (lower: Decimal, upper: Decimal)?
   @State private var gasSuggestions: SendGasSuggestions?
   @Environment(\.colorScheme) private var colorScheme
   @State private var gasSpeed: SendGasSpeed = .fast
@@ -144,8 +148,18 @@ struct SwapScreen: View {
     return max(0, balance - nativeGasReserve)
   }
 
+  private var reserveInputsID: String {
+    let fee = legacyGasPrice ?? (gasSpeed == .custom
+      ? customFee.map { $0.base + $0.priority }
+      : gasSuggestions.map { $0.maxFee(for: gasSpeed) })
+    return "\(sell?.id ?? "")|\(gasLimit ?? 0)|\(fee.map(AmountFormatting.plainString) ?? "")"
+  }
+
   private var quoteInputsID: String { "\(sell?.id ?? "")|\(buy?.id ?? "")|\(amount)|\(nativeAmount)|\(outputAmount)|\(outputNativeAmount)|\(entryMethod)|\(slippageTenths)|\(app.account?.address ?? "")" }
   private var requestID: String { "\(quoteInputsID)|\(sliderDragging)|\(holdingSwap)" }
+  private var quoteIsCurrent: Bool {
+    quote != nil && quoteRequestID == quoteInputsID && quoteFetchID == nil && !sliderDragging
+  }
   private var atomicKey: String {
     "\(quoteInputsID)|\(quoteUpdatedAt?.timeIntervalSince1970 ?? 0)|\(app.account?.id.uuidString ?? "")"
   }
@@ -252,6 +266,8 @@ struct SwapScreen: View {
           flipRotation += 180
         }
         nativeGasReserve = nil
+        nativeGasFeeRange = nil
+        gasLimit = nil
       } label: {
         Image(systemName: "chevron.down").font(.system(size: 13, weight: .bold))
           .rotationEffect(.degrees(flipRotation))
@@ -293,8 +309,8 @@ struct SwapScreen: View {
             .overlay(Capsule().stroke(RColor.separator, lineWidth: 1))
           }
           .buttonStyle(.pressAnimation(scaleTo: 0.9))
-          .disabled(quote == nil || !hasEnoughBalance || app.account?.isReadOnly != false)
-          .opacity(quote == nil || !hasEnoughBalance ? 0.4 : 1)
+          .disabled(!quoteIsCurrent || !hasEnoughBalance || app.account?.isReadOnly != false)
+          .opacity(!quoteIsCurrent || !hasEnoughBalance ? 0.4 : 1)
         }
       }.padding(.horizontal, 24).frame(height: 30)
       Spacer(minLength: 0)
@@ -312,7 +328,9 @@ struct SwapScreen: View {
         var rounded = Decimal()
         NSDecimalRound(&rounded, &raw, sell?.decimals ?? 18, .down)
         amount = AmountFormatting.plainString(rounded)
+        sliderDerivedAmount = amount
         amountFromSlider = true
+        sliderFraction = fraction
         focusedEntry = .inputAmount
         entryMethod = .inputAmount
       }
@@ -330,7 +348,7 @@ struct SwapScreen: View {
           } else {
             HStack(spacing: 12) {
               bottomGasControl
-              SwapHoldButton(color: buyColor, textColor: buyActionTextColor, onPressingChanged: { holdingSwap = $0 }) {
+              SwapHoldButton(disabled: !quoteIsCurrent, color: buyColor, textColor: buyActionTextColor, onPressingChanged: { holdingSwap = $0 }) {
                 if let quote { Task { await execute(quote) } }
               }
             }.padding(.horizontal, 20)
@@ -350,8 +368,8 @@ struct SwapScreen: View {
               .frame(height: 48).background(buyColor, in: Capsule())
             }
             .buttonStyle(.pressAnimation())
-            .disabled(quote == nil || !hasEnoughBalance || app.account?.isReadOnly != false)
-            .opacity(quote == nil || !hasEnoughBalance ? 0.4 : 1)
+            .disabled(!quoteIsCurrent || !hasEnoughBalance || app.account?.isReadOnly != false)
+            .opacity(!quoteIsCurrent || !hasEnoughBalance ? 0.4 : 1)
             .accessibilityIdentifier("swap-bottom-action-button")
           }
           .padding(.horizontal, 20)
@@ -457,6 +475,7 @@ struct SwapScreen: View {
     .task(id: sell?.chainId ?? (preferredNetwork == 0 ? 1 : preferredNetwork)) {
       await SwapVerifiedTokens.shared.refresh(chainId: sell?.chainId ?? (preferredNetwork == 0 ? 1 : preferredNetwork))
     }
+    .onChange(of: quoteInputsID) { _, _ in quoteRequestID = "" }
     .task(id: requestID) { await refreshQuote() }
     .task(id: quoteUpdatedAt) {
       guard let quote, let owner = app.account?.address else { return }
@@ -465,20 +484,22 @@ struct SwapScreen: View {
         guard let value = Decimal(string: call.value, locale: Locale(identifier: "en_US_POSIX")) else { return }
         guard let rpc = TransferNetwork.broadcasting(chainId: quote.chainId)?.rpc else { return }
         let gas = try await rpc.estimateGas(from: owner, to: call.to, value: value, data: call.data)
-        let price = try await rpc.gasPrice()
+        let padding = quote.swapType == "wrap" || quote.swapType == "unwrap" ? Decimal(string: "1.002")! : Decimal(string: "1.1")!
+        var padded = gas * padding
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &padded, 0, .up)
         try Task.checkCancellation()
-        gasLimit = NSDecimalNumber(decimal: gas * Decimal(string: "1.2")!).intValue
-        nativeGasReserve = gas * Decimal(string: "1.2")! * price / pow(10, 18)
+        gasLimit = NSDecimalNumber(decimal: rounded).intValue
       } catch is CancellationError {
         return
-      } catch {
-        nativeGasReserve = nil
-      }
+      } catch {}
     }
-    .task(id: quote?.chainId) {
-      do { gasSuggestions = try await SendGasSuggestions.fetch(network: TransferNetwork.broadcasting(chainId: quote?.chainId ?? 1) ?? .mainnet) }
+    .task(id: sell?.chainId) {
+      gasSuggestions = nil
+      do { gasSuggestions = try await SendGasSuggestions.fetch(network: TransferNetwork.broadcasting(chainId: sell?.chainId ?? 1) ?? .mainnet) }
       catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
+    .task(id: reserveInputsID) { updateNativeGasReserve() }
     .onDisappear { deleteTask?.cancel() }
     .sheet(isPresented: $editingGas) {
       if let gasSuggestions {
@@ -488,31 +509,39 @@ struct SwapScreen: View {
           .presentationDetents([.height(274)])
       }
     }
-    .task(id: app.userAssets?.count) {
-      guard !initialized, let assets = app.userAssets else { return }
-      let initial = self.prefill ?? router.swapPrefill
-      let preferredNative = assets.filter { $0.isNativeAsset && $0.chainId == preferredNetwork }.max { $0.nativeValue < $1.nativeValue }
-      let native = assets.filter(\.isNativeAsset).max { $0.nativeValue < $1.nativeValue }
-      let preferred = assets.filter { $0.chainId == preferredNetwork }.max { $0.nativeValue < $1.nativeValue }
-      let fallback = assets.max { $0.nativeValue < $1.nativeValue }
-      if let asset = initial?.inputAsset ?? preferredNative ?? native ?? preferred ?? fallback {
-        sell = SwapAsset(asset)
-        amount = AmountFormatting.plainString(asset.amount / 2)
-        amountFromSlider = true
-        if !AppEnvironment.isTest {
-          let configured = (remoteConfig.value("default_slippage_bips_chainId") as? [String: Any])?[String(asset.chainId)] as? Int
-          let fallback = asset.chainId == 1 ? 100 : [56, 137].contains(asset.chainId) ? 200 : 500
-          slippageTenths = (((configured ?? 0) > 0 ? configured! : fallback) + 5) / 10
-        }
-      }
-      buy = initial?.outputAsset.map(SwapAsset.init)
-      searchingSell = buy == nil ? false : (sell == nil ? true : nil)
-      initialized = true
-      router.clearSwapPrefill()
-    }
+    .task(id: app.userAssets?.count) { initializeFromAssets() }
     .sheet(isPresented: $showingWallets) { ChangeWalletSheet() }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("swap-screen")
+  }
+
+  /// Initial input/output selection once the user's assets are known (swap-provider.tsx initial state).
+  private func initializeFromAssets() {
+    guard !initialized, let assets = app.userAssets else { return }
+    let initial = self.prefill ?? router.swapPrefill
+    let preferredNative: WalletAsset? = assets.filter { $0.isNativeAsset && $0.chainId == preferredNetwork }.max { $0.nativeValue < $1.nativeValue }
+    let native: WalletAsset? = assets.filter(\.isNativeAsset).max { $0.nativeValue < $1.nativeValue }
+    let preferred: WalletAsset? = assets.filter { $0.chainId == preferredNetwork }.max { $0.nativeValue < $1.nativeValue }
+    let fallback: WalletAsset? = assets.max { $0.nativeValue < $1.nativeValue }
+    let prefilled: WalletAsset? = initial?.inputAsset
+    let candidates: [WalletAsset?] = [prefilled, preferredNative, native, preferred, fallback]
+    if let asset = candidates.lazy.compactMap({ $0 }).first {
+      sell = SwapAsset(asset)
+      amount = AmountFormatting.plainString(asset.amount / 2)
+      sliderDerivedAmount = amount
+      amountFromSlider = true
+      if !AppEnvironment.isTest {
+        let configured = (remoteConfig.value("default_slippage_bips_chainId") as? [String: Any])?[String(asset.chainId)] as? Int
+        let chainFallback = asset.chainId == 1 ? 100 : [56, 137].contains(asset.chainId) ? 200 : 500
+        let bips: Int = (configured ?? 0) > 0 ? configured! : chainFallback
+        slippageTenths = (bips + 5) / 10
+      }
+    }
+    let output: SwapAsset? = initial?.outputAsset.map(SwapAsset.init)
+    buy = output
+    if output == nil { searchingSell = false } else { searchingSell = sell == nil ? true : nil }
+    initialized = true
+    router.clearSwapPrefill()
   }
 
   private func tokenSearch(isSell: Bool) -> some View {
@@ -522,8 +551,11 @@ struct SwapScreen: View {
       searchFocused = false
       let asset = SwapAsset(selected)
       if isSell {
+        if sell?.id != asset.id { amountFromSlider = false; sliderDerivedAmount = nil }
         sell = asset
         nativeGasReserve = nil
+        nativeGasFeeRange = nil
+        gasLimit = nil
         if entryMethod == .inputNative && (asset.priceUSD ?? 0) <= 0 { entryMethod = .inputAmount; focusedEntry = .inputAmount }
       } else {
         buy = asset
@@ -588,7 +620,9 @@ struct SwapScreen: View {
         Button {
           guard isSell, let maximum = maxSwappable else { return }
           amount = AmountFormatting.plainString(maximum)
-          amountFromSlider = false
+          amountFromSlider = true
+          sliderDerivedAmount = amount
+          sliderFraction = 1
           focusedEntry = .inputAmount
           entryMethod = .inputAmount
         } label: {
@@ -739,7 +773,7 @@ struct SwapScreen: View {
         Spacer(minLength: 0)
         if let error { RText(error, .caption13, color: RColor.negative) }
         if executing { ProgressView() } else {
-          SwapHoldButton(disabled: !hasEnoughBalance, color: buyColor, textColor: buyActionTextColor, onPressingChanged: { holdingSwap = $0 }) {
+          SwapHoldButton(disabled: !hasEnoughBalance || !quoteIsCurrent, color: buyColor, textColor: buyActionTextColor, onPressingChanged: { holdingSwap = $0 }) {
             Task { await execute(quote) }
           }
         }
@@ -798,14 +832,22 @@ struct SwapScreen: View {
       VStack(alignment: .leading, spacing: 4) {
         HStack(spacing: 4) {
           Image(systemName: gasSpeedIcon(gasSpeed))
+            .font(.system(size: 13, weight: .bold))
             .foregroundStyle(gasSpeed == .fast ? Color.red50 : gasSpeed == .urgent ? Color.yellow60 : Color.blue50)
+            .frame(width: 18)
           RText(L.t("gas.speeds.\(gasSpeed.rawValue)"), .sub15, weight: .heavy)
-          Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .bold))
+          Image(systemName: "chevron.up.chevron.down")
+            .font(.system(size: 13, weight: .bold)).foregroundStyle(RColor.labelSecondary).frame(width: 12)
         }
-        if let suggestions = gasSuggestions, let gasLimit, let chain = sell?.chainId,
-           let price = app.nativeAssetPrice(chainId: chain) {
-          RText(AmountFormatting.nativeDisplay(suggestions.estimatedFee(for: gasSpeed) * Decimal(gasLimit) / pow(10, 18) * Decimal(price)), .caption13, weight: .bold, token: .labelTertiary)
-            .padding(.leading, 18)
+        HStack(spacing: 4) {
+          Image(systemName: "fuelpump.fill")
+            .font(.system(size: 11, weight: .heavy)).rainbowForeground(.labelQuaternary).frame(width: 18)
+          if let suggestions = gasSuggestions, let gasLimit, let chain = sell?.chainId,
+             let price = app.nativeAssetPrice(chainId: chain) {
+            RText(AmountFormatting.nativeDisplay(suggestions.estimatedFee(for: gasSpeed) * Decimal(gasLimit) / pow(10, 18) * Decimal(price)), .caption13, weight: .bold, token: .labelTertiary)
+          } else {
+            RText("--", .caption13, weight: .bold, token: .labelTertiary)
+          }
         }
       }
     }
@@ -968,6 +1010,39 @@ struct SwapScreen: View {
     .frame(height: 209, alignment: .top)
   }
 
+  // SyncSwapStateAndSharedValues.tsx:180–234, 239–289.
+  private func updateNativeGasReserve() {
+    guard let sell, sell.quoteAddress.lowercased() == SwapSigner.native,
+          let balance = sell.balance, let gasLimit, gasLimit > 0 else { return }
+    let price: Decimal
+    if let legacyGasPrice {
+      price = legacyGasPrice
+    } else if gasSpeed == .custom, let customFee {
+      price = customFee.base + customFee.priority
+    } else if let gasSuggestions {
+      price = gasSuggestions.maxFee(for: gasSpeed)
+    } else {
+      return
+    }
+    let fee = Decimal(gasLimit) * price / pow(10, 18)
+    guard fee > 0 else { return }
+    if let range = nativeGasFeeRange, fee >= range.lower && fee <= range.upper { return }
+    let previousMaximum = nativeGasReserve.map { max(0, balance - $0) }
+    let isSliderValue = amountFromSlider && entryMethod == .inputAmount && amount == sliderDerivedAmount
+    let wasMaximum = isSliderValue && previousMaximum != nil && sellAmount == previousMaximum
+    let wasInitialSliderValue = isSliderValue && nativeGasReserve == nil
+    let upper = fee * Decimal(string: "1.5")!
+    nativeGasFeeRange = (fee * Decimal(string: "0.5")!, upper)
+    nativeGasReserve = upper
+    if wasMaximum || wasInitialSliderValue {
+      var value = max(0, balance - upper) * Decimal(wasMaximum ? 1 : sliderFraction)
+      var rounded = Decimal()
+      NSDecimalRound(&rounded, &value, sell.decimals, .down)
+      amount = AmountFormatting.plainString(rounded)
+      sliderDerivedAmount = amount
+    }
+  }
+
   // useSwapInputsController.ts:132–164; decimalFormatter.ts:35–92.
   private var formattedSellAmount: String {
     guard let value = sellAmount, let sell else { return entryMethod == .inputAmount ? amount : "" }
@@ -1016,6 +1091,7 @@ struct SwapScreen: View {
     focusedEntry = isSell ? .inputAmount : .outputAmount
     entryMethod = focusedEntry
     amountFromSlider = false
+    sliderDerivedAmount = nil
     if isSell { amount = text } else { outputAmount = text }
   }
 
@@ -1056,6 +1132,7 @@ struct SwapScreen: View {
     }
     entryMethod = focusedEntry
     amountFromSlider = false
+    sliderDerivedAmount = nil
     switch focusedEntry {
     case .inputAmount: amount = text
     case .inputNative: nativeAmount = text
@@ -1066,10 +1143,8 @@ struct SwapScreen: View {
 
   private func refreshQuote() async {
     guard !sliderDragging, !holdingSwap, !executing else { return }
-    if quoteRequestID != quoteInputsID {
-      quote = nil
-      quoteRequestID = quoteInputsID
-    }
+    let requestedInputsID = quoteInputsID
+    if quoteRequestID != requestedInputsID { quote = nil }
     let outputDriven = entryMethod == .outputAmount || entryMethod == .outputNative
     let value = outputDriven ? requestedOutput : sellAmount
     error = nil
@@ -1089,25 +1164,32 @@ struct SwapScreen: View {
                                      buyAmount: outputDriven ? Units.baseUnits(value, decimals: buy.decimals) : nil,
                                      slippage: AmountFormatting.plainString(Decimal(slippageTenths) / 10))
       while !Task.isCancelled {
+        let fetchID = UUID()
+        quoteFetchID = fetchID
         do {
-          let result = try await SwapQuoteClient().quote(request)
-          try Task.checkCancellation()
-          guard result.chainId == sell.chainId, result.from.lowercased() == owner.lowercased(),
-                result.sellTokenAddress.lowercased() == sell.quoteAddress.lowercased(),
-                result.buyTokenAddress.lowercased() == buy.quoteAddress.lowercased(),
-                (request.sellAmount.map { result.sellAmount == $0 } ?? (result.buyAmount == request.buyAmount)) else { throw SwapExecutionError.invalidQuote }
-          if sell.chainId != buy.chainId {
-            guard result.swapType == "cross-chain", result.targets(owner) else { throw SwapExecutionError.invalidQuote }
+          defer { if quoteFetchID == fetchID { quoteFetchID = nil } }
+          do {
+            let result = try await SwapQuoteClient().quote(request)
+            try Task.checkCancellation()
+            guard quoteInputsID == requestedInputsID, !sliderDragging, !holdingSwap, !executing else { return }
+            guard result.chainId == sell.chainId, result.from.lowercased() == owner.lowercased(),
+                  result.sellTokenAddress.lowercased() == sell.quoteAddress.lowercased(),
+                  result.buyTokenAddress.lowercased() == buy.quoteAddress.lowercased(),
+                  (request.sellAmount.map { result.sellAmount == $0 } ?? (result.buyAmount == request.buyAmount)) else { throw SwapExecutionError.invalidQuote }
+            if sell.chainId != buy.chainId {
+              guard result.swapType == "cross-chain", result.targets(owner) else { throw SwapExecutionError.invalidQuote }
+            }
+            quote = result
+            quoteRequestID = requestedInputsID
+            quoteUpdatedAt = Date()
+            error = nil
+          } catch is CancellationError {
+            return
+          } catch {
+            guard !Task.isCancelled, quoteInputsID == requestedInputsID else { return }
+            quote = nil
+            self.error = error.localizedDescription
           }
-          quote = result
-          quoteUpdatedAt = Date()
-          error = nil
-        } catch is CancellationError {
-          return
-        } catch {
-          guard !Task.isCancelled else { return }
-          quote = nil
-          self.error = error.localizedDescription
         }
         try await Task.sleep(for: .seconds(12))
       }
@@ -1115,8 +1197,9 @@ struct SwapScreen: View {
   }
 
   private func execute(_ quote: SwapQuote) async {
-    guard !executing, hasEnoughBalance, quoteRequestID == quoteInputsID,
+    guard !executing, hasEnoughBalance, quoteIsCurrent,
           self.quote?.sellAmount == quote.sellAmount, self.quote?.buyAmount == quote.buyAmount,
+          self.quote?.data == quote.data, self.quote?.to == quote.to, self.quote?.value == quote.value,
           let account = app.account, !account.isReadOnly, let sell, let buy else { return }
     executing = true
     defer { executing = false }
