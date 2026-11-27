@@ -5,6 +5,7 @@
 // AddressRow.tsx:95-96,121-133,187-188,237-242; SelectedAddressBadge.tsx:6-19.
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct ChangeWalletSheet: View {
   var currentAccountAddress: String? = nil
@@ -12,11 +13,20 @@ struct ChangeWalletSheet: View {
   var watchOnly = false
   var hideReadOnlyWallets = false
   private var visibleWallets: [Account] { app.wallets.filter { !hideReadOnlyWallets || !$0.isReadOnly } }
+  private var pinnedWallets: [Account] {
+    pinStore.pinnedAddresses.compactMap { address in visibleWallets.first { $0.address == address } }
+  }
+  private var unpinnedWallets: [Account] {
+    visibleWallets.filter { !pinStore.pinnedAddresses.contains($0.address) }.sorted {
+      (pinStore.unpinnedAddresses.firstIndex(of: $0.address) ?? -1) < (pinStore.unpinnedAddresses.firstIndex(of: $1.address) ?? -1)
+    }
+  }
   private func isSelected(_ wallet: Account) -> Bool {
     if let currentAccountAddress { return wallet.address.caseInsensitiveCompare(currentAccountAddress) == .orderedSame }
     return wallet.id == app.selectedAccountID
   }
   @Environment(AppModel.self) private var app
+  @Environment(RemoteConfigStore.self) private var remoteConfig
   @Environment(\.dismiss) private var dismiss
   @State private var editMode = false
   @State private var editing: Account?
@@ -27,13 +37,18 @@ struct ChangeWalletSheet: View {
   @State private var showBackupPrompt = false
   @State private var balances: [UUID: String] = [:]
   @AppStorage("changeWallet.hasShownEditHintTooltip") private var hasShownEditHintTooltip = false
+  @AppStorage("experimental.Notifications") private var notificationsEnabled = true
+  @State private var settingsDestination: WalletSettingsDestination?
+  @State private var pinStore = WalletPinStore.shared
+  @State private var draggingAddress: String?
   @State private var showEditHint = false
   @State private var failedBalances: Set<UUID> = []
   @State private var dragOffset: CGFloat = 0
 
   var body: some View {
     GeometryReader { geo in
-      let panelHeight = min(690, geo.size.height - 100, 58 + 20 + CGFloat(visibleWallets.count) * 64 + 67)
+      let gridHeight = pinnedWallets.isEmpty ? 20 : CGFloat((pinnedWallets.count + 2) / 3) * 175 + 48
+      let panelHeight = min(690, geo.size.height - 100, 58 + gridHeight + CGFloat(unpinnedWallets.count) * 64 + (pinnedWallets.isEmpty || unpinnedWallets.isEmpty ? 0 : 77) + 67)
       ZStack(alignment: .bottom) {
         Color.black.opacity(0.7)
           .ignoresSafeArea()
@@ -55,8 +70,27 @@ struct ChangeWalletSheet: View {
           .padding(.top, 32).padding(.bottom, 12)
           ScrollView {
             VStack(spacing: 0) {
-              Color.clear.frame(height: 20)
-              ForEach(visibleWallets) { wallet in row(wallet) }
+              if pinnedWallets.isEmpty {
+                Color.clear.frame(height: 20)
+              } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 26), count: 3), spacing: 26) {
+                  ForEach(pinnedWallets) { wallet in
+                    reorderable(wallet, pinned: true) { pinnedWallet(wallet, width: geo.size.width) }
+                  }
+                  ForEach(0..<((3 - pinnedWallets.count % 3) % 3), id: \.self) { _ in
+                    Circle().fill(RColor.fill).frame(width: min(105, (geo.size.width - 108) / 3))
+                      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                  }
+                }.padding(.top, 20).padding(.bottom, 28)
+                if !unpinnedWallets.isEmpty {
+                  RColor.separatorSecondary.frame(height: 1)
+                  RText(L.t("wallet.change_wallet.all_wallets"), .body17, weight: .heavy)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 28)
+                }
+              }
+              ForEach(unpinnedWallets) { wallet in
+                reorderable(wallet, pinned: false) { row(wallet) }
+              }
             }
             .padding(.bottom, 67)
           }
@@ -115,7 +149,7 @@ struct ChangeWalletSheet: View {
         .onEnded { value in
           if value.translation.height > 60 || value.predictedEndTranslation.height > 200 { dismiss() }
           else { withAnimation(.spring(response: 0.3, dampingFraction: 1)) { dragOffset = 0 } }
-        })
+        }, including: editMode ? .subviews : .all)
     }
     .onAppear {
       if !hasShownEditHintTooltip {
@@ -153,6 +187,9 @@ struct ChangeWalletSheet: View {
     .sheet(isPresented: $showBackupPrompt, onDismiss: { BackupsStore.recordPromptDismissal() }) {
       BackupPrompt(variant: .cloud) { showBackupPrompt = false }
     }
+    .sheet(item: $settingsDestination) { destination in
+      SettingsSheet(route: destination.route)
+    }
     .confirmationDialog(L.t("wallet.action.remove_confirm"), isPresented: Binding(
       get: { removing != nil }, set: { if !$0 { removing = nil } }
     ), titleVisibility: .visible) {
@@ -169,6 +206,7 @@ struct ChangeWalletSheet: View {
       Button(L.t("button.ok"), role: .cancel) { error = nil }
     } message: { Text(error ?? "") }
     .task(id: app.wallets.map(\.id)) { await loadBalances() }
+    .task(id: app.wallets.map(\.id)) { await pinStore.autoPin(wallets: app.wallets) }
   }
 
   private func row(_ wallet: Account) -> some View {
@@ -237,7 +275,27 @@ struct ChangeWalletSheet: View {
               .overlay(Capsule().strokeBorder(RColor.separatorTertiary, lineWidth: 1))
           }
         }
+        if wallet.ledgerDeviceID != nil {
+          if editMode {
+            RText("􀤃", RainbowType(size: 11, lineHeight: 14, tracking: 0, weight: .bold), token: .labelTertiary)
+          } else {
+            HStack(spacing: 4) {
+              RText("􀤃", RainbowType(size: 11, lineHeight: 14, tracking: 0, weight: .bold), token: .labelTertiary)
+              RText(L.t("wallet.change_wallet.ledger"), .caption13, weight: .bold, token: .labelTertiary)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .background(RColor.Legacy.blueGreyDark.opacity(0.03), in: Capsule())
+            .overlay(Capsule().strokeBorder(RColor.separatorTertiary, lineWidth: 1))
+          }
+        }
+        if !wallet.isReadOnly && !editMode && Self.showsDelegation && DelegationGates.isEnabled(remoteConfig: remoteConfig) {
+          WalletDelegationBadge(address: wallet.address)
+        }
         if editMode {
+          Button { pinStore.pin(wallet.address) } label: {
+            RText("􀎧", RainbowType(size: 12, lineHeight: 15, tracking: 0, weight: .heavy), color: RColor.blue, align: .center)
+              .frame(width: 28, height: 28).background(RColor.fill, in: Circle()).frame(width: 44, height: 44)
+          }
           menu(wallet)
         } else if isSelected(wallet) {
           RText("􀆅", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .bold), color: RForeground.label.resolve(mode: .dark), align: .center)
@@ -257,12 +315,105 @@ struct ChangeWalletSheet: View {
     }
   }
 
+  @ViewBuilder
+  private func reorderable<Content: View>(_ wallet: Account, pinned: Bool, @ViewBuilder content: () -> Content) -> some View {
+    if editMode {
+      content()
+        .onDrag {
+          draggingAddress = wallet.address
+          return NSItemProvider(object: wallet.address as NSString)
+        }
+        .onDrop(of: [.text], delegate: WalletReorderDelegate(
+          address: wallet.address, pinned: pinned, draggingAddress: $draggingAddress,
+          store: pinStore, currentOrder: (pinned ? pinnedWallets : unpinnedWallets).map(\.address)))
+    } else {
+      content()
+    }
+  }
+
+  @ViewBuilder
+  private func pinnedWallet(_ wallet: Account, width: CGFloat) -> some View {
+    if editMode {
+      pinnedWalletContent(wallet, width: width)
+    } else {
+      NativeContextMenu(title: walletMenuTitle(wallet), actions: { walletMenuActions(wallet) }) {
+        Button {
+          if let onChangeWallet { onChangeWallet(wallet) }
+          else if !isSelected(wallet) && !watchOnly { app.select(wallet) }
+          dismiss()
+        } label: {
+          pinnedWalletContent(wallet, width: width)
+        }.buttonStyle(.pressAnimation(scaleTo: 0.92))
+      }
+    }
+  }
+
+  private func pinnedWalletContent(_ wallet: Account, width: CGFloat) -> some View {
+    let size = min(105, (width - 108) / 3)
+    return VStack(spacing: 12) {
+      ZStack(alignment: .bottomTrailing) {
+        Group {
+          if let url = wallet.avatarURL {
+            AccountAvatarImage(url: url) { RColor.Legacy.skeleton }.clipShape(Circle())
+          } else {
+            Text(wallet.emoji).font(.system(size: 38, weight: .heavy))
+              .frame(width: size, height: size).background(wallet.accentColor, in: Circle())
+          }
+        }
+        .frame(width: size, height: size)
+        .overlay(Circle().strokeBorder(isSelected(wallet) ? Color.blue50 : .clear, lineWidth: 4))
+        if editMode {
+          Button { pinStore.unpin(wallet.address) } label: {
+            Image(systemName: "minus").font(.system(size: 12, weight: .heavy))
+              .frame(width: 28, height: 28).background(.ultraThinMaterial, in: Circle())
+          }.accessibilityLabel(L.t("wallet.action.remove"))
+        } else if isSelected(wallet) {
+          Image(systemName: "checkmark").font(.system(size: 12, weight: .bold))
+            .foregroundStyle(.white).frame(width: 22, height: 22).background(Color.blue50, in: Circle())
+        }
+      }
+      HStack(spacing: 4) {
+        if wallet.ledgerDeviceID != nil { RText("􀤃", .caption13, token: .labelTertiary) }
+        if wallet.isReadOnly { RText("􀋮", .caption13, token: .labelTertiary) }
+        if !wallet.isReadOnly && Self.showsDelegation && DelegationGates.isEnabled(remoteConfig: remoteConfig) {
+          WalletDelegationBadge(address: wallet.address, compact: true)
+        }
+        RText(walletMenuTitle(wallet), .caption13, weight: .bold, token: .label, numberOfLines: 1)
+          .accessibilityIdentifier("change-wallet-address-row-label-\(wallet.label?.isEmpty == false ? wallet.label! : AccountProfile.abbreviateAddress(wallet.address, truncationLength: 4, firstSectionLength: 6))")
+      }
+      if let balance = balances[wallet.id] {
+        RText(balance, .caption13, token: .labelSecondary, numberOfLines: 1)
+      } else if !failedBalances.contains(wallet.id) {
+        RText(L.t("wallet.change_wallet.loading_balance"), .caption13, token: .labelSecondary, numberOfLines: 1)
+      }
+    }.frame(maxWidth: .infinity).contentShape(Rectangle())
+  }
+
   private func walletMenuActions(_ wallet: Account) -> [UIMenuElement] {
-    [
+    var actions: [UIMenuElement] = [
       UIAction(title: L.t("wallet.change_wallet.address_menu.edit"), image: UIImage(systemName: "pencil")) { _ in app.select(wallet); editing = wallet },
-      UIAction(title: L.t("wallet.change_wallet.address_menu.copy"), image: UIImage(systemName: "doc.fill")) { _ in UIPasteboard.general.string = wallet.address },
-      UIAction(title: L.t("wallet.change_wallet.address_menu.remove"), image: UIImage(systemName: "trash.fill"), attributes: .destructive) { _ in removing = wallet }
+      UIAction(title: L.t("wallet.change_wallet.address_menu.copy"), image: UIImage(systemName: "doc.fill")) { _ in UIPasteboard.general.string = wallet.address }
     ]
+    if !wallet.isReadOnly {
+      actions.append(UIAction(title: L.t("wallet.change_wallet.address_menu.settings"), image: UIImage(systemName: "key.fill")) { _ in
+        settingsDestination = WalletSettingsDestination(route: .walletBackup(wallet))
+      })
+    }
+    if notificationsEnabled {
+      actions.append(UIAction(title: L.t("wallet.change_wallet.address_menu.notifications"), image: UIImage(systemName: "bell.fill")) { _ in
+        settingsDestination = WalletSettingsDestination(route: .walletNotifications(wallet))
+      })
+    }
+    actions.append(UIAction(title: L.t("wallet.change_wallet.address_menu.remove"), image: UIImage(systemName: "trash.fill"), attributes: .destructive) { _ in removing = wallet })
+    return actions
+  }
+
+  private static var showsDelegation: Bool {
+    #if DEBUG
+    true
+    #else
+    Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+    #endif
   }
 
   private func editHint(width: CGFloat) -> some View {
@@ -329,5 +480,63 @@ struct ChangeWalletSheet: View {
         if balances[wallet.id] == nil { failedBalances.insert(wallet.id) }
       }
     }
+  }
+}
+
+private struct WalletSettingsDestination: Identifiable {
+  let id = UUID()
+  let route: SettingsRoute
+}
+
+private struct WalletDelegationBadge: View {
+  let address: String
+  var compact = false
+  @State private var delegations: [WalletDelegation] = []
+
+  var body: some View {
+    let disabled = !DelegationExecutionService.isEnabled(address: address)
+    let delegated = delegations.contains(where: \.isRainbowDelegated)
+    let thirdParty = delegations.contains(where: \.isThirdPartyDelegated)
+    let key = disabled ? "disabled" : delegated ? "delegated" : thirdParty ? "alt_delegation" : "not_delegated"
+    Group {
+      if compact {
+        RText("􀋦", RainbowType(size: 10, lineHeight: 13, tracking: 0, weight: .bold),
+              color: disabled ? .red : delegated ? .green : .gray)
+      } else {
+        RText(L.t("wallet.change_wallet.\(key)"), .caption13, weight: .bold, color: .white)
+          .padding(.horizontal, 8).padding(.vertical, 6)
+          .background(disabled ? Color.red : delegated ? Color.green : Color.gray, in: Capsule())
+      }
+    }
+      .task(id: address) {
+        while !Task.isCancelled {
+          if let result = try? await WalletDelegation.loadActive(address: address) { delegations = result }
+          do { try await Task.sleep(for: .seconds(30)) } catch { return }
+        }
+      }
+  }
+}
+
+private struct WalletReorderDelegate: DropDelegate {
+  let address: String
+  let pinned: Bool
+  @Binding var draggingAddress: String?
+  let store: WalletPinStore
+  let currentOrder: [String]
+
+  func dropEntered(info: DropInfo) {
+    guard let draggingAddress, draggingAddress != address,
+          let from = currentOrder.firstIndex(of: draggingAddress),
+          let to = currentOrder.firstIndex(of: address) else { return }
+    var order = currentOrder
+    order.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+    if pinned { store.reorderPinned(order) }
+    else { store.reorderUnpinned(order) }
+    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+  }
+
+  func performDrop(info: DropInfo) -> Bool {
+    draggingAddress = nil
+    return true
   }
 }

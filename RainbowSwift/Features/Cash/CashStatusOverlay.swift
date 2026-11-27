@@ -2,6 +2,7 @@
 import SwiftUI
 
 struct CashStatusOverlay: View {
+  @Environment(\.colorScheme) private var colorScheme
   let icon: String
   let iconColor: RForeground
   let title: String
@@ -21,7 +22,7 @@ struct CashStatusOverlay: View {
     ZStack(alignment: .bottom) {
       Color.black.opacity(0.44).ignoresSafeArea()
       VStack(alignment: .leading, spacing: 0) {
-        RText(icon, RainbowType(size: 54, lineHeight: 64, tracking: 0, weight: .heavy), token: iconColor)
+        RText(icon, RainbowType(size: icon == "􀇾" || icon == "􀁠" ? 46 : 54, lineHeight: 64, tracking: 0, weight: .heavy), token: iconColor)
           .frame(height: 64)
         VStack(alignment: .leading, spacing: 24) {
           RText(title, .heading26, weight: .heavy)
@@ -32,6 +33,7 @@ struct CashStatusOverlay: View {
             RText(primaryLabel, RainbowType(size: 22, lineHeight: 27, tracking: 0, weight: .heavy), token: solidPrimary ? .white : .blue, align: .center)
               .frame(maxWidth: .infinity).frame(height: 48)
               .background(solidPrimary ? RColor.blue : RColor.blue.opacity(0.12), in: Capsule())
+              .overlay(Capsule().strokeBorder(solidPrimary ? .clear : RColor.blue.opacity(0.04), lineWidth: 1.66))
           }
           .disabled(primaryDisabled).opacity(primaryDisabled ? 0.5 : 1)
           .accessibilityIdentifier(primaryID)
@@ -51,6 +53,12 @@ struct CashStatusOverlay: View {
       .padding(.horizontal, 32).padding(.top, 52).padding(.bottom, 20)
       .frame(maxWidth: .infinity, alignment: .leading)
       .background(RColor.surfacePrimaryElevated, in: UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32))
+      .overlay(alignment: .top) {
+        Capsule()
+          .fill(colorScheme == .dark ? Color(hex: 0xF5F8FF).opacity(0.3) : Color(hex: 0x3B4253).opacity(0.3))
+          .frame(width: 36, height: 5).padding(.top, 8)
+          .accessibilityHidden(true)
+      }
       .accessibilityIdentifier(identifier)
     }
     .accessibilityIdentifier("\(identifier)-overlay")

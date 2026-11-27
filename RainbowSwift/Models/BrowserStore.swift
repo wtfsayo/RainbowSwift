@@ -23,7 +23,7 @@ struct BrowserFeaturedResult: Codable {
 
 @Observable
 final class BrowserTab: Identifiable {
-  let id = UUID()
+  var id = UUID()
   let webView: WKWebView
   var isHome = true
   var title = ""
@@ -109,7 +109,8 @@ final class BrowserStore {
 
   func record(url: URL, title: String?) {
     guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
-    let site = BrowserSite(name: title.flatMap { $0.isEmpty ? nil : $0 } ?? url.host ?? url.absoluteString, url: url.absoluteString, image: nil)
+    let normalized = Self.normalizedRecentURL(url)
+    let site = BrowserSite(name: title.flatMap { $0.isEmpty ? nil : $0 } ?? url.host ?? url.absoluteString, url: normalized, image: nil)
     recents.removeAll { $0.url == site.url }
     recents.insert(site, at: 0)
     if recents.count > 1000 { recents.removeLast(recents.count - 1000) }
@@ -117,10 +118,21 @@ final class BrowserStore {
 
   func updateMetadata(url: URL, title: String?, image: String?) {
     guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
-    let site = BrowserSite(name: title.flatMap { $0.isEmpty ? nil : $0 } ?? url.host ?? url.absoluteString, url: url.absoluteString, image: image)
+    let normalized = Self.normalizedRecentURL(url)
+    let site = BrowserSite(name: title.flatMap { $0.isEmpty ? nil : $0 } ?? url.host ?? url.absoluteString, url: normalized, image: image)
     recents.removeAll { $0.url == site.url }
     recents.insert(site, at: 0)
     if recents.count > 1000 { recents.removeLast(recents.count - 1000) }
+  }
+
+  private static func normalizedRecentURL(_ url: URL) -> String {
+    var value = url.absoluteString
+    if value.hasPrefix("https://e.spindlembed.com/v1/redirect?"),
+       let redirect = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "redirect_url" })?.value {
+      value = redirect.removingPercentEncoding ?? redirect
+    }
+    if !value.contains("?") && !value.hasSuffix("/") { value += "/" }
+    return value
   }
 
   func search(_ query: String) -> [BrowserSite] {
@@ -153,6 +165,7 @@ final class BrowserStore {
        ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
        let host = url.host, host.contains(".") || host == "localhost",
        !results.contains(where: { (URL(string: $0.url)?.host ?? "").lowercased().hasPrefix(host) }) {
+      if results.count == 4 && UIScreen.main.bounds.height <= 852 { results.removeLast() }
       results.insert(BrowserSite(name: query, url: candidate, image: nil), at: 0)
     }
     return results

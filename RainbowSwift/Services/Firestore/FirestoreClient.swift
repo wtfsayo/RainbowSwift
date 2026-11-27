@@ -5,7 +5,7 @@ import Foundation
 struct FirestoreClient {
   private let base = "https://firestore.googleapis.com/v1/projects/rainbow-me/databases/(default)/documents"
 
-  func document(_ path: String) async throws -> [String: Any] {
+  func document(_ path: String, force: Bool = false) async throws -> [String: Any] {
     let isSurface = path.hasPrefix("surfaces/")
     let staleTime: TimeInterval = isSurface ? 600 : 900
     let cacheTime: TimeInterval = isSurface ? 900 : 172_800
@@ -14,12 +14,13 @@ struct FirestoreClient {
     let timestamp = defaults.double(forKey: cacheKey + ".timestamp")
     let age = Date().timeIntervalSince1970 - timestamp
     let cached = age >= 0 && age < cacheTime ? defaults.data(forKey: cacheKey) : nil
-    if age < staleTime, let cached,
+    if !force, age < staleTime, let cached,
        let fields = try? JSONSerialization.jsonObject(with: cached) as? [String: Any] { return fields }
     do {
       guard let url = URL(string: "\(base)/\(path)") else { throw URLError(.badURL) }
+      let request = URLRequest(url: url, cachePolicy: force ? .reloadIgnoringLocalCacheData : .useProtocolCachePolicy)
       let (data, _) = try await QueryRetry.run {
-        let fetched = try await URLSession.shared.data(from: url)
+        let fetched = try await URLSession.shared.data(for: request)
         guard (fetched.1 as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
         return fetched
       }

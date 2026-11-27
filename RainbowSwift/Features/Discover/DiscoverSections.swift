@@ -130,7 +130,7 @@ struct DiscoverSections: View {
     .onChange(of: scrollToTop) { _, _ in
       withAnimation { proxy.scrollTo("discover-top", anchor: .top) }
     }
-    .refreshable { await surface.load() }
+    .refreshable { await surface.refresh() }
     .scrollIndicators(.hidden)
     .sheet(item: $selectedEvent) { event in
       NavigationStack { PolymarketEventScreen(eventId: event.id) }

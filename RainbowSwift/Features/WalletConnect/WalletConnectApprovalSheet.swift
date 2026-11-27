@@ -71,7 +71,10 @@ struct WalletConnectApprovalSheet: View {
       HStack(alignment: .top) {
         VStack(alignment: .leading, spacing: 8) {
           RText(L.t("wallet.wallet_title"), .caption13, weight: .bold, token: .labelTertiary)
-          Button { if request == nil { showingWallets = true } } label: {
+          Button {
+            if request == nil { showingWallets = true }
+            else if case .connect = request?.kind { showingWallets = true }
+          } label: {
             HStack(spacing: 5) {
               if let account = approvalAccount {
                 Text(account.emoji).frame(width: 22, height: 22).background(account.accentColor, in: Circle())
@@ -96,7 +99,10 @@ struct WalletConnectApprovalSheet: View {
     .background(Color.black.opacity(0.7))
     .interactiveDismissDisabled()
     .onAppear {
-      if case .switchNetwork(let address) = request?.kind {
+      if let address = request?.proposedAddress,
+         let account = app.wallets.first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame }) {
+        approvalAccount = account
+      } else if case .switchNetwork(let address) = request?.kind {
         approvalAccount = app.wallets.first { $0.address.caseInsensitiveCompare(address) == .orderedSame } ?? app.account
       } else if approvalAccount == nil { approvalAccount = app.account }
     }
@@ -120,7 +126,14 @@ struct WalletConnectApprovalSheet: View {
     defer { submitting = false }
     do {
       if let request, let queue {
-        if approved { _ = try await request.approve(nil) } else { request.reject() }
+        if approved {
+          if case .connect = request.kind, let account = approvalAccount {
+            app.select(account)
+            _ = try await DappProvider.shared.approveConnection(request: request, account: account, chainID: selectedNetwork ?? request.chainID)
+          } else {
+            _ = try await request.approve(nil)
+          }
+        } else { request.reject() }
         queue.finishCurrent()
       } else if let proposal {
         if approved {

@@ -7,9 +7,10 @@ import WebKit
 struct BrowserWebView: UIViewRepresentable {
   let tab: BrowserTab
   let store: BrowserStore
+  var onWalletConnectRedirect: (() -> Void)? = nil
   // RNCWebViewImpl.m:1469–1483 clears opacity only during provisional navigation.
 
-  func makeCoordinator() -> Coordinator { Coordinator(tab: tab, store: store) }
+  func makeCoordinator() -> Coordinator { Coordinator(tab: tab, store: store, onWalletConnectRedirect: onWalletConnectRedirect) }
 
   func makeUIView(context: Context) -> WKWebView {
     let webView = tab.webView
@@ -28,11 +29,13 @@ struct BrowserWebView: UIViewRepresentable {
   final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
     let tab: BrowserTab
     let store: BrowserStore
+    let onWalletConnectRedirect: (() -> Void)?
     private var observations: [NSKeyValueObservation] = []
 
-    init(tab: BrowserTab, store: BrowserStore) {
+    init(tab: BrowserTab, store: BrowserStore, onWalletConnectRedirect: (() -> Void)?) {
       self.tab = tab
       self.store = store
+      self.onWalletConnectRedirect = onWalletConnectRedirect
     }
 
     func observe(_ webView: WKWebView) {
@@ -88,17 +91,7 @@ struct BrowserWebView: UIViewRepresentable {
         guard let self, let webView, webView.url == url else { return }
         let image = result as? String
         self.tab.favicon = image
-        var historyURL = url
-        if url.host == "e.spindlembed.com", url.path == "/v1/redirect",
-           let redirect = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "redirect_url" })?.value,
-           let destination = URL(string: redirect.removingPercentEncoding ?? redirect) {
-          historyURL = destination
-        }
-        if historyURL.query == nil, !historyURL.absoluteString.hasSuffix("/"),
-           let normalized = URL(string: historyURL.absoluteString + "/") {
-          historyURL = normalized
-        }
-        self.store.updateMetadata(url: historyURL, title: webView.title, image: image)
+        self.store.updateMetadata(url: url, title: webView.title, image: image)
       }
       webView.takeSnapshot(with: nil) { [weak self, weak webView] image, _ in
         guard webView?.url == url else { return }
@@ -124,6 +117,13 @@ struct BrowserWebView: UIViewRepresentable {
         decisionHandler(.allow)
         return
       }
+      if let onWalletConnectRedirect,
+         url.absoluteString.hasPrefix("rainbow://wc") || url.absoluteString.hasPrefix("https://rnbwappdotcom.app.link/") {
+        decisionHandler(.cancel)
+        onWalletConnectRedirect()
+        webView.reload()
+        return
+      }
       if url.host?.lowercased() == "apps.apple.com", navigationAction.navigationType == .linkActivated {
         decisionHandler(.cancel)
         UIApplication.shared.open(url)
@@ -140,6 +140,12 @@ struct BrowserWebView: UIViewRepresentable {
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
       if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
+        if let onWalletConnectRedirect,
+           url.absoluteString.hasPrefix("rainbow://wc") || url.absoluteString.hasPrefix("https://rnbwappdotcom.app.link/") {
+          onWalletConnectRedirect()
+          webView.reload()
+          return nil
+        }
         if ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host?.lowercased() != "apps.apple.com" {
           store.newTab()
           store.open(url.absoluteString)

@@ -155,9 +155,14 @@ struct SpotPnlSheet: View {
   @State private var trade: SpotTrade?
   @State private var loaded = false
   @State private var showExcluded = false
+  @AppStorage("nativeCurrency") private var currencyCode = "USD"
+  @State private var usdToNativeRate: Decimal?
+  @State private var liveTokens = LiveTokenStore()
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
+  private var priceUSD: Decimal { liveTokens.quote.flatMap { Decimal(string: $0.midPrice ?? $0.price) } ?? Decimal(asset.priceUSD ?? 0) }
   private var isOwnWallet: Bool { model.account?.address.lowercased() == wallet.lowercased() }
   private var balance: Decimal { isOwnWallet ? asset.amount : (trade?.tokenBalanceLive?.value ?? 0) }
-  private var calculation: SpotCalculation? { trade.flatMap { SpotCalculation(trade: $0, balance: balance, price: Decimal(asset.priceUSD ?? 0)) } }
+  private var calculation: SpotCalculation? { trade.flatMap { SpotCalculation(trade: $0, balance: balance, price: priceUSD) } }
 
   var body: some View {
     VStack(spacing: 0) {
@@ -168,11 +173,11 @@ struct SpotPnlSheet: View {
         RText(AccountProfile.abbreviateAddress(wallet, truncationLength: 4, firstSectionLength: 6), .caption13, weight: .bold, token: .labelSecondary)
           .padding(.horizontal, 12).padding(.vertical, 10).background(RColor.fillSecondary, in: Capsule())
       }.padding(.horizontal, 22).padding(.top, 22)
-      if let calculation {
+      if let calculation, usdToNativeRate != nil {
         content(calculation).padding(.horizontal, 16).padding(.top, 44)
       } else {
         VStack(spacing: 22) {
-          if loaded {
+          if loaded && usdToNativeRate != nil {
             RText(L.t("spot_pnl_sheet.nothing_to_show"), .heading22, weight: .heavy, align: .center)
             if (trade?.purchasedTokenBalance?.value ?? 0) <= 0 {
               RText(L.t("spot_pnl_sheet.nothing_to_show_description"), .body17, weight: .bold, token: .labelSecondary, align: .center)
@@ -189,6 +194,28 @@ struct SpotPnlSheet: View {
       if trade == nil { trade = try? await SpotData.trade(asset: asset, wallet: wallet) }
       loaded = true
     }
+    .task(id: currencyCode) {
+      usdToNativeRate = nil
+      if currencyCode == "USD" {
+        usdToNativeRate = 1
+      } else {
+        struct RateResponse: Decodable {
+          struct Result: Decodable { let conversionRate: String }
+          let result: Result
+        }
+        let response: RateResponse? = try? await PlatformClient().get("/rates/GetConversionRate", query: [
+          URLQueryItem(name: "fromCurrency", value: "usd"),
+          URLQueryItem(name: "toCurrency", value: currencyCode.lowercased())
+        ])
+        usdToNativeRate = response.flatMap { Decimal(string: $0.result.conversionRate) }
+      }
+    }
+    .task(id: asset.id) {
+      while !Task.isCancelled {
+        try? await liveTokens.refresh(address: asset.address, chainId: asset.chainId, currency: "USD")
+        do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
+      }
+    }
   }
 
   private func content(_ pnl: SpotCalculation) -> some View {
@@ -196,20 +223,20 @@ struct SpotPnlSheet: View {
       HStack(alignment: .bottom) {
         VStack(alignment: .leading, spacing: 16) {
           RText(L.t(pnl.position == nil ? "spot_pnl_sheet.realized_return" : "spot_pnl_sheet.unrealized_position"), .sub15, weight: .bold, token: .labelTertiary)
-          RText(AmountFormatting.nativeDisplay(pnl.position?.value ?? pnl.realized ?? 0, currency: .usd), .heading34, weight: .heavy)
+          RText(nativeDisplay(pnl.position?.value ?? pnl.realized ?? 0), .heading34, weight: .heavy)
         }
         Spacer()
         if let p = pnl.position {
           VStack(alignment: .trailing, spacing: 12) {
             RText(AmountFormatting.percentChange(NSDecimalNumber(decimal: p.percentage).doubleValue), .body17, weight: .heavy, color: p.amount >= 0 ? RColor.positive : RColor.negative)
-            RText(AmountFormatting.nativeDisplay(p.amount, currency: .usd), .heading22, weight: .heavy, color: p.amount >= 0 ? RColor.positive : RColor.negative)
+            RText(nativeDisplay(p.amount), .heading22, weight: .heavy, color: p.amount >= 0 ? RColor.positive : RColor.negative)
           }
         }
       }.padding(.horizontal, 16)
       HStack {
         figure("invested", pnl.invested)
         figure("avg_entry", pnl.avgEntry)
-        figure(pnl.position == nil ? "avg_exit" : "current", pnl.avgExit ?? Decimal(asset.priceUSD ?? 0))
+        figure(pnl.position == nil ? "avg_exit" : "current", pnl.avgExit ?? priceUSD)
       }.padding(.vertical, 20).background(RColor.fillSecondary, in: RoundedRectangle(cornerRadius: 22))
       if pnl.position != nil {
         VStack(spacing: 16) {
@@ -230,14 +257,17 @@ struct SpotPnlSheet: View {
   private func figure(_ key: String, _ value: Decimal) -> some View {
     VStack(spacing: 12) {
       RText(L.t("spot_pnl_sheet.\(key)"), .sub15, weight: .semibold, token: .labelTertiary, align: .center)
-      RText(AmountFormatting.nativeDisplay(value, currency: .usd), .sub15, weight: .bold, align: .center)
+      RText(nativeDisplay(value), .sub15, weight: .bold, align: .center)
     }.frame(maxWidth: .infinity)
   }
   private func returnRow(_ key: String, _ value: Decimal?) -> some View {
     HStack {
       RText(L.t("spot_pnl_sheet.\(key)"), .sub15, weight: .semibold, token: .labelTertiary)
       Spacer()
-      RText(value.map { AmountFormatting.nativeDisplay($0, currency: .usd) } ?? L.t("spot_pnl_sheet.nothing_sold_yet"), .sub15, weight: .bold, resolvedColor: { [self] mode, contextAccent in value == nil ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : ((value ?? 0) >= 0 ? RColor.positive : RColor.negative) })
+      RText(value.map { nativeDisplay($0) } ?? L.t("spot_pnl_sheet.nothing_sold_yet"), .sub15, weight: .bold, resolvedColor: { [self] mode, contextAccent in value == nil ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : ((value ?? 0) >= 0 ? RColor.positive : RColor.negative) })
     }
+  }
+  private func nativeDisplay(_ value: Decimal) -> String {
+    AmountFormatting.nativeDisplay(value * (usdToNativeRate ?? 0), currency: currency)
   }
 }

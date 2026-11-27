@@ -9,6 +9,7 @@ struct ClaimablesSection: View {
   @State private var store = ClaimablesStore()
   @State private var isOpen = false
   @State private var selected: AddysClaimable?
+  @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
 
   var body: some View {
     Group {
@@ -41,6 +42,7 @@ struct ClaimablesSection: View {
       isOpen = UserDefaults.standard.bool(forKey: "claimables-open-" + address)
       do {
         let networks = try await BackendNetworksClient().fetchNetworks()
+        self.networks = networks
         await store.load(address: address, currency: NativeCurrency.selected.code, chainIds: networks.map(\.id))
       } catch { }
     }
@@ -60,16 +62,24 @@ struct ClaimablesSection: View {
 
   private func claimableRow(_ claimable: AddysClaimable) -> some View {
     HStack(spacing: 12) {
-      AsyncImage(url: URL(string: claimable.dapp.iconURL)) { image in image.resizable().scaledToFill() }
-        placeholder: { RColor.fill }
-        .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 11))
+      ZStack(alignment: .bottomLeading) {
+        AsyncImage(url: URL(string: claimable.dapp.iconURL)) { image in image.resizable().scaledToFill() }
+          placeholder: { RColor.fill }
+          .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 11))
+        if let url = networks.first(where: { $0.id == claimable.network })?.icons?.badgeURL.flatMap(URL.init(string:)) {
+          AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: { Circle().fill(RColor.fill) }
+            .frame(width: 20, height: 20).offset(x: -10)
+        }
+      }
       VStack(alignment: .leading, spacing: 11) {
         RText(claimable.displayName, .body17, weight: .semibold, numberOfLines: 1)
         RText(claimable.amountDisplay, .caption13, weight: .semibold, token: .labelTertiary, numberOfLines: 1)
       }
       Spacer(minLength: 0)
       RText(AmountFormatting.nativeDisplay(claimable.totalValue), .body17, weight: .semibold)
-        .padding(.horizontal, 8).frame(height: 28).background(RColor.fill, in: RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 8).frame(height: 28)
+        .background(Color(red: 7/255, green: 17/255, blue: 32/255).opacity(0.02), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(red: 7/255, green: 17/255, blue: 32/255).opacity(0.02), lineWidth: 1.333))
     }
     .padding(.horizontal, 20).padding(.vertical, 10).contentShape(Rectangle())
   }
@@ -87,6 +97,17 @@ private extension AddysClaimable {
     if assets.count == 1, let amount = assets.first {
       return AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: amount.amount, decimals: amount.asset.decimals), decimals: amount.asset.decimals, symbol: amount.asset.symbol)
     }
-    return assets.map(\.asset.symbol).joined(separator: ", ")
+    let maxChars = Int((UIScreen.main.bounds.width - 250) / 7)
+    var displayed: [String] = []
+    var count = 0
+    for symbol in assets.map(\.asset.symbol) {
+      let length = symbol.count + (displayed.isEmpty ? 0 : 9)
+      guard count + length <= maxChars else { break }
+      displayed.append(symbol)
+      count += length
+    }
+    guard !displayed.isEmpty else { return "\(assets.count) Tokens" }
+    let remaining = assets.count - displayed.count
+    return (displayed + (remaining > 0 ? ["+\(remaining)"] : [])).joined(separator: " | ")
   }
 }

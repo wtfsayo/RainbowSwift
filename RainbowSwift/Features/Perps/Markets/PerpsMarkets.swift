@@ -304,17 +304,16 @@ struct PerpsNewPositionScreen: View {
       DelegationHoldToActivateButton(
         backgroundColor: isLong ? Color(hex: 0x23D246) : Color(hex: 0xC4362D),
         disabledBackgroundColor: (isLong ? Color(hex: 0x23D246) : Color(hex: 0xC4362D)).opacity(0.07),
-        disabled: !canSubmit || !validTriggers(market), isProcessing: submitting,
+        disabled: !canSubmit, isProcessing: submitting,
         label: L.t(isLong ? "perps.new_position.hold_to_long" : "perps.new_position.hold_to_short"),
-        processingLabel: L.t(isLong ? "perps.new_position.hold_to_long" : "perps.new_position.hold_to_short"),
+        processingLabel: L.t("perps.common.submitting"),
         showBiometryIcon: false, height: 48, textColor: colorScheme == .dark && isLong ? .black : .white
       ) { Task { await submit(market) } }
     }.padding(.horizontal, 20).padding(.bottom, 12)
   }
 
   private var canSubmit: Bool {
-    guard !submitting, app.account?.isReadOnly == false,
-          let balance = store.availableBalance,
+    guard let balance = store.availableBalance,
           let value = Decimal(string: amount, locale: Locale(identifier: "en_US_POSIX")),
           value > 0, value <= balance else { return false }
     if let market = store.markets.first(where: { $0.symbol == symbol }),
@@ -369,22 +368,8 @@ struct PerpsNewPositionScreen: View {
     }
   }
 
-  private func validTriggers(_ market: PerpsMarket) -> Bool {
-    guard let current = Decimal(string: market.price), current > 0 else { return false }
-    for (raw, profit) in [(takeProfit, true), (stopLoss, false)] {
-      guard let raw else { continue }
-      guard let target = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX")), target > 0 else { return false }
-      if isLong == profit {
-        if target <= current { return false }
-      } else if target >= current { return false }
-      if !profit, let liquidation = liquidationPrice(market), liquidation > 0,
-         (isLong ? target <= liquidation : target >= liquidation) { return false }
-    }
-    return true
-  }
-
   @MainActor private func submit(_ market: PerpsMarket) async {
-    guard canSubmit, validTriggers(market), let account = app.account else { return }
+    guard !submitting, canSubmit, let account = app.account else { return }
     submitting = true
     defer { submitting = false }
     do {

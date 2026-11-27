@@ -210,7 +210,14 @@ private struct RestorePasswordStep: View {
     .navigationBarTitleDisplayMode(.inline)
     .navigationBarBackButtonHidden(isRestoring)
     .interactiveDismissDisabled(isRestoring)
-    .task { focused = true }
+    .task {
+      focused = true
+      do {
+        if let saved = try LocalBackupPassword.load(), password.isEmpty { password = saved }
+      } catch {
+        failure = error.localizedDescription
+      }
+    }
     .alert(L.t("back_up.restore_cloud.error_while_restoring"), isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
       Button(L.t("button.ok"), role: .cancel) {}
     } message: {
@@ -222,28 +229,20 @@ private struct RestorePasswordStep: View {
     guard validPassword, !isRestoring else { return }
     isRestoring = true
     focused = false
-    // RestoreCloudStep.tsx:92 trims the password; also accept the exact input in case the backup was created with edge whitespace.
-    let candidates = password == trimmed ? [password] : [trimmed, password]
+    let password = trimmed
     let file = file
     Task { @MainActor in
       defer { isRestoring = false }
       do {
-        let parsed = try await Task.detached { () throws -> CloudBackupPayload.Parsed in
-          var decryptionError: Error = CloudBackupError.decryptionFailed
-          for candidate in candidates {
-            do {
-              return try CloudBackupPayload.parse(try CloudBackupService.read(file, password: candidate))
-            } catch CloudBackupError.decryptionFailed {
-              decryptionError = CloudBackupError.decryptionFailed
-            }
-          }
-          throw decryptionError
+        let parsed = try await Task.detached {
+          try CloudBackupPayload.parse(CloudBackupService.read(file, password: password))
         }.value
         let previousIDs = Set(app.wallets.map(\.id))
         let previousCloud = Set(app.wallets.filter { $0.backedUp == true && $0.backupType == BackupProvider.cloud.rawValue }.map(\.id))
         let previousManual = Set(app.wallets.filter { $0.backedUp == true && $0.backupType == BackupProvider.manual.rawValue }.map(\.id))
         let hadWallets = !previousIDs.isEmpty
         _ = try await CloudBackupPayload.restore(parsed, into: app)
+        try LocalBackupPassword.save(trimmed)
         let restoredIDs = Set(app.wallets.map(\.id)).subtracting(previousIDs)
         app.markBackedUp(restoredIDs, type: .cloud, date: file.date, file: file.name)
         app.markBackedUp(previousCloud, type: .cloud, date: file.date, file: file.name)

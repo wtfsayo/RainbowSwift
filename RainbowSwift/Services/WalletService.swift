@@ -371,6 +371,14 @@ final class WalletService {
   }
 
   @MainActor
+  func signPersonalMessageAfterLedgerConnection(_ prepare: () throws -> Data) async throws -> String {
+    try await withLedger { ledger in
+      let message = try prepare()
+      return try self.joinedLedgerSignature(await ledger.signPersonalMessage(message))
+    }
+  }
+
+  @MainActor
   func signTypedData(_ json: String) async throws -> String {
     guard ledgerDeviceID != nil else {
       return try await DappMessageSigner.typedData(json, key: signingKey())

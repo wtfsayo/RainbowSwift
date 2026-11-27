@@ -73,6 +73,22 @@ enum CloudBackupService {
     }
   }
 
+  static func addWallet(_ data: Data, password: String, to file: CloudBackupFile) throws {
+    let existing = try read(file, password: password)
+    guard var backup = try JSONSerialization.jsonObject(with: existing) as? [String: Any],
+          var secrets = backup["secrets"] as? [String: String],
+          let wallet = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let walletSecrets = wallet["secrets"] as? [String: String] else {
+      throw CloudBackupError.invalidBackup
+    }
+    secrets.merge(walletSecrets) { _, new in new }
+    backup["secrets"] = secrets
+    backup["updatedAt"] = Int64((Date().timeIntervalSince1970 * 1000).rounded())
+    let merged = try JSONSerialization.data(withJSONObject: backup, options: [.sortedKeys, .withoutEscapingSlashes])
+    let encrypted = try RainbowBackupCipher.encrypt(merged, password: password)
+    try coordinate(try fileURL(file), .write([])) { try encrypted.write(to: $0, options: .atomic) }
+  }
+
   static func read(_ file: CloudBackupFile, password: String) throws -> Data {
     let url = try fileURL(file)
     // Foundation waits for the contents before granting this access (unlike the metadata-only list).

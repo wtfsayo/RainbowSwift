@@ -268,6 +268,14 @@ struct ProfileSheet: View {
     return HStack(spacing: 6) {
       if key == "url" { RText("􀤆", .deprecated14, weight: .bold, token: .action) }
       if key == "email" { RText("􀍕", .deprecated14, weight: .bold, token: .action) }
+      if let icon = [
+        "com.twitter": "X", "com.github": "GitHub", "com.instagram": "Instagram",
+        "com.snapchat": "Snapchat", "com.discord": "Discord", "com.reddit": "Reddit",
+        "org.telegram": "Telegram", "BTC": "BTC", "LTC": "LTC", "DOGE": "DOGE"
+      ][key] {
+        Image("ENSRecord\(icon)").renderingMode(.template).resizable().scaledToFit()
+          .frame(width: 17, height: 17).accessibilityHidden(true)
+      }
       RText(display, .deprecated14, token: .action)
     }
       .rainbowForeground(.action)

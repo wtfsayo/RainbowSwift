@@ -14,7 +14,7 @@ struct BrowserHomepage: View {
     GeometryReader { geometry in
       let width = max(1, (geometry.size.width - 60) / 2)
       ScrollView {
-        VStack(alignment: .leading, spacing: 40) {
+        VStack(alignment: .leading, spacing: 44) {
           if !store.trending.isEmpty {
             sectionTitle(L.t("dapp_browser.homepage.trending"), icon: "􀙭", color: .red50)
             cards(store.trending, width: width, recent: false)
@@ -33,14 +33,14 @@ struct BrowserHomepage: View {
                 }
               }
             } else {
-              LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 4), spacing: 16) {
+              LazyVGrid(columns: Array(repeating: GridItem(.fixed(64), spacing: max(0, (geometry.size.width - 48 - 4 * 64) / 3)), count: 4), alignment: .leading, spacing: 16) {
                 ForEach(store.favorites) { site in
                   Button { store.open(site.url) } label: {
                     VStack(spacing: 8) {
                       siteIcon(site, size: 64)
                       RText(site.name, .caption13, weight: .bold, numberOfLines: 1, align: .center)
                     }
-                    .frame(maxWidth: .infinity)
+                    .frame(width: 64)
                   }
                   .buttonStyle(.pressAnimation(scaleTo: 0.94))
                   .onDrag {

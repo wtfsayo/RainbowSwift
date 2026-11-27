@@ -109,7 +109,6 @@ struct ConnectedAppsSheet: View {
       try? await Task.sleep(for: .seconds(2))
       guard !Task.isCancelled else { return }
       hasFocusDelayElapsed = true
-      if walletConnect.sessions.isEmpty { dismiss() }
     }
     .onChange(of: walletConnect.sessions.count) { _, count in
       if count == 0 && hasFocusDelayElapsed { dismiss() }

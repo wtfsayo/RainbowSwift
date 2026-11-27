@@ -12,6 +12,10 @@ struct RnbwStakingLearnScreen: View {
   @State private var showStake = false
 
   var body: some View {
+    Group {
+      if showStake {
+        RnbwStakingScreen()
+      } else {
     ZStack(alignment: .top) {
       (colorScheme == .dark ? Color(hex: 0x090909) : Color(hex: 0xFEFEFE)).ignoresSafeArea()
       LinearGradient(colors: [(colorScheme == .dark ? Color(hex: 0xFADB71) : Color(hex: 0xEFC035)).opacity(0.2), .clear], startPoint: .top, endPoint: .bottom)
@@ -60,7 +64,8 @@ struct RnbwStakingLearnScreen: View {
       }
     }
     .task(id: model.account?.address) { await load() }
-    .fullScreenCover(isPresented: $showStake) { RnbwStakingScreen() }
+      }
+    }
   }
 
   private func load() async { if let address = model.account?.address { await store.load(address: address) } }

@@ -110,10 +110,23 @@ struct ENSRegistration {
 
   @discardableResult
   func setPrimaryName(_ name: String) async throws -> String {
-    let fullName = try Self.label(name) + ".eth"
+    let input = name.contains(".") ? name : name + ".eth"
+    guard let fullName = AddressValidation.normalizedASCIIName(input), !fullName.isEmpty else { throw ENSRegistrationError.invalidName }
     let owner = try WalletService.shared.ethereumAddress()
     let data = Self.encode("setName(string)", [.dynamic(Data(fullName.utf8))])
     return try await send(to: Self.reverseRegistrar, data: data, value: 0, owner: owner)
+  }
+
+  func estimatePrimaryNameFee(name: String, owner: String) async throws -> (fee: Decimal, sufficient: Bool) {
+    let input = name.contains(".") ? name : name + ".eth"
+    guard let normalized = AddressValidation.normalizedASCIIName(input), !normalized.isEmpty else { throw ENSRegistrationError.invalidName }
+    try await checkNetwork()
+    let data = Self.encode("setName(string)", [.dynamic(Data(normalized.utf8))])
+    async let gas = network.rpc.estimateGas(from: owner, to: Self.reverseRegistrar, value: 0, data: data)
+    async let price = network.rpc.gasPrice()
+    async let balance = network.rpc.balance(address: owner)
+    let fee = try await gas * price
+    return (fee, try await balance >= fee)
   }
 
   func estimatedNetworkFee(name: String, owner: String, records: [String: String], setReverseRecord: Bool) async throws -> Decimal {

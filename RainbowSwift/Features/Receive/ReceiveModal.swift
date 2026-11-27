@@ -111,7 +111,7 @@ struct ReceiveModal: View {
         .padding(.top, 6)
         .accessibilityHidden(true)
     }
-    .presentationBackground(.black)
+    .presentationBackground(.black.opacity(0.85))
     .presentationDragIndicator(.hidden)
   }
 

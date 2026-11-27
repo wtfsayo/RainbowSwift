@@ -113,7 +113,7 @@ struct PerpsAccountScreen: View {
           Button {
             if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showingWithdrawal = true }
           } label: {
-            RText("\u{10017D}", .title20, weight: .black, color: accent).frame(width: 48, height: 40).background(accent.opacity(0.1), in: Capsule())
+            RText("\u{10017D}", .title20, weight: .black, color: accent).frame(width: 52, height: 40).background(accent.opacity(0.1), in: Capsule())
           }.buttonStyle(.pressAnimation()).accessibilityLabel(L.t("perps.withdraw.title"))
         }
         Button {
@@ -121,9 +121,9 @@ struct PerpsAccountScreen: View {
           else if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showingDeposit = true }
         } label: {
           if balance > 0 {
-            RText("\u{10017C}", .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(width: 48, height: 40).background(accent, in: Capsule())
+            RText("\u{10017C}", .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(width: 52, height: 40).background(accent, in: Capsule())
           } else {
-            RText(L.t(app.userAssets?.isEmpty == true ? "perps.actions.fund_wallet" : "perps.deposit.title"), .body17, weight: .black, color: colorScheme == .dark ? .black : .white).padding(.horizontal, 16).frame(height: 40).background(accent, in: Capsule())
+            RText(L.t(app.userAssets?.isEmpty == true ? "perps.actions.fund_wallet" : "perps.deposit.title"), app.userAssets?.isEmpty == true ? .body17 : .title20, weight: .black, color: colorScheme == .dark ? .black : .white).padding(.horizontal, 16).frame(height: 40).background(accent, in: Capsule())
           }
         }.buttonStyle(.pressAnimation()).accessibilityLabel(L.t("perps.deposit.title"))
       }
@@ -181,7 +181,7 @@ struct PerpsAccountScreen: View {
               }.padding(16).background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 24))
             }.buttonStyle(.pressAnimation(scaleTo: 0.975))
               .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
-                if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { closePosition = position }
+                closePosition = position
               })
           }
         }

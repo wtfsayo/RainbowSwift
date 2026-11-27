@@ -312,6 +312,8 @@ struct MainTabView: View {
           .presentationDetents([.height(CGFloat(83 + 80 * min(WalletConnectService.shared.sessions.count, 7)))])
           .presentationCornerRadius(30)
           .presentationDragIndicator(.hidden)
+      case .noNeedWC:
+        NoNeedWCSheet()
       case .importWallet:
         ImportOrWatchWalletSheet(type: .import) { _ in router.sheet = nil }
           .overlay(alignment: .top) {

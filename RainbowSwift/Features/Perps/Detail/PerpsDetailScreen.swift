@@ -104,7 +104,9 @@ struct PerpsDetailScreen: View {
                       else { Image(systemName: "trash").frame(width: 44, height: 44) }
                     }.disabled(cancellingOrder).accessibilityLabel(L.t("button.cancel"))
                   }.padding(20).background(perpsGreen.opacity(0.05), in: RoundedRectangle(cornerRadius: 28))
+                    .transition(.opacity)
                 }
+                .animation(.easeInOut(duration: 0.1), value: triggerOrders.map(\.oid))
                 VStack(spacing: 12) {
                   Button {
                     if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showTakeProfit = true }
@@ -169,7 +171,7 @@ struct PerpsDetailScreen: View {
             Button {
               if app.userAssets?.isEmpty == true { router.presentBuy() }
               else if store.availableBalance == 0 {
-                if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showDeposit = true }
+                showDeposit = true
               } else { showNewPosition = true }
             } label: {
               let label = app.userAssets?.isEmpty == true ? "perps.actions.fund_wallet" : store.availableBalance == 0 ? "perps.deposit.title" : "perps.actions.open_position"

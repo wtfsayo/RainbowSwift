@@ -62,16 +62,49 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     return defaults.dictionary(forKey: connectionsKey)?[key] as? String
   }
 
+  func panelChainID(for origin: URL?) -> Int {
+    guard let origin, let key = originKey(origin) else { return 1 }
+    let sessionKey = chainKey(key, address: connectedAddress(for: origin))
+    return chainByOrigin[sessionKey] ?? (defaults.dictionary(forKey: "dappOriginChains")?[sessionKey] as? Int) ?? 1
+  }
+
+  func setPanelChainID(_ chainID: Int, origin: URL, tab: BrowserTab) {
+    guard let key = originKey(origin), tab.url.flatMap(originKey) == key else { return }
+    saveChainID(chainID, key: chainKey(key, address: connectedAddress(for: origin)))
+    tab.webView.callAsyncJavaScript("""
+      if (window.location.origin === origin && window.ethereum) window.ethereum.emit('chainChanged', chainId);
+      """, arguments: ["origin": key, "chainId": "0x" + String(chainID, radix: 16)], in: nil, in: .page, completionHandler: nil)
+  }
+
+  private func chainKey(_ origin: String, address: String?) -> String {
+    "\(origin)|\(address?.lowercased() ?? "")"
+  }
+
+  private func saveChainID(_ chainID: Int, key: String) {
+    chainByOrigin[key] = chainID
+    var chains = defaults.dictionary(forKey: "dappOriginChains") as? [String: Int] ?? [:]
+    chains[key] = chainID
+    defaults.set(chains, forKey: "dappOriginChains")
+  }
+
+  func approveConnection(request: DappRequest, account: Account, chainID: Int) async throws -> Any {
+    updateAccount(account)
+    if let key = originKey(request.origin) { saveChainID(chainID, key: chainKey(key, address: account.address)) }
+    return try await request.approve(nil)
+  }
+
   // ControlPanel.tsx:214–225,238–265 sends panel events to the active tab,
   // not through the request messenger or to every tab at the origin.
   func setPanelConnection(_ address: String?, origin: URL, tab: BrowserTab) -> Bool {
     guard let key = originKey(origin), tab.url.flatMap(originKey) == key,
           tab.webView.url.map({ originKey($0) == key }) ?? true else { return false }
     let previous = connectedAddress(for: origin)
+    let chainID = panelChainID(for: origin)
     persistConnection(address, key: key)
+    if let address { saveChainID(chainID, key: chainKey(key, address: address)) }
     let arguments: [String: Any] = [
       "origin": key, "accounts": address.map { [$0] } ?? [],
-      "wasConnected": previous != nil, "chainId": "0x" + String(TransferNetwork.mainnet.chainID, radix: 16)
+      "wasConnected": previous != nil, "chainId": "0x" + String(chainID, radix: 16)
     ]
     tab.webView.callAsyncJavaScript("""
       if (window.location.origin !== origin || !window.ethereum) return;
@@ -154,9 +187,9 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     return connected
   }
 
-  private func requestApproval(origin: URL, kind: DappRequest.Kind, queue: DappRequestQueue? = nil, chainID: Int = 1, action: @escaping (TransferSigner.Fee?) async throws -> Any) async throws -> Any {
+  private func requestApproval(origin: URL, kind: DappRequest.Kind, queue: DappRequestQueue? = nil, chainID: Int = 1, proposedAddress: String? = nil, action: @escaping (TransferSigner.Fee?) async throws -> Any) async throws -> Any {
     try await withCheckedThrowingContinuation { continuation in
-      (queue ?? self.queue).enqueue(DappRequest(origin: origin, kind: kind, chainID: chainID, approve: { fee in
+      (queue ?? self.queue).enqueue(DappRequest(origin: origin, kind: kind, chainID: chainID, proposedAddress: proposedAddress, approve: { fee in
         do {
           let result = try await action(fee)
           continuation.resume(returning: result)
@@ -170,7 +203,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
   }
 
   func handle(method: String, params: Any, origin: URL) async throws -> Any {
-    let chainID = originKey(origin).flatMap { chainByOrigin[$0] } ?? 1
+    let chainID = panelChainID(for: origin)
     guard let network = TransferNetwork.broadcasting(chainId: chainID) else { throw error(4902, "Unrecognized chain ID.") }
     return try await handleRequest(method: method, params: params, origin: origin, sessionAddress: nil, requestQueue: nil, network: network, authorize: { true })
   }
@@ -184,11 +217,9 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     let args = params as? [Any] ?? []
     switch Self.route(method) {
     case .connect:
-      guard let account, !account.isReadOnly else { throw error(4100, "No signing account available.") }
-      if connectedAddress(for: origin)?.caseInsensitiveCompare(account.address) == .orderedSame { return [account.address] }
-      return try await requestApproval(origin: origin, kind: .connect) { _ in
-        guard let selected = self.account, !selected.isReadOnly,
-              (try? WalletService.shared.ethereumAddress().caseInsensitiveCompare(selected.address)) == .orderedSame else { throw self.error(4100, "No signing account available.") }
+      guard account != nil else { throw error(4100, "No account available.") }
+      return try await requestApproval(origin: origin, kind: .connect, proposedAddress: connectedAddress(for: origin)) { _ in
+        guard let selected = self.account else { throw self.error(4100, "No account available.") }
         self.connect(origin, address: selected.address)
         return [selected.address]
       }
@@ -206,7 +237,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
       return try await requestApproval(origin: origin, kind: .switchNetwork(address: address), queue: requestQueue, chainID: id) { _ in
         _ = try self.requireAccount(origin, requested: address, sessionAddress: sessionAddress)
         guard authorize(), let key = self.originKey(origin) else { throw self.error(4100, "The requested account is not authorized.") }
-        self.chainByOrigin[key] = id
+        self.saveChainID(id, key: self.chainKey(key, address: sessionAddress ?? self.connectedAddress(for: origin)))
         self.emit("chainChanged", value: "0x" + String(id, radix: 16), origin: origin)
         return NSNull()
       }

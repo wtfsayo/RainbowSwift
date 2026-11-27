@@ -26,7 +26,7 @@ struct SwapPrefill: Equatable {
 @Observable
 final class AppRouter {
   enum Sheet: String, Identifiable {
-    case send, receive, changeWallet, settings, swap, activity, connectedApps, importWallet
+    case send, receive, changeWallet, settings, swap, activity, connectedApps, importWallet, noNeedWC
     case perps, polymarket, rewards, membership, staking, airdrops, rnbwAirdrop, cash, fiatOnRamp
     var id: String { rawValue }
 
@@ -50,6 +50,7 @@ final class AppRouter {
       case .importWallet: "import-wallet-sheet"
       case .cash: "cash-flow"
       case .fiatOnRamp: "fiat-on-ramp-sheet"
+      case .noNeedWC: "wc-redirect-sheet"
       }
     }
 
@@ -59,7 +60,7 @@ final class AppRouter {
     var isFullScreen: Bool {
       switch self {
       case .swap, .perps, .polymarket, .rewards, .membership, .staking, .rnbwAirdrop, .changeWallet, .fiatOnRamp, .cash: true
-      case .send, .receive, .settings, .airdrops, .activity, .connectedApps, .importWallet: false
+      case .send, .receive, .settings, .airdrops, .activity, .connectedApps, .importWallet, .noNeedWC: false
       }
     }
   }

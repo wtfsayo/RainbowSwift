@@ -16,6 +16,7 @@
 		02DACD5CD2CE244DD19F53F5 /* OnboardingFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECF8E5CE5521DE7F0AC9AF56 /* OnboardingFlow.swift */; };
 		042082529E5A46F65228554A /* CashPaymentMethodsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E37FD14577BB58E04E1B7A65 /* CashPaymentMethodsSheet.swift */; };
 		0492CF53F48D032E3350354B /* ActivityStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6EB34133FCF37B44CE6B4EC /* ActivityStore.swift */; };
+		05554FC986CFB0DA2DDC00B8 /* BrowserTabAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2CF9AA3AC7EF6B716EC2AF4 /* BrowserTabAnimation.swift */; };
 		060C61DD19EF5748996C8A1B /* farcaster@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 068D142FB81D099DBEC47089 /* farcaster@2x.png */; };
 		062ED84835E298CAA5AA525C /* RelayPreflight.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7917B8837C54E5FAE3F20D9B /* RelayPreflight.swift */; };
 		06FBB8520D49390119504833 /* SwapTokenList.swift in Sources */ = {isa = PBXBuildFile; fileRef = E97E01D675219C291C5A57F1 /* SwapTokenList.swift */; };
@@ -65,6 +66,7 @@
 		21B73F0FC1DF51F0EDE858EA /* StakingPosition.json in Resources */ = {isa = PBXBuildFile; fileRef = 9004C10619A7658553F044F7 /* StakingPosition.json */; };
 		21D5E68243940236115A8611 /* CloudBackupService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 081EDF4F391D38639661849E /* CloudBackupService.swift */; };
 		2267DEF2CF391FB714F06A5D /* PerpsMarkets.json in Resources */ = {isa = PBXBuildFile; fileRef = 50EC1BCDC92F23572F50C398 /* PerpsMarkets.json */; };
+		2290193EB8D808CC5074D50F /* WalletPinStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3095A5D06DBC2A92D317070F /* WalletPinStore.swift */; };
 		2337D60C5B0A1D8B22AD3881 /* RainbowCoinEffect.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E36FF975793CC042C069B67 /* RainbowCoinEffect.swift */; };
 		23A6077C28FC2A13BD4FEDC8 /* RainbowRelayClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 258A03655958C0922AF3D245 /* RainbowRelayClient.swift */; };
 		23BEEDE209062EC489A17E61 /* 43114.json in Resources */ = {isa = PBXBuildFile; fileRef = 5EE5BB712A213096A99BFB44 /* 43114.json */; };
@@ -133,6 +135,7 @@
 		46813B8AB98D3D235505F659 /* MembershipScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 211699E765109145B47F8D3E /* MembershipScreen.swift */; };
 		468CC75BBA40A6C05E93A92F /* ForkSendLiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEEFA764C3C31C96DAC5E5D0 /* ForkSendLiveTests.swift */; };
 		46AC08BF99FCB73DFC5F6B9E /* RelayResponseSignatureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91298C5E238E369D002B4AAA /* RelayResponseSignatureTests.swift */; };
+		473402B79A9E3873BFA929C9 /* WalletGroupAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CF5ACEB4E4B368E9A36E77E4 /* WalletGroupAssets.xcassets */; };
 		4750CB991647E61B8327F221 /* Typography.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66030DEDBAEDB3282E7873A9 /* Typography.swift */; };
 		47E9D58EE1C74BAFF5EB3ABA /* PolymarketSellPositionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 216C59948D8F85A00C3FA3DF /* PolymarketSellPositionSheet.swift */; };
 		480B75F88E3C73B43C412E15 /* DelegationWalletExecution.swift in Sources */ = {isa = PBXBuildFile; fileRef = 310624F0260CE54E7D23B90B /* DelegationWalletExecution.swift */; };
@@ -170,6 +173,7 @@
 		5B49238067128B63E0D64315 /* DeepLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE4F8378BE7F2A1B3ABC1282 /* DeepLinks.swift */; };
 		5B6028C2F02060F5D0736AF4 /* ENSRegistrationComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DFBE798D288852532EEBA46 /* ENSRegistrationComponents.swift */; };
 		5BB4C7CC7A5B5E67000B952D /* ChangeWalletSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93379536E75CCE62D53877E0 /* ChangeWalletSheet.swift */; };
+		5C083226C89DAACE3188EC6F /* NoNeedWCSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF6506D3EDB3A8FD096889C7 /* NoNeedWCSheet.swift */; };
 		5C262D01C3F4F3D3EB5147CE /* LedgerSigningWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE85D6A912B140E6AA564E5F /* LedgerSigningWindow.swift */; };
 		5E8288A7E1FFC5737FE5C32E /* LedgerTransaction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3297C06E37D6A1FBA24B4630 /* LedgerTransaction.swift */; };
 		5F7936175C95F7DB1B1F8BD9 /* WalletService.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACD4B495DA3866CFCAA9CB82 /* WalletService.swift */; };
@@ -218,6 +222,7 @@
 		77623B8FABEEA01F9A95D271 /* BrowserWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCA45D22669B53F515C73F43 /* BrowserWebView.swift */; };
 		7779118AAEA779BCBD408F48 /* zorb@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 136E0B046D005DA5D4253E56 /* zorb@2x.png */; };
 		78825759D28385C29EA762FE /* ListTransactions.json in Resources */ = {isa = PBXBuildFile; fileRef = B237265E57034F654DBD45F0 /* ListTransactions.json */; };
+		78901927A1E4C51C8D50C375 /* LocalBackupPassword.swift in Sources */ = {isa = PBXBuildFile; fileRef = C969AB57168219F2993AACE2 /* LocalBackupPassword.swift */; };
 		7AAB24413FFFD81B2C061377 /* SandboxClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38E17F46FB0ACD0DD11F888E /* SandboxClassifier.swift */; };
 		7B1C9E27AC242F7DF138FFAD /* joy@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = E5393322ACE5967A07954652 /* joy@3x.png */; };
 		7C59737270A07E1901EBF1C0 /* TransferSigner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A15751E5B8310376D0C83C8F /* TransferSigner.swift */; };
@@ -542,6 +547,7 @@
 		2D0BFD2A9F4DE2C90EB1646D /* FirestoreClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirestoreClient.swift; sourceTree = "<group>"; };
 		2F2E13A2F4E39A7FD7E5E349 /* redacted@3x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "redacted@3x.png"; sourceTree = "<group>"; };
 		2FC81F434FFCAF037FA0337B /* ClaimablesStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaimablesStore.swift; sourceTree = "<group>"; };
+		3095A5D06DBC2A92D317070F /* WalletPinStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletPinStore.swift; sourceTree = "<group>"; };
 		30A9F0B6DA7853ACCB9F269B /* PolymarketDecodeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolymarketDecodeTests.swift; sourceTree = "<group>"; };
 		310624F0260CE54E7D23B90B /* DelegationWalletExecution.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DelegationWalletExecution.swift; sourceTree = "<group>"; };
 		319D47F25B26CBA45CA24450 /* PositionsDecodeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PositionsDecodeTests.swift; sourceTree = "<group>"; };
@@ -742,6 +748,7 @@
 		A1BEE94FB401D7F7FD9BC90B /* PerpsNavigator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerpsNavigator.swift; sourceTree = "<group>"; };
 		A1EFC0DF6EB889440D2FB0E6 /* RelayCallHash.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayCallHash.swift; sourceTree = "<group>"; };
 		A2CF81B8228633E51F9D8B57 /* smol@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "smol@2x.png"; sourceTree = "<group>"; };
+		A2CF9AA3AC7EF6B716EC2AF4 /* BrowserTabAnimation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserTabAnimation.swift; sourceTree = "<group>"; };
 		A3044540A11215F46C283C79 /* 534352.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = 534352.json; sourceTree = "<group>"; };
 		A44221F8853EECD326BFD7D7 /* Pods-RainbowSwiftTests.release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Pods-RainbowSwiftTests.release.xcconfig"; sourceTree = "<group>"; };
 		A59EE8B4178C09E4D2CE9BD6 /* RelayRouteProgram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayRouteProgram.swift; sourceTree = "<group>"; };
@@ -810,6 +817,7 @@
 		C763A812827482306D847000 /* RelayManagedPlanningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayManagedPlanningTests.swift; sourceTree = "<group>"; };
 		C8325CA5C1EBE8EC0B9C0986 /* RainbowBackupCipher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RainbowBackupCipher.swift; sourceTree = "<group>"; };
 		C8BEA411421C1DA031E8C9D1 /* WalletSummaryClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletSummaryClient.swift; sourceTree = "<group>"; };
+		C969AB57168219F2993AACE2 /* LocalBackupPassword.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalBackupPassword.swift; sourceTree = "<group>"; };
 		C9BF283747282B50E1B3E316 /* DappBrowserScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DappBrowserScreen.swift; sourceTree = "<group>"; };
 		C9D6269982DF6AA360B02E12 /* adworld@3x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "adworld@3x.png"; sourceTree = "<group>"; };
 		C9E9F2B0CB17FEBE22CC92BE /* PerpsDepositExecution.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerpsDepositExecution.swift; sourceTree = "<group>"; };
@@ -820,6 +828,7 @@
 		CC235476CD899F4262714CA0 /* ViewWalletDelegations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewWalletDelegations.swift; sourceTree = "<group>"; };
 		CCA7F9226D680C23ACDA2C9B /* CashRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashRouting.swift; sourceTree = "<group>"; };
 		CF263FC70DB17E893D461E4E /* PolymarketRedeemPositionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolymarketRedeemPositionSheet.swift; sourceTree = "<group>"; };
+		CF5ACEB4E4B368E9A36E77E4 /* WalletGroupAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = WalletGroupAssets.xcassets; sourceTree = "<group>"; };
 		CFDCABF98D52E2365985088A /* ScreenWalkerUITest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenWalkerUITest.swift; sourceTree = "<group>"; };
 		D0B1BB578F0F37A860BE5E71 /* RelayResponseSignature.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayResponseSignature.swift; sourceTree = "<group>"; };
 		D20F06F543B5799B1B3BCDDE /* ExternalTokenCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalTokenCache.swift; sourceTree = "<group>"; };
@@ -880,6 +889,7 @@
 		EED5BBE60588577A1C965329 /* DiscoverMoreButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoverMoreButton.swift; sourceTree = "<group>"; };
 		EF210D2787E3F63EF5614D59 /* SportsComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SportsComponents.swift; sourceTree = "<group>"; };
 		EF222AC0725CB332221BF184 /* BivoCardVault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BivoCardVault.swift; sourceTree = "<group>"; };
+		EF6506D3EDB3A8FD096889C7 /* NoNeedWCSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoNeedWCSheet.swift; sourceTree = "<group>"; };
 		EF828B8ECDCFA52A3569C627 /* PerpsNavbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerpsNavbar.swift; sourceTree = "<group>"; };
 		F0CFDC19CD85B3972A2FE46D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F1381B1692375057998242F2 /* PositionsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PositionsStore.swift; sourceTree = "<group>"; };
@@ -945,6 +955,7 @@
 		06D8C43C9A85298EA1863641 /* WalletConnect */ = {
 			isa = PBXGroup;
 			children = (
+				EF6506D3EDB3A8FD096889C7 /* NoNeedWCSheet.swift */,
 				BD2FFEF9F194A2903E6A9FCF /* WalletConnectApprovalSheet.swift */,
 			);
 			path = WalletConnect;
@@ -1109,6 +1120,7 @@
 				3EF0B6712E880C6B9A9B67BD /* ChooseWalletGroup.swift */,
 				BF3C63BECBA3C9EE1792A298 /* ImportOrWatchWalletSheet.swift */,
 				ECF8E5CE5521DE7F0AC9AF56 /* OnboardingFlow.swift */,
+				CF5ACEB4E4B368E9A36E77E4 /* WalletGroupAssets.xcassets */,
 				8226B362D7381EC7D4D98181 /* WalletProfileModal.swift */,
 				E01F412379C68F5354AA3E09 /* WelcomeScreen.swift */,
 			);
@@ -1398,6 +1410,7 @@
 			isa = PBXGroup;
 			children = (
 				1C4F406B2CA2426365665B9D /* BrowserHomepage.swift */,
+				A2CF9AA3AC7EF6B716EC2AF4 /* BrowserTabAnimation.swift */,
 				FCA45D22669B53F515C73F43 /* BrowserWebView.swift */,
 				C9BF283747282B50E1B3E316 /* DappBrowserScreen.swift */,
 			);
@@ -1452,6 +1465,7 @@
 			isa = PBXGroup;
 			children = (
 				081EDF4F391D38639661849E /* CloudBackupService.swift */,
+				C969AB57168219F2993AACE2 /* LocalBackupPassword.swift */,
 				C8325CA5C1EBE8EC0B9C0986 /* RainbowBackupCipher.swift */,
 			);
 			path = Backup;
@@ -2210,6 +2224,7 @@
 				F487C66414A7F7CFC8627C47 /* StakingStore.swift */,
 				CBCFEEF0252EA8851C201FCB /* UserAssetsStore.swift */,
 				02897451A3D032D62282D622 /* WalletAsset.swift */,
+				3095A5D06DBC2A92D317070F /* WalletPinStore.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -2371,6 +2386,7 @@
 				D60A9F16B46DA935B52D829F /* SF-Pro-Rounded-Medium.otf in Resources */,
 				BD1331DF7BC13AFBC75E5393 /* SF-Pro-Rounded-Regular.otf in Resources */,
 				144C6DDB7C8ECD22561D6378 /* SF-Pro-Rounded-Semibold.otf in Resources */,
+				473402B79A9E3873BFA929C9 /* WalletGroupAssets.xcassets in Resources */,
 				AA5E443290DBAB60046A5B4B /* adworld@2x.png in Resources */,
 				23DB2D2BFDD619431523B8F8 /* adworld@3x.png in Resources */,
 				B8514EF996C72D11911E63BA /* ar_AR.json in Resources */,
@@ -2522,6 +2538,7 @@
 				718B64BF6A23A513D1DF3799 /* BivoCardVault.swift in Sources */,
 				9BCD665134C0F9E473FB58B4 /* BrowserHomepage.swift in Sources */,
 				6359DDB1CDC7784EFB818ABD /* BrowserStore.swift in Sources */,
+				05554FC986CFB0DA2DDC00B8 /* BrowserTabAnimation.swift in Sources */,
 				77623B8FABEEA01F9A95D271 /* BrowserWebView.swift in Sources */,
 				8586D29400A79BEB5337E1BD /* ButtonPressAnimation.swift in Sources */,
 				703DEF717966E44D8E053E4B /* CandlestickChart.swift in Sources */,
@@ -2624,6 +2641,7 @@
 				5E8288A7E1FFC5737FE5C32E /* LedgerTransaction.swift in Sources */,
 				6068BEE587EA54598EEE9C88 /* LedgerTypedData.swift in Sources */,
 				FF66FC5903DB842D46EBECA9 /* LiveTokenStore.swift in Sources */,
+				78901927A1E4C51C8D50C375 /* LocalBackupPassword.swift in Sources */,
 				AF2BC2588FC5B59D4F65107C /* Log.swift in Sources */,
 				A2EBA28287901A848763A01E /* LogSheet.swift in Sources */,
 				FEBB11646FCA2F26ABB2BC91 /* ManagedExecutionStatus.swift in Sources */,
@@ -2634,6 +2652,7 @@
 				35F9A9A428B2596A3198E9F1 /* NativeContextMenu.swift in Sources */,
 				0CA7DB6CCCAF719AC3F26D0E /* NativeCurrency.swift in Sources */,
 				6FE19E4E579CA318C09D400A /* NetworkSelector.swift in Sources */,
+				5C083226C89DAACE3188EC6F /* NoNeedWCSheet.swift in Sources */,
 				14735F3F27DE153D0A31FB5A /* NotificationPermissionScreen.swift in Sources */,
 				5943ADC43D8A71A31B53BCF8 /* NotificationSubscriptions.swift in Sources */,
 				13DFF97F1ECDCB6055995E72 /* NumberPad.swift in Sources */,
@@ -2778,6 +2797,7 @@
 				6E4CDA648CCA3CBE22B54BEA /* WalletDataCache.swift in Sources */,
 				36B47A3FC0A612DDED0FF2A0 /* WalletDiagnosticsSheet.swift in Sources */,
 				774E9ABF02B4789F278161DA /* WalletErrorSheet.swift in Sources */,
+				2290193EB8D808CC5074D50F /* WalletPinStore.swift in Sources */,
 				1A91468D5C72CAC31B4C26CC /* WalletProfileModal.swift in Sources */,
 				5F7936175C95F7DB1B1F8BD9 /* WalletService.swift in Sources */,
 				BB26AE8ED09CF1ECAB91437F /* WalletSummaryClient.swift in Sources */,

@@ -10,7 +10,6 @@ struct RnbwAirdropScreen: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var balance: RnbwAirdropResponse.Result?
-  @State private var error: String?
   @State private var preparing = false
   @State private var claiming = false
   @State private var claimed = false
@@ -100,22 +99,17 @@ struct RnbwAirdropScreen: View {
         } else {
           VStack(spacing: 16) {
             RText(L.t("rnbw_rewards.claim.your_airdrop").uppercased(), .heading22, weight: .heavy, token: .labelQuaternary, align: .center)
-            if let balance {
-              RText(AmountFormatting.nativeDisplay(Decimal(string: balance.available.value) ?? 0), .heading64, weight: .heavy, align: .center)
-              RText("\(tokenAmount(balance.available.amountInDecimal)) RNBW", .title20, weight: .bold,
-                    token: balance.available.amountInDecimal == "0" ? .labelQuaternary : .label, align: .center)
-            } else if let error {
-              RText(error, .caption13, color: RColor.negative, align: .center)
-            } else { ProgressView() }
+            RText(AmountFormatting.nativeDisplay(Decimal(string: balance?.available.value ?? "0") ?? 0), .heading64, weight: .heavy, align: .center)
+            RText("\(tokenAmount(balance?.available.amountInDecimal ?? "0")) RNBW", .title20, weight: .bold,
+                  token: (balance?.available.amountInDecimal ?? "0") == "0" ? .labelQuaternary : .label, align: .center)
           }.frame(maxWidth: .infinity).padding(.top, 267)
           VStack(spacing: 24) {
             Spacer()
             RText(L.t("rnbw_rewards.claim.your_airdrop_description"),
                   RainbowType(size: 17, lineHeight: 25.5, tracking: 0.37, weight: .semibold),
                   color: Color(hex: 0x989A9E), align: .center)
-            if let error { RText(error, .caption13, color: RColor.negative, align: .center) }
             DelegationHoldToActivateButton(backgroundColor: .white, disabledBackgroundColor: .white.opacity(0.3),
-              disabled: balance == nil || model.account?.isReadOnly != false,
+              disabled: false,
               isProcessing: preparing, label: L.t("button.hold_to_authorize.hold_to_claim"),
               processingLabel: L.t("button.hold_to_authorize.claiming"), showBiometryIcon: false,
               height: 51, textColor: .black, progressColor: .black) {
@@ -134,28 +128,33 @@ struct RnbwAirdropScreen: View {
     }
     .task(id: model.account?.address) {
       guard let address = model.account?.address else { return }
-      do {
-        let response: RnbwAirdropResponse = try await PlatformClient().get("/rewards/GetAirdropBalance", query: [
-          URLQueryItem(name: "walletAddress", value: address),
-          URLQueryItem(name: "currency", value: NativeCurrency.selected.code),
-        ])
-        balance = response.result
-      } catch { self.error = error.localizedDescription }
+      let response: RnbwAirdropResponse? = try? await PlatformClient().get("/rewards/GetAirdropBalance", query: [
+        URLQueryItem(name: "walletAddress", value: address),
+        URLQueryItem(name: "currency", value: NativeCurrency.selected.code),
+      ])
+      if let response { balance = response.result }
     }
   }
 
   @MainActor private func claim() async {
-    guard !preparing, !claiming, let address = model.account?.address,
-          model.account?.isReadOnly == false else { return }
-    preparing = true
-    error = nil
+    guard !preparing, !claiming, let address = model.account?.address else { return }
+    if model.account?.ledgerDeviceID == nil { preparing = true }
     var claimStarted: Date?
     var warning: Task<Void, Never>?
     defer { warning?.cancel(); claiming = false }
     do {
-      guard let message = balance?.message, !message.isEmpty else { throw URLError(.badServerResponse) }
-      guard try WalletService.shared.ethereumAddress().lowercased() == address.lowercased() else { throw WalletError.invalidAddress }
-      let signature = try await WalletService.shared.signPersonalMessage(Data(message.utf8))
+      let prepareMessage = {
+        preparing = true
+        guard let message = balance?.message, !message.isEmpty else { throw URLError(.badServerResponse) }
+        guard try WalletService.shared.ethereumAddress().lowercased() == address.lowercased() else { throw WalletError.invalidAddress }
+        return Data(message.utf8)
+      }
+      let signature: String
+      if model.account?.ledgerDeviceID != nil {
+        signature = try await WalletService.shared.signPersonalMessageAfterLedgerConnection(prepareMessage)
+      } else {
+        signature = try await WalletService.shared.signPersonalMessage(prepareMessage())
+      }
       guard model.account?.address.lowercased() == address.lowercased() else { throw WalletError.invalidAddress }
       preparing = false
       claiming = true

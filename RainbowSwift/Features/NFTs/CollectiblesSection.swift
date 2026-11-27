@@ -59,6 +59,7 @@ struct NFTFamilies: View {
   let onSelect: ((UniqueToken) -> Void)?
   @Environment(AppModel.self) private var app
   @State private var open: Set<String> = []
+  @State private var openOrder: [String] = []
   @State private var selectedToken: UniqueToken?
 
   var body: some View {
@@ -90,6 +91,10 @@ struct NFTFamilies: View {
                     store.collections.count >= 6,
                     collection.id == store.collections[store.collections.count - 6].id else { return }
               await store.loadNextPage()
+            }
+            .task(id: open.contains(key)) {
+              let specialIDs = (open.contains("hidden") ? store.hiddenTokens : []) + (open.contains("showcase") ? store.showcaseTokens : [])
+              if open.contains(key) || specialIDs.contains(where: { $0.hasPrefix(key + "_") }) { await store.loadCollection(collection) }
             }
           if open.contains(key) {
             if let tokens = store.tokens[key] {
@@ -139,7 +144,27 @@ struct NFTFamilies: View {
         .padding(19)
       }
     }
-    .onChange(of: address) { _, _ in open = [] }
+    .task(id: address) {
+      let key = "open-collections_" + address.lowercased()
+      openOrder = UserDefaults.standard.stringArray(forKey: key) ?? ["showcase"]
+      open = Set(openOrder)
+      for collection in store.collections where open.contains(collection.id.lowercased()) {
+        await store.loadCollection(collection)
+      }
+      if open.contains("hidden") || open.contains("showcase") {
+        let ids = (open.contains("hidden") ? store.hiddenTokens : []) + (open.contains("showcase") ? store.showcaseTokens : [])
+        for family in store.collections where ids.contains(where: { $0.hasPrefix(family.id.lowercased() + "_") }) {
+          await store.loadCollection(family)
+        }
+      }
+    }
+    .onChange(of: store.showcaseTokens) { previous, current in
+      if current.count > previous.count {
+        if !open.contains("showcase") { openOrder.append("showcase") }
+        open.insert("showcase")
+        UserDefaults.standard.set(openOrder, forKey: "open-collections_" + address.lowercased())
+      }
+    }
     .sheet(item: $selectedToken) { token in
       UniqueTokenExpandedSheet(token: token, ownerAddress: address, store: store)
     }
@@ -150,7 +175,14 @@ struct NFTFamilies: View {
     return Button {
       if isOpen {
         open.remove(key)
+        openOrder.removeAll { $0 == key }
       } else {
+        if key.contains("0x"), openOrder.filter({ $0 != "showcase" && $0.contains("0x") }).count >= 20,
+           let oldest = openOrder.first(where: { $0 != "showcase" && $0.contains("0x") }) {
+          open.remove(oldest)
+          openOrder.removeAll { $0 == oldest }
+        }
+        openOrder.append(key)
         open.insert(key)
         if key == "hidden" || key == "showcase" {
           let ids = key == "hidden" ? store.hiddenTokens : store.showcaseTokens
@@ -163,6 +195,7 @@ struct NFTFamilies: View {
           Task { await store.loadCollection(collection) }
         }
       }
+      UserDefaults.standard.set(openOrder, forKey: "open-collections_" + address.lowercased())
     } label: {
       HStack(spacing: 0) {
         if key == "hidden" {

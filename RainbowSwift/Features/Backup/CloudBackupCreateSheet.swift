@@ -13,6 +13,7 @@ func isCloudBackupPasswordValid(_ password: String) -> Bool {
 
 struct CloudBackupCreateSheet: View {
   var onSuccess: (() -> Void)?
+  var account: Account?
   @Environment(AppModel.self) private var app
   @Environment(\.dismiss) private var dismiss
   @Environment(\.openURL) private var openURL
@@ -24,7 +25,8 @@ struct CloudBackupCreateSheet: View {
   @FocusState private var focus: Field?
   private enum Field { case password, confirm }
 
-  init(onSuccess: (() -> Void)? = nil) {
+  init(account: Account? = nil, onSuccess: (() -> Void)? = nil) {
+    self.account = account
     self.onSuccess = onSuccess
   }
 
@@ -126,19 +128,38 @@ struct CloudBackupCreateSheet: View {
         return
       }
       do {
-        let date = Date()
-        let ids = Set(app.wallets.filter { !$0.isReadOnly && $0.ledgerDeviceID == nil }.map(\.id))
-        let data = try await CloudBackupPayload.make(app: app, now: date)
-        try await Task.detached(operation: { try CloudBackupService.save(data, password: password) }).value
-        let milliseconds = Int64((date.timeIntervalSince1970 * 1000).rounded())
-        app.markBackedUp(ids, type: .cloud, date: date, file: "backup_\(milliseconds).json")
-        BackupsStore.backupProvider = .cloud
+        try await Self.createBackup(app: app, account: account, password: password)
         onSuccess?()
         dismiss()
       } catch {
         failure = error.localizedDescription
       }
     }
+  }
+
+  @MainActor
+  static func createBackup(app: AppModel, account: Account?, password: String) async throws {
+    let date = Date()
+    let accounts = app.wallets.filter {
+      !$0.isReadOnly && $0.ledgerDeviceID == nil &&
+      (account == nil || $0.id == account?.id || (account?.groupID != nil && $0.groupID == account?.groupID))
+    }
+    let data = try await CloudBackupPayload.make(app: app, account: account, now: date)
+    let existing = try await Task.detached { try CloudBackupService.list().first }.value
+    let file: String
+    let backupDate: Date
+    if account != nil, let existing {
+      try await Task.detached { try CloudBackupService.addWallet(data, password: password, to: existing) }.value
+      file = existing.name
+      backupDate = existing.date
+    } else {
+      try await Task.detached { try CloudBackupService.save(data, password: password) }.value
+      file = "backup_\(Int64((date.timeIntervalSince1970 * 1000).rounded())).json"
+      backupDate = date
+    }
+    try LocalBackupPassword.save(password)
+    app.markBackedUp(Set(accounts.map(\.id)), type: .cloud, date: backupDate, file: file)
+    BackupsStore.backupProvider = .cloud
   }
 }
 

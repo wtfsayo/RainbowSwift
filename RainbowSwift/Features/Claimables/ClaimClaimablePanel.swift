@@ -9,6 +9,7 @@ struct ClaimClaimablePanel: View {
   var onClaimed: () -> Void = {}
   var onSponsoredSettled: () -> Void = {}
   @Environment(AppModel.self) private var model
+  @Environment(AppRouter.self) private var router
   @Environment(\.dismiss) private var dismiss
   @State private var busy = false
   @State private var submitted = false
@@ -49,11 +50,12 @@ struct ClaimClaimablePanel: View {
                 .frame(maxWidth: .infinity).frame(height: 48)
                 .background(Color.blue50, in: Capsule())
             }.buttonStyle(.pressAnimation(scaleTo: 0.96))
-          } else if canClaim {
+          } else {
             DelegationHoldToActivateButton(backgroundColor: Color.blue50,
               disabledBackgroundColor: Color.blue50.opacity(0.2), isProcessing: busy,
               label: sponsoredLabel, processingLabel: L.t("claimables.panel.claim_in_progress"),
               showBiometryIcon: error == nil, height: 48, accessibilityID: "claim-button") {
+                guard router.allowsWalletAction(inSheet: true, isReadOnly: model.account?.isReadOnly == true) else { return }
                 Task { await claim() }
               }
           }
@@ -82,6 +84,7 @@ struct ClaimClaimablePanel: View {
     }
     .frame(maxWidth: .infinity)
     .background(RColor.surfaceSecondaryElevated)
+    .watchingModeAlert(inSheet: true)
   }
 
   private var headerTitle: String {

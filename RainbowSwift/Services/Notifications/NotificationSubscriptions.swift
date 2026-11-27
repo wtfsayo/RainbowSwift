@@ -37,6 +37,25 @@ struct NotificationSubscriptionWallet: Encodable {
 }
 
 @MainActor enum NotificationSubscriptions {
+  static func republish(wallets: [Account]) async throws {
+    guard !wallets.isEmpty else { return }
+    let topics = ["sent", "received", "purchased", "sold", "minted", "swapped", "approvals", "other"]
+    let defaults = UserDefaults.standard
+    let payload = wallets.compactMap { wallet -> NotificationSubscriptionWallet? in
+      let prefix = "notifications.\(wallet.address.lowercased())."
+      func enabled(_ key: String) -> Bool {
+        defaults.object(forKey: prefix + key) as? Bool ?? !wallet.isReadOnly
+      }
+      guard enabled("enabled") else { return nil }
+      return NotificationSubscriptionWallet(
+        type: wallet.isReadOnly ? "watcher" : "owner",
+        address: wallet.address.lowercased(),
+        transaction_action_types: topics.filter { enabled($0) }
+      )
+    }
+    try await publish(wallets: payload)
+  }
+
   static func publish(wallets: [NotificationSubscriptionWallet]) async throws {
     guard FirebaseApp.app() != nil, !Env.notificationsAPIKey.isEmpty else { throw URLError(.userAuthenticationRequired) }
     let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
@@ -44,6 +63,8 @@ struct NotificationSubscriptionWallet: Encodable {
     UIApplication.shared.registerForRemoteNotifications()
     var token = try await Messaging.messaging().token()
     guard !token.isEmpty else { throw URLError(.userAuthenticationRequired) }
+    let globalSettings = UserDefaults.standard.dictionary(forKey: "globalNotificationSettings") as? [String: Bool] ?? [:]
+    let marketingTopics = globalSettings.filter { $0.value }.map(\.key).sorted()
     struct Body: Encodable {
       let firebase_token: String
       let marketing_topics: [String]
@@ -53,13 +74,13 @@ struct NotificationSubscriptionWallet: Encodable {
     request.httpMethod = "PUT"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue("Bearer \(Env.notificationsAPIKey)", forHTTPHeaderField: "Authorization")
-    request.httpBody = try JSONEncoder().encode(Body(firebase_token: token, marketing_topics: [], wallets: wallets))
+    request.httpBody = try JSONEncoder().encode(Body(firebase_token: token, marketing_topics: marketingTopics, wallets: wallets))
     var (data, response) = try await URLSession.shared.data(for: request)
     if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode),
        String(data: data, encoding: .utf8)?.contains("failed to validate FCM token: invalid or expired FCM token") == true {
       try await Messaging.messaging().deleteToken()
       token = try await Messaging.messaging().token()
-      request.httpBody = try JSONEncoder().encode(Body(firebase_token: token, marketing_topics: [], wallets: wallets))
+      request.httpBody = try JSONEncoder().encode(Body(firebase_token: token, marketing_topics: marketingTopics, wallets: wallets))
       (data, response) = try await URLSession.shared.data(for: request)
     }
     guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw URLError(.badServerResponse) }

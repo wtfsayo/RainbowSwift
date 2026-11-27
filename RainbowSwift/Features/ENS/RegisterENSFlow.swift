@@ -12,13 +12,24 @@ import SwiftUI
 struct RegisterENSFlow: View {
   var initialName: String? = nil
   private var editName: String? = nil
+  private var primaryNameToSet: String? = nil
+  private var externalAvatarURL: URL? = nil
+  private var initialFocusKey: String? = nil
+  private var onPrimarySet: (() -> Void)? = nil
 
   init(initialName: String? = nil) {
     self.initialName = initialName
   }
 
-  init(editing name: String) {
+  init(editing name: String, focus key: String? = nil) {
     self.editName = name
+    self.initialFocusKey = key
+  }
+
+  init(settingPrimary name: String, avatarURL: URL?, onComplete: @escaping () -> Void) {
+    self.primaryNameToSet = name
+    self.externalAvatarURL = avatarURL
+    self.onPrimarySet = onComplete
   }
   @Environment(AppModel.self) private var app
   @Environment(\.dismiss) private var dismiss
@@ -37,6 +48,7 @@ struct RegisterENSFlow: View {
   @State private var initialRecords: [String: String] = [:]
   @State private var setReverseRecord = false
   @State private var estimatedFee: Decimal?
+  @State private var sufficientPrimaryFee = false
   @State private var previewName: String?
   @State private var pending: [ENSCommitment] = []
   @State private var years = 1
@@ -93,7 +105,12 @@ struct RegisterENSFlow: View {
     .rainbowBackground(.body)
     .foregroundStyle(RColor.label)
     .onAppear {
-      if editName == nil, let initialName, query.isEmpty { query = initialName.replacingOccurrences(of: ".eth", with: ""); page = .search }
+      if let primaryNameToSet {
+        query = primaryNameToSet
+        confirmation = .primary
+        page = .confirm
+      }
+      if editName == nil, primaryNameToSet == nil, let initialName, query.isEmpty { query = initialName.replacingOccurrences(of: ".eth", with: ""); page = .search }
       refreshPending()
     }
     .onChange(of: selected) { oldValue, newValue in
@@ -103,8 +120,10 @@ struct RegisterENSFlow: View {
       if let commitment { UserDefaults.standard.set(value, forKey: reversePreferenceKey(commitment)) }
     }
     .task(id: app.account?.address) {
-      if let editName { await beginEdit(editName) }
-      else { await loadOwnedNames() }
+      if let editName {
+        await beginEdit(editName)
+        if let initialFocusKey { selected.insert(initialFocusKey); focusedField = initialFocusKey }
+      } else if primaryNameToSet == nil { await loadOwnedNames() }
     }
     .task(id: app.account?.address) {
       // ENSAssignRecordsSheet.tsx:54 `hasNFTs`: the wallet owns NFT collections.
@@ -395,7 +414,7 @@ struct RegisterENSFlow: View {
     VStack(spacing: 0) {
       VStack(spacing: 15) {
         // ENSConfirmRegisterSheet.tsx:338-354: avatar 60, body background, shadow 15px light; header stack space 15
-        if let url = imageDisplayURL("avatar") { ENSAvatarCircle(url: url, size: 60) }
+        if let url = imageDisplayURL("avatar") ?? externalAvatarURL { ENSAvatarCircle(url: url, size: 60) }
         RText(fullName, RainbowType(size: 26, lineHeight: 30, tracking: 0.6, weight: .heavy), token: .primary, numberOfLines: 1)
         RText(stepTitle, .deprecated16, weight: .heavy, color: accent)
       }
@@ -414,7 +433,12 @@ struct RegisterENSFlow: View {
       case .records:
         hold(L.t("profiles.confirm.hold_to_confirm")) { Task { await writeRecords() } }
       case .primary:
-        hold(L.t("profiles.confirm.hold_to_confirm")) { Task { await writePrimary() } }
+        hold(L.t("profiles.confirm.hold_to_confirm"), disabled: primaryNameToSet != nil && !sufficientPrimaryFee) { Task { await writePrimary() } }
+          .accessibilityIdentifier("ens-transaction-action-SET_NAME")
+        if primaryNameToSet != nil {
+          if let estimatedFee { RText("\(eth(estimatedFee)) ETH", .caption13, token: .secondary60).padding(.top, 10) }
+          else { ProgressView().padding(.top, 10) }
+        }
       case .complete:
         action(L.t("button.done"), color: accent) { dismiss() }
       default: EmptyView()
@@ -423,6 +447,14 @@ struct RegisterENSFlow: View {
     }
     .padding(.top, 19).padding(.horizontal, 19).padding(.bottom, 30)
     .task(id: years) { await loadPrice() }
+    .task {
+      guard let name = primaryNameToSet, let owner = app.account?.address else { return }
+      do {
+        let estimate = try await service.estimatePrimaryNameFee(name: name, owner: owner)
+        estimatedFee = estimate.fee
+        sufficientPrimaryFee = estimate.sufficient
+      } catch { self.error = error.localizedDescription }
+    }
     .task(id: waitingSince) {
       guard let waitingSince else { return }
       let remaining = max(0, 60 - Date().timeIntervalSince(waitingSince))
@@ -543,6 +575,8 @@ struct RegisterENSFlow: View {
           RText(L.t("profiles.confirm.wait_one_minute_description"), .deprecated16, weight: .semibold, token: .secondary60, align: .center)
         }.padding(.top, 60)
       }
+    case .primary where primaryNameToSet != nil:
+      EmptyView()
     case .register, .records, .primary:
       VStack(spacing: 24) {
         RText(L.t("profiles.confirm.last_step") + " 💈", .heading22, weight: .heavy)
@@ -563,7 +597,8 @@ struct RegisterENSFlow: View {
   }
 
   private var stepTitle: String {
-    switch confirmation {
+    if primaryNameToSet != nil { return L.t("profiles.confirm.set_name_registration") }
+    return switch confirmation {
     case .details: L.t("profiles.confirm.registration_details")
     case .editing: L.t("profiles.confirm.confirm_updates")
     case .committing: L.t("profiles.confirm.requesting_register")
@@ -573,6 +608,8 @@ struct RegisterENSFlow: View {
   }
 
   private var fullName: String {
+    if let primaryNameToSet { return primaryNameToSet }
+    if let editName { return editName }
     let label = query.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ".eth", with: "")
     return label + ".eth"
   }
@@ -724,6 +761,12 @@ struct RegisterENSFlow: View {
     confirmation = .settingPrimary
     error = nil
     do {
+      if primaryNameToSet != nil {
+        _ = try await service.setPrimaryName(fullName)
+        onPrimarySet?()
+        dismiss()
+        return
+      }
       _ = try await service.setPrimaryName(fullName)
       if let commitment {
         try service.discard(commitment)

@@ -55,7 +55,7 @@ struct ChooseWalletGroup: View {
             creatingNew = true; selectedGroup = nil; showingName = true
           } label: {
             HStack(spacing: 10) {
-              Image("CreateNewWallet").resizable().frame(width: 36, height: 36).clipShape(Circle())
+              Image("CreateNewWalletGroup").resizable().frame(width: 36, height: 36).clipShape(Circle())
               VStack(alignment: .leading, spacing: 10) {
                 RText(L.t("wallet.new.new_wallet_group.title"), .body17, weight: .heavy, color: RColor.blue)
                 RText(L.t("wallet.new.new_wallet_group.description"), .caption13, weight: .bold, token: .labelQuaternary)
@@ -74,8 +74,16 @@ struct ChooseWalletGroup: View {
                   HStack(spacing: 10) {
                     LazyVGrid(columns: [GridItem(.fixed(14), spacing: 2), GridItem(.fixed(14), spacing: 2)], spacing: 2) {
                       ForEach(Array(group.prefix(4))) { account in
-                        Text(account.emoji).font(.system(size: 7)).frame(width: 14, height: 14)
-                          .background(account.accentColor, in: Circle())
+                        Group {
+                          if let url = account.avatarURL {
+                            AccountAvatarImage(url: url) { account.accentColor }
+                          } else {
+                            Text(account.emoji).font(.system(size: 7))
+                              .frame(maxWidth: .infinity, maxHeight: .infinity)
+                              .background(account.accentColor)
+                          }
+                        }
+                        .frame(width: 14, height: 14).clipShape(Circle())
                       }
                     }.padding(5).frame(width: 40, height: 40, alignment: .topLeading)
                       .background(RColor.separatorSecondary, in: RoundedRectangle(cornerRadius: 10))

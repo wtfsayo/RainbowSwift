@@ -22,15 +22,27 @@ struct UniqueTokenExpandedSheet: View {
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @State private var networks: [BackendNetwork] = []
   @State private var ensRecords: [(String, String)] = []
+  @State private var ensCoins: [(String, String)] = []
+  @State private var ensRecordsLoading = false
+  @State private var ensConfigurationLoading = false
+  @State private var primaryName: String?
+  @State private var confirmingPrimary = false
+  @State private var ownerName: String?
+  @State private var registrantName: String?
+  @State private var editingRecord: String?
+  @State private var headerImage: URL?
+  @State private var showingHeader = false
   @State private var ensConfiguration: EnsResolver.Configuration?
   @State private var sendAfterDismiss = false
   @State private var dominantColor: Color?
   @State private var editingENS = false
   @State private var zoom: CGFloat = 1
   @State private var photoError: String?
+  @State private var explanation: ExplainType?
 
   private var canEditENS: Bool {
-    token.type == "ens" && app.account?.isReadOnly == false &&
+    token.type == "ens" && app.account?.isReadOnly == false && ExperimentalFlags.isOn(.profiles) &&
+      app.account?.address.caseInsensitiveCompare(ownerAddress) == .orderedSame &&
       ensConfiguration?.owner?.caseInsensitiveCompare(app.account?.address ?? "") == .orderedSame
   }
   /// UniqueTokenExpandedState.tsx:307 `usePersistentDominantColorFromImage(...) ?? colors.paleBlue` (colors.ts:131, '#579DFF').
@@ -135,6 +147,15 @@ struct UniqueTokenExpandedSheet: View {
           .gesture(MagnifyGesture().onChanged { zoom = max(1, $0.magnification) }.onEnded { _ in withAnimation { zoom = 1 } })
         VStack(alignment: .leading, spacing: 30) {
           HStack {
+            if app.account?.address.caseInsensitiveCompare(ownerAddress) == .orderedSame, app.account?.isReadOnly == false {
+              let showcased = store.showcaseTokens.contains { $0.caseInsensitiveCompare(token.id) == .orderedSame }
+              Button {
+                Task { await store.toggleShowcase(token) }
+              } label: {
+                Label(L.t(showcased ? "expanded_state.unique_expanded.in_showcase" : "expanded_state.unique_expanded.showcase"),
+                      systemImage: showcased ? "star.fill" : "star")
+              }
+            }
             Spacer()
             if let shareURL { ShareLink(item: shareURL) { Label(L.t("button.share"), systemImage: "square.and.arrow.up") } }
           }
@@ -204,7 +225,7 @@ struct UniqueTokenExpandedSheet: View {
           }
           HStack(spacing: 15) {
             if canEditENS {
-              Button { editingENS = true } label: {
+              Button { editingRecord = nil; editingENS = true } label: {
                 RText(L.t("expanded_state.unique_expanded.edit"), .title20, weight: .heavy, color: actionTextColor)
                   .frame(maxWidth: .infinity).padding(.vertical, 18).background(actionColor, in: RoundedRectangle(cornerRadius: 20))
               }.buttonStyle(.pressAnimation(scaleTo: 0.96))
@@ -223,6 +244,19 @@ struct UniqueTokenExpandedSheet: View {
                   .frame(maxWidth: .infinity).padding(.vertical, 18).background(actionColor, in: RoundedRectangle(cornerRadius: 20))
               }.buttonStyle(.pressAnimation(scaleTo: 0.96))
             }
+          }
+          if !isMainnet {
+            Button {
+              explanation = .network(name: network?.label ?? token.network ?? "", icon: network?.icons?.badgeURL.flatMap(URL.init(string:)))
+            } label: {
+              HStack(spacing: 8) {
+                AsyncImage(url: network?.icons?.badgeURL.flatMap(URL.init(string:))) { $0.resizable().scaledToFit() } placeholder: { Circle().fill(RColor.fill) }
+                  .frame(width: 20, height: 20)
+                RText(L.t("expanded_state.asset.l2_disclaimer", ["symbol": "NFT", "network": network?.label ?? token.network ?? ""]), .deprecated14, weight: .bold, token: .secondary60)
+                  .frame(maxWidth: .infinity, alignment: .leading)
+                RText("􀅵", .deprecated14, weight: .heavy, color: RColor.Legacy.blueGreyDark.opacity(0.3))
+              }.padding(10).background(RColor.fill, in: RoundedRectangle(cornerRadius: 16))
+            }.buttonStyle(.pressAnimation(scaleTo: 0.95))
           }
           if let expiry = ensConfiguration?.expiry {
             HStack {
@@ -264,34 +298,46 @@ struct UniqueTokenExpandedSheet: View {
               RText("\(floorPrice.formatted()) ETH", .sub15Semibold)
             }
           }
-          if token.type == "ens", !ensRecords.isEmpty {
-            section(L.t("expanded_state.unique_expanded.profile_info"), emoji: "🤿") {
+          if token.type == "ens", ensRecordsLoading || !ensRecords.isEmpty || !ensCoins.isEmpty {
+            section(L.t("expanded_state.unique_expanded.profile_info"), emoji: "🤿", showEdit: canEditENS) {
               VStack(alignment: .leading, spacing: 15) {
-                ForEach(Array(ensRecords.enumerated()), id: \.offset) { _, record in
-                  VStack(alignment: .leading, spacing: 4) { RText(record.0, .caption13, token: .labelSecondary); RText(record.1, .sub15) }
+                if ensRecordsLoading { ProgressView() }
+                ForEach(Array(ensRecords.filter { ["header", "name", "description"].contains($0.0) }.enumerated()), id: \.offset) { _, record in
+                  ensProfileRow(record.0, value: record.1, isAddress: false)
+                }
+                ForEach(Array(ensCoins.enumerated()), id: \.offset) { _, record in
+                  ensProfileRow(record.0, value: record.1, isAddress: true)
+                }
+                ForEach(Array(ensRecords.filter { !["header", "name", "description"].contains($0.0) }.enumerated()), id: \.offset) { _, record in
+                  ensProfileRow(record.0, value: record.1, isAddress: false)
                 }
               }
             }
           }
-          if token.type == "ens", let config = ensConfiguration {
+          if token.type == "ens" {
             section(L.t("expanded_state.unique_expanded.configuration"), emoji: "⚙️") {
               VStack(alignment: .leading, spacing: 15) {
-                if canEditENS, app.account?.ens?.caseInsensitiveCompare(token.name ?? "") != .orderedSame {
-                  Button(L.t("expanded_state.unique_expanded.set_primary_name")) { editingENS = true }
-                    .buttonStyle(.pressAnimation(scaleTo: 0.96))
-                }
-                if let registrant = config.registrant {
-                  HStack {
-                    RText(L.t("expanded_state.unique_expanded.owner"), .sub15, token: .labelSecondary)
-                    Spacer()
-                    RText(AccountProfile.abbreviateAddress(registrant, truncationLength: 4, firstSectionLength: 6), .sub15Semibold)
+                if ensConfigurationLoading { ProgressView() }
+                if let config = ensConfiguration {
+                  if ExperimentalFlags.isOn(.profiles), app.account?.isReadOnly == false,
+                     app.account?.address.caseInsensitiveCompare(ownerAddress) == .orderedSame,
+                     ensCoins.first(where: { $0.0 == "ETH" })?.1.caseInsensitiveCompare(app.account?.address ?? "") == .orderedSame {
+                    HStack {
+                      Button { explanation = .ensPrimaryName } label: {
+                        Label(L.t("expanded_state.unique_expanded.set_primary_name"), systemImage: "questionmark.circle")
+                      }
+                      Spacer()
+                      Toggle("", isOn: Binding(get: { primaryName?.caseInsensitiveCompare(token.name ?? "") == .orderedSame },
+                                               set: { _ in confirmingPrimary = true }))
+                        .labelsHidden().disabled(primaryName?.caseInsensitiveCompare(token.name ?? "") == .orderedSame)
+                        .accessibilityIdentifier("ens-reverse-record-switch")
+                    }
                   }
-                }
-                if let owner = config.owner {
-                  HStack {
-                    RText(L.t("expanded_state.unique_expanded.manager"), .sub15, token: .labelSecondary)
-                    Spacer()
-                    RText(AccountProfile.abbreviateAddress(owner, truncationLength: 4, firstSectionLength: 6), .sub15Semibold)
+                  if let registrant = config.registrant {
+                    ensConfigurationRow(L.t("expanded_state.unique_expanded.owner"), value: registrantName ?? AccountProfile.abbreviateAddress(registrant, truncationLength: 4, firstSectionLength: 6), explanation: .ensOwner)
+                  }
+                  if let owner = config.owner {
+                    ensConfigurationRow(L.t("expanded_state.unique_expanded.manager"), value: ownerName ?? AccountProfile.abbreviateAddress(owner, truncationLength: 4, firstSectionLength: 6), explanation: .ensManager)
                   }
                 }
               }
@@ -326,8 +372,30 @@ struct UniqueTokenExpandedSheet: View {
       Button(L.t("button.ok"), role: .cancel) { photoError = nil }
     } message: { Text(photoError ?? "") }
     .sheet(isPresented: $editingENS) {
-      if let name = token.name { RegisterENSFlow(editing: name) }
+      if let name = token.name { RegisterENSFlow(editing: name, focus: editingRecord) }
     }
+    .sheet(isPresented: $confirmingPrimary) {
+      if let name = token.name {
+        RegisterENSFlow(settingPrimary: name, avatarURL: token.images.lowResUrl.flatMap(URL.init(string:))) { primaryName = name }
+          .presentationDetents([.height(token.images.lowResUrl == nil ? 290 : 360)])
+      }
+    }
+    .sheet(isPresented: $showingHeader) {
+      if let headerImage {
+        AsyncImage(url: headerImage) { $0.resizable().scaledToFit() } placeholder: { ProgressView() }
+          .background(Color.black.ignoresSafeArea())
+      }
+    }
+    .onChange(of: editingENS) { _, isEditing in
+      if !isEditing, token.type == "ens", let name = token.name {
+        Task {
+          ensRecordsLoading = true
+          if let records = try? await ENSRecordsService.fetch(name: name) { await applyENSRecords(records) }
+          ensRecordsLoading = false
+        }
+      }
+    }
+    .explainSheet(item: $explanation)
     .accessibilityIdentifier("unique-token-expanded-state")
     .onDisappear {
       if sendAfterDismiss { router.presentSend(SendPrefill(nft: token)) }
@@ -338,18 +406,89 @@ struct UniqueTokenExpandedSheet: View {
         dominantColor = await AssetColor.persistentDominantColor(imageURL: url)
       }
       if token.type == "ens", let name = token.name {
-        let resolver = EnsResolver()
-        ensConfiguration = try? await resolver.configuration(forName: name)
-        for key in ["name", "description", "url", "com.twitter", "email", "com.github"] {
-          if let value = try? await resolver.text(forName: name, key: key), !value.isEmpty { ensRecords.append((key, value)) }
-        }
+        ensConfigurationLoading = true
+        ensRecordsLoading = true
+        async let configuration = try? EnsResolver().configuration(forName: name)
+        async let records = try? ENSRecordsService.fetch(name: name)
+        ensConfiguration = await configuration
+        ensConfigurationLoading = false
+        if let address = app.account?.address { primaryName = try? await EnsResolver().name(forAddress: address) }
+        if let owner = ensConfiguration?.owner { ownerName = try? await EnsResolver().name(forAddress: owner) }
+        if let registrant = ensConfiguration?.registrant { registrantName = try? await EnsResolver().name(forAddress: registrant) }
+        if let records = await records { await applyENSRecords(records) }
+        ensRecordsLoading = false
       }
     }
   }
 
-  private func section<Content: View>(_ title: String, emoji: String, @ViewBuilder content: () -> Content) -> some View {
+  private func applyENSRecords(_ records: ENSRecords) async {
+    if let header = records.text["header"] {
+      headerImage = try? await EnsResolver().imageURL(record: header)
+    } else {
+      headerImage = nil
+    }
+    let priority = ["header", "name", "description"]
+    let keys = records.text.keys.filter { $0 != "avatar" && $0 != "me.rainbow.displayName" }
+      .sorted { left, right in
+        let l = priority.firstIndex(of: left) ?? priority.count
+        let r = priority.firstIndex(of: right) ?? priority.count
+        return l == r ? left < right : l < r
+      }
+    ensRecords = keys.compactMap { key in records.text[key].map { (key, $0) } }
+    ensCoins = records.coins.keys.sorted().compactMap { key in
+      let label = switch key { case 0: "BTC"; case 2: "LTC"; case 3: "DOGE"; case 60: "ETH"; default: String(key) }
+      return records.coins[key].map { (label, $0) }
+    }
+  }
+
+  private func ensConfigurationRow(_ label: String, value: String, explanation type: ExplainType) -> some View {
+    HStack {
+      Button { explanation = type } label: { Label(label, systemImage: "questionmark.circle") }
+      Spacer()
+      RText(value, .sub15Semibold)
+    }
+  }
+
+  private func ensProfileRow(_ key: String, value: String, isAddress: Bool) -> some View {
+    let prefix: [String: String] = ["com.twitter": "https://x.com/", "com.github": "https://github.com/",
+      "com.instagram": "https://instagram.com/", "com.reddit": "https://reddit.com/", "org.telegram": "https://t.me/"]
+    let urlString = value.hasPrefix("http") ? value : (prefix[key].map { $0 + value.replacingOccurrences(of: "@", with: "") }
+      ?? (["url", "website"].contains(key) ? "https://" + value : ""))
+    let url = URL(string: urlString)
+    return HStack {
+      RText(isAddress ? "\(key) address" : (ENSRecordField.all.first { $0.key == key }?.label ?? key.capitalized), .sub15, token: .labelSecondary)
+      Spacer()
+      if key == "header", let headerImage {
+        Button { showingHeader = true } label: {
+          AsyncImage(url: headerImage) { $0.resizable().scaledToFill() } placeholder: { ProgressView() }
+            .frame(width: 150, height: 75).clipShape(RoundedRectangle(cornerRadius: 16))
+        }
+      } else {
+      Menu {
+        if canEditENS && !isAddress && ENSRecordField.all.contains(where: { $0.key == key }) {
+          Button(L.t("expanded_state.unique_expanded.edit"), systemImage: "square.and.pencil") { editingRecord = key; editingENS = true }
+        }
+        if let url, url.scheme == "https" || url.scheme == "http" {
+          Button(L.t("expanded_state.unique_expanded.view_on_platform", ["platform": key]), systemImage: "arrow.up.forward.app.fill") { openURL(url) }
+        }
+        Button(L.t("expanded_state.unique_expanded.copy"), systemImage: "square.on.square") { UIPasteboard.general.string = value }
+      } label: {
+        RText(isAddress ? AccountProfile.abbreviateAddress(value, truncationLength: 4, firstSectionLength: 6) : value, .sub15Semibold, numberOfLines: 1)
+      }
+      }
+    }
+  }
+
+  private func section<Content: View>(_ title: String, emoji: String, showEdit: Bool = false, @ViewBuilder content: () -> Content) -> some View {
     VStack(alignment: .leading, spacing: 24) {
-      RText("\(emoji) \(title)", RainbowType(size: 18, lineHeight: 21, tracking: 0.6, weight: .heavy))
+      HStack {
+        RText("\(emoji) \(title)", RainbowType(size: 18, lineHeight: 21, tracking: 0.6, weight: .heavy))
+        Spacer()
+        if showEdit {
+          Button(L.t("expanded_state.unique_expanded.edit")) { editingRecord = nil; editingENS = true }
+            .font(.custom(RainbowWeight.bold.rawValue, size: 18))
+        }
+      }
       content()
     }
     .frame(maxWidth: .infinity, alignment: .leading)

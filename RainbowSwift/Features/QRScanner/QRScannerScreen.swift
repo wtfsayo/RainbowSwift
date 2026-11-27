@@ -9,10 +9,12 @@
 import SwiftUI
 import AVFoundation
 import UIKit
+import UserNotifications
 
 struct QRScannerScreen: View {
   var onScan: (String) -> Void
 
+  @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
   @State private var permission = AVCaptureDevice.authorizationStatus(for: .video)
@@ -22,9 +24,9 @@ struct QRScannerScreen: View {
   @State private var cameraAvailable = AVCaptureDevice.default(for: .video) != nil
 
   private enum ScannerAlert: Identifiable {
-    case invalid, walletConnect(String)
+    case invalid, notificationPermission(String)
     var id: String {
-      switch self { case .invalid: return "invalid"; case .walletConnect(let message): return message }
+      switch self { case .invalid: return "invalid"; case .notificationPermission(let uri): return uri }
     }
   }
 
@@ -53,7 +55,7 @@ struct QRScannerScreen: View {
           HStack {
             Button { torch = false; dismiss() } label: {
               RText("􀆄", .title20, weight: .semibold)
-                .frame(width: 44, height: 44)
+                .frame(width: 36, height: 36)
             }
             .accessibilityLabel(L.t("button.close"))
             Spacer()
@@ -61,7 +63,7 @@ struct QRScannerScreen: View {
             Spacer()
             Button { torch.toggle() } label: {
               RText(torch ? "􀞋" : "􀝌", .title20, weight: .semibold, token: torch ? .accent : .label)
-                .frame(width: 44, height: 44)
+                .frame(width: 36, height: 36)
             }
             .rainbowAccentColor(Color(hex: 0xFFDA24))
             .accessibilityLabel(torch ? "Turn flashlight off" : "Turn flashlight on")
@@ -84,8 +86,23 @@ struct QRScannerScreen: View {
       switch value {
       case .invalid:
         return Alert(title: Text(L.t("wallet.qr.unrecognized_qr_code_title")), message: Text(L.t("wallet.qr.sorry_could_not_be_recognized")), dismissButton: .default(Text(L.t("button.okay")), action: { scanning = true }))
-      case .walletConnect(let message):
-        return Alert(title: Text(L.t("walletconnect.connection_failed")), message: Text(message), dismissButton: .default(Text(L.t("button.okay")), action: { scanning = true }))
+      case .notificationPermission(let uri):
+        return Alert(
+          title: Text(L.t("wallet.push_notifications.please_enable_title")),
+          message: Text(L.t("wallet.push_notifications.please_enable_body")),
+          primaryButton: .default(Text(L.t("button.okay")), action: {
+            Task {
+              let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+              if granted {
+                UIApplication.shared.registerForRemoteNotifications()
+                let wallets = model.wallets
+                Task { try? await NotificationSubscriptions.republish(wallets: wallets) }
+              }
+              pair(uri)
+            }
+          }),
+          secondaryButton: .cancel(Text(L.t("button.dismiss")), action: { pair(uri) })
+        )
       }
     }
   }
@@ -151,27 +168,62 @@ struct QRScannerScreen: View {
   private func handleCode(_ value: String) {
     guard scanning, !value.isEmpty else { return }
     scanning = false
+    if value.hasPrefix("ethereum:") {
+      torch = false
+      onScan(value)
+      return
+    }
     if let uri = value.hasPrefix("wc:") ? value : URL(string: value).flatMap(DeepLinks.walletConnectURI(from:)) {
       UINotificationFeedbackGenerator().notificationOccurred(.success)
-      torch = false
       Task {
-        do { try await WalletConnectService.shared.pair(uri: uri); dismiss() }
-        catch { alert = .walletConnect(error.localizedDescription) }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        if settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional {
+          pair(uri)
+        } else {
+          alert = .notificationPermission(uri)
+        }
       }
       return
     }
-    var result = value
-    if let components = URLComponents(string: value), components.scheme == "https", let range = components.path.range(of: "/profile/") {
-      result = String(components.path[range.upperBound...])
-    }
-    if value.hasPrefix("ethereum:") || AddressValidation.looksLikeAddress(result) || (!result.hasPrefix("0x") && AddressValidation.getNameService(result) != nil) {
-      UINotificationFeedbackGenerator().notificationOccurred(.success)
-      torch = false
-      onScan(result)
+    let profile: String
+    if value.hasPrefix("https://rainbow.me/profile/"),
+       let components = URLComponents(string: value),
+       components.host == "rainbow.me",
+       components.path.hasPrefix("/profile/") {
+      profile = String(components.path.dropFirst("/profile/".count))
+    } else if value.hasPrefix("0x"), AddressValidation.isValidAddress(value) {
+      profile = value
     } else {
       UINotificationFeedbackGenerator().notificationOccurred(.error)
       alert = .invalid
+      return
     }
+    Task {
+      if AddressValidation.isValidAddress(profile) {
+        let name = try? await EnsResolver().name(forAddress: profile)
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        torch = false
+        onScan(name ?? profile)
+      } else if let service = AddressValidation.getNameService(profile) {
+        let resolved: String?
+        switch service {
+        case .ens: resolved = try? await EnsResolver().address(forName: profile)
+        case .unstoppable: resolved = try? await UnstoppableResolver().address(forName: profile)
+        }
+        if resolved != nil {
+          UINotificationFeedbackGenerator().notificationOccurred(.success)
+          torch = false
+          onScan(profile)
+        }
+      }
+    }
+  }
+
+  private func pair(_ uri: String) {
+    torch = false
+    dismiss()
+    guard uri.split(separator: "?", maxSplits: 1).first?.hasSuffix("@2") == true else { return }
+    Task { try? await WalletConnectService.shared.pair(uri: uri) }
   }
 }
 

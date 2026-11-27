@@ -45,13 +45,16 @@ enum CloudBackupPayload {
   /// Reads every wallet secret through the authenticated keychain path and serializes RN's {createdAt, secrets}.
   /// Throws (nothing is returned) when any secret cannot be read, so a partial backup is never saved.
   @MainActor
-  static func make(app: AppModel, now: Date = Date()) async throws -> Data {
+  static func make(app: AppModel, account: Account? = nil, now: Date = Date()) async throws -> Data {
     var entries: [String: MnemonicEntry] = [:]
     var order: [String] = []
     var groupPhrase: [UUID: String] = [:]
     var importedKeys: [UUID: PrivateKey] = [:]
 
-    let accounts = app.wallets.filter { !$0.isReadOnly && $0.ledgerDeviceID == nil }
+    let accounts = app.wallets.filter {
+      !$0.isReadOnly && $0.ledgerDeviceID == nil &&
+      (account == nil || $0.id == account?.id || (account?.groupID != nil && $0.groupID == account?.groupID))
+    }
     for account in accounts {
       let index = account.derivationIndex ?? 0
       if let groupID = account.groupID, let phraseKey = groupPhrase[groupID] {

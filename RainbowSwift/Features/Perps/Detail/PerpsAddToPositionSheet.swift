@@ -14,14 +14,7 @@ struct PerpsAddToPositionSheet: View {
   @State private var error: String?
 
   private var value: Decimal? { Decimal(string: amount, locale: Locale(identifier: "en_US_POSIX")) }
-  private var valid: Bool {
-    guard !processing, app.account?.isReadOnly == false, let value, value > 0,
-          let balance = store.availableBalance, value <= balance, position.leverage.value > 0 else { return false }
-    if let maximum = HyperliquidOrderBuilder.maxMargin(market: market, leverage: position.leverage.value), value > maximum { return false }
-    var min = Decimal(string: "10.1")! / Decimal(position.leverage.value), rounded = Decimal()
-    NSDecimalRound(&rounded, &min, 2, .up)
-    return value >= rounded
-  }
+  private var valid: Bool { (value ?? 0) > 0 }
 
   private var liquidation: Decimal? {
     guard let value, let marketPrice = Decimal(string: market.price), marketPrice > 0,
@@ -88,7 +81,7 @@ struct PerpsAddToPositionSheet: View {
       }
       HStack {
         Button(L.t("button.cancel")) { dismiss() }.frame(maxWidth: .infinity)
-        Button(L.t("button.confirm")) { Task { await submit() } }.disabled(!valid).frame(maxWidth: .infinity)
+        Button(L.t("button.confirm")) { Task { await submit() } }.disabled(!valid || processing).frame(maxWidth: .infinity)
       }
     }.padding(.horizontal, 24).padding(.top, 40).padding(.bottom, 20)
       .background(colorScheme == .dark ? Color(uiColor: UIColor(rnHex: 0x191A1C)) : .white, in: RoundedRectangle(cornerRadius: 42))
@@ -108,7 +101,7 @@ struct PerpsAddToPositionSheet: View {
   }
 
   @MainActor private func submit() async {
-    guard valid, let account = app.account else { return }
+    guard !processing, valid, let account = app.account else { return }
     processing = true
     defer { processing = false }
     do {

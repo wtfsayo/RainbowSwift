@@ -17,11 +17,38 @@ import UIKit
 import UserNotifications
 
 import UniformTypeIdentifiers
+enum SettingsRoute {
+  case root
+  case walletBackup(Account)
+  case walletNotifications(Account)
+  case secretWarning(Account)
+}
+
 struct SettingsSheet: View {
   private let backupGroupID: UUID?
 
   init(backupGroupID: UUID? = nil) {
     self.backupGroupID = backupGroupID
+  }
+
+  init(route: SettingsRoute) {
+    backupGroupID = nil
+    switch route {
+    case .root:
+      break
+    case .walletBackup(let account):
+      _backupAccount = State(initialValue: account)
+      _hasPhrase = State(initialValue: account.groupID != nil)
+      _path = State(initialValue: [.walletBackup])
+    case .walletNotifications(let account):
+      _path = State(initialValue: [.notificationWallet(account)])
+    case .secretWarning(let account):
+      _backupAccount = State(initialValue: account)
+      _hasPhrase = State(initialValue: account.groupID != nil)
+      _secretKind = State(initialValue: account.groupID == nil ? .key : .phrase)
+      _isBackingUp = State(initialValue: true)
+      _path = State(initialValue: [.warning])
+    }
   }
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router

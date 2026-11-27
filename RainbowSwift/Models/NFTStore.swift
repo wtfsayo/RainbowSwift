@@ -246,6 +246,33 @@ final class NFTStore {
     persist()
   }
 
+  func toggleShowcase(_ token: UniqueToken) async {
+    preferenceGeneration += 1
+    let requestedAddress = address
+    let generation = accountGeneration
+    let previous = showcaseTokens
+    let id = token.id.lowercased()
+    let adding = !showcaseTokens.contains { $0.lowercased() == id }
+    if adding { showcaseTokens.append(id) } else { showcaseTokens.removeAll { $0.lowercased() == id } }
+    persist()
+    do {
+      let existing = try await RainbowPreferences.shared.ids(.showcase, address: requestedAddress)
+      guard accountGeneration == generation else { return }
+      let saved = try await RainbowPreferences.shared.set(existing.isEmpty ? .`init` : .update, .showcase, address: requestedAddress, ids: showcaseTokens)
+      guard saved else { throw NFTStoreError.invalidResponse }
+      guard accountGeneration == generation else { return }
+      if adding, hiddenTokens.contains(where: { $0.lowercased() == id }) {
+        await toggleHidden(token)
+      }
+    } catch {
+      guard accountGeneration == generation else { return }
+      showcaseTokens = previous
+      self.error = error.localizedDescription
+    }
+    guard accountGeneration == generation else { return }
+    persist()
+  }
+
   private func refreshTokenPreferences(address: String, generation: Int) async {
     let generationAtStart = preferenceGeneration
     do {

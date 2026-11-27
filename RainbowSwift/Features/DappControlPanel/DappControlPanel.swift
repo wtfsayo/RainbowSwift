@@ -11,10 +11,12 @@ struct DappControlPanel: View {
   @State private var browser = BrowserStore.shared
   @State private var showingWallets = false
   @State private var showingNetwork = false
+  @State private var selectedChainID = 1
+  @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
   @State private var connectedAddress: String?
   @State private var balances: [String: Decimal] = [:]
   @State private var dragOffset: CGFloat = 0
-  private static let mainnet = try? BackendNetworksClient.bundledNetworks().first { $0.id == 1 }
+  private var selectedNetwork: BackendNetwork? { networks.first { $0.id == selectedChainID } }
 
   private var host: String { origin?.host ?? origin?.absoluteString ?? "" }
   private var site: BrowserSite {
@@ -67,7 +69,11 @@ struct DappControlPanel: View {
         })
     }
     .accessibilityAction(.escape) { dismiss() }
-    .onAppear { if let origin { connectedAddress = DappProvider.shared.connectedAddress(for: origin) } }
+    .onAppear {
+      if let origin { connectedAddress = DappProvider.shared.connectedAddress(for: origin) }
+      selectedChainID = DappProvider.shared.panelChainID(for: origin)
+    }
+    .task { if let fetched = try? await BackendNetworksClient().fetchNetworks() { networks = fetched } }
     .watchingModeAlert(inSheet: true)
   }
 
@@ -103,8 +109,8 @@ struct DappControlPanel: View {
         }.buttonStyle(.pressAnimation(scaleTo: 0.94))
         .task(id: selected?.address) { if let selected { await loadBalance(selected) } }
         Button { showingNetwork = true } label: {
-          row(title: Self.mainnet?.label ?? TransferNetwork.mainnet.name, subtitle: L.t(connectedAddress == nil ? "dapp_browser.control_panel.not_connected" : "dapp_browser.control_panel.connected")) {
-            networkIcon
+          row(title: selectedNetwork?.label ?? TransferNetwork.mainnet.name, subtitle: L.t(connectedAddress == nil ? "dapp_browser.control_panel.not_connected" : "dapp_browser.control_panel.connected")) {
+            networkIcon(selectedNetwork)
           }
         }.buttonStyle(.pressAnimation(scaleTo: 0.94))
       }
@@ -143,16 +149,28 @@ struct DappControlPanel: View {
   private var networkPanel: some View {
     VStack(spacing: 0) {
       panelHeader(L.t("dapp_browser.control_panel.switch_network")) { showingNetwork = false }
-      HStack(spacing: 12) {
-        networkIcon
-        VStack(alignment: .leading, spacing: 8) {
-          RText(Self.mainnet?.label ?? TransferNetwork.mainnet.name, .body17, weight: .bold, color: accent)
-          RText(L.t(connectedAddress == nil ? "dapp_browser.control_panel.not_connected" : "dapp_browser.control_panel.connected"), .caption13, weight: .bold, token: .labelQuaternary)
-        }
-        Spacer()
-      }.padding(.horizontal, 10).frame(height: 56)
-        .background(rowFill, in: RoundedRectangle(cornerRadius: 28))
-        .padding(14)
+      ScrollView {
+        VStack(spacing: 0) {
+          ForEach(networks.filter { !$0.testnet }, id: \.id) { network in
+            Button {
+              selectedChainID = network.id
+              if let origin { DappProvider.shared.setPanelChainID(network.id, origin: origin, tab: browser.active) }
+              showingNetwork = false
+            } label: {
+              HStack(spacing: 12) {
+                networkIcon(network)
+                VStack(alignment: .leading, spacing: 8) {
+                  RText(network.label, .body17, weight: network.id == selectedChainID ? .bold : .semibold,
+                        color: network.id == selectedChainID ? accent : RColor.label)
+                  RText(L.t(connectedAddress != nil && network.id == selectedChainID ? "dapp_browser.control_panel.connected" : "dapp_browser.control_panel.not_connected"), .caption13, weight: .bold, token: .labelQuaternary)
+                }
+                Spacer()
+              }.padding(.horizontal, 10).frame(height: 56)
+                .background(network.id == selectedChainID ? rowFill : .clear, in: RoundedRectangle(cornerRadius: 28))
+            }.buttonStyle(.pressAnimation(scaleTo: 0.94))
+          }
+        }.padding(14)
+      }.frame(maxHeight: UIScreen.main.bounds.height - 280)
     }
   }
   private func panelHeader(_ title: String, back: @escaping () -> Void) -> some View {
@@ -239,10 +257,10 @@ struct DappControlPanel: View {
   }
 
   // ChainImage.tsx:38–53,63–70,103–120.
-  private var networkIcon: some View {
+  private func networkIcon(_ network: BackendNetwork?) -> some View {
     let size: CGFloat = 36
     let extra = size * 0.6
-    return AsyncImage(url: Self.mainnet?.icons?.badgeURL.flatMap(URL.init(string:))) { image in
+    return AsyncImage(url: network?.icons?.badgeURL.flatMap(URL.init(string:))) { image in
       image.resizable().scaledToFit()
     } placeholder: { Color.clear }
       .frame(width: size + extra, height: size + extra)

@@ -10,6 +10,7 @@ struct PositionSheet: View {
   @Environment(\.openURL) private var openURL
   @Environment(AppRouter.self) private var router
   @State private var selectedAsset: WalletAsset?
+  @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
 
   private var color: Color {
     let hex = (position.dapp?.colors?.primary ?? position.dapp?.colors?.fallback ?? "FFFFFF").trimmingCharacters(in: CharacterSet(charactersIn: "#"))
@@ -54,20 +55,29 @@ struct PositionSheet: View {
     .expandedAssetSheet(item: $selectedAsset) { asset in
       ExpandedAssetSheet(asset: asset) { selectedAsset = nil; router.present(.send) }
     }
+    .task { if let fetched = try? await BackendNetworksClient().fetchNetworks() { networks = fetched } }
   }
 
   @ViewBuilder private func section(_ title: String, items: [PositionItem]) -> some View {
     if !items.isEmpty {
       RText(title, .body17, weight: .heavy)
       ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-        let asset = item.underlying.first?.asset ?? item.asset
+        let ordered = Array(item.underlying.prefix(2))
+        let native = ordered.first.flatMap { first in networks.first { $0.id == first.asset.chainId.value }?.nativeAsset?.symbol.lowercased() }
+        let firstSymbol = ordered.first?.asset.symbol.lowercased()
+        let asset = item.isLP && ordered.count == 2 && item.allocation?.count == 2 && native != nil && (firstSymbol == native || firstSymbol == "w" + native!)
+          ? ordered[1].asset : (item.underlying.first?.asset ?? item.asset)
         let owned = model.userAssets?.first { $0.chainId == asset.chainId.value && $0.address.lowercased() == asset.address.lowercased() }
-        if let owned {
-          Button { selectedAsset = owned } label: { row(item, asset: asset) }
-            .buttonStyle(.pressAnimation())
-        } else {
-          row(item, asset: asset)
-        }
+        let chain = networks.first { $0.id == asset.chainId.value }
+        Button {
+          selectedAsset = owned ?? WalletAsset(token: asset.address, chainId: asset.chainId.value, chainName: asset.network,
+            symbol: asset.symbol, name: asset.name, decimals: asset.decimals ?? 18,
+            iconURL: asset.iconUrl.flatMap(URL.init(string:)), primaryColor: asset.colors?.primary ?? asset.colors?.fallback,
+            isNativeAsset: asset.address.lowercased() == chain?.nativeAsset?.address.lowercased(),
+            chainBadgeURL: chain?.icons?.badgeURL.flatMap(URL.init(string:)),
+            priceUSD: asset.price?.value, relativeChange24h: asset.price?.relativeChange24h, type: asset.type)
+        } label: { row(item, asset: asset) }
+        .buttonStyle(.pressAnimation())
       }
     }
   }
@@ -86,6 +96,7 @@ struct PositionSheet: View {
       VStack(alignment: .leading, spacing: 10) {
         HStack {
           RText(item.name.map { "\(asset.symbol) for \($0)" } ?? asset.name, .body17, weight: .semibold, numberOfLines: 1)
+          if let version = item.dappVersion { versionBadge(version) }
           Spacer(minLength: 0)
           RText(item.value.display, .body17, weight: .medium, numberOfLines: 1)
         }
@@ -93,8 +104,12 @@ struct PositionSheet: View {
           let quantity = item.underlying.first?.quantity ?? item.quantity
           // convertRawAmountToDecimalFormat(value, decimals = 18): a platform asset may omit decimals.
           RText(AmountFormatting.balanceDisplay(Decimal(string: quantity) ?? 0, decimals: asset.decimals ?? 18, symbol: asset.symbol), .caption13, weight: .semibold, token: .labelTertiary, numberOfLines: 1)
+          if let apy = item.apy, let value = Double(apy) {
+            RText(value < 0.0001 ? "< 0.01% APY" : String(format: "%.2f%% APY", value * 100), .caption13, weight: .bold, color: color)
+              .padding(.horizontal, 5).frame(height: 18).background(color.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+          }
           Spacer(minLength: 0)
-          RText(AmountFormatting.percentChange(asset.price?.relativeChange24h ?? 0), .caption13, weight: .medium, resolvedColor: { [self] mode, contextAccent in (asset.price?.relativeChange24h ?? 0) < 0 ? RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) : RColor.Legacy.green })
+          RText(AmountFormatting.percentChange(asset.price?.relativeChange24h ?? 0), .caption13, weight: .medium, color: (asset.price?.relativeChange24h ?? 0) < 0 ? Color(hex: 0x898D97) : RColor.Legacy.green)
         }
       }
     }
@@ -103,17 +118,16 @@ struct PositionSheet: View {
 
   private func poolRow(_ item: PositionItem) -> some View {
     let assets = Array(item.underlying.prefix(2))
+    let native = assets.first.flatMap { first in networks.first { $0.id == first.asset.chainId.value }?.nativeAsset?.symbol.lowercased() }
+    let firstSymbol = assets.first?.asset.symbol.lowercased()
+    let displayAssets = assets.count == 2 && item.allocation?.count == 2 && native != nil && (firstSymbol == native || firstSymbol == "w" + native!) ? [assets[1], assets[0]] : assets
     let title = assets.map(\.asset.symbol).joined(separator: " / ")
-      + (item.underlying.count > 2 ? " / Other" : "")
+      + (item.underlying.count > 2 ? " / \(L.t("positions.lp_allocation.other"))" : "")
       + (item.name.map { " for \($0)" } ?? "")
-    let range: String = switch item.rangeStatus {
-    case "in_range": "In Range"
-    case "out_of_range": "Out of Range"
-    default: "Full Range"
-    }
+    let range = L.t("positions.lp_range_status.\(item.rangeStatus ?? "full_range")")
     return HStack(spacing: 10) {
       ZStack {
-        ForEach(Array(assets.enumerated()), id: \.offset) { index, underlying in
+        ForEach(Array(displayAssets.enumerated()), id: \.offset) { index, underlying in
           RainbowCoinIcon(icon: underlying.asset.iconUrl.flatMap(URL.init(string:)), symbol: underlying.asset.symbol, size: 28)
             .offset(x: index == 0 ? -6 : 6, y: index == 0 ? -6 : 6)
         }
@@ -121,13 +135,17 @@ struct PositionSheet: View {
       VStack(alignment: .leading, spacing: 10) {
         HStack {
           RText(title, .body17, weight: .medium, numberOfLines: 1)
+          if let version = item.dappVersion { versionBadge(version) }
           Spacer(minLength: 0)
           RText(item.value.display, .body17, weight: .medium, numberOfLines: 1)
         }
         HStack(spacing: 6) {
           Circle().fill(item.rangeStatus == "out_of_range" ? RColor.Legacy.red : RColor.Legacy.green)
+            .overlay(Circle().stroke(Color.black.opacity(0.02), lineWidth: 1))
+            .shadow(color: (item.rangeStatus == "out_of_range" ? RColor.Legacy.red : RColor.Legacy.green).opacity(0.2), radius: 6, x: 0, y: 2)
             .frame(width: 7, height: 7)
           RText(range, .caption13, weight: .semibold, token: .labelTertiary)
+          rangeBadge(item)
           Spacer(minLength: 0)
           if let allocation = item.allocationDisplay {
             RText(allocation, .caption13, weight: .medium, token: .labelSecondary)
@@ -135,5 +153,35 @@ struct PositionSheet: View {
         }
       }
     }.frame(height: 40)
+  }
+
+  private func rangeBadge(_ item: PositionItem) -> some View {
+    let assets = item.underlying.filter { $0.quantity != "0" }
+    return HStack(spacing: 2) {
+      ForEach(Array(assets.enumerated()), id: \.offset) { index, underlying in
+        let percentage = Double(item.allocation?.indices.contains(index) == true ? item.allocation![index] : 0) / 100
+        let hex = (underlying.asset.colors?.primary ?? underlying.asset.colors?.fallback ?? "000000").trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        let badgeColor = UInt32(hex, radix: 16).map(Color.init(hex:)) ?? .black
+        let first = index == 0
+        let last = index == assets.count - 1
+        let fullRadius = percentage == 0 || percentage == 1
+        let shape = UnevenRoundedRectangle(topLeadingRadius: first || fullRadius ? 4 : 2,
+                                           bottomLeadingRadius: first || fullRadius ? 4 : 2,
+                                           bottomTrailingRadius: last || fullRadius ? 4 : 2,
+                                           topTrailingRadius: last || fullRadius ? 4 : 2)
+        let gradient = !first && !last
+          ? [Color.white.opacity(0.1), .clear, Color.white.opacity(0.1)]
+          : [Color.clear, Color.white.opacity(0.15), Color.white.opacity(0.3)]
+        shape.fill(badgeColor)
+          .overlay(shape.fill(LinearGradient(colors: gradient, startPoint: first ? .leading : .trailing, endPoint: first ? .trailing : .leading)))
+          .frame(width: percentage == 1 ? 32 : percentage == 0 ? 0 : min(24, max(8, percentage * 32)), height: 10)
+          .shadow(color: badgeColor.opacity(0.2), radius: 9, x: 0, y: 3)
+      }
+    }.frame(width: 32, height: 10, alignment: .leading)
+  }
+
+  private func versionBadge(_ version: String) -> some View {
+    RText(version, .caption13, weight: .bold, token: .labelQuaternary)
+      .padding(4.5).overlay(RoundedRectangle(cornerRadius: 7).stroke(RColor.separatorSecondary, lineWidth: 1.5))
   }
 }

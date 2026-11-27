@@ -89,13 +89,17 @@ struct DiscoverMarketToken: Identifiable, Sendable {
     await task.value
   }
 
+  func refresh() async {
+    if let loadingTask { await loadingTask.value }
+    await fetchContent(force: true)
+  }
+
   private func loadContent() async {
     await fetchContent()
   }
 
-  private func fetchContent() async {
-
-    if let fields = try? await FirestoreClient().document("surfaces/discover"),
+  private func fetchContent(force: Bool = false) async {
+    if let fields = try? await FirestoreClient().document("surfaces/discover", force: force),
        let nodes = fields["items"] as? [[String: Any]] {
       let fetched = nodes.compactMap(DiscoverSurfaceNode.init).filter { $0.id != "sports" && !($0.items ?? []).isEmpty }
       if !fetched.isEmpty {
@@ -109,13 +113,13 @@ struct DiscoverMarketToken: Identifiable, Sendable {
     await withTaskGroup(of: Void.self) { group in
       for section in sections where section.placement != nil {
         group.addTask { @MainActor in
-          await self.loadPlacement(section)
+          await self.loadPlacement(section, force: force)
         }
       }
     }
   }
 
-  private func loadPlacement(_ section: DiscoverSurfaceNode) async {
+  private func loadPlacement(_ section: DiscoverSurfaceNode, force: Bool) async {
     defer {
       if let placement = section.placement {
         if section.display == "market_cell.list", tokens[placement] == nil, perps[placement] == nil {
@@ -129,7 +133,7 @@ struct DiscoverMarketToken: Identifiable, Sendable {
       }
     }
     guard let placement = section.placement,
-          let fields = try? await FirestoreClient().document("placements/\(placement)"),
+          let fields = try? await FirestoreClient().document("placements/\(placement)", force: force),
           fields["version"] as? Int == 2,
           let source = fields["source"] as? String,
           let items = fields["items"] as? [[String: Any]] else { return }
