@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import WalletCore
 
-struct PolymarketMarket: Decodable, Identifiable {
+struct PolymarketMarket: Codable, Identifiable {
   let id: String
   let question: String
   let description: String?
@@ -58,7 +58,7 @@ struct PolymarketMarket: Decodable, Identifiable {
   }
 }
 
-struct PolymarketEvent: Decodable, Identifiable {
+struct PolymarketEvent: Codable, Identifiable {
   let id: String
   let title: String
   let description: String?
@@ -269,19 +269,37 @@ enum PolymarketTeamsAPI {
   /// event image (resolvePolymarketCardColor) and falls back to getColorBySeed(event.id); only the seed path is ported.
   private(set) var eventColor: PolymarketThemeColor?
   private var teamsRequestID = UUID()
+  private var walletOwner: String?
+
+  init() {
+    if let owner = WalletDataCache.selectedAddress { restoreWallet(owner: owner) }
+  }
+
+  func restoreWallet(owner: String) {
+    guard walletOwner?.caseInsensitiveCompare(owner) != .orderedSame else { return }
+    walletRequestID = UUID()
+    walletOwner = owner
+    walletAddress = WalletDataCache.load(String.self, name: "polymarket-wallet", address: owner, version: 1, maxAge: 7 * 24 * 60 * 60)
+    collateralBalance = walletAddress.flatMap { WalletDataCache.load(Decimal.self, name: "polymarket-balance", address: $0, version: 1) }
+  }
 
   func loadWallet(owner: String) async {
     let requestID = UUID()
     walletRequestID = requestID
-    walletAddress = nil
-    collateralBalance = nil
+    restoreWallet(owner: owner)
+    walletRequestID = requestID
     do {
       let address = try await Self.resolveWallet(owner: owner)
       guard walletRequestID == requestID else { return }
-      walletAddress = address
+      if walletAddress?.caseInsensitiveCompare(address) != .orderedSame {
+        walletAddress = address
+        collateralBalance = WalletDataCache.load(Decimal.self, name: "polymarket-balance", address: address, version: 1)
+      }
+      WalletDataCache.save(address, name: "polymarket-wallet", address: owner, version: 1)
       let balance = try await PolymarketWithdrawalBalance.available(of: address)
       guard walletRequestID == requestID else { return }
       collateralBalance = balance
+      WalletDataCache.save(balance, name: "polymarket-balance", address: address, version: 1)
     } catch {
       guard walletRequestID == requestID else { return }
       self.error = error.localizedDescription
@@ -294,6 +312,7 @@ enum PolymarketTeamsAPI {
       let balance = try await PolymarketWithdrawalBalance.available(of: proxyAddress)
       guard walletAddress?.caseInsensitiveCompare(proxyAddress) == .orderedSame else { return }
       collateralBalance = balance
+      WalletDataCache.save(balance, name: "polymarket-balance", address: proxyAddress, version: 1)
     } catch {
       guard walletAddress?.caseInsensitiveCompare(proxyAddress) == .orderedSame else { return }
       self.error = error.localizedDescription

@@ -14,9 +14,11 @@ struct SwapAmountSlider: View {
   let symbol: String
   let quoteUpdatedAt: Date?
   let assetColor: Color
+  let staleOutput: Bool
   let onDraggingChanged: (Bool) -> Void
   let onChange: (Double) -> Void
 
+  @Environment(\.colorScheme) private var colorScheme
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var dragging = false
   @State private var dragStart = 0.0
@@ -28,9 +30,14 @@ struct SwapAmountSlider: View {
     VStack(spacing: 14) {
       HStack(spacing: 6) {
         if !symbol.isEmpty { RainbowCoinIcon(icon: icon, symbol: symbol, size: 16) }
-        if hasBalance { RText(L.t("swap.modal_types.swap"), .sub15, weight: .bold, token: .labelQuaternary) }
-        RText(hasBalance ? "\(Int((position * 100).rounded()))%" : L.t("swap.no_balance"), .sub15, weight: .heavy, token: .labelSecondary)
-          .opacity(hasBalance && position > 0 ? 1 : 0.2)
+        HStack(spacing: 3) {
+          if hasBalance { RText(L.t("swap.modal_types.swap"), .sub15, weight: .bold, token: colorScheme == .dark ? .labelQuaternary : .labelTertiary) }
+          TimelineView(.animation(paused: !staleOutput || reduceMotion)) { context in
+            let pulse = staleOutput && !reduceMotion ? 0.75 + 0.25 * cos(context.date.timeIntervalSinceReferenceDate * .pi) : 1
+            RText(hasBalance ? "\(Int((position * 100).rounded()))%" : L.t("swap.no_balance"), .sub15, weight: .heavy, token: .labelSecondary)
+              .opacity((hasBalance && position > 0 && !staleOutput ? 1 : 0.2) * pulse)
+          }
+        }
         Spacer()
         
         Button(L.t("swap.max")) {
@@ -40,6 +47,9 @@ struct SwapAmountSlider: View {
         }
         .font(.custom(RainbowWeight.heavy.rawValue, size: 15))
         .foregroundStyle(hasBalance ? assetColor : RColor.labelSecondary.opacity(0.2))
+        .padding(12)
+        .contentShape(Rectangle())
+        .padding(-12)
         .accessibilityLabel("Maximum swap amount")
       }
       GeometryReader { geometry in
@@ -48,14 +58,14 @@ struct SwapAmountSlider: View {
         HStack(spacing: 0) {
           RoundedRectangle(cornerRadius: 8).fill(assetColor.opacity(dragging ? 1 : 0.9))
             .frame(width: usable * CGFloat(position))
-          RoundedRectangle(cornerRadius: 4).fill(RColor.label)
+          RoundedRectangle(cornerRadius: 4).fill(colorScheme == .dark ? Color.white : RColor.grey80)
             .frame(width: 4, height: (dragging ? 16 : 10) * 5 / 6)
             .frame(width: 16)
           RoundedRectangle(cornerRadius: 8).fill(RColor.separatorSecondary)
         }
         .frame(height: dragging ? 16 : 10)
         .offset(x: CGFloat(overshoot * 0.75))
-        .scaleEffect(x: CGFloat(1 + abs(overshoot) / max(Double(width), 1)), y: CGFloat(1 - abs(overshoot) / max(Double(width), 1) * 3))
+        .scaleEffect(x: CGFloat((dragging ? 1.025 : 1) + abs(overshoot) / max(Double(width), 1)), y: CGFloat((dragging ? 1.025 : 1) - abs(overshoot) / max(Double(width), 1) * 3))
         .frame(height: 16)
         .overlay(alignment: .trailing) {
           if let quoteUpdatedAt, !dragging {

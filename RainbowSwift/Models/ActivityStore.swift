@@ -124,8 +124,7 @@ enum PendingTransactionMerge {
     pending.filter { item in
       !receiptIDs.contains(item.id) && !platform.contains { transaction in
         transaction.chainId.value == item.chainID &&
-          (transaction.hash.caseInsensitiveCompare(item.hash) == .orderedSame ||
-           (item.relayExecutionID == nil && item.nonce != nil && transaction.nonce?.value == item.nonce && transaction.addressFrom?.caseInsensitiveCompare(item.from) == .orderedSame))
+          transaction.hash.caseInsensitiveCompare(item.hash) == .orderedSame
       }
     }
   }
@@ -140,17 +139,77 @@ struct ActivitySection: Identifiable {
 @MainActor @Observable final class ActivityStore {
   private(set) var rows: [ActivityRowModel] = []
   private(set) var pendingTransactions: [PendingSend] = []
+  private(set) var hasPendingCashPurchases = false
+  var hasPendingTransactions: Bool { !pendingTransactions.isEmpty || hasPendingCashPurchases }
   private(set) var isLoading = false
   private(set) var hasLoaded = false
   private(set) var error: String?
   private var cursor: String?
   private var address: String?
+  private var currency: String?
   private var networks: [BackendNetwork] = []
   private var generation = 0
   private var minedPendingIDs: Set<String> = []
   private var pendingIndex = 0
   private var cashPendingIndex = 0
   private var pollCashNext = false
+  private struct CachedActivity: Codable {
+    let transactions: [PlatformTransaction]
+    let cursor: String?
+    let chainIDs: [Int]
+  }
+
+  private struct TransactionStatusResponse: Decodable {
+    struct Transaction: Decodable {
+      let status: String
+    }
+    let result: Transaction?
+  }
+
+  private func transactionStatus(hash: String, chainID: Int, address: String) async throws -> String? {
+    do {
+      let response: TransactionStatusResponse = try await PlatformClient().get(
+        "/transactions/GetTransactionByHash",
+        query: [
+          URLQueryItem(name: "currency", value: NativeCurrency.selected.code.lowercased()),
+          URLQueryItem(name: "hash", value: hash),
+          URLQueryItem(name: "address", value: address),
+          URLQueryItem(name: "chainIds", value: String(chainID))
+        ]
+      )
+      return response.result?.status
+    } catch PlatformAPIError.http(404, _) {
+      return nil
+    }
+  }
+
+  init() {
+    guard let address = WalletDataCache.selectedAddress else { return }
+    pendingTransactions = PendingSendStore.forAddress(address).filter { $0.resolution == nil }
+    hasPendingCashPurchases = PendingCashPurchaseStore.forAddress(address).contains { $0.resolution == nil }
+    restore(address: address)
+  }
+
+  private func restore(address: String) {
+    currency = NativeCurrency.selected.code
+    self.address = address
+    networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
+    let cached = WalletDataCache.load(CachedActivity.self, name: "activity", address: address, currency: NativeCurrency.selected.code, version: 2, maxAge: 4 * 7 * 24 * 60 * 60)
+    guard let cached, cached.chainIDs == networks.map(\.id) else {
+      rows = []
+      cursor = nil
+      hasLoaded = false
+      return
+    }
+    cursor = cached.cursor
+    hasLoaded = true
+    mergePending(platform: cached.transactions)
+  }
+
+  private func persistActivity() {
+    guard let address else { return }
+    WalletDataCache.save(CachedActivity(transactions: platformTransactions, cursor: cursor, chainIDs: networks.map(\.id)), name: "activity", address: address, currency: NativeCurrency.selected.code, version: 2)
+  }
 
   var hasNextPage: Bool { cursor?.isEmpty == false }
 
@@ -186,12 +245,13 @@ struct ActivitySection: Identifiable {
   func refresh(address: String) async {
     generation += 1
     let requestGeneration = generation
-    let changedAccount = self.address != address
+    let selectedCurrency = NativeCurrency.selected.code
+    let changedAccount = self.address?.caseInsensitiveCompare(address) != .orderedSame
+    let changedCurrency = currency != selectedCurrency
     self.address = address
-    cursor = nil
     isLoading = true
     error = nil
-    if changedAccount { rows = []; hasLoaded = false; minedPendingIDs = [] }
+    if changedAccount || changedCurrency { restore(address: address); minedPendingIDs = [] }
     if changedAccount {
       RainbowToastStore.shared.removeAll()
       pendingTransactions = PendingSendStore.forAddress(address).filter { $0.resolution == nil }
@@ -199,11 +259,12 @@ struct ActivitySection: Identifiable {
     mergePending(platform: platformTransactions)
     do {
       let fetchedNetworks = try await BackendNetworksClient().fetchNetworks()
-      let response = try await PlatformClient().fetchTransactions(address: address, currency: NativeCurrency.selected.code, chainIds: fetchedNetworks.map(\.id), cursor: nil)
-      guard generation == requestGeneration else { return }
+      let response = try await PlatformClient().fetchTransactions(address: address, currency: selectedCurrency, chainIds: fetchedNetworks.map(\.id), cursor: nil)
+      guard generation == requestGeneration, NativeCurrency.selected.code == selectedCurrency else { return }
       networks = fetchedNetworks
       mergePending(platform: response.result ?? [])
       cursor = response.pagination?.cursor
+      persistActivity()
       hasLoaded = true
       isLoading = false
     } catch {
@@ -221,13 +282,15 @@ struct ActivitySection: Identifiable {
     isLoading = true
     error = nil
     do {
-      let response = try await PlatformClient().fetchTransactions(address: address, currency: NativeCurrency.selected.code, chainIds: networks.map(\.id), cursor: cursor)
-      guard generation == requestGeneration else { return }
+      let selectedCurrency = NativeCurrency.selected.code
+      let response = try await PlatformClient().fetchTransactions(address: address, currency: selectedCurrency, chainIds: networks.map(\.id), cursor: cursor)
+      guard generation == requestGeneration, currency == selectedCurrency, NativeCurrency.selected.code == selectedCurrency else { return }
       let existing = platformTransactions
       var seen = Set(existing.map { "\($0.chainId.value)-\($0.hash.lowercased())" })
       let added = (response.result ?? []).filter { seen.insert("\($0.chainId.value)-\($0.hash.lowercased())").inserted }
       mergePending(platform: existing + added)
       self.cursor = response.pagination?.cursor == cursor ? nil : response.pagination?.cursor
+      persistActivity()
       isLoading = false
     } catch {
       guard generation == requestGeneration else { return }
@@ -247,6 +310,7 @@ struct ActivitySection: Identifiable {
     generation += 1
     address = nil
     pendingTransactions = []
+    hasPendingCashPurchases = false
     rows = []
     hasLoaded = false
     isLoading = false
@@ -270,7 +334,7 @@ struct ActivitySection: Identifiable {
   }
 
 
-  func pollPending(address: String) async -> Bool {
+  func pollPending(address: String) async throws -> Bool {
     guard self.address?.caseInsensitiveCompare(address) == .orderedSame else { return false }
     let pending = PendingSendStore.forAddress(address).filter { $0.resolution == nil }
     let cash = PendingCashPurchaseStore.forAddress(address).filter { $0.resolution == nil }
@@ -279,29 +343,17 @@ struct ActivitySection: Identifiable {
       let purchase = cash[cashPendingIndex % cash.count]
       cashPendingIndex = (cashPendingIndex + 1) % cash.count
       let requestGeneration = generation
-      // transaction.ts:58-61 + mockCashTransactionByHash.ts:30,81-84: under IS_TEST a `mock-tx-` hash (rampClient.ts:478
-      // test orders) resolves as a confirmed purchase after 5 s, without touching the RPC.
-      if AppEnvironment.isTest && purchase.hash.hasPrefix("mock-tx-") {
-        try? await Task.sleep(for: .seconds(5))
-        guard !Task.isCancelled, generation == requestGeneration,
-              var current = PendingCashPurchaseStore.find(id: purchase.id), current.resolution == nil else { return false }
-        current.resolution = "confirmed"
-        current.resolvedAt = Date()
-        PendingCashPurchaseStore.save(current)
-        mergePending(platform: platformTransactions)
-        return true
-      }
-      guard let network = TransferNetwork.broadcasting(chainId: purchase.chainID) else { return false }
       do {
-        guard let receipt = try await network.rpc.transactionReceipt(hash: purchase.hash),
+        guard let status = try await transactionStatus(hash: purchase.hash, chainID: purchase.chainID, address: address),
+              status == "confirmed" || status == "failed",
               !Task.isCancelled, generation == requestGeneration,
               var current = PendingCashPurchaseStore.find(id: purchase.id), current.resolution == nil else { return false }
-        current.resolution = receipt.status ? "confirmed" : "failed"
+        current.resolution = status
         current.resolvedAt = Date()
         PendingCashPurchaseStore.save(current)
         mergePending(platform: platformTransactions)
         return true
-      } catch { return false }
+      } catch { throw error }
     }
     pollCashNext = !cash.isEmpty
     guard !pending.isEmpty else { pendingIndex = 0; return false }
@@ -320,10 +372,11 @@ struct ActivitySection: Identifiable {
         if status.status == "CONFIRMED" { current.resolution = "confirmed"; current.resolvedAt = Date() }
         if status.status == "FAILED" || status.status == "REVERTED" { current.resolution = "failed"; current.resolvedAt = Date() }
         if current.resolution == nil, current.hash != executionID,
-           let network = TransferNetwork.broadcasting(chainId: current.chainID),
-           let receipt = try? await network.rpc.transactionReceipt(hash: current.hash) {
-          guard !Task.isCancelled, generation == requestGeneration else { return false }
-          current.resolution = receipt.status ? "confirmed" : "failed"
+           let status = try await transactionStatus(hash: current.hash, chainID: current.chainID, address: address),
+           status == "confirmed" || status == "failed" {
+          guard !Task.isCancelled, generation == requestGeneration,
+                PendingSendStore.find(hash: oldHash, chainID: item.chainID)?.resolution == nil else { return false }
+          current.resolution = status
           current.resolvedAt = Date()
         }
         if current.resolution != nil || current.hash != oldHash || current.relayDestinationTxHashes != oldDestinationHashes {
@@ -332,23 +385,23 @@ struct ActivitySection: Identifiable {
           mergePending(platform: platformTransactions)
         }
         return current.resolution != nil
-      } catch { return false }
+      } catch { throw error }
     }
-    guard let network = TransferNetwork.broadcasting(chainId: item.chainID) else { return false }
     let requestGeneration = generation
     do {
-      guard let receipt = try await network.rpc.transactionReceipt(hash: item.hash),
+      guard let status = try await transactionStatus(hash: item.hash, chainID: item.chainID, address: address),
+            status == "confirmed" || status == "failed",
             !Task.isCancelled, generation == requestGeneration,
             var current = PendingSendStore.find(hash: item.hash, chainID: item.chainID),
             current.resolution == nil else { return false }
-      current.resolution = receipt.status ? "confirmed" : "failed"
+      current.resolution = status
       current.resolvedAt = Date()
       PendingSendStore.save(current)
       minedPendingIDs.insert(item.id)
       mergePending(platform: platformTransactions)
       return true
     } catch {
-      return false
+      throw error
     }
   }
 
@@ -364,21 +417,13 @@ struct ActivitySection: Identifiable {
       guard pending.resolution != nil else { return false }
       let indexed = visiblePlatform.contains {
         $0.status != "pending" && $0.chainId.value == pending.chainID &&
-          ($0.hash.caseInsensitiveCompare(pending.hash) == .orderedSame ||
-           (pending.relayExecutionID == nil && pending.nonce != nil && $0.nonce?.value == pending.nonce && $0.addressFrom?.caseInsensitiveCompare(pending.from) == .orderedSame))
+          $0.hash.caseInsensitiveCompare(pending.hash) == .orderedSame
       }
       if indexed { PendingSendStore.remove(pending) }
       return !indexed
     }
-    for pending in all where pending.resolution == nil && !unresolved.contains(where: { $0.id == pending.id }) {
-      // Managed executions remain tracked until relay polling settles them and updates the toast.
-      if pending.relayExecutionID != nil { continue }
-      let matchingPending = visiblePlatform.contains {
-        $0.chainId.value == pending.chainID && $0.hash.caseInsensitiveCompare(pending.hash) == .orderedSame && $0.status == "pending"
-      }
-      if !matchingPending { PendingSendStore.remove(pending) }
-    }
     pendingTransactions = PendingSendStore.forAddress(address).filter { $0.resolution == nil }
+    hasPendingCashPurchases = PendingCashPurchaseStore.forAddress(address).contains { $0.resolution == nil }
     let purchases = PendingCashPurchaseStore.forAddress(address).compactMap { purchase -> PlatformTransaction? in
       if visiblePlatform.contains(where: { $0.chainId.value == purchase.chainID && $0.hash.caseInsensitiveCompare(purchase.hash) == .orderedSame }) {
         PendingCashPurchaseStore.remove(purchase)

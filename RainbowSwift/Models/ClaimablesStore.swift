@@ -13,20 +13,20 @@ struct ClaimablesResponse: Decodable {
   let payload: Payload
 }
 
-struct AddysClaimable: Decodable, Identifiable {
-  struct Colors: Decodable {
+struct AddysClaimable: Codable, Identifiable {
+  struct Colors: Codable {
     let primary: String?
     let fallback: String?
     let shadow: String?
   }
-  struct Dapp: Decodable {
+  struct Dapp: Codable {
     let name: String
     let url: String
     let iconURL: String
     let colors: Colors
     enum CodingKeys: String, CodingKey { case name, url, iconURL = "icon_url", colors }
   }
-  struct Asset: Decodable {
+  struct Asset: Codable {
     let assetCode: String
     let decimals: Int
     let iconURL: String?
@@ -37,13 +37,13 @@ struct AddysClaimable: Decodable, Identifiable {
       case assetCode = "asset_code", decimals, iconURL = "icon_url", name, symbol, colors
     }
   }
-  struct AssetAmount: Decodable {
+  struct AssetAmount: Codable {
     let asset: Asset
     let amount: String
     let usdValue: Decimal
     enum CodingKeys: String, CodingKey { case asset, amount, usdValue = "usd_value" }
   }
-  struct Action: Decodable {
+  struct Action: Codable {
     let addressTo: String?
     let calldata: String?
     let chainID: Int?
@@ -81,19 +81,22 @@ final class ClaimablesStore {
   private let session: URLSession
   private let baseURL: String
   private let apiKey: String
+  private var cacheKey: String?
 
   init(baseURL: String = Env.addysBaseURL, apiKey: String = Env.addysAPIKey, session: URLSession = .shared) {
     self.baseURL = baseURL
     self.apiKey = apiKey
     self.session = session
+    if let address = WalletDataCache.selectedAddress { restore(address: address, currency: NativeCurrency.selected.code) }
   }
 
   func load(address: String, currency: String, chainIds: [Int]) async {
+    let key = address.lowercased() + "|" + currency.lowercased()
+    if cacheKey != key { restore(address: address, currency: currency) }
     generation += 1
     let requestGeneration = generation
-    claimables = nil
     error = nil
-    isLoading = true
+    isLoading = claimables == nil
     do {
       guard !apiKey.isEmpty, let base = URL(string: baseURL) else { throw URLError(.badURL) }
       let path = chainIds.map(String.init).joined(separator: ",")
@@ -113,11 +116,20 @@ final class ClaimablesStore {
       }.sorted { $0.totalValue > $1.totalValue }
       guard generation == requestGeneration else { return }
       claimables = values
+      WalletDataCache.save(values, name: "claimables", address: address, currency: currency, version: 2)
       isLoading = false
     } catch {
       guard generation == requestGeneration else { return }
       self.error = error
       isLoading = false
     }
+  }
+
+  func restore(address: String, currency: String) {
+    guard cacheKey != address.lowercased() + "|" + currency.lowercased() else { return }
+    generation += 1
+    isLoading = false
+    cacheKey = address.lowercased() + "|" + currency.lowercased()
+    claimables = WalletDataCache.load([AddysClaimable].self, name: "claimables", address: address, currency: currency, version: 2)
   }
 }

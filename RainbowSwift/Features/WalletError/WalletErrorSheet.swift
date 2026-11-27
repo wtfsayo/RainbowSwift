@@ -15,8 +15,8 @@ struct WalletErrorSheet: View {
   var body: some View {
     VStack(spacing: 0) {
       VStack(spacing: 16) {
-        Image(systemName: "lock.rotation")
-          .font(.system(size: 40)).foregroundStyle(RColor.label)
+        Image("restoreWalletIcon")
+          .resizable()
           .frame(width: 40, height: 48)
         RText(L.t("wallet_error_sheet.title"), .heading26, weight: .bold, align: .center)
         RText(passcodeEnabled

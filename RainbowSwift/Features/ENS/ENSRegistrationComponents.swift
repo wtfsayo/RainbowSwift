@@ -140,7 +140,7 @@ private struct ENSWrappingLayout: Layout {
 struct ENSIntroMarquee: View {
   let small: Bool
   let onSelect: (String) -> Void
-  @State private var accounts: [ENSMarqueeAccount] = ENSMarqueeAccount.initial
+  @State private var accounts: [ENSMarqueeAccount] = ENSMarqueeAccount.cached ?? ENSMarqueeAccount.initial
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var epoch = Date()
   @State private var dragOffset: CGFloat = 0
@@ -197,10 +197,13 @@ struct ENSIntroMarquee: View {
   }
 }
 
-private struct ENSMarqueeAccount: Decodable, Identifiable {
+private struct ENSMarqueeAccount: Codable, Identifiable {
   let name: String
   let avatar: String
   var id: String { name }
+  static var cached: [ENSMarqueeAccount]? {
+    WalletDataCache.load([ENSMarqueeAccount].self, name: "ens-marquee", address: "global", version: 2, maxAge: 4 * 7 * 24 * 60 * 60)
+  }
 
   static let initial = ["nickbytes.eth", "vitalik.eth", "achal.eth", "sassal.eth", "alisha.eth", "moxey.eth", "pug.eth", "simona.eth", "shaq.eth", "nick.eth", "ped.eth", "maaria.eth", "jstn.eth", "notben.eth", "sarahguo.eth", "osdnk.eth", "skillet.eth", "worm.eth"].map {
     ENSMarqueeAccount(name: $0, avatar: "https://metadata.ens.domains/mainnet/avatar/\($0)?v=1.0")
@@ -216,8 +219,11 @@ private struct ENSMarqueeAccount: Decodable, Identifiable {
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.httpBody = try JSONSerialization.data(withJSONObject: ["query": "query getEnsMarquee { ensMarquee { accounts { name address avatar } } }"])
-    let (data, _) = try await URLSession.shared.data(for: request)
-    return try JSONDecoder().decode(Envelope.self, from: data).data?.ensMarquee?.accounts ?? []
+    let (data, response) = try await URLSession.shared.data(for: request)
+    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw URLError(.badServerResponse) }
+    let accounts = try JSONDecoder().decode(Envelope.self, from: data).data?.ensMarquee?.accounts ?? []
+    WalletDataCache.save(accounts, name: "ens-marquee", address: "global", version: 2)
+    return accounts
   }
 }
 
@@ -513,6 +519,7 @@ struct ENSSearchInput: View {
   var isLoading = false
   var state: ENSSearchInputState?
   var selectionColor: Color
+  @FocusState private var focused: Bool
   private let height: CGFloat = 64
   private let strokeWidth: CGFloat = 3
   private let heading = RainbowType(size: 30, lineHeight: 34, tracking: 0.6, weight: .heavy)
@@ -539,12 +546,14 @@ struct ENSSearchInput: View {
           .tint(selectionColor)
           .autocorrectionDisabled()
           .textInputAutocapitalization(.never)
+          .focused($focused)
           .frame(height: height).offset(y: 1.5)
           .accessibilityIdentifier("ens-search-input")
         RText(".eth", heading, token: .primary, align: .trailing)
       }
       .padding(.leading, 15).padding(.trailing, 19)
     }
+    .onAppear { focused = true }
     .frame(height: height)
   }
 }

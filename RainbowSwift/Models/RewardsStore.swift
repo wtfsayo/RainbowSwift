@@ -5,7 +5,7 @@ struct RewardsResponse<Value: Decodable>: Decodable {
   let result: Value
 }
 
-struct RewardsBalance: Decodable {
+struct RewardsBalance: Codable {
   let claimableRnbw: String
   let claimableValueInCurrency: String
   let decimals: Int
@@ -59,15 +59,20 @@ final class RewardsStore {
   private(set) var isLoading = false
   private var generation = 0
   private let client: PlatformClient
+  private var cacheKey: String?
 
-  init(client: PlatformClient = PlatformClient()) { self.client = client }
+  init(client: PlatformClient = PlatformClient()) {
+    self.client = client
+    if let address = WalletDataCache.selectedAddress { restore(address: address, currency: NativeCurrency.selected.code) }
+  }
 
   func load(address: String, currency: String) async {
     generation += 1
     let current = generation
-    balance = nil
+    let key = address.lowercased() + "|" + currency.lowercased()
+    if cacheKey != key { restore(address: address, currency: currency) }
     error = nil
-    isLoading = true
+    isLoading = balance == nil
     do {
       let response: RewardsResponse<RewardsBalance> = try await client.get(
         "/rewards/GetRewardsBalance", query: [
@@ -77,11 +82,17 @@ final class RewardsStore {
         ])
       guard current == generation else { return }
       balance = response.result
+      WalletDataCache.save(response.result, name: "rewards", address: address, currency: currency, version: 1)
     } catch {
       guard current == generation else { return }
       self.error = error
     }
     if current == generation { isLoading = false }
+  }
+
+  private func restore(address: String, currency: String) {
+    cacheKey = address.lowercased() + "|" + currency.lowercased()
+    balance = WalletDataCache.load(RewardsBalance.self, name: "rewards", address: address, currency: currency, version: 1)
   }
 
   func estimate(_ payload: RewardsEstimatePayload) async throws -> RewardsEstimate {

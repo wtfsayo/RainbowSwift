@@ -116,7 +116,7 @@ struct PerpsAccountScreen: View {
       }.padding(.horizontal, 4)
       if positions.isEmpty {
         VStack(spacing: 20) {
-          Image(systemName: "infinity").font(.system(size: 28, weight: .heavy)).foregroundStyle(accent)
+          Image("infinity").renderingMode(.template).foregroundStyle(accent)
           RText(L.t("perps.positions.no_open_positions"), .title20, weight: .heavy, token: .labelSecondary)
         }.frame(height: 124).padding(.bottom, 24)
       } else {
@@ -145,16 +145,16 @@ struct PerpsAccountScreen: View {
     VStack(spacing: 14) {
       HStack {
         NavigationLink { PerpsSearchScreen() } label: {
-          HStack(spacing: 8) { RText(L.t("perps.markets.title"), .heading22, weight: .heavy); Image(systemName: "chevron.right").foregroundStyle(RColor.labelQuaternary) }
+          HStack(spacing: 8) { RText(L.t("perps.markets.title"), .heading22, weight: .heavy); RText("\u{10018A}", .body17, weight: .bold, token: .labelQuaternary) }
         }.buttonStyle(.pressAnimation())
         Spacer()
         NavigationLink { PerpsSearchScreen() } label: {
-          Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .heavy)).rainbowForeground(.labelTertiary).frame(width: 28, height: 28).rainbowBackground(.fillTertiary, in: Circle())
+          RText("\u{1002AB}", RainbowType(size: 12, lineHeight: 12, tracking: 0, weight: .heavy), weight: .heavy, token: .labelTertiary).frame(width: 28, height: 28).rainbowBackground(.fillTertiary, in: Circle())
         }.buttonStyle(.pressAnimation())
         Menu {
           Button(L.t("perps.sort.by_volume")) { sort = 0 }; Button(L.t("perps.sort.by_change")) { sort = 1 }; Button(L.t("perps.sort.by_price")) { sort = 2 }
         } label: {
-          HStack(spacing: 5) { RText(L.t(["perps.sort.by_volume", "perps.sort.by_change", "perps.sort.by_price"][sort]), .sub15, weight: .heavy, token: .labelTertiary); Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)).foregroundStyle(RColor.labelQuaternary) }
+          HStack(spacing: 5) { RText(L.t(["perps.sort.by_volume", "perps.sort.by_change", "perps.sort.by_price"][sort]), .sub15, weight: .heavy, token: .labelTertiary); RText("\u{10018F}", RainbowType(size: 12, lineHeight: 12, tracking: 0, weight: .bold), weight: .bold, token: .labelQuaternary) }
             .padding(.horizontal, 11).frame(height: 28).overlay(Capsule().strokeBorder(RColor.separatorSecondary, lineWidth: 2))
         }
       }.padding(.leading, 4)

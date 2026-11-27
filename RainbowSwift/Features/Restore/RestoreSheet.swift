@@ -2,7 +2,6 @@
 // RestoreSheet.tsx:27-40: surfaceSecondary sheet, navigation stack.
 // ChooseBackupStep.tsx:47-53,77-143: inset 19/top 12, 72pt image, title, 52pt menu rows with 18pt corners and
 // 44pt between menus. RestoreCloudStep.tsx: password step, decrypt, restore, then onboarding / wallet screen.
-// Files come from CloudBackupService; a row's trash button deletes that file after confirmation.
 import SwiftUI
 
 struct RestoreSheet: View {
@@ -11,8 +10,6 @@ struct RestoreSheet: View {
   @Environment(\.dismiss) private var dismiss
   @State private var phase: Phase = .loading
   @State private var path: [String] = []
-  @State private var pendingDelete: CloudBackupFile?
-  @State private var deleteFailure: String?
   private enum Phase { case loading, loaded([CloudBackupFile]), failed(String) }
 
   init(onRestored: (() -> Void)? = nil) {
@@ -49,17 +46,6 @@ struct RestoreSheet: View {
         }
       }
       .task { await refresh() }
-      .confirmationDialog(L.t("settings.confirm_delete_backups_description", ["cloudPlatform": "iCloud"]),
-                          isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
-                          titleVisibility: .visible, presenting: pendingDelete) { file in
-        Button(L.t("settings.confirm_delete_backups"), role: .destructive) { delete(file) }
-        Button(L.t("button.cancel"), role: .cancel) {}
-      }
-      .alert(L.t("back_up.cloud.backup_failed"), isPresented: Binding(get: { deleteFailure != nil }, set: { if !$0 { deleteFailure = nil } })) {
-        Button(L.t("button.ok"), role: .cancel) {}
-      } message: {
-        Text(deleteFailure ?? "")
-      }
     }
   }
 
@@ -88,7 +74,7 @@ struct RestoreSheet: View {
     case .loaded(let files):
       VStack(alignment: .leading, spacing: 44) {
         VStack(alignment: .leading, spacing: 8) {
-          fileRow(files[0], title: L.t("back_up.cloud.most_recent_backup"), icon: "icloud.and.arrow.down")
+          fileRow(files[0], title: L.t("back_up.cloud.most_recent_backup"), icon: "􀣔")
           caption(L.t("back_up.cloud.latest_backup", ["date": Self.format(files[0].date, "M/d/yy 'at' h:mm a")]))
         }
         VStack(alignment: .leading, spacing: 24) {
@@ -118,24 +104,16 @@ struct RestoreSheet: View {
   }
 
   private func fileRow(_ file: CloudBackupFile, title: String, icon: String? = nil) -> some View {
-    HStack(spacing: 0) {
-      Button { path.append(file.name) } label: {
-        HStack(spacing: 8) {
-          if let icon { Image(systemName: icon).foregroundStyle(RColor.blue) }
-          RText(title, RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .semibold), token: .blue)
-          Spacer(minLength: 0)
-        }
-        .padding(.leading, 16).frame(height: 52).contentShape(Rectangle())
-      }.buttonStyle(.pressAnimation(scaleTo: 0.96))
-      Button { pendingDelete = file } label: {
-        Image(systemName: "trash").foregroundStyle(RColor.labelTertiary)
-          .frame(width: 52, height: 52).contentShape(Rectangle())
+    Button { path.append(file.name) } label: {
+      HStack(spacing: 8) {
+        if let icon { RText(icon, RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .semibold), token: .blue) }
+        RText(title, RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .semibold), token: .blue)
+        Spacer(minLength: 0)
       }
-      .buttonStyle(.plain)
-      .accessibilityLabel(L.t("button.delete"))
-    }
-    .background(RColor.surfaceSecondaryElevated, in: RoundedRectangle(cornerRadius: 18))
-    .rainbowShadow(RShadow.s12)
+      .padding(.horizontal, 16).frame(height: 52).contentShape(Rectangle())
+      .background(RColor.surfaceSecondaryElevated, in: RoundedRectangle(cornerRadius: 18))
+      .rainbowShadow(RShadow.s12)
+    }.buttonStyle(.pressAnimation(scaleTo: 0.96))
   }
 
   private func menuRow(_ title: String) -> some View {
@@ -158,17 +136,6 @@ struct RestoreSheet: View {
     switch result {
     case .success(let files): phase = .loaded(files.sorted { $0.date > $1.date })
     case .failure(let error): phase = .failed(error.localizedDescription)
-    }
-  }
-
-  private func delete(_ file: CloudBackupFile) {
-    Task {
-      do {
-        try await Task.detached(operation: { try CloudBackupService.delete(file) }).value
-      } catch {
-        deleteFailure = error.localizedDescription
-      }
-      await refresh()
     }
   }
 

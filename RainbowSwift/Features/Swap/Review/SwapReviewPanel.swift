@@ -24,7 +24,7 @@ struct SwapReviewPanel: View {
     VStack(spacing: 24) {
       RText(L.t("expanded_state.swap_details.review"), .title20, weight: .heavy).padding(.bottom, 4)
       VStack(spacing: 24) {
-        row(L.t("settings.network"), icon: "network") {
+        row(L.t("settings.network"), icon: "􀤆") {
           HStack(spacing: 6) {
             if let networkIcon {
               AsyncImage(url: networkIcon) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
@@ -35,12 +35,12 @@ struct SwapReviewPanel: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("review-panel-network-label")
-        row(isInputBased ? L.t("expanded_state.swap_details_v2.minimum_received") : L.t("expanded_state.swap_details_v2.maximum_sold"), icon: "arrow.down") {
+        row(isInputBased ? L.t("expanded_state.swap_details_v2.minimum_received") : L.t("expanded_state.swap_details_v2.maximum_sold"), icon: "􀄩") {
           value(minimumOrMaximum)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("review-panel-min-received-or-max-sold-label")
-        row(L.t("expanded_state.swap_details_v2.rainbow_fee"), icon: "percent") {
+        row(L.t("expanded_state.swap_details_v2.rainbow_fee"), icon: "􀘾") {
           Button {
             showFeePercent.toggle()
           } label: {
@@ -65,8 +65,8 @@ struct SwapReviewPanel: View {
 
   private func label(_ title: String, icon: String) -> some View {
     HStack(spacing: 12) {
-      Image(systemName: icon).font(.system(size: 13, weight: .bold))
-        .foregroundStyle(RColor.labelTertiary).frame(width: 16, height: 9)
+      RText(icon, RainbowType(size: 13, lineHeight: 13, tracking: 0, weight: .bold), token: .labelTertiary)
+        .frame(width: 16, height: 9)
       RText(title, .sub15, weight: .semibold, token: .labelTertiary, numberOfLines: 1)
         .fixedSize(horizontal: true, vertical: false)
     }
@@ -93,14 +93,13 @@ struct SwapSlippageRow: View {
   var body: some View {
     HStack(spacing: 6) {
       HStack(spacing: 12) {
-        Image(systemName: "stopwatch").font(.system(size: 13, weight: .bold))
-          .rainbowForeground(.labelTertiary).frame(width: 16, height: 9)
+        RText("􀘩", RainbowType(size: 13, lineHeight: 13, tracking: 0, weight: .bold), token: .labelTertiary).frame(width: 16, height: 9)
         RText(L.t("exchange.slippage_tolerance"), .sub15, weight: .semibold, token: .labelTertiary)
           .fixedSize(horizontal: true, vertical: false)
       }
       Button { explanation = .slippage } label: {
-        Image(systemName: "info.circle").font(.system(size: 13, weight: .semibold))
-          .rainbowForeground(.labelTertiary).opacity(0.24).frame(width: 20, height: 32)
+        RText("􀅴", RainbowType(size: 13, lineHeight: 13, tracking: 0, weight: .semibold), token: .labelTertiary)
+          .opacity(0.24).frame(width: 20, height: 32)
       }.buttonStyle(.pressAnimation(scaleTo: 0.8))
       Spacer(minLength: 0)
       stepButton("minus") { slippageTenths = max(5, slippageTenths - 5) }
@@ -119,8 +118,8 @@ struct SwapSlippageRow: View {
 
   private func stepButton(_ icon: String, action: @escaping () -> Void) -> some View {
     Button(action: action) {
-      Image(systemName: icon).font(.system(size: 10, weight: .black))
-        .rainbowForeground(.labelTertiary).frame(width: 20, height: 16)
+      RText(icon == "plus" ? "􀅼" : "􀅽", RainbowType(size: 10, lineHeight: 10, tracking: 0, weight: .black), token: .labelTertiary)
+        .frame(width: 20, height: 16)
         .rainbowBackground(.fillSecondary, in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(RColor.separator.opacity(0.06), lineWidth: 1))
         .frame(width: 32, height: 44).contentShape(Rectangle())
@@ -140,7 +139,8 @@ struct SwapPriceImpactWarning: View {
   var body: some View {
     if impact >= Decimal(string: "0.05")! {
       HStack(alignment: .top, spacing: 8) {
-        Image(systemName: "exclamationmark.triangle.fill")
+        RText("􀇿", RainbowType(size: 13, lineHeight: 13, tracking: 0, weight: .heavy),
+              token: impact >= Decimal(string: "0.1")! ? .red : .orange)
         VStack(alignment: .leading, spacing: 4) {
           RText("\(L.t("exchange.price_impact.you_are_losing_prefix")) \(AmountFormatting.nativeDisplay(loss))", .sub15, weight: .bold,
                 token: impact >= Decimal(string: "0.1")! ? .red : .orange)
@@ -237,8 +237,7 @@ struct SwapGasPanel: View {
     Button { explanation = type } label: {
       HStack(spacing: 4) {
         RText(title, .sub15, weight: .semibold, token: .labelTertiary)
-        Image(systemName: "questionmark.circle.fill").font(.system(size: 13, weight: .bold))
-          .foregroundStyle(RColor.labelTertiary)
+        RText("􀅴", RainbowType(size: 13, lineHeight: 13, tracking: 0, weight: .bold), token: .labelTertiary)
       }
     }.buttonStyle(.pressAnimation())
   }
@@ -255,8 +254,8 @@ struct SwapGasPanel: View {
 
   private func stepButton(_ icon: String, action: @escaping () -> Void) -> some View {
     Button(action: action) {
-      Image(systemName: icon).font(.system(size: 10, weight: .black))
-        .foregroundStyle(RColor.labelTertiary.opacity(0.56))
+      RText(icon == "plus" ? "􀅼" : "􀅽", RainbowType(size: 10, lineHeight: 10, tracking: 0, weight: .black),
+            color: RColor.labelTertiary.opacity(0.56))
         .frame(width: 20, height: 16)
         .background(RColor.fillSecondary.opacity(0.12), in: Capsule())
         .frame(width: 36, height: 44).contentShape(Rectangle())
@@ -278,21 +277,21 @@ struct SwapHoldButton: View {
   @State private var pressing = false
   @State private var progress: CGFloat = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
     GeometryReader { geometry in
       ZStack(alignment: .leading) {
         Capsule().fill(color)
-        Capsule().fill(textColor.opacity(0.22))
-          .frame(width: geometry.size.width * progress)
-          .opacity(progress > 0.04 && progress < 1 ? 1 : 0)
-        HStack {
-          Spacer()
+        SwapHoldProgress(progress: progress, color: SwapHoldProgress.brightened(color, isDark: colorScheme == .dark))
+          .frame(width: geometry.size.width, height: geometry.size.height)
+        HStack(spacing: 6) {
+          RText("􀎽", RainbowType(size: 20, lineHeight: 20, tracking: 0, weight: .heavy), color: textColor)
+            .accessibilityHidden(true)
           RText(isBridge ? L.t("swap.actions.hold_to_bridge") : L.t("swap.actions.hold_to_swap"), .title20, weight: .heavy, color: textColor)
-          Spacer()
+            .frame(maxWidth: .infinity)
         }
-        Image(systemName: "faceid").font(.system(size: 20, weight: .heavy))
-          .foregroundStyle(textColor).padding(.leading, 20).accessibilityHidden(true)
+        .padding(.horizontal, 20)
       }
       .clipShape(Capsule())
       .opacity(disabled ? 0.6 : 1)
@@ -320,4 +319,61 @@ struct SwapHoldButton: View {
     }
     .frame(height: 48)
   }
+
+// SwapActionButton.tsx:227-278: chroma.js LCH saturation and Lab brightening.
+private struct SwapHoldProgress: View, Animatable {
+  var progress: CGFloat
+  let color: Color
+
+
+  var animatableData: CGFloat {
+    get { progress }
+    set { progress = newValue }
+  }
+
+  private var opacity: Double {
+    let p = min(max(progress, 0), 1)
+    return Double(min(max((p - 0.04) / 0.16, 0), max((1 - p) / 0.04, 0), 1))
+  }
+
+  static func brightened(_ color: Color, isDark: Bool) -> Color {
+    var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, alpha: CGFloat = 0
+    UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: isDark ? .dark : .light))
+      .getRed(&r, green: &g, blue: &b, alpha: &alpha)
+    func linear(_ c: CGFloat) -> CGFloat { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+    let red = linear(r), green = linear(g), blue = linear(b)
+    let x = (red * 0.4124564 + green * 0.3575761 + blue * 0.1804375) / 0.95047
+    let y = red * 0.2126729 + green * 0.7151522 + blue * 0.0721750
+    let z = (red * 0.0193339 + green * 0.1191920 + blue * 0.9503041) / 1.08883
+    func lab(_ c: CGFloat) -> CGFloat { c > 0.008856452 ? pow(c, 1.0 / 3.0) : c / 0.12841855 + 16.0 / 116.0 }
+    let fx = lab(x), fy = lab(y), fz = lab(z)
+    let lightness = 116 * fy - 16 + (isDark ? 0.5 : 0.3) * 18
+    let a = 500 * (fx - fy), bLab = 200 * (fy - fz)
+    let chroma = hypot(a, bLab)
+    let factor = chroma > 0 ? (chroma + (isDark ? 0.15 : 0.1) * 18) / chroma : 1
+    let newY = (lightness + 16) / 116
+    func xyz(_ c: CGFloat) -> CGFloat { c * c * c > 0.008856452 ? c * c * c : 0.12841855 * (c - 16.0 / 116.0) }
+    let nx = 0.95047 * xyz(newY + a * factor / 500)
+    let ny = xyz(newY)
+    let nz = 1.08883 * xyz(newY - bLab * factor / 200)
+    func srgb(_ c: CGFloat) -> Double {
+      let value = c <= 0.0031308 ? 12.92 * c : 1.055 * pow(c, 1 / 2.4) - 0.055
+      return Double(min(max(value, 0), 1))
+    }
+    return Color(red: srgb(3.2404542 * nx - 1.5371385 * ny - 0.4985314 * nz),
+                 green: srgb(-0.9692660 * nx + 1.8760108 * ny + 0.0415560 * nz),
+                 blue: srgb(0.0556434 * nx - 0.2040259 * ny + 1.0572252 * nz))
+  }
+
+  var body: some View {
+    GeometryReader { geometry in
+      Rectangle()
+        .fill(color)
+        .shadow(color: color, radius: 6, x: 12)
+        .frame(width: geometry.size.width * min(max(progress, 0), 1))
+        .opacity(opacity)
+    }
+    .allowsHitTesting(false)
+  }
+}
 }

@@ -25,8 +25,8 @@ struct AirdropsSheet: View {
           RColor.separator.opacity(0.025).frame(height: 1).padding(.horizontal, 26)
         }.padding(.top, 22)
         Button { dismiss() } label: {
-          Image(systemName: "xmark").font(.system(size: 14, weight: .black))
-            .rainbowForeground(.labelSecondary).frame(width: 34, height: 34)
+          RText("\u{100184}", RainbowType(size: 14, lineHeight: 14, tracking: 0, weight: .black), weight: .black, token: .labelSecondary)
+            .frame(width: 34, height: 34)
             .rainbowBackground(.fillQuaternary, in: Circle())
         }.buttonStyle(.pressAnimation(scaleTo: 0.8)).padding(.top, 22).padding(.trailing, 24)
           .accessibilityLabel("Close")
@@ -36,8 +36,8 @@ struct AirdropsSheet: View {
       } else if store.airdrops.isEmpty {
         Spacer()
         VStack(spacing: 20) {
-          Image(systemName: "gift.fill").font(.system(size: 44, weight: .heavy))
-            .foregroundStyle(RColor.surfaceSecondaryElevated).frame(width: 76, height: 76)
+          RText("\u{1013A2}", .heading44, weight: .heavy, color: (colorMode?.isDark ?? (colorScheme == .dark)) ? Color(hex: 0x1B1C1E) : .white)
+            .frame(width: 76, height: 76)
             .rainbowBackground((colorMode?.isDark ?? (colorScheme == .dark)) ? .fillSecondary : .fill, in: Circle())
           RText(L.t("token_launcher.airdrops_sheet.empty_state_title"), .heading22, weight: .heavy, resolvedColor: { [self] mode, contextAccent in RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent).opacity(0.2) })
           if let error = store.error { RText(error.localizedDescription, .caption13, color: RColor.negative, align: .center) }

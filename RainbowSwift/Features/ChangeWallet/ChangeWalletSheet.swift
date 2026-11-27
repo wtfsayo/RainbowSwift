@@ -2,6 +2,7 @@
 // ChangeWalletSheet.tsx:58,78-95,114-130,525-603,621-665; layout.ts:3-6:
 // Floating, content-sized panel, first-visit edit hint, wallet rows and footer.
 // AddressRow.tsx:103-115,141-185; AddressAvatar.tsx:63-82; FeatureHintTooltip.tsx:26-31,143-150,230-293.
+// AddressRow.tsx:95-96,121-133,187-188,237-242; SelectedAddressBadge.tsx:6-19.
 import SwiftUI
 import UIKit
 
@@ -58,7 +59,7 @@ struct ChangeWalletSheet: View {
                 showAdd = true
               } label: {
                 HStack(spacing: 5) {
-                  Image(systemName: "plus").font(.system(size: 17, weight: .heavy))
+                  RText("􀅼", RainbowType(size: 17, lineHeight: 20, tracking: 0, weight: .heavy), token: .label)
                   RText(L.t("button.add"), .body17, weight: .heavy)
                 }
                 .foregroundStyle(RColor.label)
@@ -91,7 +92,7 @@ struct ChangeWalletSheet: View {
           if showEditHint {
             editHint(width: min(geo.size.width * 0.9, 350))
               .padding(.top, 69)
-              .padding(.trailing, 4)
+              .padding(.trailing, 6)
           }
         }
         .padding(.horizontal, 8)
@@ -166,17 +167,26 @@ struct ChangeWalletSheet: View {
       if editMode {
         rowContent(wallet)
       } else {
-        Button {
-          guard wallet.id != app.selectedAccountID else { return }
-          app.select(wallet)
-          dismiss()
-        } label: {
-          rowContent(wallet)
+        NativeContextMenu(title: walletMenuTitle(wallet), actions: { walletMenuActions(wallet) }) {
+          Button {
+            guard wallet.id != app.selectedAccountID else { return }
+            app.select(wallet)
+            dismiss()
+          } label: {
+            rowContent(wallet)
+          }
+          .buttonStyle(.pressAnimation(scaleTo: 0.96))
         }
-        .buttonStyle(.pressAnimation(scaleTo: 0.96))
       }
     }
-    .contextMenu { menuContents(wallet) }
+  }
+
+  private func walletMenuTitle(_ wallet: Account) -> String {
+    var label = wallet.label ?? ""
+    if let first = label.first, first.unicodeScalars.contains(where: { ($0.properties.isEmoji && $0.value > 0x7F) || $0.value == 0xFE0F }) {
+      label = String(label.dropFirst(2))
+    }
+    return label.isEmpty ? AccountProfile.abbreviateAddress(wallet.address, truncationLength: 4, firstSectionLength: 6) : label
   }
 
   private func rowContent(_ wallet: Account) -> some View {
@@ -210,7 +220,7 @@ struct ChangeWalletSheet: View {
       HStack(spacing: 10) {
         if wallet.isReadOnly {
           if editMode {
-            Image(systemName: "eye.fill").font(.system(size: 11, weight: .bold)).foregroundStyle(RColor.labelTertiary)
+            RText("􀋮", RainbowType(size: 11, lineHeight: 14, tracking: 0, weight: .bold), token: .labelTertiary)
           } else {
             RText(L.t("wallet.change_wallet.watching"), .caption13, weight: .bold, token: .labelTertiary)
               .padding(.horizontal, 8).padding(.vertical, 6)
@@ -221,8 +231,8 @@ struct ChangeWalletSheet: View {
         if editMode {
           menu(wallet)
         } else if wallet.id == app.selectedAccountID {
-          Image(systemName: "checkmark").font(.system(size: 13, weight: .bold))
-            .foregroundStyle(RForeground.label.resolve(mode: .dark)).frame(width: 22, height: 22)
+          RText("􀆅", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .bold), color: RForeground.label.resolve(mode: .dark), align: .center)
+            .frame(width: 22, height: 22)
             .background(Color.blue50, in: Circle()).rainbowShadow(RShadow.s12)
         }
       }
@@ -231,17 +241,19 @@ struct ChangeWalletSheet: View {
   }
 
   private func menu(_ wallet: Account) -> some View {
-    Menu { menuContents(wallet) } label: {
-      Image(systemName: "ellipsis").font(.system(size: 12, weight: .heavy))
-        .foregroundStyle(RColor.labelQuaternary).frame(width: 28, height: 28)
+    NativeContextMenu(title: walletMenuTitle(wallet), primaryAction: true, actions: { walletMenuActions(wallet) }) {
+      RText("􀍠", RainbowType(size: 12, lineHeight: 15, tracking: 0, weight: .heavy), token: .labelQuaternary, align: .center)
+        .frame(width: 28, height: 28)
         .background(RColor.fill, in: Circle()).frame(width: 44, height: 44)
     }
   }
 
-  @ViewBuilder private func menuContents(_ wallet: Account) -> some View {
-    Button(L.t("wallet.change_wallet.address_menu.edit"), systemImage: "pencil") { app.select(wallet); editing = wallet }
-    Button(L.t("wallet.change_wallet.address_menu.copy"), systemImage: "doc.fill") { UIPasteboard.general.string = wallet.address }
-    Button(L.t("wallet.change_wallet.address_menu.remove"), systemImage: "trash.fill", role: .destructive) { removing = wallet }
+  private func walletMenuActions(_ wallet: Account) -> [UIMenuElement] {
+    [
+      UIAction(title: L.t("wallet.change_wallet.address_menu.edit"), image: UIImage(systemName: "pencil")) { _ in app.select(wallet); editing = wallet },
+      UIAction(title: L.t("wallet.change_wallet.address_menu.copy"), image: UIImage(systemName: "doc.fill")) { _ in UIPasteboard.general.string = wallet.address },
+      UIAction(title: L.t("wallet.change_wallet.address_menu.remove"), image: UIImage(systemName: "trash.fill"), attributes: .destructive) { _ in removing = wallet }
+    ]
   }
 
   private func editHint(width: CGFloat) -> some View {
@@ -249,19 +261,23 @@ struct ChangeWalletSheet: View {
       RText("\u{100371}", .body17, weight: .heavy, color: RColor.FeatureHint.accent)
         .frame(width: 36, height: 36)
         .background(LinearGradient(colors: [RColor.FeatureHint.accent.opacity(0x1F / 255.0), RColor.FeatureHint.accent.opacity(0x14 / 255.0)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 10))
-      VStack(alignment: .leading, spacing: 2) {
+      VStack(alignment: .leading, spacing: 0) {
         RText(L.t("wallet.change_wallet.edit_hint_tooltip.title"), .sub15, weight: .heavy, color: RColor.grey80, numberOfLines: 1)
+        Spacer(minLength: 0)
         (Text(L.t("wallet.change_wallet.edit_hint_tooltip.subtitle.prefix")) +
          Text(" ") + Text(L.t("wallet.change_wallet.edit_hint_tooltip.subtitle.action")).foregroundColor(RColor.blue) +
          Text(" ") + Text(L.t("wallet.change_wallet.edit_hint_tooltip.subtitle.suffix")))
           .font(.custom(RainbowWeight.semibold.rawValue, size: 13))
+          .tracking(0.51)
           .foregroundStyle(RColor.grey60)
           .lineLimit(1)
+          .modifier(CapsizeTrim(size: 13, lineHeight: 18))
       }
+      .padding(.vertical, 4)
       .frame(maxWidth: .infinity, alignment: .leading)
+      .frame(height: 36)
       Button { showEditHint = false } label: {
-        Image(systemName: "xmark").font(.system(size: 13, weight: .heavy))
-          .foregroundStyle(RColor.grey60)
+        RText("􀆄", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .heavy), color: RColor.grey60, align: .center)
           .frame(width: 28, height: 36)
       }
       .accessibilityLabel(L.t("button.dismiss"))

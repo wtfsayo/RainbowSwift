@@ -146,15 +146,22 @@ struct RootView: View {
       guard let address = app.account?.address else { activity.clearAccount(); return }
       await activity.refresh(address: address)
     }
-    .task(id: app.account?.address) {
-      guard let address = app.account?.address else { return }
+    .task(id: "\(app.account?.address ?? ""):\(activity.hasPendingTransactions)") {
+      guard let address = app.account?.address, activity.hasPendingTransactions else { return }
+      var delay = 1
       while !Task.isCancelled {
-        if await activity.pollPending(address: address) {
-          await app.refreshUserAssets()
-          guard !Task.isCancelled else { return }
-          await activity.refresh(address: address)
+        do {
+          if try await activity.pollPending(address: address) {
+            Task {
+              await app.refreshUserAssets()
+              await activity.refresh(address: address)
+            }
+          }
+          delay = 1
+        } catch {
+          delay += 1
         }
-        do { try await Task.sleep(for: .seconds(1)) } catch { return }
+        do { try await Task.sleep(for: .seconds(delay)) } catch { return }
       }
     }
   }

@@ -141,7 +141,7 @@ struct PolymarketDepositScreen: View {
         } label: {
           HStack(spacing: 5) {
             RText(asset.symbol, .sub15, weight: .heavy, color: assetColor, numberOfLines: 1)
-            Image(systemName: "chevron.down").font(.system(size: 10, weight: .heavy)).foregroundStyle(assetColor)
+            RText("\u{10018F}", .sub15, weight: .bold, color: assetColor)
           }
           .padding(.horizontal, 12).frame(height: 36)
           .background(assetColor.opacity(0.12), in: Capsule())
@@ -170,7 +170,7 @@ struct PolymarketDepositScreen: View {
             RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, size: 16)
           }
           RText(flow.secondaryText, .body17, weight: .bold, token: .labelSecondary, numberOfLines: 1).monospacedDigit()
-          Image(systemName: "arrow.up.arrow.down").font(.system(size: 13, weight: .heavy)).foregroundStyle(assetColor).frame(width: 20)
+          RText("\u{10012C}", .caption13, weight: .heavy, color: assetColor).frame(width: 20)
         }
         .frame(minWidth: 0).padding(.horizontal, 16).padding(.vertical, 8)
       }

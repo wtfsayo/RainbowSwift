@@ -66,7 +66,7 @@ struct DelegationHoldToActivateButton: View {
         }
         HStack(spacing: 8) {
           if showBiometryIcon && !isProcessing && !isHardwareWallet, let biometrySymbol {
-            Image(systemName: biometrySymbol).font(.system(size: 20, weight: .heavy)).foregroundStyle(textColor)
+            RText(biometrySymbol, RainbowType(size: 20, lineHeight: 20, tracking: 0, weight: .heavy), color: textColor)
           }
           RText(isProcessing ? processingLabel : label, .title20, weight: .heavy, color: textColor, numberOfLines: 1, align: .center)
         }
@@ -155,12 +155,12 @@ struct DelegationHoldToActivateButton: View {
     let context = LAContext()
     if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) {
       switch context.biometryType {
-      case .faceID: return "faceid"
-      case .touchID: return "touchid"
+      case .faceID: return "􀎽"
+      case .touchID: return "􀟒"
       default: return nil
       }
     }
-    return context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) ? "lock.circle" : nil
+    return context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) ? "􀒲" : nil
   }
 }
 

@@ -15,8 +15,8 @@ struct CashSignInScreen: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       Button(action: onBack) {
-        Image(systemName: "chevron.left").font(.system(size: 17, weight: .heavy))
-          .foregroundStyle(RColor.label).frame(width: 36, height: 36).background(RColor.fillTertiary, in: Circle())
+        RText("􀆉", .body17, weight: .heavy, align: .center)
+          .frame(width: 36, height: 36).background(RColor.fillTertiary, in: Circle())
       }
       .disabled(busy).accessibilityIdentifier("cash-sign-in-back")
       VStack(alignment: .leading, spacing: 24) {
@@ -25,10 +25,12 @@ struct CashSignInScreen: View {
       }.padding(.top, 24)
       VStack(alignment: .leading, spacing: 12) {
         HStack(spacing: 12) {
-          RText("+1", .body17, weight: .bold).padding(.horizontal, 16).frame(height: 56)
+          RText("+1", .body17, weight: .bold).padding(.horizontal, 16).frame(height: 45)
             .background(RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 20))
           TextField(L.t("cash.sign_in.placeholder"), text: $phone)
             .font(.custom(RainbowWeight.bold.rawValue, size: 17))
+            .tracking(0.37).padding(.leading, 14).padding(.trailing, 16)
+            .frame(height: 45).background(RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 20))
             .keyboardType(.phonePad).textContentType(.telephoneNumber).focused($focused)
             .disabled(busy).accessibilityIdentifier("cash-sign-in-phone-input")
             .onChange(of: phone) { old, value in

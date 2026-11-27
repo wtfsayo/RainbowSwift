@@ -24,6 +24,21 @@ struct BackendNetwork: Decodable, Hashable {
     let iconURL: String?
   }
   struct RPC: Decodable, Hashable { let url: String }
+  struct GasUnits: Decodable, Hashable {
+    struct Basic: Decodable, Hashable {
+      let approval: String?
+      let swap: String?
+      let swapPermit: String?
+      let eoaTransfer: String?
+      let tokenTransfer: String?
+    }
+    struct Wrapped: Decodable, Hashable {
+      let wrap: String?
+      let unwrap: String?
+    }
+    let basic: Basic?
+    let wrapped: Wrapped?
+  }
   struct EnabledServices: Decodable, Hashable {
     struct Sponsorship: Decodable, Hashable { let enabled: Bool }
     struct TokenSearch: Decodable, Hashable { let enabled: Bool }
@@ -40,11 +55,12 @@ struct BackendNetwork: Decodable, Hashable {
   let defaultExplorer: Explorer?
   let nativeAsset: NativeAsset?
   let defaultRPC: RPC?
+  let gasUnits: GasUnits?
   let enabledServices: EnabledServices?
   // backendNetworksStore.ts:399-408.
   var sponsorshipEligible: Bool { enabledServices?.sponsorship?.enabled ?? (id != 1) }
 
-  private enum CodingKeys: String, CodingKey { case id, name, label, testnet, icons, defaultExplorer, nativeAsset, defaultRPC, enabledServices; case isInternal = "internal" }
+  private enum CodingKeys: String, CodingKey { case id, name, label, testnet, icons, defaultExplorer, nativeAsset, defaultRPC, gasUnits, enabledServices; case isInternal = "internal" }
   private init(id: Int, name: String) {
     self.id = id
     self.name = name
@@ -55,6 +71,7 @@ struct BackendNetwork: Decodable, Hashable {
     self.defaultExplorer = nil
     self.nativeAsset = nil
     self.defaultRPC = nil
+    self.gasUnits = nil
     self.enabledServices = nil
   }
 
@@ -73,6 +90,7 @@ struct BackendNetwork: Decodable, Hashable {
     defaultExplorer = try c.decodeIfPresent(Explorer.self, forKey: .defaultExplorer)
     nativeAsset = try c.decodeIfPresent(NativeAsset.self, forKey: .nativeAsset)
     defaultRPC = try c.decodeIfPresent(RPC.self, forKey: .defaultRPC)
+    gasUnits = try c.decodeIfPresent(GasUnits.self, forKey: .gasUnits)
     enabledServices = try c.decodeIfPresent(EnabledServices.self, forKey: .enabledServices)
   }
 }
@@ -93,6 +111,7 @@ struct BackendNetworksClient {
       defaultExplorer { url label transactionURL tokenURL }
       nativeAsset { address name symbol decimals iconURL }
       defaultRPC { url }
+      gasUnits { basic { approval swap swapPermit eoaTransfer tokenTransfer } wrapped { wrap unwrap } }
       enabledServices { sponsorship { enabled } tokenSearch { enabled } }
     }
   }

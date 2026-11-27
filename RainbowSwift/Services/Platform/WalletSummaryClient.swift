@@ -2,6 +2,19 @@ import Foundation
 
 // useWalletSummaryStore.ts:15-27,66-110 and backendNetworksStore.ts:158-160,306-307.
 struct WalletSummaryClient {
+  private struct CachedBalance: Codable {
+    let addresses: [String]
+    let balance: Decimal
+  }
+
+  static func cachedBalance(address: String, addresses: [String], currency: String) -> Decimal? {
+    let cached = WalletDataCache.load(CachedBalance.self, name: "summary", address: address, currency: currency, version: 1)
+    return cached?.addresses == addresses.map({ $0.lowercased() }) ? cached?.balance : nil
+  }
+
+  static func saveBalance(_ balance: Decimal, address: String, addresses: [String], currency: String) {
+    WalletDataCache.save(CachedBalance(addresses: addresses.map { $0.lowercased() }, balance: balance), name: "summary", address: address, currency: currency, version: 1)
+  }
   private struct Response: Decodable {
     struct Data: Decodable {
       struct Entry: Decodable {

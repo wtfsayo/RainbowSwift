@@ -106,10 +106,13 @@ final class AppRouter {
 
   func clearSwapPrefill() { swapPrefill = nil }
 
+  // useIsCashEnabled.ts: remote `cash_enabled` or the CASH experimental override.
+  var isCashEnabled: Bool { RemoteConfigStore.shared.bool("cash_enabled") || ExperimentalFlags.isOn(.cash) }
+
   // useAddCashRoute.ts:20-27 gates the add-cash route before navigation.
   func presentBuy() {
     guard allowsWalletAction() else { return }
-    sheet = RemoteConfigStore.shared.bool("cash_enabled") || ExperimentalFlags.isOn(.cash) ? .cash : .fiatOnRamp
+    sheet = isCashEnabled ? .cash : .fiatOnRamp
   }
 
   /// SwipeNavigator focused route. Lives here (Observation) so the tab bar, the scene switcher and any screen that

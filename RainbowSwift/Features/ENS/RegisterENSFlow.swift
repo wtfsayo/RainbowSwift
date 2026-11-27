@@ -145,9 +145,9 @@ struct RegisterENSFlow: View {
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
           .padding(.horizontal, 34).padding(.top, small ? 30 : 40)
         VStack(alignment: .leading, spacing: small ? 24 : 36) {
-          infoRow("arrow.up.right", L.t("profiles.intro.wallet_address_info.title"), L.t("profiles.intro.wallet_address_info.description"))
-          infoRow("person.crop.circle", L.t("profiles.intro.portable_identity_info.title"), L.t("profiles.intro.portable_identity_info.description"))
-          infoRow("lock.shield", L.t("profiles.intro.stored_on_blockchain_info.title"), L.t("profiles.intro.stored_on_blockchain_info.description"))
+          infoRow("􀈠", L.t("profiles.intro.wallet_address_info.title"), L.t("profiles.intro.wallet_address_info.description"))
+          infoRow("􀪽", L.t("profiles.intro.portable_identity_info.title"), L.t("profiles.intro.portable_identity_info.description"))
+          infoRow("􀐙", L.t("profiles.intro.stored_on_blockchain_info.title"), L.t("profiles.intro.stored_on_blockchain_info.description"))
         }
         .frame(maxWidth: 300).padding(.top, small ? 30 : 38)
         Spacer(minLength: 20)
@@ -174,7 +174,7 @@ struct RegisterENSFlow: View {
 
   private func infoRow(_ icon: String, _ title: String, _ description: String) -> some View {
     HStack(alignment: .top, spacing: 13) {
-      Image(systemName: icon).font(.system(size: 28, weight: .bold)).rainbowForeground(.action).frame(width: 42)
+      RText(icon, RainbowType(size: 28, lineHeight: 33, tracking: 0, weight: .bold), token: .action).frame(width: 42)
       VStack(alignment: .leading, spacing: 12) {
         RText(title, .deprecated16, weight: .bold, token: .primary)
         RText(description, .deprecated14, weight: .medium, token: .secondary60)
@@ -457,9 +457,13 @@ struct RegisterENSFlow: View {
         HStack {
           RText(L.t("profiles.confirm.registration_duration"), .deprecated16, weight: .bold, token: .secondary80)
           Spacer()
-          Button { years = max(1, years - 1) } label: { Image(systemName: "minus.circle.fill") }.disabled(years == 1)
+          Button { years = max(1, years - 1) } label: {
+            RText("􀁏", .deprecated16, weight: .heavy, token: years == 1 ? .secondary20 : .action)
+          }.disabled(years == 1)
           RText(years == 1 ? L.t("profiles.confirm.duration_singular") : L.t("profiles.confirm.duration_plural", ["content": String(years)]), .deprecated16, weight: .bold)
-          Button { years = min(99, years + 1) } label: { Image(systemName: "plus.circle.fill") }.disabled(years == 99)
+          Button { years = min(99, years + 1) } label: {
+            RText("􀁍", .deprecated16, weight: .heavy, token: .action)
+          }.disabled(years == 99)
         }
         HStack {
           RText(L.t("profiles.confirm.registration_cost"), .deprecated16, weight: .bold, token: .secondary80)

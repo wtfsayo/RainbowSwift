@@ -71,7 +71,7 @@ struct BackupPrompt: View {
             else { cloudUnavailable = true }
           } label: {
             HStack(spacing: 5) {
-              Image(systemName: "icloud.and.arrow.up")
+              RText("\u{1003BD}", .title20, weight: .bold, token: .action)
               RText(L.t("back_up.cloud.back_to_cloud_platform_now", ["cloudPlatform": "iCloud"]), .title20, weight: .bold, token: .action)
             }.rainbowForeground(.action)
               .frame(maxWidth: .infinity).padding(.vertical, 24).contentShape(Rectangle())
@@ -130,7 +130,7 @@ struct BackupChoicePrompt: View {
             RText(L.t("back_up.cloud.recommended_for_beginners") + " " + L.t("back_up.cloud.choose_backup_cloud_description", ["cloudPlatform": "iCloud"]), .deprecated14, weight: .medium, token: .labelSecondary)
           }
           Spacer(minLength: 0)
-          Image(systemName: "chevron.right").foregroundStyle(RColor.Legacy.dark)
+          Image("SettingsCaret").renderingMode(.template).resizable().frame(width: 7, height: 16).foregroundStyle(RColor.Legacy.dark)
         }.padding(.top, 24).padding(.bottom, 36).contentShape(Rectangle())
       }.buttonStyle(.pressAnimation(scaleTo: 0.95))
       RColor.separatorSecondary.frame(height: 1).padding(.horizontal, -24)
@@ -144,7 +144,7 @@ struct BackupChoicePrompt: View {
             RText(L.t("back_up.cloud.choose_backup_manual_description"), .deprecated14, weight: .medium, token: .labelSecondary)
           }
           Spacer(minLength: 0)
-          Image(systemName: "chevron.right").foregroundStyle(RColor.Legacy.dark)
+          Image("SettingsCaret").renderingMode(.template).resizable().frame(width: 7, height: 16).foregroundStyle(RColor.Legacy.dark)
         }.padding(.top, 24).padding(.bottom, 36).contentShape(Rectangle())
       }.buttonStyle(.pressAnimation(scaleTo: 0.95))
     }

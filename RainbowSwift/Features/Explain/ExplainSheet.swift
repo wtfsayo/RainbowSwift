@@ -181,7 +181,10 @@ struct ExplainSheet: View {
     case let .tokenPair(input, output, _):
       HStack(spacing: 35) {
         if let input { RainbowCoinIcon(icon: input.icon, symbol: input.symbol) }
-        Image(systemName: "chevron.right.2").foregroundStyle(RColor.labelTertiary)
+        HStack(spacing: -6) {
+          RText("􀯻", .deprecated16, weight: .semibold, token: .secondary60)
+          RText("􀯻", .deprecated16, weight: .semibold, token: .secondary40)
+        }
         if let output { RainbowCoinIcon(icon: output.icon, symbol: output.symbol) }
       }.padding(.bottom, 10)
     default:

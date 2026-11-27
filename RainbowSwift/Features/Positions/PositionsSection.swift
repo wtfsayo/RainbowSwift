@@ -24,10 +24,9 @@ struct PositionsSection: View {
               RText(L.t("account.tab_positions"), .heading22, weight: .heavy)
               Spacer()
               if !isOpen { RText(result.totals.total.display, .title20, weight: .regular) }
-              Image(systemName: "chevron.right")
-                .font(.system(size: 14, weight: .bold))
+              Image("SettingsCaret").renderingMode(.template).resizable().frame(width: 8, height: 18)
                 .rotationEffect(.degrees(isOpen ? 90 : 0))
-                .foregroundStyle(RColor.Legacy.dark)
+                .foregroundStyle(RColor.Legacy.dark).offset(x: -5, y: -1)
             }
             .padding(.horizontal, 19)
             .frame(height: 48)
@@ -45,7 +44,11 @@ struct PositionsSection: View {
         }
       }
     }
+    .onChange(of: address, initial: true) { _, address in
+      store.restore(address: address, currency: NativeCurrency.selected.code)
+    }
     .task(id: address) {
+      store.restore(address: address, currency: NativeCurrency.selected.code)
       isOpen = UserDefaults.standard.bool(forKey: "positions-open-" + address)
       do {
         let networks = try await BackendNetworksClient().fetchNetworks()

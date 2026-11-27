@@ -306,7 +306,7 @@ struct RevokeDelegationPanel: View {
     return VStack(spacing: 0) {
       // Header
       VStack(spacing: 0) {
-        icon(colors: iconColors, symbol: isSuccess ? "checkmark" : isError ? "exclamationmark.triangle.fill" : "lock.fill")
+        icon(colors: iconColors, symbol: isSuccess ? "􀆅" : isError ? "􀇿" : "􀎡")
         RText(content.title, .heading26, weight: .heavy, token: .label, align: .center)
           .fixedSize(horizontal: false, vertical: true)
           .padding(.top, 24)
@@ -351,7 +351,7 @@ struct RevokeDelegationPanel: View {
 
       // Gas fee preview
       HStack(spacing: 4) {
-        Image(systemName: "fuelpump.fill").font(.system(size: 13, weight: .heavy)).rainbowForeground(.labelTertiary)
+        RText("􀵟", RainbowType(size: 13, lineHeight: 13, tracking: 0, weight: .heavy), token: .labelTertiary)
         gasFeeText
       }
       .frame(maxWidth: .infinity)
@@ -387,9 +387,7 @@ struct RevokeDelegationPanel: View {
     return ZStack {
       LinearGradient(colors: colors, startPoint: UnitPoint(x: 0, y: 1), endPoint: UnitPoint(x: 1, y: 0))
         .padding(borderWidth)
-      Image(systemName: symbol)
-        .font(.system(size: 20, weight: .heavy))
-        .foregroundStyle(.white)
+      RText(symbol, RainbowType(size: 20, lineHeight: 20, tracking: 0, weight: .heavy), color: .white)
         .shadow(color: Color.black.opacity(0.15), radius: 5.778 / 2, x: 0, y: 2.167)
       RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.1), lineWidth: borderWidth)
     }

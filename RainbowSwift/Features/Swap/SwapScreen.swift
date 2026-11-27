@@ -45,6 +45,7 @@ struct SwapScreen: View {
   @AppStorage("experimental.Degen Mode") private var degenFeature = false
   @AppStorage("swaps.degenMode") private var degenMode = true
   @AppStorage("swaps.preferredNetwork") private var preferredNetwork = 0
+  @AppStorage("nativeCurrency") private var currencyCode = NativeCurrency.usd.code
   /// Explicit params when pushed over another sheet (expanded asset); app-level presentations use `router.swapPrefill`.
   private let prefill: SwapPrefill?
   private let onSubmitted: (() -> Void)?
@@ -67,12 +68,12 @@ struct SwapScreen: View {
   @State private var outputNativeAmount = ""
   @State private var focusedEntry: SwapEntry = .inputAmount
   @State private var entryMethod: SwapEntry = .inputAmount
+  @State private var rateIndex = 0
   @State private var flipRotation = 0.0
   @Namespace private var panelNamespace
   @State private var sliderDragging = false
   @State private var holdingSwap = false
   @GestureState private var dismissDragOffset: CGFloat = 0
-  @State private var deleteTask: Task<Void, Never>?
   @State private var slippageTenths = AppEnvironment.isTest ? 1000 : 10
   @State private var quote: SwapQuote?
   @State private var quoteRequestID = ""
@@ -81,7 +82,6 @@ struct SwapScreen: View {
   @State private var searchingSell: Bool? = false
   @State private var searchFocused = false
   @State private var reviewing = false
-  @State private var showingGasSpeedMenu = false
   @State private var showingSettings = false
   @State private var choosingPreferredNetwork = false
   @State private var showingWallets = false
@@ -144,7 +144,7 @@ struct SwapScreen: View {
   private var maxSwappable: Decimal? {
     guard let sell, let balance = sell.balance else { return nil }
     guard sell.quoteAddress.lowercased() == SwapSigner.native else { return balance }
-    guard let nativeGasReserve else { return nil }
+    guard let nativeGasReserve else { return balance }
     return max(0, balance - nativeGasReserve)
   }
 
@@ -155,10 +155,14 @@ struct SwapScreen: View {
     return "\(sell?.id ?? "")|\(gasLimit ?? 0)|\(fee.map(AmountFormatting.plainString) ?? "")"
   }
 
-  private var quoteInputsID: String { "\(sell?.id ?? "")|\(buy?.id ?? "")|\(amount)|\(nativeAmount)|\(outputAmount)|\(outputNativeAmount)|\(entryMethod)|\(slippageTenths)|\(app.account?.address ?? "")" }
+  private var quoteInputsID: String { "\(sell?.id ?? "")|\(buy?.id ?? "")|\(amount)|\(nativeAmount)|\(outputAmount)|\(outputNativeAmount)|\(entryMethod)|\(slippageTenths)|\(app.account?.address ?? "")|\(currencyCode)" }
   private var requestID: String { "\(quoteInputsID)|\(sliderDragging)|\(holdingSwap)" }
   private var quoteIsCurrent: Bool {
     quote != nil && quoteRequestID == quoteInputsID && quoteFetchID == nil && !sliderDragging
+  }
+  private var canOpenReview: Bool {
+    !degenMode && quote != nil && quoteRequestID == quoteInputsID && !sliderDragging &&
+      error == nil && hasEnoughBalance && app.account?.isReadOnly == false
   }
   private var atomicKey: String {
     "\(quoteInputsID)|\(quoteUpdatedAt?.timeIntervalSince1970 ?? 0)|\(app.account?.id.uuidString ?? "")"
@@ -169,6 +173,9 @@ struct SwapScreen: View {
 
   // swaps.ts:69-101; tokens without metadata use their image's dominant color.
   private func assetColor(_ asset: SwapAsset?, fallback: Color? = nil) -> Color {
+    if asset?.walletAsset?.isNativeAsset == true && asset?.chainId == 1 {
+      return Color(hex: colorScheme == .dark ? 0x677483 : 0x25292E)
+    }
     guard let value = asset?.walletAsset?.primaryColor?.trimmingCharacters(in: CharacterSet(charactersIn: "#")),
           let hex = UInt32(value, radix: 16), value.count == 6 else {
       return fallback ?? Color(hex: colorScheme == .dark ? 0x677483 : 0x25292E)
@@ -218,13 +225,10 @@ struct SwapScreen: View {
         Spacer()
         if degenFeature || remoteConfig.bool("degen_mode") {
           Button {
-            showingGasSpeedMenu = false
             reviewing = false
             showingSettings.toggle()
           } label: {
-            Image(systemName: "switch.2")
-              .font(.system(size: 17))
-              .rainbowForeground(.labelSecondary)
+            RText("􀜊", RainbowType(size: 17, lineHeight: 20, tracking: 0, weight: .regular), token: .labelSecondary)
               .frame(width: 34, height: 34)
               .rainbowBackground(.fillSecondary, in: Circle())
               .frame(width: 44, height: 44)
@@ -269,12 +273,15 @@ struct SwapScreen: View {
         nativeGasFeeRange = nil
         gasLimit = nil
       } label: {
-        Image(systemName: "chevron.down").font(.system(size: 13, weight: .bold))
+        RText("􀆈", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .heavy), color: RColor.labelTertiary.opacity(colorScheme == .dark ? 0.6 : 0.8))
           .rotationEffect(.degrees(flipRotation))
-          .foregroundStyle(RColor.label).frame(width: 30, height: 30)
-          .background(RColor.fill, in: Circle())
+          .frame(width: 30, height: 30)
+          .background { RainbowBlurView(style: colorScheme == .dark ? .regular : .light, intensity: 10).clipShape(Circle()) }
+          .overlay(Circle().stroke(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0xFFFFFF).opacity(colorScheme == .dark ? 0.03 : 0.5), lineWidth: 4.0 / 3.0))
       }.buttonStyle(.pressAnimation())
-      .padding(.vertical, -26)
+      .frame(height: 12)
+      .padding(.vertical, -12)
+      .zIndex(1)
       .accessibilityElement(children: .ignore)
       .accessibilityLabel("Flip assets")
       .accessibilityIdentifier("flip-button")
@@ -288,25 +295,27 @@ struct SwapScreen: View {
       if searchFocused { Spacer(minLength: 0) }
       if searchingSell == nil && !showingSettings && !reviewing {
       HStack {
-        if let sell, let buy, sell.chainId == buy.chainId,
-           (quote?.swapType == "wrap" || quote?.swapType == "unwrap" ||
-            (sell.chainId == 1 &&
-             ((sell.quoteAddress.lowercased() == SwapSigner.native && buy.address.lowercased() == "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2") ||
-              (buy.quoteAddress.lowercased() == SwapSigner.native && sell.address.lowercased() == "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2")))) {
-          RText("1 \(sell.symbol) 􀄭 1 \(buy.symbol)", .caption13, weight: .heavy, token: .labelQuaternary)
-        } else if let sell, let buy, let input = sellAmount, input > 0, let output = quotedOutput {
-          RText("1 \(sell.symbol) 􀄭 \(AmountFormatting.balanceDisplay(output / input, decimals: buy.decimals, symbol: buy.symbol))", .caption13, weight: .heavy, token: .labelQuaternary)
+        if let sell, let buy, let inputPrice = sell.priceUSD, let outputPrice = buy.priceUSD,
+           inputPrice > 0, outputPrice > 0 {
+          let sameAssetAcrossChains = sell.quoteAddress.lowercased() == buy.quoteAddress.lowercased() && sell.chainId != buy.chainId
+          let index = sameAssetAcrossChains ? 2 : rateIndex
+          let from = index == 1 || index == 3 ? buy : sell
+          let to = index == 1 ? sell : buy
+          let value = index == 0 || index == 1
+            ? AmountFormatting.balanceDisplay(inputPrice / outputPrice, decimals: to.decimals, symbol: to.symbol)
+            : AmountFormatting.nativeDisplay(index == 2 ? inputPrice : outputPrice)
+          exchangeRateBubble(from: "1 \(from.symbol)", to: value, sameAssetAcrossChains: sameAssetAcrossChains)
         }
         Spacer()
         if degenMode {
           Button { reviewing = true } label: {
             HStack(spacing: 4) {
-              Image(systemName: "doc.text.magnifyingglass").font(.system(size: 13, weight: .heavy))
+              RText("􀕹", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .heavy), token: .labelQuaternary)
               RText(L.t("swap.actions.review"), .caption13, weight: .heavy, token: .labelQuaternary)
             }
             .rainbowForeground(.labelQuaternary)
             .padding(.horizontal, 10).frame(height: 30)
-            .overlay(Capsule().stroke(RColor.separator, lineWidth: 1))
+            .overlay(Capsule().stroke(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x09111F).opacity(0.03), lineWidth: 4.0 / 3.0))
           }
           .buttonStyle(.pressAnimation(scaleTo: 0.9))
           .disabled(!quoteIsCurrent || !hasEnoughBalance || app.account?.isReadOnly != false)
@@ -321,12 +330,26 @@ struct SwapScreen: View {
         symbol: sell?.symbol ?? "",
         quoteUpdatedAt: quote == nil ? nil : quoteUpdatedAt,
         assetColor: sellColor,
+        staleOutput: (entryMethod == .outputAmount || entryMethod == .outputNative) && !quoteIsCurrent,
         onDraggingChanged: { sliderDragging = $0 }
       ) { fraction in
         guard let balance = maxSwappable, balance > 0 else { return }
         var raw = balance * Decimal(fraction)
         var rounded = Decimal()
-        NSDecimalRound(&rounded, &raw, sell?.decimals ?? 18, .down)
+        if [0.25, 0.5, 0.75].contains(fraction), raw > 0 {
+          let exactIncrement = NSDecimalNumber(decimal: balance).doubleValue / 100
+          let base = pow(10.0, floor(log10(exactIncrement)))
+          let increment = [10.0, 2.0, 1.0].first { base * $0 <= exactIncrement }! * base
+          let incrementDecimals = max(0, -Int(floor(log10(increment))))
+          let order = Int(floor(log10(NSDecimalNumber(decimal: raw).doubleValue)))
+          let price = NSDecimalNumber(decimal: sell?.priceUSD ?? 0).doubleValue
+          let centDecimals = price > 0 ? max(0, Int((log10(price / 0.01)).rounded())) : 6
+          let significant = max(0, 1 - order)
+          let places = order < 1 ? max(2, centDecimals, significant + 1, incrementDecimals + 1) : max(order > 2 ? 0 : 2, centDecimals - order, incrementDecimals + 1)
+          NSDecimalRound(&rounded, &raw, min(20, places), .up)
+        } else {
+          NSDecimalRound(&rounded, &raw, sell?.decimals ?? 18, .down)
+        }
         amount = AmountFormatting.plainString(rounded)
         sliderDerivedAmount = amount
         amountFromSlider = true
@@ -335,6 +358,7 @@ struct SwapScreen: View {
         entryMethod = .inputAmount
       }
       .padding(.bottom, -20)
+      .offset(y: 14)
       if let error { RText(error, .caption13, color: RColor.negative).padding(.horizontal, 20) }
       numberPad
       Spacer().frame(height: 24)
@@ -348,6 +372,7 @@ struct SwapScreen: View {
           } else {
             HStack(spacing: 12) {
               bottomGasControl
+              Rectangle().fill(RColor.separatorTertiary).frame(width: 1, height: 32)
               SwapHoldButton(disabled: !quoteIsCurrent, color: buyColor, textColor: buyActionTextColor, onPressingChanged: { holdingSwap = $0 }) {
                 if let quote { Task { await execute(quote) } }
               }
@@ -356,20 +381,21 @@ struct SwapScreen: View {
         } else {
           HStack(spacing: 12) {
             bottomGasControl
+            Rectangle().fill(RColor.separatorTertiary).frame(width: 1, height: 32)
             Button { reviewing = true } label: {
               ZStack(alignment: .leading) {
-                RText(sell == nil || buy == nil ? L.t("swap.actions.select_token") : (sellAmount ?? 0) <= 0 ? L.t("swap.actions.enter_amount") : !hasEnoughBalance ? L.t("swap.actions.insufficient_funds") : error != nil ? L.t("swap.actions.quote_error") : quote == nil ? L.t("swap.actions.fetching_prices") : L.t("swap.actions.review"), .title20, weight: .heavy, color: buyActionTextColor)
+                RText(sell == nil || buy == nil ? L.t("swap.actions.select_token") : (sellAmount ?? 0) <= 0 ? L.t("swap.actions.enter_amount") : !hasEnoughBalance ? L.t("swap.actions.insufficient_funds") : error != nil ? L.t("swap.actions.quote_error") : quote == nil || quoteFetchID != nil ? L.t("swap.actions.fetching_prices") : L.t("swap.actions.review"), .title20, weight: .heavy, color: buyActionTextColor)
                   .frame(maxWidth: .infinity)
-                if quote != nil {
-                  Image(systemName: "doc.text.magnifyingglass").font(.system(size: 20, weight: .heavy))
-                    .foregroundStyle(buyActionTextColor).padding(.leading, 20)
+                if quote != nil && quoteFetchID == nil {
+                  RText("􀕹", RainbowType(size: 20, lineHeight: 24, tracking: 0, weight: .heavy), color: buyActionTextColor).padding(.leading, 20)
                 }
               }
               .frame(height: 48).background(buyColor, in: Capsule())
+              .shadow(color: buyColor.opacity(colorScheme == .dark ? 0.2 : 0.36), radius: colorScheme == .dark ? 26 : 15, y: colorScheme == .dark ? 13 : 10)
             }
-            .buttonStyle(.pressAnimation())
-            .disabled(!quoteIsCurrent || !hasEnoughBalance || app.account?.isReadOnly != false)
-            .opacity(!quoteIsCurrent || !hasEnoughBalance ? 0.4 : 1)
+            .buttonStyle(.pressAnimation(scaleTo: 0.9))
+            .disabled(!canOpenReview)
+            .opacity(canOpenReview ? 1 : 0.6)
             .accessibilityIdentifier("swap-bottom-action-button")
           }
           .padding(.horizontal, 20)
@@ -421,6 +447,8 @@ struct SwapScreen: View {
         }.ignoresSafeArea()
       }
     }
+    .clipShape(RoundedRectangle(cornerRadius: screenCornerRadius, style: .continuous))
+    .background(Color.black.ignoresSafeArea())
     // navigation/config.tsx:63-91,252-263: the full-screen swap route allows drag-to-dismiss.
     .offset(y: dismissDragOffset)
     .simultaneousGesture(
@@ -472,35 +500,19 @@ struct SwapScreen: View {
       if !Task.isCancelled { willDelegate = result }
     }
     .task { await FavoritesStore.shared.loadDefaults() }
+    .task { if let loaded = try? await BackendNetworksClient().fetchNetworks() { networks = loaded } }
     .task(id: sell?.chainId ?? (preferredNetwork == 0 ? 1 : preferredNetwork)) {
       await SwapVerifiedTokens.shared.refresh(chainId: sell?.chainId ?? (preferredNetwork == 0 ? 1 : preferredNetwork))
     }
     .onChange(of: quoteInputsID) { _, _ in quoteRequestID = "" }
     .task(id: requestID) { await refreshQuote() }
-    .task(id: quoteUpdatedAt) {
-      guard let quote, let owner = app.account?.address else { return }
-      do {
-        let call = try SwapSigner.prepare(quote)
-        guard let value = Decimal(string: call.value, locale: Locale(identifier: "en_US_POSIX")) else { return }
-        guard let rpc = TransferNetwork.broadcasting(chainId: quote.chainId)?.rpc else { return }
-        let gas = try await rpc.estimateGas(from: owner, to: call.to, value: value, data: call.data)
-        let padding = quote.swapType == "wrap" || quote.swapType == "unwrap" ? Decimal(string: "1.002")! : Decimal(string: "1.1")!
-        var padded = gas * padding
-        var rounded = Decimal()
-        NSDecimalRound(&rounded, &padded, 0, .up)
-        try Task.checkCancellation()
-        gasLimit = NSDecimalNumber(decimal: rounded).intValue
-      } catch is CancellationError {
-        return
-      } catch {}
-    }
+    .task(id: quoteUpdatedAt) { await updateQuoteGasLimit() }
     .task(id: sell?.chainId) {
       gasSuggestions = nil
       do { gasSuggestions = try await SendGasSuggestions.fetch(network: TransferNetwork.broadcasting(chainId: sell?.chainId ?? 1) ?? .mainnet) }
       catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
     .task(id: reserveInputsID) { updateNativeGasReserve() }
-    .onDisappear { deleteTask?.cancel() }
     .sheet(isPresented: $editingGas) {
       if let gasSuggestions {
         SwapGasPanel(suggestions: gasSuggestions, speed: $gasSpeed, customFee: $customFee,
@@ -544,8 +556,19 @@ struct SwapScreen: View {
     router.clearSwapPrefill()
   }
 
+  private func updateQuoteGasLimit() async {
+    guard let quote, let owner = app.account?.address,
+          let network = TransferNetwork.broadcasting(chainId: quote.chainId) else { return }
+    do {
+      let call = try SwapSigner.prepare(quote)
+      let limit = try await SwapSigner.estimateGasLimit(quote, call: call, owner: owner, network: network, networks: networks)
+      try Task.checkCancellation()
+      gasLimit = limit
+    } catch {}
+  }
+
   private func tokenSearch(isSell: Bool) -> some View {
-    SwapTokenList(side: isSell ? .sell : .buy, inputAsset: sell?.walletAsset, onFocusChange: { searchFocused = $0 }, onCancel: {
+    SwapTokenList(side: isSell ? .sell : .buy, inputAsset: sell?.walletAsset, selectedColor: isSell ? sellColor : (buy == nil ? .blue50 : buyColor), onFocusChange: { searchFocused = $0 }, onCancel: {
       withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) { searchingSell = nil }
     }) { selected in
       searchFocused = false
@@ -563,31 +586,81 @@ struct SwapScreen: View {
       }
       withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) { searchingSell = nil }
     }
-    .frame(height: searchFocused ? UIScreen.main.bounds.height * 0.57 : nil)
+    .frame(height: searchFocused ? UIScreen.main.bounds.height - (UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0)
+      - 20 - swapKeyboardHeight : nil)
     .frame(maxHeight: searchFocused ? nil : .infinity)
-    .background(RColor.surfacePrimaryElevated, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+    .background(colorScheme == .dark ? (isSell ? sellColor : buyColor).opacity(0.08) : Color.white.opacity(0.8),
+                in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous)
+      .stroke(colorScheme == .dark ? (isSell ? sellColor : buyColor).opacity(0.1) : Color.white, lineWidth: 4.0 / 3.0))
     .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
     .padding(.top, searchFocused ? max(0, (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-      .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0) - 12) : (isSell ? 0 : -10))
+      .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0) - 12) : 0)
     .padding(.horizontal, 12)
     .transition(reduceMotion ? .identity : .opacity)
+  }
+
+  private func exchangeRateBubble(from: String, to: String, sameAssetAcrossChains: Bool) -> some View {
+    Button {
+      rateIndex = sameAssetAcrossChains ? 2 : (rateIndex + 1) % 4
+    } label: {
+      HStack(spacing: 6) {
+        RText(from, .caption13, weight: .heavy, token: .labelQuaternary)
+        RText("􀄭", RainbowType(size: 10, lineHeight: 12, tracking: 0, weight: .heavy), token: .labelQuaternary)
+          .frame(width: 20, height: 20)
+          .background(Color(uiColor: UIColor(RColor.fillTertiary).withAlphaComponent(0.04)), in: Circle())
+        RText(to, .caption13, weight: .heavy, token: .labelQuaternary)
+      }
+      .opacity(colorScheme == .dark ? 0.6 : 0.75)
+      .padding(.horizontal, 10).frame(height: 30)
+      .overlay(Capsule().stroke(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x09111F).opacity(0.03), lineWidth: 4.0 / 3.0))
+      .padding(.horizontal, 24)
+      .padding(.vertical, 12)
+      .contentShape(Rectangle())
+      .padding(.horizontal, -24)
+      .padding(.vertical, -12)
+    }
+    .buttonStyle(.pressAnimation(scaleTo: 0.9))
+    .accessibilityIdentifier("swap-exchange-rate-bubble")
+  }
+
+  private var swapKeyboardHeight: CGFloat {
+    switch UIScreen.main.bounds.height {
+    case 568, 667: 216
+    case 736: 226
+    case 812, 844, 852, 874: 291
+    case 896: 301
+    case 956: 318
+    default: floor(UIScreen.main.bounds.height / 3)
+    }
   }
 
   private func assetPanel(_ asset: SwapAsset?, isSell: Bool) -> some View {
     VStack(spacing: 16) {
       HStack(spacing: 10) {
         if let asset { RainbowCoinIcon(icon: asset.icon, symbol: asset.symbol, size: 36) }
-        else { Color.clear.frame(width: 36, height: 36) }
+        else { Circle().rainbowForeground(colorScheme == .dark ? .fillQuaternary : .fillTertiary).frame(width: 36, height: 36) }
         Button {
           focusedEntry = isSell ? .inputAmount : .outputAmount
         } label: {
           let displayed: String = isSell
             ? formattedSellAmount
             : (entryMethod == .outputAmount ? outputAmount : quotedOutput.map { SwapAmountFormatter.quote($0, nativePrice: asset?.priceUSD, assetType: asset?.walletAsset?.type) } ?? "")
-          RText(displayed.isEmpty ? "0" : displayed, .heading30, weight: .bold,
-                color: displayed.isEmpty || displayed == "0" ? RColor.labelQuaternary : (isSell ? sellAmountColor : buyAmountColor),
-                numberOfLines: 1)
-            .frame(maxWidth: .infinity, alignment: .leading)
+          HStack(spacing: 0) {
+            RText(displayed.isEmpty ? "0" : displayed, .heading30, weight: .bold,
+                  color: displayed.isEmpty || displayed == "0" ? Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x1B1D1F).opacity(0.2) : (isSell ? sellAmountColor : buyAmountColor),
+                  numberOfLines: 1)
+              .overlay(alignment: .leading) {
+                if (displayed.isEmpty || displayed == "0") && focusedEntry == (isSell ? .inputAmount : .outputAmount) && !sliderDragging {
+                  SwapCaret(color: isSell ? sellAmountColor : buyAmountColor, native: false).id(displayed)
+                }
+              }
+            if !displayed.isEmpty && displayed != "0" && focusedEntry == (isSell ? .inputAmount : .outputAmount) && !sliderDragging {
+              SwapCaret(color: isSell ? sellAmountColor : buyAmountColor, native: false).id(displayed)
+            }
+            Spacer(minLength: 0)
+          }
         }.buttonStyle(.plain)
         .contextMenu {
           Button(L.t("copy")) { UIPasteboard.general.string = displayedAmount(isSell: isSell) }
@@ -595,12 +668,13 @@ struct SwapScreen: View {
         }
         Button { withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) { searchingSell = isSell } } label: {
           HStack(spacing: 5) {
-            RText(asset?.symbol ?? L.t("swap.select"), .sub15, weight: .heavy)
-            Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .bold))
+            RText(asset?.symbol ?? L.t("swap.select"), .body17, weight: .heavy, color: asset == nil ? .white : (isSell ? .white : buyActionTextColor))
+            RText("􀆏", RainbowType(size: 15, lineHeight: 18, tracking: 0, weight: .bold), color: asset == nil ? .white : (isSell ? .white : buyActionTextColor)).opacity(colorScheme == .dark ? 0.76 : 0.8)
           }
-          .foregroundStyle(asset == nil ? RColor.label : (isSell ? Color.white : buyActionTextColor))
-          .padding(.horizontal, 16).frame(height: 36)
-          .background(asset == nil ? RColor.fill : (isSell ? sellColor : buyColor), in: Capsule())
+          .foregroundStyle(asset == nil ? Color.white : (isSell ? Color.white : buyActionTextColor))
+          .padding(.leading, 14).padding(.trailing, 10).frame(height: 36)
+          .background(isSell ? sellColor : buyColor, in: RoundedRectangle(cornerRadius: 24))
+          .shadow(color: (isSell ? sellColor : buyColor).opacity(colorScheme == .dark ? 0 : 0.2), radius: 9, y: 6)
         }.buttonStyle(.pressAnimation())
       }
       HStack {
@@ -611,7 +685,12 @@ struct SwapScreen: View {
           let display = entryMethod == nativeEntry
             ? "$\(nativeText.isEmpty ? "0" : nativeText)"
             : AmountFormatting.nativeDisplay((value ?? 0) * (asset?.priceUSD ?? 0))
-          RText(display, .body17, weight: .heavy, token: .labelTertiary)
+          HStack(spacing: 0) {
+            RText(display, .body17, weight: .heavy, color: (value ?? 0) == 0 ? Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x1B1D1F).opacity(0.2) : RColor.labelTertiary)
+            if focusedEntry == nativeEntry && !sliderDragging {
+              SwapCaret(color: isSell ? sellAmountColor : buyAmountColor, native: true).id(display)
+            }
+          }
         }
         .buttonStyle(.plain)
         .disabled((asset?.priceUSD ?? 0) <= 0)
@@ -627,8 +706,9 @@ struct SwapScreen: View {
           entryMethod = .inputAmount
         } label: {
           RText(balanceLabel, .caption13, weight: .bold, token: .labelQuaternary, numberOfLines: 1)
+            .opacity((asset?.balance ?? 0) > 0 ? 1 : (colorScheme == .dark ? 0.6 : 0.75))
             .padding(.horizontal, 5).frame(height: 20)
-            .overlay(RoundedRectangle(cornerRadius: 8.5).stroke(RColor.separator, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 8.5).stroke(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x09111F).opacity(0.03), lineWidth: 4.0 / 3.0))
         }.buttonStyle(.plain)
       }
     }
@@ -637,7 +717,7 @@ struct SwapScreen: View {
     .background(colorScheme == .dark ? (isSell ? sellColor : buyColor).opacity(0.08) : Color.white.opacity(0.8),
                 in: RoundedRectangle(cornerRadius: 30, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous)
-      .stroke(colorScheme == .dark ? (isSell ? sellAmountColor : buyAmountColor).opacity(0.06) : Color.white, lineWidth: 4.0 / 3.0))
+      .stroke(colorScheme == .dark ? (isSell ? (sell == nil ? Color(hex: 0x9CA4AD) : sellAmountColor) : (buy == nil ? Color(hex: 0x9CA4AD) : buyAmountColor)).opacity(0.06) : Color.white, lineWidth: 4.0 / 3.0))
     .padding(.horizontal, 12)
   }
 
@@ -671,17 +751,18 @@ struct SwapScreen: View {
       Button {
         withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) { degenMode.toggle() }
       } label: {
-        HStack {
+        HStack(alignment: .top) {
           VStack(alignment: .leading, spacing: 12) {
             RText(L.t("expanded_state.swap_details_v2.degen_mode"), .body17, weight: .heavy)
             RText(L.t("expanded_state.swap_details_v2.degen_mode_description"), .caption13, weight: .bold, token: .labelTertiary)
           }
           Spacer(minLength: 8)
-          ZStack(alignment: degenMode ? .trailing : .leading) {
-            Capsule().fill(degenMode ? Color.green60.opacity(0.72) : RColor.fillSecondary.opacity(0.12))
-            Circle().fill(Color.white).frame(width: 16, height: 16).padding(2)
+          ZStack(alignment: .leading) {
+            Capsule().fill(degenMode ? Color.green60.opacity(0.72) : Color(uiColor: UIColor(RColor.fillSecondary).withAlphaComponent(0.12)))
+              .overlay(Capsule().stroke(Color(uiColor: UIColor(RColor.separatorSecondary).withAlphaComponent(0.06)), lineWidth: 1))
+            Circle().fill(Color.white).frame(width: 16, height: 16).offset(x: degenMode ? 12 : 2)
           }
-          .frame(width: 30, height: 20)
+          .frame(width: 30, height: 20).offset(y: -4)
           .accessibilityHidden(true)
         }
         .padding(.leading, 20).padding(.trailing, 16).padding(.vertical, 20)
@@ -697,13 +778,12 @@ struct SwapScreen: View {
       if degenMode && sell != nil && buy != nil {
         SwapSlippageRow(slippageTenths: $slippageTenths)
           .padding(.horizontal, 12)
-        Rectangle().fill(RColor.separator.opacity(0.03)).frame(height: 1)
+        Rectangle().fill(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x09111F).opacity(0.03)).frame(height: 4.0 / 3.0)
           .padding(.horizontal, 12).padding(.vertical, 28)
       }
       VStack(spacing: 28) {
         HStack(spacing: 12) {
-          Image(systemName: "network").font(.system(size: 13, weight: .bold))
-            .rainbowForeground(.labelTertiary).frame(width: 16)
+          RText("􀤆", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .bold), token: .labelTertiary).frame(width: 16, height: 9)
           RText(L.t("expanded_state.swap_details_v2.preferred_network"), .sub15, weight: .semibold, token: .labelTertiary)
           Spacer()
           Button { choosingPreferredNetwork = true } label: {
@@ -711,23 +791,24 @@ struct SwapScreen: View {
               if let network = networks.first(where: { $0.id == preferredNetwork }),
                  let url = network.icons?.badgeURL.flatMap(URL.init(string:)) {
                 AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+                  .frame(width: 25.6, height: 25.6).offset(y: 1.6)
                   .frame(width: 16, height: 16).clipShape(Circle())
               } else if preferredNetwork == 0 {
                 RText("􀒙", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .bold), token: .labelSecondary)
               }
               RText(networks.first(where: { $0.id == preferredNetwork })?.label ?? L.t("expanded_state.swap_details_v2.automatic"),
                     .sub15, weight: .heavy)
-              Image(systemName: "chevron.up.chevron.down").font(.system(size: 13, weight: .bold)).rainbowForeground(.labelTertiary)
+              RText("􀆏", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .bold), token: .labelSecondary)
             }
           }
           .buttonStyle(.pressAnimation())
           .accessibilityIdentifier("network-selector-button")
         }
-        Rectangle().fill(RColor.separator.opacity(0.03)).frame(height: 1)
+        Rectangle().fill(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x09111F).opacity(0.03)).frame(height: 4.0 / 3.0)
       }.padding(.horizontal, 12)
       Spacer(minLength: 0)
       Button { showingSettings = false } label: {
-        RText(L.t("button.done"), .body17, weight: .heavy, color: colorScheme == .dark ? .black : .white)
+        RText(L.t("button.done"), .body17, weight: .heavy, color: buyActionTextColor)
           .frame(maxWidth: .infinity).frame(height: 48)
           .background(buyColor, in: Capsule())
       }
@@ -741,9 +822,6 @@ struct SwapScreen: View {
         .fill(buyColor.opacity(0.06))
     }
     .overlay(RoundedRectangle(cornerRadius: 40, style: .continuous).stroke(buyColor.opacity(0.2), lineWidth: 4.0 / 3.0))
-    .task {
-      if let loaded = try? await BackendNetworksClient().fetchNetworks() { networks = loaded }
-    }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("swap-settings-panel")
   }
@@ -788,20 +866,9 @@ struct SwapScreen: View {
         .fill(buyColor.opacity(0.06))
     }
     .overlay(RoundedRectangle(cornerRadius: 40, style: .continuous).stroke(buyColor.opacity(0.2), lineWidth: 4.0 / 3.0))
-    .overlay {
-      if showingGasSpeedMenu {
-        Color.clear.contentShape(Rectangle()).onTapGesture { showingGasSpeedMenu = false }
-      }
-    }
-    .overlay {
-      if showingGasSpeedMenu {
-        gasSpeedOptions
-      }
-    }
     .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { value in
       guard !holdingSwap, value.translation.height > abs(value.translation.width) else { return }
       if value.translation.height > 60 || value.predictedEndTranslation.height > 200 {
-        showingGasSpeedMenu = false
         reviewing = false
       }
     })
@@ -821,32 +888,23 @@ struct SwapScreen: View {
 
   private var bottomGasControl: some View {
     Menu {
-      ForEach([SendGasSpeed.urgent, .fast, .normal, .custom], id: \.self) { speed in
-        Button {
-          if speed == .custom { editingGas = true } else { gasSpeed = speed }
-        } label: {
-          Label(L.t("gas.speeds.\(speed.rawValue)"), systemImage: gasSpeedIcon(speed))
-        }
-      }
+      gasSpeedMenuItems
     } label: {
-      VStack(alignment: .leading, spacing: 4) {
+      VStack(alignment: .leading, spacing: 12) {
         HStack(spacing: 4) {
-          Image(systemName: gasSpeedIcon(gasSpeed))
-            .font(.system(size: 13, weight: .bold))
-            .foregroundStyle(gasSpeed == .fast ? Color.red50 : gasSpeed == .urgent ? Color.yellow60 : Color.blue50)
+          RText(gasSpeedGlyph(gasSpeed), RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .bold),
+                color: gasSpeed == .fast ? Color.red50 : gasSpeed == .urgent ? Color.yellow60 : gasSpeed == .custom ? RColor.labelSecondary : Color.blue50)
             .frame(width: 18)
           RText(L.t("gas.speeds.\(gasSpeed.rawValue)"), .sub15, weight: .heavy)
-          Image(systemName: "chevron.up.chevron.down")
-            .font(.system(size: 13, weight: .bold)).foregroundStyle(RColor.labelSecondary).frame(width: 12)
+          RText("􀆏", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .bold), token: .labelSecondary).frame(width: 12)
         }
         HStack(spacing: 4) {
-          Image(systemName: "fuelpump.fill")
-            .font(.system(size: 11, weight: .heavy)).rainbowForeground(.labelQuaternary).frame(width: 18)
+          RText("􀵟", RainbowType(size: 11, lineHeight: 14, tracking: 0, weight: .heavy), token: .labelQuaternary).frame(width: 18)
           if let suggestions = gasSuggestions, let gasLimit, let chain = sell?.chainId,
              let price = app.nativeAssetPrice(chainId: chain) {
-            RText(AmountFormatting.nativeDisplay(suggestions.estimatedFee(for: gasSpeed) * Decimal(gasLimit) / pow(10, 18) * Decimal(price)), .caption13, weight: .bold, token: .labelTertiary)
+            RText(AmountFormatting.nativeDisplay(suggestions.estimatedFee(for: gasSpeed) * Decimal(gasLimit) / pow(10, 18) * Decimal(price)), .sub15, weight: .bold, token: .labelTertiary)
           } else {
-            RText("--", .caption13, weight: .bold, token: .labelTertiary)
+            RText("--", .sub15, weight: .bold, token: .labelTertiary)
           }
         }
       }
@@ -886,31 +944,29 @@ struct SwapScreen: View {
           }
           HStack(spacing: 4) {
             RText(L.t("gas.network_fee"), .caption13, weight: .bold, token: .labelTertiary)
-            Image(systemName: "info.circle").font(.system(size: 11, weight: .semibold))
-              .foregroundStyle(RColor.labelTertiary.opacity(0.5))
+            RText("􀅴", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .semibold), color: Color(uiColor: UIColor(RColor.labelTertiary).withAlphaComponent(0.24)))
           }
         }
       }.buttonStyle(.plain)
       Spacer()
       HStack(spacing: 8) {
-        Button { showingGasSpeedMenu = true } label: {
+        Menu {
+          gasSpeedMenuItems
+        } label: {
           HStack(spacing: 5) {
-            Image(systemName: gasSpeedIcon(gasSpeed))
-              .font(.system(size: 13, weight: .bold))
-              .foregroundStyle(gasSpeed == .urgent ? Color.yellow60 : gasSpeed == .fast ? Color.red50 : Color.blue50)
+            RText(gasSpeedGlyph(gasSpeed), RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .bold),
+                  color: gasSpeed == .urgent ? Color.yellow60 : gasSpeed == .fast ? Color.red50 : gasSpeed == .custom ? RColor.labelSecondary : Color.blue50)
             RText(L.t("gas.speeds.\(gasSpeed.rawValue)"), .sub15, weight: .heavy)
-            Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(RColor.labelSecondary)
+            RText("􀆏", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .bold), token: .labelSecondary)
           }
           .padding(.horizontal, 8).frame(height: 30)
           .overlay(Capsule().stroke(buyColor, lineWidth: 2))
         }
         .buttonStyle(.pressAnimation(scaleTo: 0.825))
         .disabled(gasSuggestions == nil)
-        .accessibilityHidden(showingGasSpeedMenu)
         .accessibilityIdentifier("gas-speed-pager")
         Button { editingGas = true } label: {
-          Image(systemName: "slider.horizontal.3").font(.system(size: 15, weight: .heavy))
-            .foregroundStyle(RColor.label).frame(width: 30, height: 30)
+          RText("􀌆", RainbowType(size: 15, lineHeight: 18, tracking: 0, weight: .heavy), token: .label).frame(width: 30, height: 30)
             .overlay(Circle().stroke(RColor.separatorSecondary, lineWidth: 4.0 / 3.0))
         }
         .buttonStyle(.pressAnimation())
@@ -919,95 +975,76 @@ struct SwapScreen: View {
     }
   }
 
-  // GasButton.tsx:140-179; iOS displays the context menu in reverse order.
-  private var gasSpeedOptions: some View {
-    VStack(spacing: 0) {
-      ForEach([SendGasSpeed.custom, .normal, .fast, .urgent], id: \.self) { speed in
-        Button {
-          showingGasSpeedMenu = false
-          if speed == .custom { editingGas = true } else { gasSpeed = speed }
-        } label: {
-          HStack(spacing: 12) {
-            Image(systemName: gasSpeedIcon(speed)).frame(width: 20)
-            VStack(alignment: .leading, spacing: 2) {
-              RText(L.t("gas.speeds.\(speed.rawValue)"), .body17, token: .label)
-              if speed != .custom, let suggestions = gasSuggestions {
-                let maximum = suggestions.maxFee(for: speed)
-                let estimate = (Decimal(string: suggestions.data.currentBaseFee) ?? 0) + suggestions.priority(for: speed)
-                let low = AmountFormatting.plainString(AmountFormatting.round(estimate / pow(10, 9), places: 2))
-                let high = AmountFormatting.plainString(AmountFormatting.round(maximum / pow(10, 9), places: 2))
-                RText("\(low) - \(high) \(L.t("cards.gas.gwei"))", .caption13, token: .labelTertiary)
-              }
-            }
-            Spacer(minLength: 0)
-          }
-          .padding(.horizontal, 28).frame(height: speed == .custom ? 48 : 60).contentShape(Rectangle())
+  @ViewBuilder private var gasSpeedMenuItems: some View {
+    ForEach([SendGasSpeed.normal, .fast, .urgent, .custom], id: \.self) { speed in
+      Button {
+        if speed == .custom {
+          if customFee != nil || legacyGasPrice != nil { gasSpeed = .custom }
+          editingGas = true
+        } else {
+          gasSpeed = speed
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(L.t("gas.speeds.\(speed.rawValue)"))
+      } label: {
+        Label {
+          Text(L.t("gas.speeds.\(speed.rawValue)"))
+          if let subtitle = gasSpeedSubtitle(speed) { Text(subtitle) }
+        } icon: {
+          Image(systemName: gasSpeedMenuIcon(speed))
+        }
       }
     }
-    .padding(.vertical, 6)
-    .frame(width: 250)
-    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-    .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).stroke(RColor.separatorSecondary, lineWidth: 1))
-    .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
   }
 
-  private func gasSpeedIcon(_ speed: SendGasSpeed) -> String {
+  private func gasSpeedSubtitle(_ speed: SendGasSpeed) -> String? {
+    let maximum: Decimal
+    let priority: Decimal
+    if speed == .custom {
+      if let legacyGasPrice {
+        return "\(AmountFormatting.plainString(AmountFormatting.round(legacyGasPrice / pow(10, 9), places: 2))) Gwei"
+      }
+      guard let customFee else { return nil }
+      maximum = customFee.base + customFee.priority
+      priority = customFee.priority
+    } else {
+      guard let gasSuggestions else { return nil }
+      maximum = gasSuggestions.maxFee(for: speed)
+      priority = gasSuggestions.priority(for: speed)
+    }
+    let high = AmountFormatting.plainString(AmountFormatting.round(maximum / pow(10, 9), places: 2))
+    guard let suggestions = gasSuggestions, let base = Decimal(string: suggestions.data.currentBaseFee) else {
+      return "\(high) Gwei"
+    }
+    let low = AmountFormatting.plainString(AmountFormatting.round((base + priority) / pow(10, 9), places: 2))
+    return "\(low) - \(high) Gwei"
+  }
+
+  private func gasSpeedMenuIcon(_ speed: SendGasSpeed) -> String {
     switch speed {
-    case .urgent: "bolt.fill"
-    case .fast: "flame.fill"
+    case .urgent: "bolt"
+    case .fast: "flame"
     case .normal: "clock"
     case .custom: "gearshape"
     }
   }
 
+  private func gasSpeedGlyph(_ speed: SendGasSpeed) -> String {
+    switch speed {
+    case .urgent: "􀋦"
+    case .fast: "􀙭"
+    case .normal: "􀐫"
+    case .custom: "􀣌"
+    }
+  }
+
   private var numberPad: some View {
-    VStack(spacing: 6) {
-      Rectangle().fill(RColor.separator).frame(height: 1)
-      ForEach([["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], [".", "0", "delete"]], id: \.self) { row in
-        HStack(spacing: 6) {
-          ForEach(row, id: \.self) { key in
-            Button {
-              if key != "delete" || deleteTask == nil { updateAmount(key) }
-            } label: {
-              Group {
-                if key == "delete" {
-                  Image(systemName: "delete.left").font(.system(size: 22, weight: .semibold))
-                } else {
-                  RText(key, .heading26, weight: .semibold)
-                }
-              }
-              .foregroundStyle(RColor.label)
-              .frame(maxWidth: .infinity).frame(height: 46)
-              .background(key == "." || key == "delete" ? Color.clear : RColor.separatorSecondary,
-                          in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            }
-            .buttonStyle(.pressAnimation(scaleTo: 0.95))
-            .simultaneousGesture(LongPressGesture(minimumDuration: 0.207).onEnded { _ in
-              guard key == "delete" else { return }
-              deleteTask?.cancel()
-              deleteTask = Task { @MainActor in
-                while !Task.isCancelled {
-                  updateAmount("delete")
-                  try? await Task.sleep(for: .milliseconds(69))
-                }
-              }
-            })
-            .simultaneousGesture(DragGesture(minimumDistance: 0).onEnded { _ in
-              if key == "delete" {
-                deleteTask?.cancel()
-                deleteTask = nil
-              }
-            })
-            .accessibilityLabel(key == "delete" ? L.t("button.delete") : key)
-          }
-        }
+    NumberPad(style: .swap) { key in
+      switch key {
+      case .digit(let value): updateAmount(String(value))
+      case .decimal: updateAmount(".")
+      case .backspace: updateAmount("delete")
       }
     }
-    .padding(.horizontal, 6)
-    .frame(height: 209, alignment: .top)
+    .offset(y: 12)
   }
 
   // SyncSwapStateAndSharedValues.tsx:180–234, 239–289.
@@ -1027,15 +1064,13 @@ struct SwapScreen: View {
     let fee = Decimal(gasLimit) * price / pow(10, 18)
     guard fee > 0 else { return }
     if let range = nativeGasFeeRange, fee >= range.lower && fee <= range.upper { return }
-    let previousMaximum = nativeGasReserve.map { max(0, balance - $0) }
-    let isSliderValue = amountFromSlider && entryMethod == .inputAmount && amount == sliderDerivedAmount
-    let wasMaximum = isSliderValue && previousMaximum != nil && sellAmount == previousMaximum
-    let wasInitialSliderValue = isSliderValue && nativeGasReserve == nil
+    let previousMaximum = nativeGasReserve.map { max(0, balance - $0) } ?? balance
+    let wasMaximum = sellAmount == previousMaximum
     let upper = fee * Decimal(string: "1.5")!
     nativeGasFeeRange = (fee * Decimal(string: "0.5")!, upper)
     nativeGasReserve = upper
-    if wasMaximum || wasInitialSliderValue {
-      var value = max(0, balance - upper) * Decimal(wasMaximum ? 1 : sliderFraction)
+    if wasMaximum {
+      var value = max(0, balance - upper)
       var rounded = Decimal()
       NSDecimalRound(&rounded, &value, sell.decimals, .down)
       amount = AmountFormatting.plainString(rounded)
@@ -1162,7 +1197,8 @@ struct SwapScreen: View {
                                      buyTokenAddress: buy.quoteAddress,
                                      sellAmount: outputDriven ? nil : Units.baseUnits(value, decimals: sell.decimals),
                                      buyAmount: outputDriven ? Units.baseUnits(value, decimals: buy.decimals) : nil,
-                                     slippage: AmountFormatting.plainString(Decimal(slippageTenths) / 10))
+                                     slippage: AmountFormatting.plainString(Decimal(slippageTenths) / 10),
+                                     currency: currencyCode)
       while !Task.isCancelled {
         let fetchID = UUID()
         quoteFetchID = fetchID
@@ -1245,7 +1281,7 @@ struct SwapScreen: View {
         onSubmitted?()
         return
       }
-      let result = try await SwapSigner.execute(quote, owner: account.address, network: network, fee: fee, outputAsset: buy.walletAsset)
+      let result = try await SwapSigner.execute(quote, owner: account.address, network: network, fee: fee, outputAsset: buy.walletAsset, networks: networks)
       let maximum: String
       let priority: String
       switch result.fee {
@@ -1269,6 +1305,40 @@ struct SwapScreen: View {
         await UserAssetsStore().refresh(app: app)
       }
     } catch { self.error = error.localizedDescription }
+  }
+}
+
+// SwapInputValuesCaret.tsx:40-69,94-116; constants.ts:67.
+private struct SwapCaret: View {
+  let color: Color
+  let native: Bool
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var started = Date()
+
+  var body: some View {
+    TimelineView(.animation) { context in
+      let elapsed = context.date.timeIntervalSince(started).truncatingRemainder(dividingBy: 1)
+      let phase = elapsed < 0.7 ? (elapsed - 0.4) / 0.3 : (elapsed - 0.7) / 0.3
+      let fade = caretCurve(max(0, phase))
+      let opacity = AppEnvironment.isTest || reduceMotion || elapsed < 0.4 ? 1 : elapsed < 0.7 ? 1 - fade : fade
+      RoundedRectangle(cornerRadius: 1).fill(color)
+        .frame(width: native ? 1.5 : 2, height: native ? 19 : 32)
+        .opacity(opacity)
+    }
+    .accessibilityHidden(true)
+  }
+
+  private func caretCurve(_ x: Double) -> Double {
+    var low = 0.0
+    var high = 1.0
+    for _ in 0..<12 {
+      let t = (low + high) / 2
+      let inverse = 1 - t
+      let value = 3 * inverse * inverse * t * 0.87 + 3 * inverse * t * t * 0.13 + t * t * t
+      if value < x { low = t } else { high = t }
+    }
+    let t = (low + high) / 2
+    return 3 * (1 - t) * t * t + t * t * t
   }
 }
 

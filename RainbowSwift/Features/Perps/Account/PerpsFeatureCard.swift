@@ -26,14 +26,14 @@ struct PerpsFeatureCard: View {
               Circle().fill(accent.opacity(0.08))
               Circle().fill(LinearGradient(colors: [.clear, accent.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing))
               Circle().strokeBorder(accent.opacity(0.06), lineWidth: 2)
-              Image(systemName: "infinity").font(.system(size: 28, weight: .heavy)).foregroundStyle(accent)
+              Image("infinity").renderingMode(.template).foregroundStyle(accent)
             }.frame(width: 60, height: 60)
             VStack(alignment: .leading, spacing: 10) {
               RText(L.t("new").uppercased(), RainbowType(size: 12, lineHeight: 16, tracking: 0.54, weight: .black), color: accent)
               VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 6) {
                   RText(title ?? L.t("perps.feature_card.title"), .title20, weight: .heavy)
-                  Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .heavy)).foregroundStyle(RColor.label.opacity(0.3))
+                  RText("\u{100BFB}", .caption13, weight: .heavy, color: RColor.label.opacity(0.3))
                 }
                 RText(subtitle ?? L.t("perps.feature_card.subtitle"), .sub15, weight: .bold, token: .labelTertiary, numberOfLines: 1)
               }
@@ -46,7 +46,7 @@ struct PerpsFeatureCard: View {
         }.buttonStyle(.pressAnimation(scaleTo: 0.96))
         if isDismissable {
           Button { dismissed = true } label: {
-            Image(systemName: "xmark").font(.system(size: 12, weight: .black)).foregroundStyle(RColor.labelQuaternary).frame(width: 24, height: 24).background(accent.opacity(0.08), in: Circle())
+            RText("\u{100184}", RainbowType(size: 12, lineHeight: 12, tracking: 0, weight: .black), weight: .black, token: .labelQuaternary).frame(width: 24, height: 24).background(accent.opacity(0.08), in: Circle())
           }.buttonStyle(.pressAnimation(scaleTo: 0.8)).padding(16)
         }
       }.rainbowAccentColor(accent).sheet(isPresented: $showingPerps) { PerpsNavigator() }

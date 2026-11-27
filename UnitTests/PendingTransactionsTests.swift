@@ -21,10 +21,10 @@ final class PendingTransactionsTests: XCTestCase {
     XCTAssertTrue(PendingTransactionMerge.unresolved([item], platform: [match], receiptIDs: []).isEmpty)
   }
 
-  func testSameSenderAndNonceSupersedeButOtherChainOrSenderDoesNot() throws {
+  func testSameSenderAndNonceWithDifferentHashDoesNotSupersede() throws {
     let item = pending()
     let superseding = try transaction()
-    XCTAssertTrue(PendingTransactionMerge.unresolved([item], platform: [superseding], receiptIDs: []).isEmpty)
+    XCTAssertEqual(PendingTransactionMerge.unresolved([item], platform: [superseding], receiptIDs: []).map(\.id), [item.id])
     let otherChain = try transaction(chain: 10)
     let otherSender = try transaction(from: "0xsomeoneElse")
     let otherNonce = try transaction(nonce: 5)

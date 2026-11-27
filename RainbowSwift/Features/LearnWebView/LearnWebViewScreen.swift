@@ -17,8 +17,7 @@ struct LearnWebViewScreen: View {
         HStack {
           Spacer()
           ShareLink(item: url) {
-            Image(systemName: "square.and.arrow.up")
-              .font(.system(size: 20, weight: .bold)).foregroundStyle(RColor.label)
+            RText("􀈂", .title20, weight: .bold, token: .label)
               .frame(width: 44, height: 44)
           }.buttonStyle(.pressAnimation())
         }.padding(.trailing, 20)

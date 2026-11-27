@@ -24,7 +24,8 @@ struct SendNFTPicker: View {
               RText(collection.name, .sub15Semibold, numberOfLines: 1)
               Spacer()
               RText(String(tokens.count), .sub15, token: .labelSecondary)
-              Image(systemName: "chevron.right").rotationEffect(.degrees(open.contains(key) ? 90 : 0))
+              Image("SettingsCaret").renderingMode(.template).resizable().frame(width: 8, height: 18)
+                .foregroundStyle(RColor.Legacy.dark).rotationEffect(.degrees(open.contains(key) ? 90 : 0))
             }.frame(height: 49).contentShape(Rectangle())
           }.buttonStyle(.pressAnimation(scaleTo: 1.05))
           if open.contains(key) {
@@ -97,7 +98,7 @@ struct SendNFTFlow: View {
             if let collection = token.collectionName { RText(collection, .caption13, token: .labelSecondary, numberOfLines: 1) }
           }
           Spacer()
-          Image(systemName: "chevron.down").foregroundStyle(RColor.secondary60)
+          RText("􀁴", RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), weight: .heavy, color: RColor.Legacy.dark)
         }.frame(height: 70).contentShape(Rectangle())
       }.buttonStyle(.pressAnimation(scaleTo: 0.98))
       Spacer(minLength: 20)

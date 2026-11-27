@@ -51,7 +51,7 @@ struct WelcomeScreen: View {
           VStack(spacing: 0) {
             color
               .frame(width: 125, height: 32)
-              .mask(Image("RainbowText").resizable().renderingMode(.template).frame(width: 125, height: 25))
+              .mask(alignment: .top) { Image("RainbowText").resizable().renderingMode(.template).frame(width: 125, height: 25) }
             Spacer(minLength: 0)
             WelcomeButton(
               emoji: "🏰",

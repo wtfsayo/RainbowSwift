@@ -64,20 +64,20 @@ struct UserAsset: Decodable {
   let smallBalance: Bool?
 }
 
-struct PlatformAsset: Decodable {
-  struct Colors: Decodable, Hashable {
+struct PlatformAsset: Codable {
+  struct Colors: Codable, Hashable {
     let primary: String?
     let fallback: String?
     let shadow: String?
   }
 
-  struct Price: Decodable, Hashable {
+  struct Price: Codable, Hashable {
     let value: Double?
     let changedAt: String?
     let relativeChange24h: Double?
   }
 
-  struct NetworkAddress: Decodable, Hashable {
+  struct NetworkAddress: Codable, Hashable {
     let address: String
     let decimals: Int?
   }
@@ -101,8 +101,8 @@ struct PlatformAsset: Decodable {
 
 // MARK: - Transactions
 
-struct ListTransactionsResponse: Decodable {
-  struct Pagination: Decodable {
+struct ListTransactionsResponse: Codable {
+  struct Pagination: Codable {
     let cursor: String?
   }
 
@@ -111,7 +111,7 @@ struct ListTransactionsResponse: Decodable {
   let errors: [String]?
 }
 
-struct PlatformTransaction: Decodable, Identifiable {
+struct PlatformTransaction: Codable, Identifiable {
   let id: String
   let type: String
   let chainId: LossyInt
@@ -128,7 +128,7 @@ struct PlatformTransaction: Decodable, Identifiable {
   let fee: Fee?
   let meta: Meta?
 
-  struct Change: Decodable {
+  struct Change: Codable {
     let asset: ChangeAsset?
     let direction: String?
     let addressFrom: String?
@@ -138,7 +138,7 @@ struct PlatformTransaction: Decodable, Identifiable {
     let value: String?
   }
 
-  struct ChangeAsset: Decodable {
+  struct ChangeAsset: Codable {
     let assetCode: String?
     let address: String?
     let chainId: LossyInt?
@@ -154,17 +154,17 @@ struct PlatformTransaction: Decodable, Identifiable {
     let price: ChangePrice?
   }
 
-  struct ChangePrice: Decodable {
+  struct ChangePrice: Codable {
     let value: LossyDouble?
     let changedAt: String?
   }
 
-  struct Fee: Decodable {
+  struct Fee: Codable {
     let value: String?
     let price: String?
   }
 
-  struct Meta: Decodable {
+  struct Meta: Codable {
     let action: String?
     let contractName: String?
     let contractIconUrl: String?
@@ -180,7 +180,7 @@ struct PlatformTransaction: Decodable, Identifiable {
 
 // MARK: - Lossy numerics (protobuf int64/float may be encoded as JSON strings)
 
-struct LossyInt: Decodable, Hashable {
+struct LossyInt: Codable, Hashable {
   let value: Int
 
   init(_ value: Int) { self.value = value }
@@ -191,9 +191,14 @@ struct LossyInt: Decodable, Hashable {
     if let s = try? c.decode(String.self), let i = Int(s) { value = i; return }
     throw DecodingError.dataCorruptedError(in: c, debugDescription: "expected int or numeric string")
   }
+
+  func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(value)
+  }
 }
 
-struct LossyDouble: Decodable, Hashable {
+struct LossyDouble: Codable, Hashable {
   let value: Double
 
   init(from decoder: Decoder) throws {
@@ -201,5 +206,10 @@ struct LossyDouble: Decodable, Hashable {
     if let d = try? c.decode(Double.self) { value = d; return }
     if let s = try? c.decode(String.self), let d = Double(s) { value = d; return }
     throw DecodingError.dataCorruptedError(in: c, debugDescription: "expected number or numeric string")
+  }
+
+  func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(value)
   }
 }

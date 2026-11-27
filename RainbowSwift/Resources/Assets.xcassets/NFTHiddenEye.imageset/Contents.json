@@ -1,0 +1,9 @@
+{
+  "images" : [
+    { "filename" : "sf-eye.slash.png", "idiom" : "universal", "scale" : "1x" },
+    { "filename" : "sf-eye.slash@2x.png", "idiom" : "universal", "scale" : "2x" },
+    { "filename" : "sf-eye.slash@3x.png", "idiom" : "universal", "scale" : "3x" }
+  ],
+  "info" : { "author" : "xcode", "version" : 1 },
+  "properties" : { "template-rendering-intent" : "template" }
+}

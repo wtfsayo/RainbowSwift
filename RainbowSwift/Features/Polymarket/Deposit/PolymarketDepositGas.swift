@@ -13,9 +13,9 @@ enum PolymarketDepositGasSpeed: String, CaseIterable {
   /// gasUtils.SWAP_GAS_ICONS symbols.
   var symbol: String {
     switch self {
-    case .normal: "stopwatch"
-    case .fast: "bolt.fill"
-    case .urgent: "flame.fill"
+    case .normal: "clock"
+    case .fast: "flame"
+    case .urgent: "bolt"
     }
   }
 }
@@ -163,23 +163,11 @@ enum PolymarketDepositGasLimit {
 /// createExternalTokenStore.ts: the chain's native asset price in USD, from wallet holdings or the metadata API.
 enum PolymarketDepositNativePrice {
   static func fetch(chainID: Int) async -> Double? {
-    guard let native = (try? BackendNetworksClient.bundledNetworks())?.first(where: { $0.id == chainID })?.nativeAsset,
-          let url = URL(string: Env.metadataGraphQLURL) else { return nil }
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    guard let native = (try? BackendNetworksClient.bundledNetworks())?.first(where: { $0.id == chainID })?.nativeAsset else { return nil }
     let query = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { price { value } } }"
-    let body: [String: Any] = [
-      "query": query, "operationName": "externalToken",
-      "variables": ["address": native.address, "chainId": chainID, "currency": "USD"] as [String: Any],
-    ]
-    request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-    guard let (data, response) = try? await URLSession.shared.data(for: request),
-          (response as? HTTPURLResponse)?.statusCode == 200,
-          let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let payload = object["data"] as? [String: Any], let token = payload["token"] as? [String: Any],
-          let price = token["price"] as? [String: Any] else { return nil }
+    let token = (try? await ExternalTokenCache.fetch(address: native.address, chainID: chainID, currency: "USD", query: query))
+      ?? ExternalTokenCache.cached(address: native.address, chainID: chainID, currency: "USD", query: query)
+    guard let price = token?["price"] as? [String: Any] else { return nil }
     return (price["value"] as? NSNumber)?.doubleValue ?? Double(price["value"] as? String ?? "")
   }
 }

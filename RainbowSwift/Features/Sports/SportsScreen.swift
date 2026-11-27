@@ -129,7 +129,7 @@ struct SportsScreen: View {
   private var searchBar: some View {
     HStack(spacing: 12) {
       HStack(spacing: 10) {
-        Image(systemName: "magnifyingglass").foregroundStyle(RColor.labelTertiary)
+        RText("􀊫", RainbowType(size: 17, lineHeight: 22, tracking: 0, weight: .bold), token: .labelTertiary)
         TextField(L.t("sports.search"), text: $query)
           .font(.custom(RainbowWeight.semibold.rawValue, size: 17))
           .focused($searchFocused)
@@ -190,7 +190,9 @@ struct SportsScreen: View {
           SportsBadge(scope: scope, size: competition ? 28 : 40)
           RText(scope.name, competition ? .body17 : .title20, weight: .heavy, numberOfLines: 1)
           Spacer()
-          Image(systemName: "chevron.right").foregroundStyle(RColor.labelSecondary)
+          RText("􀯻", RainbowType(size: 15, lineHeight: 20, tracking: 0, weight: .heavy),
+                color: (colorScheme == .dark ? Color.white : Color.black).opacity(0.3))
+            .frame(width: 16, height: 16)
         }.padding(.horizontal, 20).frame(minHeight: competition ? 56 : 66).contentShape(Rectangle())
       }.buttonStyle(.pressAnimation(scaleTo: 0.98))
     }
@@ -200,7 +202,8 @@ struct SportsScreen: View {
     HStack(spacing: 14) {
       if !path.isEmpty {
         Button { let previous = path.removeLast(); navigate(previous) } label: {
-          Image(systemName: "chevron.left").font(.system(size: 16, weight: .heavy)).frame(width: 30, height: 44)
+          RText("􀆉", RainbowType(size: 16, lineHeight: 20, tracking: 0, weight: .heavy), token: .label)
+            .frame(width: 30, height: 44)
         }.buttonStyle(.pressAnimation(scaleTo: 0.8))
       }
       if let scope = currentScope { SportsBadge(scope: scope, size: 44) }
@@ -213,10 +216,11 @@ struct SportsScreen: View {
       }
       Spacer()
       Button { router.present(.polymarket) } label: {
-        Image(systemName: "chart.pie.fill").frame(width: 36, height: 36)
+        Image("polymarketLogo").resizable().frame(width: 20, height: 20).frame(width: 36, height: 36)
       }.buttonStyle(.pressAnimation(scaleTo: 0.86)).accessibilityLabel("Portfolio")
       Button { searching = true; searchFocused = true; Task { await store.search("") } } label: {
-        Image(systemName: "magnifyingglass").frame(width: 36, height: 36)
+        RText("􀊫", RainbowType(size: 19, lineHeight: 24, tracking: 0, weight: .bold), token: .label)
+          .frame(width: 36, height: 36)
       }.buttonStyle(.pressAnimation(scaleTo: 0.86)).accessibilityLabel(L.t("sports.search"))
       if let account = app.account {
         Text(account.emoji).font(.system(size: 20)).frame(width: 36, height: 36)
@@ -235,7 +239,10 @@ struct SportsScreen: View {
         categoryButton(L.t("sports.more"), id: "all")
       }.padding(5)
     }
-    .background(.ultraThinMaterial, in: Capsule())
+    .background {
+      RainbowBlurView(style: colorScheme == .dark ? .dark : .light, intensity: colorScheme == .dark ? 9 : 7)
+        .clipShape(Capsule())
+    }
     .padding(.horizontal, 20)
   }
 

@@ -14,6 +14,13 @@ private enum MarketSort: CaseIterable {
     case .price: L.t("perps.sort.by_price")
     }
   }
+  var glyph: String {
+    switch self {
+    case .volume: "\u{1008C9}"
+    case .change: "\u{100441}"
+    case .price: "\u{1013A2}"
+    }
+  }
 }
 
 private func numeric(_ value: String) -> Double { Double(value) ?? 0 }
@@ -106,17 +113,17 @@ struct PerpsSearchScreen: View {
           ForEach(MarketSort.allCases, id: \.self) { value in Button(value.label) { sort = value } }
         } label: {
           HStack(spacing: 6) {
-            Image(systemName: "chart.bar.xaxis").foregroundStyle(accent)
+            RText(sort.glyph, .sub15, weight: .heavy, color: accent)
             RText(sort.label, .body17, weight: .heavy)
-            Image(systemName: "chevron.down").font(.system(size: 13, weight: .heavy)).foregroundStyle(RColor.labelTertiary)
+            RText("\u{10018F}", .caption13, weight: .heavy, token: .labelTertiary)
           }.padding(.horizontal, 14).frame(height: 40).background(colorScheme == .dark ? Color(hex: 0x25292E) : Color(hex: 0xF0F1F1), in: Capsule())
         }.padding(.bottom, 24)
       }
       HStack(spacing: 12) {
-        Button { dismiss() } label: { Image(systemName: "arrow.left").font(.system(size: 20, weight: .black)).frame(width: 48, height: 48).foregroundStyle(accent).background(accent.opacity(0.12), in: Circle()) }
+        Button { dismiss() } label: { RText("\u{100BF6}", .title20, weight: .black, color: accent).frame(width: 48, height: 48).background(accent.opacity(0.12), in: Circle()) }
           .buttonStyle(.pressAnimation())
         HStack {
-          Image(systemName: "magnifyingglass").foregroundStyle(accent)
+          RText("\u{1002AB}", .body17, weight: .heavy, color: accent)
           TextField(L.t("perps.search.search_markets"), text: $query).font(.custom(RainbowWeight.heavy.rawValue, size: 17)).foregroundStyle(accent).autocorrectionDisabled().textInputAutocapitalization(.never)
         }.padding(.horizontal, 16).frame(height: 48).background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
       }.padding(.horizontal, 20).padding(.bottom, 12)

@@ -131,22 +131,16 @@ struct PolymarketWithdrawalTokenNetworks: Sendable {
   /// tokenNetworksQueryFunction: `externalToken(address, chainId, currency: 'USD')`; nil when the API has no token.
   static func fetch() async throws -> PolymarketWithdrawalTokenNetworks? {
     if let cached = await Cache.shared.current() { return cached }
-    guard let url = URL(string: Env.metadataGraphQLURL) else { throw URLError(.badURL) }
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    let address = PolymarketWithdrawalConfig.targetTokenAddress
+    let chainID = PolymarketWithdrawalConfig.targetTokenChainID
     let query = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { iconUrl networks symbol } }"
-    request.httpBody = try JSONSerialization.data(withJSONObject: [
-      "query": query, "operationName": "externalToken",
-      "variables": [
-        "address": PolymarketWithdrawalConfig.targetTokenAddress, "chainId": PolymarketWithdrawalConfig.targetTokenChainID, "currency": "USD",
-      ] as [String: Any],
-    ] as [String: Any])
-    let (data, response) = try await URLSession.shared.data(for: request)
-    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-          let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw URLError(.badServerResponse) }
-    guard let payload = object["data"] as? [String: Any], let token = payload["token"] as? [String: Any] else { return nil }
+    let token: [String: Any]
+    do {
+      token = try await ExternalTokenCache.fetch(address: address, chainID: chainID, currency: "USD", query: query)
+    } catch {
+      guard let cached = ExternalTokenCache.cached(address: address, chainID: chainID, currency: "USD", query: query) else { throw error }
+      token = cached
+    }
 
     // parseNetworkInfo: entries need a non-empty address and numeric decimals.
     var networks: [Int: Network] = [:]

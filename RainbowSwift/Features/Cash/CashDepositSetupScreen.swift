@@ -7,6 +7,7 @@ struct CashDepositSetupScreen: View {
   let onClose: () -> Void
   let onComplete: () -> Void
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.colorScheme) private var colorScheme
   @State private var setup = CashSetupSession.shared
   @State private var cardLink = CashCardLink()
   @State private var cardNumber = ""
@@ -23,13 +24,31 @@ struct CashDepositSetupScreen: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      header
-      ScrollView {
-        VStack(alignment: .leading, spacing: 24) {
-          RText(title, .heading26, weight: .heavy)
-          if let subtitle { RText(subtitle, .body17, weight: .bold, token: .labelSecondary) }
-          content
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 24)
+      if setup.step == .cardAdded || setup.step == .allDone {
+        ZStack(alignment: .top) {
+          if setup.step == .cardAdded {
+            Capsule().fill(colorScheme == .dark ? Color(red: 245 / 255, green: 248 / 255, blue: 1).opacity(0.3) : Color(red: 59 / 255, green: 66 / 255, blue: 83 / 255).opacity(0.3)).frame(width: 36, height: 5).padding(.top, -20)
+          } else {
+            header
+          }
+          VStack(spacing: 24) {
+            RText("􀁢", RainbowType(size: 46, lineHeight: 64, tracking: 0.37, weight: .heavy), token: .green, align: .center)
+              .frame(width: 64, height: 64)
+            VStack(spacing: 20) {
+              RText(title, .heading30, weight: .heavy, align: .center)
+              RText(subtitle ?? "", .body17, weight: .bold, token: .labelQuaternary, align: .center)
+            }
+          }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+      } else {
+        header
+        ScrollView {
+          VStack(alignment: .leading, spacing: 24) {
+            CashSetupTitle(text: title)
+            if let subtitle { RText(subtitle, .body17, weight: .bold, token: .labelSecondary) }
+            content
+          }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 24)
+        }
       }
       Button(action: advance) {
         ZStack(alignment: .trailing) {
@@ -41,12 +60,21 @@ struct CashDepositSetupScreen: View {
     }
     .padding(.horizontal, 24).padding(.top, 24)
     .background(RColor.surfacePrimaryElevated.ignoresSafeArea())
-    .sheet(isPresented: $showDate) {
-      VStack {
-        DatePicker(L.t("cash.deposit_setup.identity.date_of_birth"), selection: $selectedDate, in: ...Calendar.current.date(byAdding: .day, value: -1, to: Date())!, displayedComponents: .date)
-          .datePickerStyle(.wheel).labelsHidden().accessibilityIdentifier("cash-setup-dob-picker")
-        Button("Done") { setup.birthDate = selectedDate; showDate = false }.accessibilityIdentifier("cash-setup-dob-picker-confirm")
-      }.presentationDetents([.height(330)])
+    .overlay(alignment: .bottom) {
+      if showDate {
+        ZStack(alignment: .bottom) {
+          Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { showDate = false }
+          VStack(alignment: .trailing, spacing: 0) {
+            Button { setup.birthDate = selectedDate; showDate = false } label: {
+              RText(L.t("button.done"), .body17, weight: .bold, token: .blue)
+            }.padding(.horizontal, 24).padding(.top, 16)
+              .accessibilityIdentifier("cash-setup-dob-picker-confirm")
+            DatePicker(L.t("cash.deposit_setup.identity.date_of_birth"), selection: $selectedDate, in: ...Calendar.current.date(byAdding: .day, value: -1, to: Date())!, displayedComponents: .date)
+              .datePickerStyle(.wheel).labelsHidden().frame(height: 216).accessibilityIdentifier("cash-setup-dob-picker")
+          }.frame(maxWidth: .infinity).padding(.bottom, 12)
+            .background(RColor.surfacePrimaryElevated, in: UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28))
+        }
+      }
     }
     .confirmationDialog(L.t("cash.deposit_setup.cancel_sheet.title"), isPresented: $showCancel, titleVisibility: .visible) {
       Button(L.t("cash.deposit_setup.cancel_sheet.continue"), role: .cancel) {}
@@ -59,12 +87,23 @@ struct CashDepositSetupScreen: View {
           statusSheet(notice)
             .background(RColor.listPanelBackground, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
             .overlay(alignment: .top) {
-              Capsule().fill(Color.white.opacity(0.3)).frame(width: 36, height: 5).padding(.top, 8)
+              Capsule().fill(colorScheme == .dark ? Color(red: 245 / 255, green: 248 / 255, blue: 1).opacity(0.3) : Color(red: 59 / 255, green: 66 / 255, blue: 83 / 255).opacity(0.3)).frame(width: 36, height: 5).padding(.top, 8)
             }
             .clipShape(RoundedRectangle(cornerRadius: 42, style: .continuous))
             .padding(.horizontal, 8)
         }.accessibilityElement(children: .contain)
           .accessibilityIdentifier(statusContainerID(notice) + "-overlay")
+      }
+    }
+    .onChange(of: setup.step) { _, step in
+      DispatchQueue.main.async {
+        guard setup.step == step else { return }
+        switch step {
+        case .confirmPhone: focusedField = "otp-input"
+        case .identity: focusedField = "cash-setup-first-name-input"
+        case .ssn: focusedField = "cash-setup-ssn-input"
+        default: focusedField = nil
+        }
       }
     }
     .onChange(of: setup.notice) { _, notice in
@@ -85,24 +124,26 @@ struct CashDepositSetupScreen: View {
   private var header: some View {
     HStack {
       if canGoBack {
-        Button(action: back) { Image(systemName: "chevron.left").font(.system(size: 17, weight: .heavy)).frame(width: 36, height: 36).background(RColor.fillTertiary, in: Circle()) }
+        Button(action: back) { RText("􀆉", .body17, weight: .heavy, align: .center).frame(width: 36, height: 36).background(RColor.fillTertiary, in: Circle()) }
           .disabled(setup.busy || setup.kycSubmitted).accessibilityIdentifier("cash-setup-back")
       } else { Color.clear.frame(width: 36, height: 36) }
-      Spacer()
-      if progress > 0 {
-        GeometryReader { geometry in
-          ZStack(alignment: .leading) {
-            Capsule().fill(RColor.fillTertiary)
-            Capsule().fill(RColor.blue).frame(width: geometry.size.width * progress)
-          }
-        }.frame(width: 96, height: 8)
-      }
       Spacer()
       Button { showCancel = true } label: {
         RText(L.t("button.cancel"), .body17, weight: .bold).padding(.horizontal, 12).frame(height: 36).background(RColor.fillTertiary, in: Capsule())
       }
+        .buttonStyle(.pressAnimation(scaleTo: 0.92))
         .disabled(setup.busy || cardBusy).accessibilityIdentifier("cash-setup-cancel")
     }.foregroundStyle(RColor.label).frame(height: 36)
+      .overlay {
+        if progress > 0 {
+          GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+              Capsule().fill(RColor.fillTertiary)
+              Capsule().fill(RColor.blue).frame(width: geometry.size.width * progress)
+            }
+          }.frame(width: 96, height: 8).allowsHitTesting(false)
+        }
+      }
   }
   private var progress: CGFloat {
     switch setup.step {
@@ -110,7 +151,7 @@ struct CashDepositSetupScreen: View {
     case .ssn: return 0.4
     case .review: return 0.6
     case .passkey: return 0.8
-    case .allDone, .cardDetails, .cardAdded: return 1
+    case .allDone, .cardDetails, .cardAdded: return 0
     default: return 0
     }
   }
@@ -151,28 +192,52 @@ struct CashDepositSetupScreen: View {
       if setup.notice == .alreadyRegistered { RText(L.t("cash.deposit_setup.phone.already_registered"), .body17, weight: .semibold, token: .red) }
       if setup.notice == .error { RText(L.t("cash.deposit_setup.phone.error"), .body17, weight: .semibold, token: .red) }
     case .confirmPhone:
-      field("", text: $setup.code, keyboard: .numberPad, id: "otp-input").textContentType(.oneTimeCode)
-      Button(L.t("cash.deposit_setup.confirm_phone.resend_code")) { Task { await setup.resend() } }
-        .disabled(setup.busy || Date() < setup.resendAfter).accessibilityIdentifier("cash-setup-resend-code")
-      if setup.notice == .error { RText(L.t("cash.deposit_setup.confirm_phone.error"), .body17, weight: .semibold, token: .red) }
+      VStack(alignment: .leading, spacing: 16) {
+        ZStack {
+          let characters = Array(setup.code)
+          HStack(spacing: 8) {
+            ForEach(0..<6, id: \.self) { index in
+              RText(index < characters.count ? String(characters[index]) : "", .heading22, weight: .heavy, token: setup.notice == .error ? .red : .label)
+                .frame(maxWidth: .infinity).frame(height: 56)
+                .background(RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 20))
+                .overlay(RoundedRectangle(cornerRadius: 20).stroke(setup.notice == .error ? RColor.negative : .clear, lineWidth: 2))
+            }
+          }.accessibilityHidden(true)
+          TextField("", text: $setup.code)
+            .keyboardType(.numberPad).textContentType(.oneTimeCode)
+            .focused($focusedField, equals: "otp-input")
+            .frame(maxWidth: .infinity).frame(height: 56)
+            .opacity(0).accessibilityIdentifier("otp-input")
+        }
+        TimelineView(.periodic(from: .now, by: 1)) { timeline in
+          let seconds = max(0, Int(ceil(setup.resendAfter.timeIntervalSince(timeline.date))))
+          let disabled = setup.busy || seconds > 0
+          Button { Task { await setup.resend() } } label: {
+            RText(L.t("cash.deposit_setup.confirm_phone.resend_code") + (seconds > 0 ? " (\(seconds))" : ""), .body17, weight: .bold, token: disabled ? .labelQuaternary : .blue)
+          }.disabled(disabled).accessibilityIdentifier("cash-setup-resend-code")
+        }
+        if setup.notice == .error { RText(L.t("cash.deposit_setup.confirm_phone.error"), .body17, weight: .semibold, token: .red) }
+      }
     case .identity:
       HStack(spacing: 12) {
         field("cash.deposit_setup.identity.first_name", text: $setup.firstName, id: "cash-setup-first-name-input").textContentType(.givenName)
         field("cash.deposit_setup.identity.last_name", text: $setup.lastName, id: "cash-setup-last-name-input").textContentType(.familyName)
       }
-      RText(L.t("cash.deposit_setup.identity.date_of_birth"), .body17, weight: .bold)
-      Button { showDate = true } label: {
-        Text(setup.birthDate.map { $0.formatted(.dateTime.month(.twoDigits).day(.twoDigits).year()) } ?? L.t("cash.deposit_setup.identity.date_of_birth_placeholder"))
-          .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).frame(height: 45).background(RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 20))
-      }.accessibilityIdentifier("cash-setup-dob-input")
+      VStack(alignment: .leading, spacing: 12) {
+        RText(L.t("cash.deposit_setup.identity.date_of_birth"), .body17, weight: .bold).padding(.leading, 14)
+        Button { showDate = true } label: {
+          RText(setup.birthDate.map { $0.formatted(.dateTime.month(.twoDigits).day(.twoDigits).year()) } ?? L.t("cash.deposit_setup.identity.date_of_birth_placeholder"), .body17, weight: .bold, token: setup.birthDate == nil ? .labelQuaternary : .label)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).frame(height: 45).background(RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 20))
+        }.accessibilityIdentifier("cash-setup-dob-input")
+      }
     case .ssn:
       HStack {
-        RText("*** **", .body17, weight: .bold)
-        TextField("", text: $setup.ssn).keyboardType(.numberPad).accessibilityIdentifier("cash-setup-ssn-input")
+        RText("*** **", .body17, weight: .bold, token: setup.ssn.isEmpty ? .labelQuaternary : .label)
+        TextField("", text: $setup.ssn).keyboardType(.numberPad).focused($focusedField, equals: "cash-setup-ssn-input").accessibilityIdentifier("cash-setup-ssn-input")
           .onChange(of: setup.ssn) { _, value in setup.ssn = String(value.filter(\.isNumber).prefix(4)) }
-        Image(systemName: "lock.fill").foregroundStyle(RColor.blue)
+        RText("􀞙", .body17, weight: .heavy, token: .blue)
       }.padding(.horizontal, 14).frame(height: 45).background(RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 20))
-      RText(L.t("cash.deposit_setup.ssn.helper"), .caption13, weight: .semibold, token: .labelQuaternary)
+      RText(L.t("cash.deposit_setup.ssn.helper"), .caption13, weight: .semibold, token: .labelQuaternary).padding(.leading, 14).padding(.top, -12)
     case .review:
       VStack(spacing: 0) {
         reviewRow("name", "\(setup.firstName) \(setup.lastName)", edit: .identity)
@@ -183,21 +248,36 @@ struct CashDepositSetupScreen: View {
       }.padding(.horizontal, 16).padding(.vertical, 4)
         .background(RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 20))
     case .passkey:
-      Image(systemName: "key.fill").font(.system(size: 54, weight: .heavy)).foregroundStyle(RColor.blue).frame(maxWidth: .infinity, minHeight: 160)
+      RText("􀟖", .heading44, weight: .heavy, token: .blue, align: .center).frame(maxWidth: .infinity, minHeight: 160)
     case .cardDetails:
-      field("cash.deposit_setup.card_details.card_number", text: $cardNumber, keyboard: .numberPad, id: "cash-setup-card-number")
-      HStack {
-        field("cash.deposit_setup.card_details.expiry", text: $expiry, keyboard: .numberPad, id: "cash-setup-card-expiry")
-          .onChange(of: expiry) { _, value in
-            let digits = String(value.filter(\.isNumber).prefix(4))
-            expiry = digits.count > 2 ? String(digits.prefix(2)) + "/" + String(digits.dropFirst(2)) : digits
+      VStack(alignment: .leading, spacing: 0) {
+        field("cash.deposit_setup.card_details.card_number", text: $cardNumber, keyboard: .numberPad, id: "cash-setup-card-number")
+          .onChange(of: cardNumber) { _, value in
+            let digits = Array(value.filter(\.isNumber).prefix(19))
+            cardNumber = stride(from: 0, to: digits.count, by: 4).map { String(digits[$0..<min($0 + 4, digits.count)]) }.joined(separator: " ")
           }
-        SecureField(L.t("cash.deposit_setup.card_details.cvc"), text: $cvc).keyboardType(.numberPad)
-          .font(.custom(RainbowWeight.bold.rawValue, size: 17)).padding(.horizontal, 16).frame(height: 45)
-          .background(RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 20)).accessibilityIdentifier("cash-setup-card-cvc")
+          .overlay(alignment: .trailing) {
+            if cardNumber.hasPrefix("4") {
+              Image("VisaBadge").resizable().scaledToFit().frame(width: 19, height: 6)
+                .frame(width: 28, height: 20).background(Color(hex: 0x1B33C3), in: RoundedRectangle(cornerRadius: 6))
+                .padding(.trailing, 16).allowsHitTesting(false)
+            }
+          }
+        RText(L.t("cash.deposit_setup.card_details.only_visa"), .caption13, weight: .semibold, token: .labelSecondary)
+          .padding(.leading, 4).padding(.top, 8).padding(.bottom, 4)
+        HStack(spacing: 12) {
+          field("cash.deposit_setup.card_details.expiry", text: $expiry, keyboard: .numberPad, id: "cash-setup-card-expiry")
+            .onChange(of: expiry) { _, value in
+              let digits = String(value.filter(\.isNumber).prefix(4))
+              expiry = digits.count > 2 ? String(digits.prefix(2)) + "/" + String(digits.dropFirst(2)) : digits
+            }
+          SecureField(L.t("cash.deposit_setup.card_details.cvc"), text: $cvc).keyboardType(.numberPad)
+            .font(.custom(RainbowWeight.bold.rawValue, size: 17)).padding(.horizontal, 16).frame(height: 45)
+            .background(RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 20)).accessibilityIdentifier("cash-setup-card-cvc")
+        }
         field("cash.deposit_setup.card_details.zip", text: $zip, keyboard: .numberPad, id: "cash-setup-card-zip")
+          .padding(.top, 16)
       }
-      RText(L.t("cash.deposit_setup.card_details.only_visa"), .caption13, weight: .semibold, token: .labelQuaternary)
     case .allDone, .cardAdded: EmptyView()
     }
   }
@@ -205,9 +285,6 @@ struct CashDepositSetupScreen: View {
     TextField(key.isEmpty ? "" : L.t(key), text: text).keyboardType(keyboard)
       .font(.custom(RainbowWeight.bold.rawValue, size: 17)).padding(.horizontal, 16).frame(height: 45)
       .focused($focusedField, equals: id)
-      .onAppear {
-        if id == "cash-setup-phone-input" || id == "otp-input" || id == "cash-setup-first-name-input" { focusedField = id }
-      }
       .background(RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 20)).accessibilityIdentifier(id)
   }
   private func reviewRow(_ key: String, _ value: String, edit: CashSetupSession.Step) -> some View {
@@ -236,6 +313,7 @@ struct CashDepositSetupScreen: View {
   }
   private var actionLabel: String {
     switch setup.step {
+    case .confirmPhone: return L.t("cash.deposit_setup.confirm_phone.confirm")
     case .review: return L.t("cash.deposit_setup.review.confirm")
     case .passkey: return L.t("cash.deposit_setup.passkey.action")
     case .allDone: return L.t("cash.deposit_setup.all_done.add_bank_card")
@@ -296,8 +374,7 @@ struct CashDepositSetupScreen: View {
   }
   private func statusSheet(_ notice: CashSetupSession.Notice) -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      Image(systemName: statusIcon(notice)).font(.system(size: 46, weight: .heavy))
-        .foregroundStyle(notice == .approved ? RColor.positive : RColor.blue).frame(height: 64)
+      RText(statusIcon(notice), RainbowType(size: notice == .approved || notice == .reviewing || notice == .unsupportedState ? 54 : 46, lineHeight: 64, tracking: 0.37, weight: .heavy), color: notice == .approved ? RColor.positive : notice == .reviewing ? RColor.blue : notice == .unsupportedState ? RColor.labelQuaternary : RColor.negative).frame(height: 64)
       RText(statusTitle(notice), .heading26, weight: .heavy).padding(.top, 32)
         .accessibilityIdentifier(statusContainerID(notice))
       RText(statusDescription(notice), .body17, weight: .bold, token: .labelQuaternary).padding(.top, 24)
@@ -321,19 +398,22 @@ struct CashDepositSetupScreen: View {
           .background(notice == .approved ? RColor.blue : RColor.blue.opacity(0.12), in: Capsule())
       }.padding(.top, 32).accessibilityIdentifier(statusID(notice))
       if notice == .existingAccount {
-        Button(L.t("cash.deposit_setup.phone.existing_account.recover")) {
+        Button {
           setup.notice = nil
           Task { await setup.submitPhone(restoring: true) }
-        }.frame(maxWidth: .infinity).frame(height: 48)
-          .accessibilityIdentifier("cash-setup-existing-account-recover")
+        } label: {
+          RText(L.t("cash.deposit_setup.phone.existing_account.recover"), .heading22, weight: .heavy, token: .blue)
+            .frame(maxWidth: .infinity).frame(height: 48)
+        }.padding(.top, 16).accessibilityIdentifier("cash-setup-existing-account-recover")
       }
     }.padding(.horizontal, 32).padding(.top, 52).padding(.bottom, 20)
   }
   private func statusIcon(_ notice: CashSetupSession.Notice) -> String {
     switch notice {
-    case .approved: return "person.badge.key.fill"
-    case .reviewing: return "clock.fill"
-    default: return "xmark.circle.fill"
+    case .approved: return "􀯧"
+    case .reviewing: return "􀐫"
+    case .unsupportedState: return "􀆪"
+    default: return "􀁠"
     }
   }
   private func statusContainerID(_ notice: CashSetupSession.Notice) -> String {
@@ -388,6 +468,35 @@ struct CashDepositSetupScreen: View {
     case .existingAccount: return "cash-setup-existing-account-sign-in"
     default: return "cash-setup-status-action"
     }
+  }
+}
+
+private struct CashSetupTitle: UIViewRepresentable {
+  let text: String
+
+  func makeUIView(context: Context) -> UILabel {
+    let label = UILabel()
+    label.numberOfLines = 0
+    label.lineBreakMode = .byWordWrapping
+    label.lineBreakStrategy = []
+    return label
+  }
+
+  func updateUIView(_ label: UILabel, context: Context) {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.lineBreakMode = .byWordWrapping
+    paragraph.lineBreakStrategy = []
+    label.attributedText = NSAttributedString(string: text, attributes: [
+      .font: UIFont(name: RainbowWeight.heavy.rawValue, size: 26) ?? UIFont.systemFont(ofSize: 26, weight: .heavy),
+      .foregroundColor: UIColor(RColor.label),
+      .kern: 0.36,
+      .paragraphStyle: paragraph,
+    ])
+  }
+
+  func sizeThatFits(_ proposal: ProposedViewSize, uiView: UILabel, context: Context) -> CGSize? {
+    guard let width = proposal.width else { return nil }
+    return uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
   }
 }
 

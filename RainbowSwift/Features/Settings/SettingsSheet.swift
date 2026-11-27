@@ -298,7 +298,13 @@ struct SettingsSheet: View {
           separator
           row(L.t("settings.learn"), emoji: "🧠", height: 52) { open("https://learn.rainbow.me?utm_medium=referral&utm_source=rainbow-app&campaign=settings") }
           separator
-          row(L.t("settings.follow_us_on_twitter"), emoji: "𝕏", height: 52) { open("https://x.com/rainbowdotme") }
+          Button { open("https://x.com/rainbowdotme") } label: {
+            HStack(spacing: 0) {
+              xIcon.frame(width: 36).frame(width: 46, alignment: .leading)
+              RText(L.t("settings.follow_us_on_twitter"), itemType, token: .primary, numberOfLines: 1)
+              Spacer(minLength: 8)
+            }.padding(.horizontal, 16).frame(height: 52).contentShape(Rectangle())
+          }.buttonStyle(.pressAnimation(scaleTo: 0.96))
           separator
           row(L.t("settings.review"), emoji: "❤️", height: 52) { open("itms-apps://itunes.apple.com/us/app/appName/id1457119021?mt=8&action=write-review") }
           if developerEnabled {
@@ -351,14 +357,14 @@ struct SettingsSheet: View {
   }
 
   private let notificationTopics: [(key: String, symbol: String, color: Color)] = [
-    ("sent", "arrow.up.right", RColor.Legacy.appleBlue),
-    ("received", "arrow.down.left", .green),
-    ("purchased", "bag.fill", .pink),
-    ("sold", "tag.fill", .orange),
-    ("minted", "sparkles", .yellow),
-    ("swapped", "arrow.left.arrow.right", .purple),
-    ("approvals", "checkmark.seal.fill", .green),
-    ("other", "ellipsis.circle.fill", RColor.secondary60)
+    ("sent", "􀈟", RColor.Legacy.appleBlue),
+    ("received", "􀅀", .green),
+    ("purchased", "􀑉", .pink),
+    ("sold", "􀋡", .orange),
+    ("minted", "􀆿", .yellow),
+    ("swapped", "􀖅", .purple),
+    ("approvals", "􀁢", .green),
+    ("other", "􀍡", RColor.secondary60)
   ]
 
   private func notificationKey(_ account: Account, _ setting: String) -> String {
@@ -402,7 +408,8 @@ struct SettingsSheet: View {
                 }
               } label: {
                 HStack(spacing: 12) {
-                  Image(systemName: notificationAuthorization == .notDetermined ? "bell.badge.fill" : "gear")
+                  RText(notificationAuthorization == .notDetermined ? "􀝖" : "􀍟",
+                        RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .semibold), token: .action)
                     .frame(width: 28)
                   RText(L.t(notificationAuthorization == .notDetermined ? "settings.notifications_section.first_time_allow_notifications" : "settings.notifications_section.open_system_settings"), itemType, weight: .bold, token: .action)
                   Spacer()
@@ -446,7 +453,7 @@ struct SettingsSheet: View {
                 RText(notificationSummary(wallet, groupEnabled: enabled), .deprecated14, token: .secondary60, numberOfLines: 1)
               }
               Spacer(minLength: 8)
-              Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(RColor.secondary60)
+              Image("SettingsCaret").resizable().renderingMode(.template).foregroundStyle(RColor.secondary60).frame(width: 7, height: 16)
             }.padding(.horizontal, 16).frame(height: 52).contentShape(Rectangle())
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))
         }
@@ -489,8 +496,8 @@ struct SettingsSheet: View {
             ForEach(Array(notificationTopics.enumerated()), id: \.element.key) { index, topic in
               if index > 0 { separator }
               HStack(spacing: 0) {
-                Image(systemName: topic.symbol).font(.system(size: 18, weight: .semibold))
-                  .foregroundStyle(topic.color).frame(width: 34)
+                RText(topic.symbol, RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .semibold), color: topic.color)
+                  .frame(width: 34)
                 RText(L.t("settings.notifications_section.\(topic.key)"), itemType)
                 Spacer()
                 Toggle("", isOn: Binding(get: { notificationValue(account, topic.key) }, set: { setNotificationValue(account, topic.key, $0) })).labelsHidden()
@@ -512,16 +519,15 @@ struct SettingsSheet: View {
               RText(L.t("wallet.back_ups.cloud_backup_title"), itemType, weight: .heavy, align: .center)
               if !CloudBackupService.available {
                 RText(L.t("back_up.cloud.statuses.not_enabled"), .caption14, weight: .bold, token: .secondary60)
-                  .padding(.horizontal, 8).padding(.vertical, 3)
+                  .padding(8)
                   .background(RColor.fill, in: Capsule())
-                  .padding(.top, 4)
+                  .padding(.top, 8).padding(.bottom, 16)
               } else if let latest = cloudFiles.first {
                 RText(L.t("back_up.cloud.latest_backup", ["date": latest.date.formatted(date: .abbreviated, time: .shortened)]), .caption14, token: .secondary60)
-                  .padding(.top, 4)
+                  .padding(.top, 8).padding(.bottom, 16)
               }
-              RText(L.t("wallet.back_ups.cloud_backup_description", ["cloudPlatform": "iCloud"]) + " " + L.t("wallet.back_ups.cloud_backup_link"), .caption14, token: .secondary60, align: .center)
-                .padding(.top, 16)
-            }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 24)
+              RText(L.t("wallet.back_ups.cloud_backup_description", ["cloudPlatform": "iCloud"]) + " " + L.t("wallet.back_ups.cloud_backup_link"), .deprecated14, weight: .medium, token: .secondary60, align: .center)
+            }.frame(maxWidth: .infinity).padding(.horizontal, 32).padding(.top, 8).padding(.bottom, 24)
           }
         }
         if BackupsStore.backupProvider != .manual {
@@ -560,7 +566,7 @@ struct SettingsSheet: View {
                     }
                   }
                   Spacer()
-                  Image(systemName: "chevron.right").foregroundStyle(RColor.secondary60)
+                  Image("SettingsCaret").resizable().renderingMode(.template).foregroundStyle(RColor.secondary60).frame(width: 7, height: 16)
                 }.padding(.horizontal, 16).frame(height: 60).contentShape(Rectangle())
             }.buttonStyle(.pressAnimation(scaleTo: 0.96))
                 HStack(spacing: 8) {
@@ -571,7 +577,7 @@ struct SettingsSheet: View {
                     }.padding(.leading, 4).padding(.trailing, 8).padding(.vertical, 4)
                       .background(RColor.fillSecondary, in: Capsule())
                   }
-                }.padding(.horizontal, 16).padding(.vertical, 12)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 12)
           }
           }
         }
@@ -600,7 +606,7 @@ struct SettingsSheet: View {
 
   private var cloudBackupButton: some View {
     group {
-      backupAction(L.t("back_up.cloud.enable_cloud_backups"), icon: "􀣔", muted: BackupsStore.backupProvider == .manual && !CloudBackupService.available) {
+      backupAction(L.t("back_up.cloud.enable_cloud_backups"), icon: "􀊯", muted: BackupsStore.backupProvider == .manual && !CloudBackupService.available) {
         if CloudBackupService.available { showingCloudBackup = true }
         else { cloudUnavailable = true }
       }
@@ -950,7 +956,12 @@ struct SettingsSheet: View {
           }
         }.padding(.horizontal, 24).padding(.top, 104)
       }
-      TintButton(title: L.t("back_up.warning.button", ["typeName": kindName]), accent: Color(hex: 0xFF0000), height: 52, style: .solid) { Task { await reveal() } }
+      Button { Task { await reveal() } } label: {
+        RText(L.t("back_up.warning.button", ["typeName": kindName]), RainbowType(size: 18, lineHeight: 46, tracking: 0, weight: .bold), color: .white, align: .center)
+          .frame(maxWidth: .infinity).frame(height: 46)
+          .background(Color(hex: 0xFF0000), in: Capsule())
+      }
+        .buttonStyle(.pressAnimation(scaleTo: 0.9))
         .padding(.horizontal, 24).padding(.bottom, 20)
         .accessibilityIdentifier("show-secret-button")
     }
@@ -964,8 +975,8 @@ struct SettingsSheet: View {
 
   private func warningRow(_ icon: String, color: Color, text: String) -> some View {
     HStack(alignment: .top, spacing: 13) {
-      RText(icon, RainbowType(size: 20, lineHeight: 24, tracking: 0, weight: .bold), color: color, align: .center).frame(width: 50)
-      RText(text, .sub15Semibold, token: .labelSecondary).frame(maxWidth: .infinity, alignment: .leading)
+      RText(icon, RainbowType(size: 20, lineHeight: 24, tracking: 0, weight: .bold), color: color, align: .center).frame(width: 37)
+      RText(text, .sub15Semibold, token: .labelSecondary).frame(maxWidth: .infinity, alignment: .leading).padding(.top, -3)
     }
   }
 
@@ -1075,7 +1086,9 @@ struct SettingsSheet: View {
       .rainbowBackgroundMode(.card)
   }
 
-  private var separator: some View { Rectangle().rainbowForeground(.divider60).frame(height: 2) }
+  private var separator: some View {
+    RDivider(size: 2, inset: EdgeInsets(), color: RColor.Legacy.divider60)
+  }
 
   // MenuItem.tsx:190-247; ViewWalletBackup.tsx:328-342.
   private func backupAction(_ title: String, icon: String, muted: Bool = false, action: @escaping () -> Void) -> some View {
@@ -1105,7 +1118,7 @@ struct SettingsSheet: View {
       if let image {
         Image(image).resizable().frame(width: 60, height: 60).offset(x: -12, y: 4).frame(width: 46, alignment: .leading)
       } else if let emoji {
-        Text(emoji).font(.system(size: emoji == "𝕏" ? 22 : 18)).padding(.leading, 7).frame(width: 46, alignment: .leading)
+        Text(emoji).font(.system(size: 18)).padding(.leading, 7).frame(width: 46, alignment: .leading)
       }
       RText(title, itemType, token: .primary, numberOfLines: 1)
       Spacer(minLength: 8)
@@ -1117,6 +1130,27 @@ struct SettingsSheet: View {
       if arrow { Image("SettingsCaret").resizable().renderingMode(.template).foregroundStyle(RColor.secondary60).frame(width: 7, height: 16).padding(.leading, 9) }
       if chevron { Image("SettingsChevron").resizable().renderingMode(.template).foregroundStyle(RColor.secondary60).frame(width: 16, height: 17).padding(.leading, 9) }
     }.padding(.horizontal, 16).frame(height: height).contentShape(Rectangle())
+  }
+
+  private var xIcon: some View {
+    Canvas { context, _ in
+      var mark = Path()
+      mark.move(to: CGPoint(x: 20.2667, y: 18.0045))
+      mark.addLines([CGPoint(x: 25.107, y: 12.4946), CGPoint(x: 23.9604, y: 12.4946), CGPoint(x: 19.7558, y: 17.2778), CGPoint(x: 16.4001, y: 12.4946), CGPoint(x: 12.5287, y: 12.4946), CGPoint(x: 17.6043, y: 19.7283), CGPoint(x: 12.5287, y: 25.5055), CGPoint(x: 13.6753, y: 25.5055), CGPoint(x: 18.1126, y: 20.4532), CGPoint(x: 21.6573, y: 25.5055), CGPoint(x: 25.5287, y: 25.5055)])
+      mark.closeSubpath()
+      mark.move(to: CGPoint(x: 14.0891, y: 13.3414))
+      mark.addLines([CGPoint(x: 15.8506, y: 13.3414), CGPoint(x: 23.9596, y: 24.7003), CGPoint(x: 22.1976, y: 24.7003)])
+      mark.closeSubpath()
+      context.fill(mark, with: .color(colorScheme == .dark ? .white : .black))
+      var outline = Path()
+      outline.move(to: CGPoint(x: 12.144, y: 12.2947))
+      outline.addLines([CGPoint(x: 16.5041, y: 12.2947), CGPoint(x: 19.7735, y: 16.9548), CGPoint(x: 23.87, y: 12.2947), CGPoint(x: 25.5489, y: 12.2947), CGPoint(x: 20.5207, y: 18.0184), CGPoint(x: 25.9133, y: 25.7055), CGPoint(x: 21.5533, y: 25.7055), CGPoint(x: 18.095, y: 20.7764), CGPoint(x: 13.7658, y: 25.7055), CGPoint(x: 12.0867, y: 25.7055), CGPoint(x: 17.3503, y: 19.7145)])
+      outline.closeSubpath()
+      outline.move(to: CGPoint(x: 14.4776, y: 13.5414))
+      outline.addLines([CGPoint(x: 22.3006, y: 24.5004), CGPoint(x: 23.5711, y: 24.5004), CGPoint(x: 15.7476, y: 13.5414)])
+      outline.closeSubpath()
+      context.fill(outline, with: .color(colorScheme == .dark ? .white : .black), style: FillStyle(eoFill: true))
+    }.frame(width: 38, height: 38).accessibilityHidden(true)
   }
 
   private func open(_ value: String) { if let url = URL(string: value) { openURL(url) } }

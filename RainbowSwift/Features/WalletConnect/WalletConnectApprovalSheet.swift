@@ -20,7 +20,8 @@ struct WalletConnectApprovalSheet: View {
       AsyncImage(url: metadata.icons.first.flatMap(URL.init(string:))) { image in
         image.resizable().scaledToFill()
       } placeholder: {
-        Image(systemName: "globe").foregroundStyle(RColor.labelTertiary)
+        RText(metadata.name.isEmpty ? "?" : metadata.name.split(separator: " ").compactMap(\.first).map(String.init).joined(), .sub15, weight: .semibold, color: .white)
+          .frame(maxWidth: .infinity, maxHeight: .infinity).background(RColor.Legacy.dark)
       }
       .frame(width: 72, height: 72).background(RColor.fill).clipShape(RoundedRectangle(cornerRadius: 12)).padding(.bottom, 24)
       RText(metadata.name, RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .heavy), numberOfLines: 1)
@@ -47,7 +48,7 @@ struct WalletConnectApprovalSheet: View {
                 Text(account.emoji).frame(width: 22, height: 22).background(account.accentColor, in: Circle())
                 RText(account.displayName, .sub15, weight: .bold, numberOfLines: 1)
               }
-              Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .bold))
+              RText("􀁰", RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .bold))
             }.frame(height: 38)
           }
         }

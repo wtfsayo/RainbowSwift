@@ -24,8 +24,8 @@ struct ClaimablesSection: View {
               RText(L.t("account.tab_claimables"), .heading22, weight: .heavy)
               Spacer()
               if !isOpen { RText(AmountFormatting.nativeDisplay(claimables.reduce(0) { $0 + $1.totalValue }), .title20, weight: .regular) }
-              Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold))
-                .rotationEffect(.degrees(isOpen ? 90 : 0)).foregroundStyle(RColor.Legacy.dark)
+              Image("SettingsCaret").renderingMode(.template).resizable().frame(width: 8, height: 18)
+                .rotationEffect(.degrees(isOpen ? 90 : 0)).foregroundStyle(RColor.Legacy.dark).offset(x: -5, y: -1)
             }.padding(.horizontal, 19).frame(height: 48).contentShape(Rectangle())
           }.buttonStyle(.pressAnimation(scaleTo: 1.05))
           if isOpen {

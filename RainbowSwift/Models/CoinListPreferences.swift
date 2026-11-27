@@ -15,6 +15,11 @@ final class CoinListPreferences {
 
   init(defaults: UserDefaults = .standard) {
     self.defaults = defaults
+    if let data = defaults.data(forKey: "wallets"),
+       let wallets = try? JSONDecoder().decode([Account].self, from: data) {
+      let selected = defaults.string(forKey: "selectedAccountID").flatMap(UUID.init(uuidString:))
+      if let address = (wallets.first { $0.id == selected } ?? wallets.first)?.address { load(address: address) }
+    }
   }
 
   func load(address: String) {

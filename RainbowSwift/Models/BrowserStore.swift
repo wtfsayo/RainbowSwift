@@ -10,8 +10,8 @@ struct BrowserSite: Codable, Identifiable, Hashable {
   var id: String { url }
 }
 
-struct BrowserFeaturedResult: Decodable {
-  struct CTA: Decodable { let href: String }
+struct BrowserFeaturedResult: Codable {
+  struct CTA: Codable { let href: String }
   let id: String
   let impressionId: String
   let placementSlug: String
@@ -62,6 +62,10 @@ final class BrowserStore {
     activeID = tab.id
     favorites = Self.load("browserFavorites")
     recents = Self.load("browserRecents")
+    trending = WalletDataCache.load([BrowserSite].self, name: "trending-dapps-day", address: "global", version: 2, maxAge: 4 * 7 * 24 * 60 * 60) ?? []
+    if let address = WalletDataCache.selectedAddress {
+      featured = WalletDataCache.load(BrowserFeaturedResult.self, name: "featured-results-dapp-browser-us", address: address, version: 2, maxAge: 4 * 7 * 24 * 60 * 60)
+    }
   }
 
   var active: BrowserTab { tabs.first(where: { $0.id == activeID }) ?? tabs[0] }
@@ -185,6 +189,7 @@ final class BrowserStore {
   func fetchFeatured(address: String) async {
     guard !AppEnvironment.isTest, ExperimentalFlags.isOn(.featuredResults),
           let url = URL(string: Env.arcGraphQLURL) else { featured = nil; return }
+    featured = WalletDataCache.load(BrowserFeaturedResult.self, name: "featured-results-dapp-browser-us", address: address, version: 2, maxAge: 4 * 7 * 24 * 60 * 60)
     struct Envelope: Decodable {
       struct Payload: Decodable {
         struct Results: Decodable { let items: [BrowserFeaturedResult]? }
@@ -203,8 +208,10 @@ final class BrowserStore {
     do {
       let response: Envelope = try await decodeSuccessfulResponse(request)
       featured = response.data?.featuredResults?.items?.first
+      if let featured { WalletDataCache.save(featured, name: "featured-results-dapp-browser-us", address: address, version: 2) }
+      else { WalletDataCache.remove(name: "featured-results-dapp-browser-us", address: address) }
       if let featured { await trackFeatured(featured, type: "IMPRESSION") }
-    } catch { featured = nil }
+    } catch { return }
   }
 
   func trackFeatured(_ result: BrowserFeaturedResult, type: String) async {
@@ -243,6 +250,7 @@ final class BrowserStore {
       trending = Array(apps.compactMap { $0 }.filter { $0.status?.lowercased() != "scam" }.prefix(8)).map {
         BrowserSite(name: $0.name, url: $0.url, image: $0.iconURL)
       }
+      WalletDataCache.save(trending, name: "trending-dapps-day", address: "global", version: 2)
     } catch { return }
   }
 

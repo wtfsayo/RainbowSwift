@@ -25,7 +25,8 @@ struct ConnectedAppsSheet: View {
                 AsyncImage(url: session.peer.icons.first.flatMap(URL.init(string:))) { image in
                   image.resizable().scaledToFill()
                 } placeholder: {
-                  Image(systemName: "globe").foregroundStyle(RColor.labelTertiary)
+                  RText(session.peer.name.isEmpty ? "?" : session.peer.name.split(separator: " ").compactMap(\.first).map(String.init).joined(), .sub15, weight: .semibold, color: .white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(RColor.Legacy.dark)
                 }
                 .frame(width: 50, height: 50).background(RColor.fill).clipShape(RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 5) {

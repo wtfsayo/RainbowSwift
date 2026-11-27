@@ -1,14 +1,14 @@
 import Foundation
 import Observation
 
-struct NFTCollection: Decodable, Identifiable {
+struct NFTCollection: Codable, Identifiable {
   let id: String
   let name: String
   let imageUrl: String?
   let totalCount: String
 }
 
-enum NFTJSONValue: Decodable {
+enum NFTJSONValue: Codable {
   case string(String), number(Double), bool(Bool), object([String: NFTJSONValue]), array([NFTJSONValue]), null
 
   init(from decoder: Decoder) throws {
@@ -20,17 +20,29 @@ enum NFTJSONValue: Decodable {
     else if let value = try? container.decode([String: NFTJSONValue].self) { self = .object(value) }
     else { self = .array(try container.decode([NFTJSONValue].self)) }
   }
+
+  func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    switch self {
+    case .string(let value): try container.encode(value)
+    case .number(let value): try container.encode(value)
+    case .bool(let value): try container.encode(value)
+    case .object(let value): try container.encode(value)
+    case .array(let value): try container.encode(value)
+    case .null: try container.encodeNil()
+    }
+  }
 }
 
-struct UniqueToken: Decodable, Identifiable {
-  struct Images: Decodable {
+struct UniqueToken: Codable, Identifiable {
+  struct Images: Codable {
     let highResUrl: String?
     let lowResUrl: String?
     let animatedUrl: String?
     let mimeType: String?
     let animatedMimeType: String?
   }
-  struct Trait: Decodable {
+  struct Trait: Codable {
     let trait_type: String?
     let value: NFTJSONValue?
   }
@@ -149,6 +161,8 @@ struct NFTClient {
 final class NFTStore {
   private(set) var collections: [NFTCollection] = []
   private(set) var tokens: [String: [UniqueToken]] = [:]
+  private(set) var hiddenTokens: [String] = []
+  private(set) var showcaseTokens: [String] = []
   private(set) var nextPageKey: String?
   private(set) var isLoading = false
   private(set) var loadingCollections: Set<String> = []
@@ -158,21 +172,106 @@ final class NFTStore {
   private var lastPageFetchedAt: Date?
   private var lastInitialFetchedAt: Date?
   private var loadID = 0
+  private var accountGeneration = 0
+  private var preferenceGeneration = 0
+
+  private struct CachedNFTs: Codable {
+    let collections: [NFTCollection]
+    let tokens: [String: [UniqueToken]]
+    let nextPageKey: String?
+    let lastPageFetchedAt: Date?
+    var hiddenTokens: [String]?
+    var showcaseTokens: [String]?
+  }
+
+  init() {
+    if let address = WalletDataCache.selectedAddress { restore(address: address) }
+  }
+
+  func restore(address: String) {
+    guard self.address.caseInsensitiveCompare(address) != .orderedSame else { return }
+    accountGeneration += 1
+    loadID += 1
+    isLoading = false
+    loadingCollections = []
+    self.address = address
+    let cached = WalletDataCache.load(CachedNFTs.self, name: "nfts", address: address, version: 1)
+    collections = cached?.collections ?? []
+    tokens = cached?.tokens ?? [:]
+    hiddenTokens = cached?.hiddenTokens ?? []
+    showcaseTokens = cached?.showcaseTokens ?? []
+    nextPageKey = cached?.nextPageKey
+    lastPageFetchedAt = cached?.lastPageFetchedAt
+    lastInitialFetchedAt = nil
+  }
+
+  private func persist() {
+    WalletDataCache.saveDebounced(CachedNFTs(collections: collections, tokens: tokens, nextPageKey: nextPageKey, lastPageFetchedAt: lastPageFetchedAt, hiddenTokens: hiddenTokens, showcaseTokens: showcaseTokens), name: "nfts", address: address, version: 1)
+  }
+
+  func toggleHidden(_ token: UniqueToken) async {
+    preferenceGeneration += 1
+    let requestedAddress = address
+    let generation = accountGeneration
+    let previous = hiddenTokens
+    let id = token.id
+    let hiding = !hiddenTokens.contains(id)
+    if hiding { hiddenTokens.append(id) } else { hiddenTokens.removeAll { $0 == id } }
+    persist()
+    do {
+      let existing = try await RainbowPreferences.shared.ids(.hidden, address: requestedAddress)
+      guard accountGeneration == generation else { return }
+      let updatedHidden = hiddenTokens
+      let saved = try await RainbowPreferences.shared.set(existing.isEmpty ? .`init` : .update, .hidden, address: requestedAddress, ids: updatedHidden)
+      guard saved else { throw NFTStoreError.invalidResponse }
+      guard accountGeneration == generation else { return }
+      if hiding, showcaseTokens.contains(id) {
+        let updated = showcaseTokens.filter { $0 != id }
+        do {
+          let existingShowcase = try await RainbowPreferences.shared.ids(.showcase, address: requestedAddress)
+          let savedShowcase = try await RainbowPreferences.shared.set(existingShowcase.isEmpty ? .`init` : .update, .showcase, address: requestedAddress, ids: updated)
+          guard accountGeneration == generation else { return }
+          if savedShowcase { showcaseTokens = updated }
+        } catch {
+          guard accountGeneration == generation else { return }
+          self.error = error.localizedDescription
+        }
+      }
+    } catch {
+      guard accountGeneration == generation else { return }
+      hiddenTokens = previous
+      self.error = error.localizedDescription
+    }
+    guard accountGeneration == generation else { return }
+    persist()
+  }
+
+  private func refreshTokenPreferences(address: String, generation: Int) async {
+    let generationAtStart = preferenceGeneration
+    do {
+      async let hidden = RainbowPreferences.shared.ids(.hidden, address: address)
+      async let showcase = RainbowPreferences.shared.ids(.showcase, address: address)
+      let values = try await (hidden, showcase)
+      guard accountGeneration == generation, preferenceGeneration == generationAtStart else { return }
+      hiddenTokens = values.0.map { $0.lowercased() }
+      showcaseTokens = values.1.map { $0.lowercased() }
+      persist()
+    } catch {
+      guard accountGeneration == generation else { return }
+      self.error = error.localizedDescription
+    }
+  }
 
   func load(address: String, staleTime: TimeInterval = 600) async {
     if self.address.caseInsensitiveCompare(address) == .orderedSame,
        let fetchedAt = lastInitialFetchedAt, Date().timeIntervalSince(fetchedAt) < staleTime { return }
+    if self.address.caseInsensitiveCompare(address) != .orderedSame {
+      restore(address: address)
+    }
     loadID += 1
     let currentLoad = loadID
-    if self.address.caseInsensitiveCompare(address) != .orderedSame {
-      self.address = address
-      collections = []
-      tokens = [:]
-      nextPageKey = nil
-      lastPageFetchedAt = nil
-      lastInitialFetchedAt = nil
-    }
     error = nil
+    await refreshTokenPreferences(address: address, generation: accountGeneration)
     await fetchPage(address: address, loadID: currentLoad)
   }
 
@@ -216,6 +315,7 @@ final class NFTStore {
         nextPageKey = page.nextPageKey?.isEmpty == false ? page.nextPageKey : nil
       }
       lastPageFetchedAt = Date()
+      persist()
       error = nil
     } catch {
       guard loadID == currentLoad, address == requestedAddress, !Task.isCancelled else { return }
@@ -234,11 +334,10 @@ final class NFTStore {
       nextPageKey = page.nextPageKey?.isEmpty == false ? page.nextPageKey : nil
       lastPageFetchedAt = Date()
       lastInitialFetchedAt = Date()
+      persist()
       error = nil
     } catch {
       guard self.loadID == loadID, self.address.caseInsensitiveCompare(address) == .orderedSame, !Task.isCancelled else { return }
-      collections = []
-      nextPageKey = nil
       lastInitialFetchedAt = Date()
       self.error = error.localizedDescription
     }
@@ -246,17 +345,19 @@ final class NFTStore {
 
   func loadCollection(_ collection: NFTCollection) async {
     let key = collection.id.lowercased()
-    guard tokens[key] == nil, !loadingCollections.contains(key), !address.isEmpty else { return }
+    guard !loadingCollections.contains(key), !address.isEmpty else { return }
     let requestedAddress = address
+    let currentAccount = accountGeneration
     loadingCollections.insert(key)
-    defer { loadingCollections.remove(key) }
+    defer { if accountGeneration == currentAccount { loadingCollections.remove(key) } }
     do {
       let result = try await client.tokens(address: requestedAddress, collectionID: collection.id)
-      guard address == requestedAddress else { return }
+      guard accountGeneration == currentAccount, !Task.isCancelled else { return }
       tokens[key] = result
+      persist()
       error = nil
     } catch {
-      guard address == requestedAddress else { return }
+      guard accountGeneration == currentAccount, !Task.isCancelled else { return }
       self.error = error.localizedDescription
     }
   }

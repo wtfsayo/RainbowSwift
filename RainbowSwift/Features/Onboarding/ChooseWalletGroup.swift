@@ -40,8 +40,7 @@ struct ChooseWalletGroup: View {
       VStack(spacing: 20) {
         HStack {
           Button { dismiss() } label: {
-            Image(systemName: "chevron.left").font(.system(size: 22, weight: .bold))
-              .foregroundStyle(RColor.blue).frame(width: 20, height: 20)
+            RText("􀆉", .heading22, weight: .bold, token: .blue).frame(width: 20, height: 20)
               .contentShape(Rectangle())
           }.buttonStyle(.pressAnimation(scaleTo: 0.9))
           Spacer()

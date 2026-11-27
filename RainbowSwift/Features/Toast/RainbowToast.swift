@@ -27,7 +27,7 @@ struct RainbowToast: Identifiable {
     toasts.removeAll { $0.id == id }
     toasts.insert(RainbowToast(id: id, transaction: transaction, updatedAt: Date()), at: 0)
     timers[id] = Task { [weak self] in
-      do { try await Task.sleep(for: .seconds(AppEnvironment.isTest ? 15 : 4)) } catch { return }
+      do { try await Task.sleep(for: .seconds(4)) } catch { return }
       self?.expire(id)
     }
   }
@@ -86,7 +86,7 @@ struct RainbowToastDisplay: View {
   private var stack: some View {
     ZStack(alignment: .top) {
       ForEach(Array(store.toasts.prefix(3).enumerated()), id: \.element.id) { index, toast in
-        ToastCapsule(toast: toast, dismiss: { store.remove(toast.id) }, expand: { store.expanded = true })
+        ToastCapsule(toast: toast, index: index, dismiss: { store.remove(toast.id) }, expand: { store.expanded = true })
           .scaleEffect(AppEnvironment.isTest ? 1 : 1 - CGFloat(index) * 0.025)
           .offset(y: CGFloat(index) * (index > 1 ? 3.5 : 4) + (AppEnvironment.isTest ? CGFloat(index) * 52 : 0))
           .zIndex(Double(3 - index))
@@ -127,9 +127,11 @@ struct RainbowToastDisplay: View {
 
 private struct ToastCapsule: View {
   let toast: RainbowToast
+  let index: Int
   let dismiss: () -> Void
   let expand: () -> Void
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.colorScheme) private var colorScheme
   @State private var drag: CGFloat = 0
   @State private var shimmer = false
 
@@ -137,19 +139,40 @@ private struct ToastCapsule: View {
     GeometryReader { geometry in
       HStack(spacing: 12) {
         ToastIcon(transaction: toast.transaction, size: 28)
-        VStack(alignment: .leading, spacing: 3) {
-          RText(toast.title, RainbowType(size: 15, lineHeight: 19, tracking: 0, weight: .heavy), token: .primary, numberOfLines: 1)
-          RText(toast.subtitle, RainbowType(size: 13, lineHeight: 17, tracking: 0, weight: .bold),
-                resolvedColor: { mode, accent in
-                  toast.transaction.resolution == "failed" ? RColor.Legacy.red : RForeground.primary.resolve(mode: mode, accent: accent).opacity(0.5)
-                }, numberOfLines: 1)
+        VStack(alignment: .leading, spacing: 4) {
+          RText(toast.title, RainbowType(size: 15, lineHeight: 20, tracking: 0.44, weight: .heavy),
+                color: colorScheme == .dark ? .white : Color(hex: 0x25292E), numberOfLines: 1)
+          RText(toast.subtitle, RainbowType(size: 13, lineHeight: 18, tracking: 0.51, weight: .bold),
+                color: toast.transaction.resolution == "failed" ? RColor.Legacy.red : (colorScheme == .dark ? Color.white : Color(hex: 0x25292E)).opacity(0.5),
+                numberOfLines: 1)
         }
         .frame(maxWidth: 200, alignment: .leading)
         .fixedSize(horizontal: true, vertical: false)
       }
+      .opacity(0.9)
       .padding(.leading, 16).padding(.trailing, 20)
       .frame(height: 52)
-      .background(.ultraThinMaterial, in: Capsule())
+      .background {
+        RainbowBlurView(
+          style: .regular,
+          intensity: 16,
+          saturation: 1.5,
+          variable: .init(start: UnitPoint(x: 0.5, y: 1.2), end: UnitPoint(x: 0.5, y: 0), feather: 8)
+        )
+          .frame(height: 57, alignment: .top)
+          .frame(height: 52, alignment: .top)
+          .clipShape(Capsule())
+          .overlay {
+            LinearGradient(
+              colors: colorScheme == .dark
+                ? [Color(red: 57 / 255, green: 58 / 255, blue: 64 / 255).opacity(0.36),
+                   Color(red: 57 / 255, green: 58 / 255, blue: 64 / 255).opacity(0.32)]
+                : [.white.opacity(0.72), .white.opacity(0.54)],
+              startPoint: .top, endPoint: .bottom
+            )
+            .clipShape(Capsule())
+          }
+      }
       .overlay {
         if toast.transaction.resolution == nil && !reduceMotion {
           GeometryReader { proxy in
@@ -163,7 +186,8 @@ private struct ToastCapsule: View {
         }
       }
       .overlay(Capsule().strokeBorder(RColor.separatorSecondary, lineWidth: 1))
-      .shadow(color: .black.opacity(0.2), radius: 8, x: 0, y: 4)
+      .shadow(color: .black.opacity(0.45 - 0.125 * Double(min(index, 2))),
+              radius: 8 - 3 * CGFloat(min(index, 2)), x: 0, y: 4 - 1.5 * CGFloat(min(index, 2)))
       .contentShape(Capsule())
       .onTapGesture(perform: expand)
       .offset(x: drag)
@@ -199,9 +223,8 @@ private struct ToastIcon: View {
   var body: some View {
     if let resolution = transaction.resolution {
       let color = resolution == "failed" ? RColor.Legacy.red : RColor.Legacy.green
-      Image(systemName: resolution == "failed" ? "exclamationmark" : "checkmark")
-        .font(.system(size: 12, weight: .bold))
-        .foregroundStyle(.white)
+      RText(resolution == "failed" ? "􀅎" : "􀆅",
+            RainbowType(size: 12, lineHeight: 16, tracking: 0, weight: .bold), color: .white)
         .frame(width: size, height: size)
         .background(color.opacity(0.85), in: Circle())
         .overlay(Circle().strokeBorder(color, lineWidth: 2))
@@ -247,7 +270,7 @@ private extension RainbowToast {
   }
 
   var subtitle: String {
-    if let output = transaction.swapOutput { return "\(transaction.symbol) → \(output.symbol)" }
+    if let output = transaction.swapOutput { return "\(transaction.symbol) 􀄫 \(output.symbol)" }
     if let selector = transaction.call?.data.prefix(4),
        selector.elementsEqual([0x42, 0x84, 0x2e, 0x0e]) || selector.elementsEqual([0xf2, 0x42, 0x43, 0x2a]) {
       return transaction.assetName

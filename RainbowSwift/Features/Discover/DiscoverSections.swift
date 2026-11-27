@@ -415,9 +415,7 @@ private struct DiscoverMarketRow: View {
         RText(token.name, .body17, weight: .heavy, numberOfLines: 1)
         HStack(spacing: 8) {
           RText(token.price >= 1 ? AmountFormatting.nativeDisplay(Decimal(token.price)) : NativeCurrency.selected.symbol + AmountFormatting.significantDecimals(Decimal(token.price), decimals: 8), .sub15, weight: .bold, token: .labelSecondary)
-          Image(systemName: token.change >= 0 ? "arrow.up" : "arrow.down")
-            .font(.system(size: 12, weight: .heavy))
-            .foregroundStyle(changeColor)
+          RText(token.change >= 0 ? "􀄨" : "􀄩", RainbowType(size: 12, lineHeight: 16, tracking: 0, weight: .heavy), color: changeColor)
             .frame(width: 12, height: 8)
           RText(String(format: "%.2f%%", abs(token.change)), .sub15, weight: .bold, color: changeColor)
         }
@@ -539,8 +537,8 @@ struct DiscoverSearchResults: View {
               RainbowCoinIcon(icon: token.iconURL.flatMap(URL.init(string:)), symbol: token.symbol, size: 40,
                 chainBadge: token.chainId == 1 ? nil : store.networks[token.chainId]?.icons?.badgeURL.flatMap(URL.init(string:)))
               VStack(alignment: .leading, spacing: 8) {
-                RText(token.name, .deprecated16, token: .primary, numberOfLines: 1)
-                RText(token.symbol, .deprecated14, weight: .medium, color: RColor.Legacy.blueGreyDark50, numberOfLines: 1)
+                RText(token.name, .sub15Semibold, token: .primary, numberOfLines: 1)
+                RText(token.symbol, .caption13, weight: .medium, color: RColor.Legacy.blueGreyDark50, numberOfLines: 1)
               }
               Spacer(minLength: 0)
             }

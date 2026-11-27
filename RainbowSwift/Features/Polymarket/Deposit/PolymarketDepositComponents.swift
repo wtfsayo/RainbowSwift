@@ -122,13 +122,13 @@ struct PolymarketDepositGasButton: View {
     } label: {
       VStack(alignment: .leading, spacing: 12) {
         HStack(spacing: 5) {
-          Image(systemName: speed.symbol).font(.system(size: 13, weight: .bold)).rainbowForeground(.label)
+          RText(speed == .normal ? "\u{10042B}" : speed == .fast ? "\u{10066D}" : "\u{1002E6}", .caption13, weight: .bold, token: speed == .normal ? .blue : speed == .fast ? .red : .yellow).frame(width: 18, height: 10)
           RText(L.t("gas.speeds.\(speed.rawValue)"), .sub15, weight: .heavy)
-          Image(systemName: "chevron.down").font(.system(size: 10, weight: .heavy)).rainbowForeground(.labelSecondary)
+          RText("\u{10018F}", .caption13, weight: .bold, token: .labelSecondary).frame(width: 12, height: 10)
         }
         .opacity(isSponsored ? 0 : 1)
         HStack(spacing: 4) {
-          Image(systemName: "fuelpump.fill").font(.system(size: 11, weight: .heavy)).rainbowForeground(.labelQuaternary)
+          RText("\u{100D5F}", .mini11, weight: .heavy, token: .labelQuaternary).frame(width: 18, height: 10)
           RText(feeText ?? "--", .sub15, weight: .bold, token: feeText == nil || isLoading ? .labelQuaternary : .labelTertiary)
             .monospacedDigit()
             .opacity(isLoading ? (pulse ? 1 : 0.5) : 1)
@@ -233,56 +233,18 @@ struct PolymarketDepositSlider: View {
 
 // MARK: - Number pad
 
-/// NumberPad: 3x4 grid with `.` and delete, delete repeats after a 207ms hold every 69ms.
+/// Shared swap keypad with its source-specific repeat timing.
 struct PolymarketDepositNumberPad: View {
   let onKey: (String) -> Void
-  @State private var deleteTask: Task<Void, Never>?
 
   var body: some View {
-    VStack(spacing: 6) {
-      Rectangle().fill(RColor.separator).frame(height: 1)
-      ForEach([["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], [".", "0", "delete"]], id: \.self) { row in
-        HStack(spacing: 6) {
-          ForEach(row, id: \.self) { key in
-            Button {
-              if key != "delete" || deleteTask == nil { onKey(key) }
-            } label: {
-              Group {
-                if key == "delete" {
-                  Image(systemName: "delete.left").font(.system(size: 22, weight: .semibold))
-                } else {
-                  RText(key, .heading26, weight: .semibold)
-                }
-              }
-              .foregroundStyle(RColor.label)
-              .frame(maxWidth: .infinity).frame(height: 46)
-              .background(key == "." || key == "delete" ? Color.clear : RColor.separatorSecondary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            }
-            .buttonStyle(.pressAnimation(scaleTo: 0.95))
-            .simultaneousGesture(LongPressGesture(minimumDuration: 0.207).onEnded { _ in
-              guard key == "delete" else { return }
-              deleteTask?.cancel()
-              deleteTask = Task { @MainActor in
-                while !Task.isCancelled {
-                  onKey("delete")
-                  try? await Task.sleep(for: .milliseconds(69))
-                }
-              }
-            })
-            .simultaneousGesture(DragGesture(minimumDistance: 0).onEnded { _ in
-              if key == "delete" {
-                deleteTask?.cancel()
-                deleteTask = nil
-              }
-            })
-            .accessibilityLabel(key == "delete" ? L.t("button.delete") : key)
-          }
-        }
+    NumberPad(style: .swap) { key in
+      switch key {
+      case .digit(let digit): onKey(String(digit))
+      case .decimal: onKey(".")
+      case .backspace: onKey("delete")
       }
     }
-    .padding(.horizontal, 6)
-    .frame(height: 209, alignment: .top)
-    .onDisappear { deleteTask?.cancel() }
   }
 }
 

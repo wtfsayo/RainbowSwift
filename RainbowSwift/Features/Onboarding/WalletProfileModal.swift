@@ -51,6 +51,8 @@ struct WalletProfileModal: View {
       // when the modal appears — with the panel centered between paddingTop insets.top and paddingBottom 10.
       let boxHeight = geometry.size.height - (additionalKeyboardPadding ? 80 : 0)
       let avoidingHeight = min(boxHeight, keyboard.top)
+      let safeTop = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? geometry.safeAreaInsets.top
       ZStack(alignment: .top) {
         Color.black.opacity(0.7).onTapGesture(perform: onCancel)
         VStack(spacing: 0) {
@@ -115,7 +117,7 @@ struct WalletProfileModal: View {
         .background(RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .rainbowShadow(RShadow.s18)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.top, geometry.safeAreaInsets.top)
+        .padding(.top, safeTop)
         .padding(.bottom, 10)
         .frame(height: max(0, avoidingHeight))
         if showAvatarBuilder {

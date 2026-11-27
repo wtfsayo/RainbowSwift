@@ -52,7 +52,10 @@ final class AppModel {
       if oldValue?.id != account?.id || oldValue?.avatarURL != account?.avatarURL {
         imageAccentColor = nil
       }
-      if oldValue?.id != account?.id { userAssets = nil; userAssetsLoading = true }
+      if oldValue?.id != account?.id {
+        userAssets = account.flatMap { WalletDataCache.load([WalletAsset].self, name: "assets", address: $0.address, currency: NativeCurrency.selected.code, version: 2) }
+        userAssetsLoading = userAssets == nil
+      }
       if let account, let index = wallets.firstIndex(where: { $0.id == account.id }) {
         wallets[index] = account
         persist()
@@ -116,6 +119,8 @@ final class AppModel {
     let selected = wallets.first(where: { $0.id == savedID }) ?? wallets.first
     selectedAccountID = selected?.id
     account = selected
+    userAssets = selected.flatMap { WalletDataCache.load([WalletAsset].self, name: "assets", address: $0.address, currency: NativeCurrency.selected.code, version: 2) }
+    userAssetsLoading = userAssets == nil
     walletService.selectSecret(for: selected?.isReadOnly == false ? selected?.id : nil, index: selected?.derivationIndex ?? 0, address: selected?.address, ledgerDeviceID: selected?.ledgerDeviceID, ledgerPath: selected?.ledgerDerivationPath)
     onboardingComplete = selected != nil
     walletService.onSecretLoaded = { [weak self] id, isHD in
@@ -152,6 +157,9 @@ final class AppModel {
       }
     }
     wallets.removeAll { $0.id == wallet.id }
+    if !wallets.contains(where: { $0.address.caseInsensitiveCompare(wallet.address) == .orderedSame }) {
+      WalletDataCache.removeWallet(address: wallet.address)
+    }
     if selectedAccountID == wallet.id {
       if let next = wallets.first {
         select(next)

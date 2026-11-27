@@ -158,7 +158,7 @@ struct DappControlPanel: View {
   private func panelHeader(_ title: String, back: @escaping () -> Void) -> some View {
     ZStack {
       RText(title, .title20, weight: .heavy)
-      HStack { Button(action: back) { Image(systemName: "chevron.left").font(.system(size: 20, weight: .bold)).foregroundStyle(accent).frame(width: 52, height: 52) }.buttonStyle(.pressAnimation(scaleTo: 0.8)); Spacer() }
+      HStack { Button(action: back) { RText("􀆉", .title20, weight: .bold, color: accent).frame(width: 52, height: 52) }.buttonStyle(.pressAnimation(scaleTo: 0.8)); Spacer() }
     }.frame(height: 64).overlay(alignment: .bottom) { Rectangle().fill(RColor.separatorSecondary).frame(height: 1) }
   }
   private func row<Icon: View>(title: String, subtitle: String?, @ViewBuilder icon: () -> Icon) -> some View {
@@ -169,7 +169,7 @@ struct DappControlPanel: View {
         if let subtitle { RText(subtitle, .caption13, weight: .bold, token: .labelTertiary) }
       }
       Spacer()
-      Image(systemName: "chevron.right").font(.system(size: 17, weight: .heavy)).foregroundStyle(accent).frame(width: 24, height: 24)
+      RText("􀆊", .body17, weight: .heavy, color: accent).frame(width: 24, height: 24)
     }.padding(.leading, 12).padding(.trailing, 16).frame(height: 60)
       .background(rowFill, in: RoundedRectangle(cornerRadius: 30))
       .overlay {

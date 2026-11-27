@@ -33,19 +33,19 @@ struct PolymarketNavigator: View {
     func color(dark isDark: Bool) -> Color { Color(hex: isDark ? dark : light) }
   }
   private let categories: [Category] = [
-    .init(id: "trending", label: "Trending", symbol: "flame.fill", dark: 0xC863E8, light: 0xE445D3),
-    .init(id: "sports", label: "Sports", symbol: "sportscourt.fill", dark: 0x61D36E, light: 0x1DB847),
-    .init(id: "politics", label: "Politics", symbol: "building.columns.fill", dark: 0xF8A24B, light: 0xF8A24B),
-    .init(id: "finance", label: "Finance", symbol: "chart.bar.fill", dark: 0x4F60FF, light: 0x4F60FF),
-    .init(id: "crypto", label: "Crypto", symbol: "bitcoinsign.circle.fill", dark: 0xAA75FF, light: 0x8943F8),
-    .init(id: "geopolitics", label: "Geopolitics", symbol: "globe", dark: 0xEEA929, light: 0xD39013),
-    .init(id: "earnings", label: "Earnings", symbol: "dollarsign.circle.fill", dark: 0xBAE447, light: 0x92BF16),
-    .init(id: "tech", label: "Tech", symbol: "desktopcomputer", dark: 0x438DFB, light: 0x438DFB),
-    .init(id: "pop-culture", label: "Culture", symbol: "star.fill", dark: 0xF54F4F, light: 0xF54F4F),
-    .init(id: "world", label: "World", symbol: "globe.americas.fill", dark: 0x6BBDFF, light: 0x6BBDFF),
-    .init(id: "economy", label: "Economy", symbol: "chart.line.uptrend.xyaxis", dark: 0x43D4C8, light: 0x43D4C8),
-    .init(id: "elections", label: "Elections", symbol: "checkmark.seal.fill", dark: 0x479DE4, light: 0x479DE4),
-    .init(id: "mention-markets", label: "Mentions", symbol: "quote.bubble.fill", dark: 0xF262E3, light: 0xF54F4F)
+    .init(id: "trending", label: "Trending", symbol: "\u{10066D}", dark: 0xC863E8, light: 0xE445D3),
+    .init(id: "sports", label: "Sports", symbol: "\u{1015C9}", dark: 0x61D36E, light: 0x1DB847),
+    .init(id: "politics", label: "Politics", symbol: "\u{100929}", dark: 0xF8A24B, light: 0xF8A24B),
+    .init(id: "finance", label: "Finance", symbol: "\u{1013A2}", dark: 0x4F60FF, light: 0x4F60FF),
+    .init(id: "crypto", label: "Crypto", symbol: "\u{10145E}", dark: 0xAA75FF, light: 0x8943F8),
+    .init(id: "geopolitics", label: "Geopolitics", symbol: "\u{100D72}", dark: 0xEEA929, light: 0xD39013),
+    .init(id: "earnings", label: "Earnings", symbol: "\u{100441}", dark: 0xBAE447, light: 0x92BF16),
+    .init(id: "tech", label: "Tech", symbol: "\u{1004D7}", dark: 0x438DFB, light: 0x438DFB),
+    .init(id: "pop-culture", label: "Culture", symbol: "\u{100AD4}", dark: 0xF54F4F, light: 0xF54F4F),
+    .init(id: "world", label: "World", symbol: "\u{1001AA}", dark: 0x6BBDFF, light: 0x6BBDFF),
+    .init(id: "economy", label: "Economy", symbol: "\u{10039C}", dark: 0x43D4C8, light: 0x43D4C8),
+    .init(id: "elections", label: "Elections", symbol: "\u{101148}", dark: 0x479DE4, light: 0x479DE4),
+    .init(id: "mention-markets", label: "Mentions", symbol: "\u{100FCB}", dark: 0xF262E3, light: 0xF54F4F)
   ]
   private let accent = Color(hex: 0xC863E8)
   private var background: Color { colorScheme == .dark ? Color(hex: 0x0C060D) : RColor.surfaceSecondary }
@@ -99,7 +99,7 @@ struct PolymarketNavigator: View {
           .accessibilityLabel(account.displayName)
       }
       Spacer()
-      Image(systemName: "sparkles").foregroundStyle(accent)
+      RText("\u{100AF8}", .body17, weight: .bold, color: accent)
       RText(L.t("predictions.navbar.title"), .title20, weight: .heavy)
       Spacer()
       Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).foregroundStyle(RColor.labelSecondary).frame(width: 36, height: 36).background(RColor.fill, in: Circle()) }
@@ -116,7 +116,7 @@ struct PolymarketNavigator: View {
             Task { await store.selectCategory(item.id) }
           } label: {
             HStack(spacing: 6) {
-              Image(systemName: item.symbol)
+              RText(item.symbol, RainbowType(size: 16, lineHeight: 16, tracking: 0, weight: .heavy), weight: .heavy, color: category == item.id || colorScheme != .dark ? item.color(dark: colorScheme == .dark) : RColor.label)
               RText(item.label, .sub15, weight: .bold, resolvedColor: { [self] mode, contextAccent in category == item.id ? item.color(dark: colorScheme == .dark) : RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) })
             }
             .foregroundStyle(category == item.id ? item.color(dark: colorScheme == .dark) : RColor.labelSecondary)
@@ -205,7 +205,7 @@ struct PolymarketNavigator: View {
             Button(L.t("sports.retry")) { Task { await store.loadPositions(address: app.account?.address) } }.foregroundStyle(accent)
           } else if !store.positionsLoading && store.positions.isEmpty {
             VStack(spacing: 20) {
-              Image(systemName: "sparkles").font(.system(size: 34, weight: .heavy)).foregroundStyle(accent)
+              RText("\u{100AF8}", RainbowType(size: 34, lineHeight: 34, tracking: 0, weight: .heavy), weight: .heavy, color: accent)
               RText(L.t("predictions.position.no_open_positions"), .title20, weight: .heavy, token: .labelSecondary)
             }.frame(maxWidth: .infinity).frame(height: 124)
           } else {
@@ -259,7 +259,7 @@ struct PolymarketNavigator: View {
           Button {
             if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showingWithdrawal = true }
           } label: {
-            Image(systemName: "arrow.up").font(.system(size: 20, weight: .black))
+            RText("\u{10017D}", .title20, weight: .black, color: accent)
               .foregroundStyle(accent).frame(width: 52, height: 40)
               .background(accent.opacity(colorScheme == .dark ? 0.08 : 0.1), in: Capsule())
               .overlay(Capsule().stroke(accent.opacity(colorScheme == .dark ? 0.06 : 0.03), lineWidth: 2))
@@ -274,7 +274,7 @@ struct PolymarketNavigator: View {
         } label: {
           Group {
             if balance > 0 {
-              Image(systemName: "plus").font(.system(size: 20, weight: .black)).frame(width: 52)
+              RText("\u{10017C}", .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(width: 52)
             } else {
               RText(L.t(hasNoAssets ? "perps.actions.fund_wallet" : "perps.deposit.title"),
                     hasNoAssets ? .body17 : .title20, weight: .black, color: colorScheme == .dark ? .black : .white)
@@ -304,15 +304,15 @@ struct PolymarketNavigator: View {
   private var footer: some View {
     HStack(spacing: 10) {
       if page == .search {
-        Image(systemName: "magnifyingglass").foregroundStyle(accent)
+        RText("\u{1002AB}", .body17, weight: .heavy, color: accent)
         TextField(L.t("predictions.search.input_placeholder"), text: $searchText).font(.custom(RainbowWeight.bold.rawValue, size: 17)).submitLabel(.search).autocorrectionDisabled()
         Button(L.t("sports.cancel")) { searchText = ""; page = .browse }.foregroundStyle(accent).frame(height: 52)
       } else {
         HStack(spacing: 0) {
-          tab(L.t("predictions.tabs.browse"), symbol: "sparkles", selected: page == .browse) { page = .browse }
-          tab(L.t("predictions.tabs.portfolio"), symbol: "chart.bar.fill", selected: page == .portfolio) { page = .portfolio }
+          tab(L.t("predictions.tabs.browse"), symbol: "\u{100AF8}", selected: page == .browse) { page = .browse }
+          tab(L.t("predictions.tabs.portfolio"), symbol: "\u{1013A2}", selected: page == .portfolio) { page = .portfolio }
         }.padding(6).background(RColor.fill, in: Capsule())
-        Button { page = .search } label: { Image(systemName: "magnifyingglass").foregroundStyle(RColor.label).frame(width: 54, height: 54).background(RColor.fill, in: Circle()) }
+        Button { page = .search } label: { RText("\u{1002AB}", RainbowType(size: 21, lineHeight: 21, tracking: 0, weight: .heavy), weight: .heavy, color: colorScheme == .dark ? accent : RColor.label).frame(width: 58, height: 58).background(RColor.fill, in: Circle()) }
           .accessibilityLabel(L.t("sports.search"))
       }
     }.padding(.horizontal, 16).padding(.vertical, 8)
@@ -320,7 +320,7 @@ struct PolymarketNavigator: View {
 
   private func tab(_ label: String, symbol: String, selected: Bool, action: @escaping () -> Void) -> some View {
     Button(action: action) {
-      HStack(spacing: 6) { Image(systemName: symbol); RText(label, .caption13, weight: .bold, resolvedColor: { [self] mode, contextAccent in selected ? RForeground.label.resolve(mode: mode, accent: contextAccent) : RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) }) }
+      HStack(spacing: 6) { RText(symbol, RainbowType(size: symbol == "\u{100AF8}" ? 21 : 20, lineHeight: 21, tracking: 0, weight: .heavy), weight: .heavy, token: .label); RText(label, .caption13, weight: .bold, resolvedColor: { [self] mode, contextAccent in selected ? RForeground.label.resolve(mode: mode, accent: contextAccent) : RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) }) }
         .foregroundStyle(selected ? RColor.label : RColor.labelSecondary)
         .frame(width: 106, height: 54).background(selected ? RColor.fill : Color.clear, in: Capsule())
     }.buttonStyle(.pressAnimation(scaleTo: 0.96))

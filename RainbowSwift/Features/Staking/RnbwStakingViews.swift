@@ -29,7 +29,7 @@ struct RnbwStakingLearnScreen: View {
               VStack(spacing: 42) {
                 reason(L.t("rnbw_staking.learn_screen.fee_cashback"), L.t("rnbw_staking.learn_screen.fee_cashback_subtitle")) {
                   RainbowCoinIcon(icon: StakingStore.iconURL, symbol: "RNBW", size: 52)
-                    .overlay(alignment: .topTrailing) { Image(systemName: "lock.fill").font(.system(size: 13, weight: .heavy)).foregroundStyle(colorScheme == .dark ? Color(hex: 0x968316) : Color(hex: 0xEFC340)).offset(x: 5, y: -5) }
+                    .overlay(alignment: .topTrailing) { RText("\u{1003A0}", .caption13, weight: .heavy, color: colorScheme == .dark ? Color(hex: 0x968316) : Color(hex: 0xEFC340)).frame(width: 26, height: 26).background(colorScheme == .dark ? Color(hex: 0x090909) : Color(hex: 0xFEFEFE), in: Circle()).offset(x: 8, y: -8) }
                 }
                 reason(L.t("rnbw_staking.learn_screen.exit_fee_title", ["exitFeePercentage": fee]), L.t("rnbw_staking.learn_screen.exit_fee_subtitle", ["exitFeePercentage": fee])) {
                   StakingPenaltySign(fee: fee, small: true)

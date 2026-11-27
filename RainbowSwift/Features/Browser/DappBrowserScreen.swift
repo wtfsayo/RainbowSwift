@@ -1,6 +1,7 @@
 // Port of src/features/dapp-browser/screens/DappBrowser.tsx
 // Dimensions.ts:7–17,50; BrowserTab.tsx:269–294; ProgressBar.tsx:18–54.
 // Search.tsx:50–71,148–167; SearchInput.tsx:308–331,411–480; SearchResults.tsx:167–249.
+// SearchInput.tsx:207-215,323-328,465-476; SearchResults.tsx:182-192,233-236; TabButton.tsx:88-127.
 import SwiftUI
 
 private enum BrowserSession {
@@ -118,8 +119,10 @@ struct DappBrowserScreen: View {
       if phase != .active { captureScreenshot(store.active) }
     }
     .onChange(of: addressFocused) { _, focused in
-      if focused, !store.active.isHome, let url = store.active.url { address = url.absoluteString }
-      else if !focused { syncAddress() }
+      if focused {
+        if !store.active.isHome, let url = store.active.url { address = url.absoluteString }
+        DispatchQueue.main.async { UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil) }
+      } else { syncAddress() }
     }
     .sheet(isPresented: $showingTabs) { tabPicker }
     .fullScreenCover(isPresented: $showingControlPanel) {
@@ -195,8 +198,8 @@ struct DappBrowserScreen: View {
           Button {
             if store.active.isLoading { store.active.webView.stopLoading() } else { store.active.webView.reload() }
           } label: {
-            Image(systemName: store.active.isLoading ? "xmark" : "arrow.clockwise")
-              .font(.system(size: 17, weight: .heavy)).frame(width: 40, height: 48)
+            RText(store.active.isLoading ? "􀆄" : "􀅈", RainbowType(size: store.active.isLoading ? 16 : 17, lineHeight: 20, tracking: 0, weight: .heavy), token: .label, align: .center)
+              .frame(width: 40, height: 48)
           }
           .accessibilityLabel(store.active.isLoading ? "Stop" : "Reload")
         }
@@ -229,15 +232,15 @@ struct DappBrowserScreen: View {
       .accessibilityLabel(addressFocused ? L.t("button.done") : "Tabs")
       .contextMenu {
         if !addressFocused {
-          Button(L.t("dapp_browser.menus.new_tab"), systemImage: "plus.square.on.square") { store.newTab() }
-          if !store.active.isHome || store.tabs.count > 1 {
-            Button(L.t("dapp_browser.menus.close_this_tab"), systemImage: "xmark", role: .destructive) { closeTab(store.active) }
-          }
           if store.tabs.count > 1 {
             Button(store.tabs.count == 2 ? L.t("dapp_browser.menus.close_both_tabs") : L.t("dapp_browser.menus.close_all_tabs", ["numberOfClosableTabs": String(store.tabs.count)]), systemImage: "xmark", role: .destructive) {
               for tab in store.tabs { closeTab(tab) }
             }
           }
+          if !store.active.isHome || store.tabs.count > 1 {
+            Button(L.t("dapp_browser.menus.close_this_tab"), systemImage: "xmark", role: .destructive) { closeTab(store.active) }
+          }
+          Button(L.t("dapp_browser.menus.new_tab"), systemImage: "plus.square.on.square") { store.newTab() }
         }
       }
       .buttonStyle(.pressAnimation(scaleTo: 0.86))
@@ -280,14 +283,13 @@ struct DappBrowserScreen: View {
         Button(L.t("dapp_browser.menus.back"), systemImage: "arrowshape.backward") { store.active.webView.goBack() }
       }
     } label: {
-      Image(systemName: "ellipsis.circle").font(.system(size: 17, weight: .heavy)).frame(width: 40, height: 48)
+      RText("􀍡", RainbowType(size: 17, lineHeight: 20, tracking: 0, weight: .heavy), token: .label, align: .center).frame(width: 40, height: 48)
     }.accessibilityLabel("Site menu")
   }
 
   private func iconButton(_ label: String, image: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
     Button(action: action) {
-      Image(systemName: image)
-        .font(.system(size: 17, weight: .semibold))
+      RText(image, RainbowType(size: 20, lineHeight: 24, tracking: 0, weight: .heavy), token: .label, align: .center)
         .foregroundStyle(RColor.label.opacity(disabled ? 0.3 : 0.8))
         .frame(width: 44, height: 44)
         .contentShape(Rectangle())
@@ -304,7 +306,7 @@ struct DappBrowserScreen: View {
       browserBackground
       if query.isEmpty {
         VStack(spacing: 24) {
-          Image(systemName: "magnifyingglass").font(.system(size: 34, weight: .heavy))
+          RText("􀊫", RainbowType(size: 34, lineHeight: 40, tracking: 0, weight: .heavy), token: .labelQuaternary, align: .center)
           RText(L.t("dapp_browser.search.find_apps_and_more"), .body17, weight: .heavy, token: .labelQuaternary)
         }
         .foregroundStyle(RColor.labelQuaternary)
@@ -316,8 +318,7 @@ struct DappBrowserScreen: View {
             if let first = results.first { searchRow(first, highlighted: true) }
             if !results.isEmpty {
               HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .heavy))
-                  .foregroundStyle(RColor.labelSecondary).frame(width: 20)
+                RText("􀊫", RainbowType(size: 15, lineHeight: 18, tracking: 0, weight: .heavy), token: .labelSecondary, align: .center).frame(width: 20)
                 RText(L.t("dapp_browser.search.more_results"), .title20, weight: .heavy)
               }.padding(.leading, 8).padding(.top, 20)
             }
@@ -337,8 +338,7 @@ struct DappBrowserScreen: View {
         }
       }
       Button { addressFocused = false } label: {
-        Image(systemName: "xmark").font(.system(size: 15, weight: .heavy))
-          .foregroundStyle(RColor.labelSecondary).frame(width: 32, height: 32)
+        RText("􀆄", RainbowType(size: 15, lineHeight: 18, tracking: 0, weight: .heavy), token: .labelSecondary, align: .center).frame(width: 32, height: 32)
           .background(RColor.fill, in: Circle())
       }.accessibilityLabel(L.t("button.close")).padding(.trailing, 16)
     }
@@ -394,7 +394,7 @@ struct DappBrowserScreen: View {
                 RText(tab.isHome ? L.t("dapp_browser.menus.home") : (tab.title.isEmpty ? tab.url?.host ?? "" : tab.title), .caption13, weight: .bold, numberOfLines: 1)
                 Spacer(minLength: 0)
                 Button { closeTab(tab) } label: {
-                  Image(systemName: "xmark.circle.fill").frame(width: 32, height: 32)
+                  RText("􀆄", RainbowType(size: 28, lineHeight: 32, tracking: 0, weight: .bold), token: .labelTertiary, align: .center).frame(width: 32, height: 32)
                 }.accessibilityLabel(L.t("dapp_browser.menus.close_tab"))
               }
               Button {
@@ -424,7 +424,7 @@ struct DappBrowserScreen: View {
         }.padding(16)
       }
       HStack {
-        iconButton(L.t("dapp_browser.menus.new_tab"), image: "plus") { store.newTab(); showingTabs = false }
+        iconButton(L.t("dapp_browser.menus.new_tab"), image: "􀅼") { store.newTab(); showingTabs = false }
         Spacer()
         Button(L.t("button.done")) { showingTabs = false }
           .font(.custom(RainbowWeight.heavy.rawValue, size: 20))

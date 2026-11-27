@@ -22,10 +22,10 @@ struct TransactionRow: View {
             if pending.resolution == nil {
               ProgressView().controlSize(.mini).tint(RColor.Legacy.appleBlue).frame(width: 12, height: 12)
             } else {
-              Image(systemName: pending.resolution == "failed" ? "xmark" : "checkmark")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(pending.resolution == "failed" ? RColor.Legacy.red : RColor.labelTertiary)
-                .frame(width: 12, height: 12)
+              RText(pending.resolution == "failed" ? "􀀲" : pending.action == "speed_up" ? "􀓎" : pending.action == "cancel" ? "􀁠" : pending.action == "swap" ? "􀖅" : "􀈟",
+                    RainbowType(size: 12, lineHeight: 16, tracking: 0, weight: .semibold),
+                    color: pending.resolution == "failed" ? RColor.Legacy.red : RColor.labelTertiary)
+                .offset(y: pending.action == "swap" && pending.resolution != "failed" ? 1 : 0)
             }
             RText(L.t("transactions.type.\(pending.action == "speed_up" ? "speed_up" : pending.action == "cancel" ? "cancel" : pending.action == "swap" ? "swap" : "send").\(pending.resolution == "confirmed" ? "confirmed" : pending.resolution == "failed" ? "failed" : "pending")"), .deprecated14, weight: .semibold, resolvedColor: { [self] mode, contextAccent in pending.resolution == "failed" ? RColor.Legacy.red : pending.resolution == nil ? RColor.Legacy.appleBlue : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
           }

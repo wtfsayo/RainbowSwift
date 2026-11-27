@@ -6,6 +6,7 @@
 // card press scale 0.96, inner border 0.5 at 4% opacity, then family space 5.
 // TokenFamilyHeader.tsx:127-172 and TokenFamilyHeaderIcon.tsx:77-90: legacy primary labels and fallback initials.
 // useMemoBriefSectionData.ts:106-113 hides each family's trailing 5pt spacer while it is closed.
+// TokenFamilyHeaderIcon.tsx:59-73 uses src/assets/sf-eye.slash.png at 25×17.
 import SwiftUI
 import UIKit
 
@@ -56,15 +57,34 @@ struct NFTFamilies: View {
   let store: NFTStore
   let address: String
   let onSelect: ((UniqueToken) -> Void)?
+  @Environment(AppModel.self) private var app
   @State private var open: Set<String> = []
   @State private var selectedToken: UniqueToken?
 
   var body: some View {
     LazyVStack(spacing: 0) {
+      if onSelect == nil, !store.showcaseTokens.isEmpty {
+        let showcase = NFTCollection(id: "showcase", name: L.t("account.tab_showcase"), imageUrl: nil, totalCount: String(store.showcaseTokens.count))
+        familyHeader(showcase, key: "showcase", count: store.showcaseTokens.count)
+        if open.contains("showcase") {
+          LazyVGrid(columns: [GridItem(.flexible(), spacing: 15), GridItem(.flexible(), spacing: 15)], spacing: 15) {
+            ForEach(store.showcaseTokens, id: \.self) { id in
+              if let token = store.tokens.values.lazy.flatMap({ $0 }).first(where: { $0.id == id }) {
+                NFTCard(token: token, onSelect: { selectedToken = $0 })
+              }
+            }
+          }
+          .padding(.horizontal, 19)
+          .padding(.bottom, 15)
+          Color.clear.frame(height: 5)
+        }
+      }
       ForEach(store.collections) { collection in
         let key = collection.id.lowercased()
-        if (Int(collection.totalCount) ?? 0) > 0 {
-          familyHeader(collection, key: key)
+        let specialCount = onSelect == nil && app.account?.isReadOnly == false ? Set(store.hiddenTokens + store.showcaseTokens).filter { $0.hasPrefix(key + "_") }.count : 0
+        let visibleCount = max(0, (Int(collection.totalCount) ?? 0) - specialCount)
+        if visibleCount > 0 {
+          familyHeader(collection, key: key, count: visibleCount)
             .task(id: store.nextPageKey) {
               guard store.nextPageKey != nil,
                     store.collections.count >= 6,
@@ -74,7 +94,7 @@ struct NFTFamilies: View {
           if open.contains(key) {
             if let tokens = store.tokens[key] {
               LazyVGrid(columns: [GridItem(.flexible(), spacing: 15), GridItem(.flexible(), spacing: 15)], spacing: 15) {
-                ForEach(tokens) { token in
+                ForEach(tokens.filter { onSelect != nil || app.account?.isReadOnly != false || (!store.hiddenTokens.contains($0.id) && !store.showcaseTokens.contains($0.id)) }) { token in
                   NFTCard(token: token, onSelect: { token in
                     if let onSelect { onSelect(token) } else { selectedToken = token }
                   })
@@ -95,6 +115,22 @@ struct NFTFamilies: View {
       } else if store.isLoading {
         ProgressView().frame(maxWidth: .infinity).frame(height: 50)
       }
+      if onSelect == nil, app.account?.isReadOnly == false, store.nextPageKey == nil, !store.hiddenTokens.isEmpty {
+        let hidden = NFTCollection(id: "hidden", name: L.t("button.hidden"), imageUrl: nil, totalCount: String(store.hiddenTokens.count))
+        familyHeader(hidden, key: "hidden", count: store.hiddenTokens.count)
+        if open.contains("hidden") {
+          LazyVGrid(columns: [GridItem(.flexible(), spacing: 15), GridItem(.flexible(), spacing: 15)], spacing: 15) {
+            ForEach(store.hiddenTokens, id: \.self) { id in
+              if let token = store.tokens.values.lazy.flatMap({ $0 }).first(where: { $0.id == id }) {
+                NFTCard(token: token, onSelect: { selectedToken = $0 })
+              }
+            }
+          }
+          .padding(.horizontal, 19)
+          .padding(.bottom, 15)
+          Color.clear.frame(height: 5)
+        }
+      }
       if let error = store.error {
         VStack(spacing: 8) {
           RText(error, .caption13, token: .labelSecondary, align: .center)
@@ -105,22 +141,36 @@ struct NFTFamilies: View {
     }
     .onChange(of: address) { _, _ in open = [] }
     .sheet(item: $selectedToken) { token in
-      UniqueTokenExpandedSheet(token: token, ownerAddress: address)
+      UniqueTokenExpandedSheet(token: token, ownerAddress: address, store: store)
     }
   }
 
-  private func familyHeader(_ collection: NFTCollection, key: String) -> some View {
+  private func familyHeader(_ collection: NFTCollection, key: String, count: Int) -> some View {
     let isOpen = open.contains(key)
     return Button {
       if isOpen {
         open.remove(key)
       } else {
         open.insert(key)
-        Task { await store.loadCollection(collection) }
+        if key == "hidden" || key == "showcase" {
+          let ids = key == "hidden" ? store.hiddenTokens : store.showcaseTokens
+          Task {
+            for family in store.collections where ids.contains(where: { $0.hasPrefix(family.id.lowercased() + "_") }) {
+              await store.loadCollection(family)
+            }
+          }
+        } else {
+          Task { await store.loadCollection(collection) }
+        }
       }
     } label: {
       HStack(spacing: 0) {
-        if let image = collection.imageUrl, !image.isEmpty {
+        if key == "hidden" {
+          Image("NFTHiddenEye").resizable().renderingMode(.template).foregroundStyle(RColor.secondary60)
+            .frame(width: 25, height: 17).padding(.top, 3).frame(width: 30, height: 30)
+        } else if key == "showcase" {
+          Text("🏆").font(.system(size: 16)).frame(width: 30, height: 30)
+        } else if let image = collection.imageUrl, !image.isEmpty {
           NFTArtworkImage(uri: image) { image in
             image.resizable().scaledToFill()
           } placeholder: { _ in
@@ -142,7 +192,7 @@ struct NFTFamilies: View {
           .padding(.leading, 10)
           .padding(.trailing, 9)
           .frame(maxWidth: .infinity, alignment: .leading)
-        RText(collection.totalCount, RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .regular), token: .primary)
+        RText(String(count), RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .regular), token: .primary)
           .opacity(isOpen ? 0 : 1)
         Image("CoinDividerArrow")
           .resizable()

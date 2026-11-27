@@ -2,18 +2,24 @@
 // Sheet: handle, 24pt horizontal inset, zoomable artwork, 30pt section spacing.
 // Header: share row, 42pt gap, 23/27 heavy title and collection row, 15pt gaps.
 // Description, properties, ENS profile and collection information use 30pt separation.
+// UniqueTokenExpandedStateHeader.tsx:209-243,251-301,320-355,373-415; Tag.js:86-96,155-187; saveToCameraRoll.ts:66-81.
+// graphql/queries/arc.graphql:198-230; handlers/imgix.ts:13-19,38-42; utils/getFullResUrl.ts:6-10.
 import SwiftUI
 import UIKit
 import AVFoundation
 import ImageIO
+import Photos
+import CryptoKit
 
 struct UniqueTokenExpandedSheet: View {
   let token: UniqueToken
   let ownerAddress: String
+  let store: NFTStore
   @Environment(\.dismiss) private var dismiss
   @Environment(\.openURL) private var openURL
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
+  @Environment(RemoteConfigStore.self) private var remoteConfig
   @State private var networks: [BackendNetwork] = []
   @State private var ensRecords: [(String, String)] = []
   @State private var ensConfiguration: EnsResolver.Configuration?
@@ -21,6 +27,7 @@ struct UniqueTokenExpandedSheet: View {
   @State private var dominantColor: Color?
   @State private var editingENS = false
   @State private var zoom: CGFloat = 1
+  @State private var photoError: String?
 
   private var canEditENS: Bool {
     token.type == "ens" && app.account?.isReadOnly == false &&
@@ -63,6 +70,44 @@ struct UniqueTokenExpandedSheet: View {
     parts?.queryItems = query
     return parts?.url
   }
+  private func traitURL(_ trait: (String, String)) -> URL? {
+    guard token.type != "poap", let slug = token.marketplaceUrl else { return nil }
+    return URL(string: "https://opensea.io/collection/\(slug)?search[stringTraits][0][name]=\(trait.0)&search[stringTraits][0][values][0]=\(trait.1)")
+  }
+
+  private func saveImage() {
+    guard let raw = token.images.highResUrl else { return }
+    let fullResolution = raw.hasPrefix("https://lh3.googleusercontent.com/") ? raw.replacingOccurrences(of: "=s[0-9]+$", with: "=s0", options: .regularExpression) : raw
+    let environment = ProcessInfo.processInfo.environment
+    guard let domain = environment["IMGIX_DOMAIN"], !domain.isEmpty,
+          let token = environment["IMGIX_TOKEN"], !token.isEmpty else {
+      photoError = ""
+      return
+    }
+    let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
+    guard let encoded = fullResolution.addingPercentEncoding(withAllowedCharacters: allowed) else {
+      photoError = ""
+      return
+    }
+    let path = "/\(encoded)?fm=png"
+    let signature = Insecure.MD5.hash(data: Data((token + path).utf8)).map { String(format: "%02x", $0) }.joined()
+    let host = remoteConfig.bool("image_cdn_enabled") ? "img.p.rainbow.me" : domain
+    guard let url = URL(string: "https://\(host)\(path)&s=\(signature)") else {
+      photoError = ""
+      return
+    }
+    Task {
+      do {
+        let (data, _) = try await URLSession.shared.data(from: url)
+        guard let image = UIImage(data: data) else { throw URLError(.cannotDecodeContentData) }
+        try await PHPhotoLibrary.shared().performChanges {
+          PHAssetChangeRequest.creationRequestForAsset(from: image)
+        }
+      } catch {
+        photoError = error.localizedDescription
+      }
+    }
+  }
   private var traits: [(String, String)] {
     (token.traits ?? []).compactMap { trait in
       guard let name = trait.trait_type, !name.isEmpty, let value = trait.value else { return nil }
@@ -99,24 +144,61 @@ struct UniqueTokenExpandedSheet: View {
               RText(title, RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .heavy))
               Spacer()
               Menu {
-                Button(L.t("expanded_state.unique_expanded.copy_token_id")) { UIPasteboard.general.string = token.tokenId }
+                if app.account?.address.caseInsensitiveCompare(ownerAddress) == .orderedSame, app.account?.isReadOnly == false {
+                  let hidden = store.hiddenTokens.contains(token.id)
+                  Button(L.t(hidden ? "expanded_state.unique_expanded.unhide" : "expanded_state.unique_expanded.hide"), systemImage: hidden ? "eye" : "eye.slash") {
+                    Task { await store.toggleHidden(token) }
+                    dismiss()
+                  }
+                }
+                if token.type != "ens", token.images.mimeType?.contains("image/svg") != true {
+                  Button(L.t("expanded_state.unique_expanded.save_to_photos"), systemImage: "photo.on.rectangle.angled") { saveImage() }
+                }
+                Button(L.t("expanded_state.unique_expanded.copy_token_id"), systemImage: "square.on.square") { UIPasteboard.general.string = token.tokenId }
+                if isMainnet, let shareURL {
+                  Button(L.t("expanded_state.unique_expanded.view_on_web"), systemImage: "safari.fill") { openURL(shareURL) }
+                }
                 if let explorerURL {
-                  Button(L.t("expanded_state.unique_expanded.view_on_block_explorer", ["blockExplorerName": network?.defaultExplorer?.label ?? ""])) { openURL(explorerURL) }
+                  Button(L.t("expanded_state.unique_expanded.view_on_block_explorer", ["blockExplorerName": network?.defaultExplorer?.label ?? ""]), systemImage: "link") { openURL(explorerURL) }
                 }
-                if isMainnet, let contract = token.contractAddress,
-                   let url = URL(string: "https://opensea.io/assets/\(contract)/\(token.tokenId)") {
-                  Button(L.t("expanded_state.unique_expanded.view_on_platform", ["platform": "OpenSea"])) { openURL(url) }
+                if isMainnet, let contract = token.contractAddress {
+                  Menu(L.t("expanded_state.unique_expanded.view_on_marketplace")) {
+                    if let url = URL(string: "https://opensea.io/assets/\(contract)/\(token.tokenId)") {
+                      Button("OpenSea") { openURL(url) }
+                    }
+                    if let url = URL(string: "https://looksrare.org/collections/\(contract)/\(token.tokenId)") {
+                      Button("LooksRare") { openURL(url) }
+                    }
+                  }
                 }
-              } label: { Image(systemName: "ellipsis").font(.system(size: 23, weight: .heavy)).frame(width: 44, height: 44) }
+              } label: {
+                RText("􀍡", RainbowType(size: 23, lineHeight: 27, tracking: 0, weight: .heavy), color: actionColor, align: .center).frame(width: 44, height: 44)
+              }
               .accessibilityIdentifier("unique-token-expanded-state-context-menu-button")
             }
             if let collection = token.collectionName {
-              HStack(spacing: 6) {
-                if let uri = token.collectionImageUrl {
-                  NFTArtworkImage(uri: uri) { $0.resizable().scaledToFill() } placeholder: { _ in Color.clear }
-                    .frame(width: 30, height: 30).clipShape(Circle())
+              Menu {
+                if token.type != "poap", let raw = token.marketplaceUrl, let url = URL(string: raw) {
+                  Button(L.t("expanded_state.unique_expanded.view_collection"), systemImage: "rectangle.grid.2x2.fill") { openURL(url) }
                 }
-                RText(collection, .deprecated16, weight: .bold, token: .labelSecondary)
+                if let raw = token.websiteUrl ?? token.collectionUrl, let url = URL(string: raw) {
+                  Button(L.t("expanded_state.unique_expanded.collection_website"), systemImage: "safari.fill") { openURL(url) }
+                }
+                if let raw = token.twitterUrl, let url = URL(string: raw) {
+                  Button(L.t("expanded_state.unique_expanded.twitter"), systemImage: "at.circle.fill") { openURL(url) }
+                }
+                if let raw = token.discordUrl, let url = URL(string: raw) {
+                  Button(L.t("expanded_state.unique_expanded.discord"), systemImage: "ellipsis.bubble.fill") { openURL(url) }
+                }
+              } label: {
+                HStack(spacing: 6) {
+                  if let uri = token.collectionImageUrl {
+                    NFTArtworkImage(uri: uri) { $0.resizable().scaledToFill() } placeholder: { _ in Color.clear }
+                      .frame(width: 30, height: 30).clipShape(Circle())
+                  }
+                  RText(collection, .deprecated16, weight: .bold, token: .labelSecondary)
+                  RText("􀆊", .deprecated16, weight: .bold, token: .labelSecondary)
+                }
               }
             }
           }
@@ -156,10 +238,21 @@ struct UniqueTokenExpandedSheet: View {
             section(L.t("expanded_state.unique_expanded.properties"), emoji: "🎨") {
               LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                 ForEach(Array(traits.enumerated()), id: \.offset) { _, trait in
-                  VStack(alignment: .leading, spacing: 6) {
-                    RText(trait.0, .caption13, token: .labelSecondary)
-                    RText(trait.1, .sub15Semibold)
-                  }.frame(maxWidth: .infinity, alignment: .leading).padding(12).background(RColor.fillSecondary, in: RoundedRectangle(cornerRadius: 12))
+                  if let url = traitURL(trait) {
+                    Menu {
+                      Button(L.t("expanded_state.unique_expanded.view_all_with_property"), systemImage: "magnifyingglass.circle.fill") { openURL(url) }
+                    } label: {
+                      VStack(alignment: .leading, spacing: 6) {
+                        RText(trait.0, .caption13, token: .labelSecondary)
+                        RText(trait.1, .sub15Semibold)
+                      }.frame(maxWidth: .infinity, alignment: .leading).padding(12).background(RColor.fillSecondary, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                  } else {
+                    VStack(alignment: .leading, spacing: 6) {
+                      RText(trait.0, .caption13, token: .labelSecondary)
+                      RText(trait.1, .sub15Semibold)
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(12).background(RColor.fillSecondary, in: RoundedRectangle(cornerRadius: 12))
+                  }
                 }
               }
             }
@@ -229,6 +322,9 @@ struct UniqueTokenExpandedSheet: View {
       }.ignoresSafeArea()
     }
     .preferredColorScheme(.dark)
+    .alert(L.t("expanded_state.unique.save.failed_to_save_image"), isPresented: Binding(get: { photoError != nil }, set: { if !$0 { photoError = nil } })) {
+      Button(L.t("button.ok"), role: .cancel) { photoError = nil }
+    } message: { Text(photoError ?? "") }
     .sheet(isPresented: $editingENS) {
       if let name = token.name { RegisterENSFlow(editing: name) }
     }

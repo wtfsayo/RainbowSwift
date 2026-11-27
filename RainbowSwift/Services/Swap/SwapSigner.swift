@@ -75,7 +75,7 @@ enum SwapSigner {
                                          gasLimit: gasLimit, nonce: nonce, chainId: chainId)
   }
 
-  static func execute(_ quote: SwapQuote, owner: String, network: TransferNetwork = .mainnet, fee: TransferSigner.Fee? = nil, outputAsset: WalletAsset? = nil) async throws -> Broadcast {
+  static func execute(_ quote: SwapQuote, owner: String, network: TransferNetwork = .mainnet, fee: TransferSigner.Fee? = nil, outputAsset: WalletAsset? = nil, networks: [BackendNetwork] = []) async throws -> Broadcast {
     guard network.chainID == quote.chainId,
           try await network.rpc.chainID() == network.chainID,
           owner.lowercased() == quote.from.lowercased(),
@@ -102,7 +102,7 @@ enum SwapSigner {
         try await waitForReceipt(approvalResult.hash, rpc: network.rpc)
       }
     }
-    let result = try await send(swap, owner: owner, network: network, fee: fee)
+    let result = try await send(swap, owner: owner, network: network, fee: fee, quote: quote, networks: networks)
     if let outputAsset {
       await MainActor.run { RecentSwapsStore.shared.record(outputAsset) }
     }
@@ -120,21 +120,51 @@ enum SwapSigner {
     throw SwapExecutionError.receiptTimeout
   }
 
-  private static func send(_ call: Call, owner: String, network: TransferNetwork, fee: TransferSigner.Fee?) async throws -> Broadcast {
+  private static func send(_ call: Call, owner: String, network: TransferNetwork, fee: TransferSigner.Fee?,
+                           quote: SwapQuote? = nil, networks: [BackendNetwork] = []) async throws -> Broadcast {
     guard try await network.rpc.chainID() == network.chainID else { throw SwapExecutionError.unsupported }
     guard let value = Decimal(string: call.value, locale: Locale(identifier: "en_US_POSIX")) else { throw SwapExecutionError.invalidQuote }
-    let gas = try await network.rpc.estimateGas(from: owner, to: call.to, value: value, data: call.data)
+    let gasLimit: Int
+    if let quote {
+      gasLimit = try await estimateGasLimit(quote, call: call, owner: owner, network: network, networks: networks)
+    } else {
+      let gas = try await network.rpc.estimateGas(from: owner, to: call.to, value: value, data: call.data)
+      gasLimit = NSDecimalNumber(decimal: gas).intValue * 12 / 10
+    }
     let selectedFee: TransferSigner.Fee
     if let fee {
       selectedFee = fee
     } else {
       selectedFee = .legacy(AmountFormatting.plainString(try await network.rpc.gasPrice()))
     }
-    let gasLimit = NSDecimalNumber(decimal: gas).intValue * 12 / 10
     let nonce = try await network.rpc.nonce(address: owner)
     let signed = try input(call, fee: selectedFee, gasLimit: gasLimit, nonce: nonce, chainId: network.chainID)
     let hash = try await network.rpc.sendRawTransaction(signedHex: WalletService.shared.sign(signed))
     return Broadcast(hash: hash, nonce: nonce, gasLimit: gasLimit, fee: selectedFee, call: call)
+  }
+  static func estimateGasLimit(_ quote: SwapQuote, call: Call, owner: String, network: TransferNetwork,
+                               networks: [BackendNetwork]) async throws -> Int {
+    let wrap = quote.swapType == "wrap" || quote.swapType == "unwrap"
+    let chainUnits = networks.first { $0.id == quote.chainId }?.gasUnits?.basic?.swap
+      ?? networks.first { $0.id == 1 }?.gasUnits?.basic?.swap
+    let basic = chainUnits.flatMap(Int.init).flatMap { $0 > 0 && $0 <= Int.max / 3 ? $0 : nil } ?? 200_000
+    let fallback = Int(quote.defaultGasLimit ?? "").flatMap { $0 > 0 ? $0 : nil }
+      ?? (wrap ? (quote.swapType == "wrap" ? 30_000 : 40_000) : basic * 3 / 2)
+    guard let value = Decimal(string: call.value, locale: Locale(identifier: "en_US_POSIX")) else {
+      throw SwapExecutionError.invalidQuote
+    }
+    do {
+      let gas = try await network.rpc.estimateGas(from: owner, to: call.to, value: value, data: call.data)
+      var padded = gas * (wrap ? Decimal(string: "1.002")! : Decimal(string: "1.1")!)
+      var rounded = Decimal()
+      NSDecimalRound(&rounded, &padded, 0, .up)
+      guard rounded > 0, rounded <= Decimal(Int.max) else { return fallback }
+      return NSDecimalNumber(decimal: rounded).intValue
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch {
+      return fallback
+    }
   }
 
   private static func address(_ value: String) throws -> Data {

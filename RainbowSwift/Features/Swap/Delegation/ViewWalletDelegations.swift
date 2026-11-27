@@ -177,9 +177,7 @@ struct ViewWalletDelegations: View {
         ],
         startPoint: UnitPoint(x: 0, y: 1), endPoint: UnitPoint(x: 1, y: 0))
         .padding(borderWidth)
-      Image(systemName: "lock.fill")
-        .font(.system(size: 20, weight: .heavy))
-        .foregroundStyle(.white)
+      RText("􀎡", RainbowType(size: 20, lineHeight: 20, tracking: 0, weight: .heavy), color: .white)
         .shadow(color: Color.black.opacity(0.15), radius: 4.0 / 2, x: 0, y: 1.5)
       RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.1), lineWidth: borderWidth)
     }
@@ -234,7 +232,7 @@ struct ViewWalletDelegations: View {
         label: thirdParty ? thirdPartyLabel(network) : nil,
         left: { DelegationChainIcon(url: networks[network.chainId]?.icons?.badgeURL.flatMap(URL.init(string:)), size: 28) },
         right: {
-          Image(systemName: "ellipsis.circle").font(.system(size: 17, weight: .bold)).rainbowForeground(.labelQuinary)
+          RText("􀍡", RainbowType(size: 17, lineHeight: 17, tracking: 0, weight: .bold), token: .labelQuinary)
         })
     }
     .accessibilityLabel(chainName(network.chainId))
@@ -262,8 +260,7 @@ struct ViewWalletDelegations: View {
           title: L.t(isSmartWalletDisabled ? "wallet.delegations.enable_smart_wallet" : "wallet.delegations.disable_smart_wallet"),
           isLink: true,
           left: {
-            Image(systemName: isSmartWalletDisabled ? "plus.circle.fill" : "faceid")
-              .font(.system(size: 18, weight: .semibold)).rainbowForeground(.action)
+            RText(isSmartWalletDisabled ? "􀁍" : "􀎽", RainbowType(size: 18, lineHeight: 18, tracking: 0, weight: .semibold), token: .action)
           },
           right: { EmptyView() })
       }
@@ -367,7 +364,7 @@ private struct SmartWalletStatusBadge: View {
       ZStack {
         Circle().fill(isActive ? Color.green60 : inactive)
         Circle().strokeBorder(Color.white.opacity(0.15), lineWidth: 1.333)
-        Image(systemName: isActive ? "checkmark" : "xmark").font(.system(size: 8, weight: .black)).foregroundStyle(.white)
+        RText(isActive ? "􀆅" : "􀆄", RainbowType(size: 8, lineHeight: 8, tracking: 0, weight: .black), color: .white)
       }
       .frame(width: 16, height: 16)
     }

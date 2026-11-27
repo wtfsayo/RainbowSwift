@@ -1,6 +1,5 @@
 import SwiftUI
 import UIKit
-import CoreImage.CIFilterBuiltins
 
 // Port of the SwipeNavigator tab bar (src/navigation/SwipeNavigator.tsx TabBar + BaseTabIcon,
 // src/components/tab-bar/{TabBarIcon,dimensions}.ts, src/navigation/constants.ts), dark mode.
@@ -150,7 +149,8 @@ struct SwipeNavigatorTabBar: View {
 
       // Bar
       ZStack(alignment: .topLeading) {
-        VariableBlur()
+        RainbowBlurView(style: .regular, intensity: 16, saturation: 1.5,
+                        variable: .init(start: UnitPoint(x: 0.5, y: 1.2), end: UnitPoint(x: 0.5, y: 0), feather: 8))
         LinearGradient(
           colors: isDark
             ? [Color(rnRed: 57, green: 58, blue: 64, opacity: 0.36), Color(rnRed: 57, green: 58, blue: 64, opacity: 0.32)]
@@ -351,93 +351,3 @@ struct EasingGradient: View {
   }
 }
 
-// react-native-blur-view VariableBlurView: radius 16, saturation 1.5,
-// points (0.5, 1.2) → (0.5, 0), feather 8, dimension-clamped.
-private struct VariableBlur: UIViewRepresentable {
-  func makeUIView(context: Context) -> TabBarBlurView { TabBarBlurView() }
-  func updateUIView(_ view: TabBarBlurView, context: Context) {}
-}
-
-private final class TabBarBlurView: UIView {
-  private let surface = UIView()
-  private let transparentInput = UIView()
-  private let effect = UIVisualEffectView(effect: UIBlurEffect(style: .regular))
-  private let blur = TabBarBlurView.filter("variableBlur")
-  private let saturation = TabBarBlurView.filter("colorSaturate")
-  private let imageContext = CIContext()
-  private var maskSize = CGSize.zero
-
-  init() {
-    super.init(frame: .zero)
-    clipsToBounds = true
-    let pixel = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
-    transparentInput.layer.contents = pixel
-    addSubview(surface)
-    surface.addSubview(transparentInput)
-    surface.addSubview(effect)
-    effect.subviews.dropFirst().forEach { $0.isHidden = true }
-    blur?.setValue(true, forKey: "inputNormalizeEdges")
-    saturation?.setValue(1.5, forKey: "inputAmount")
-    NotificationCenter.default.addObserver(self, selector: #selector(refreshFilters),
-                                           name: UIApplication.didBecomeActiveNotification, object: nil)
-  }
-
-  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-  deinit { NotificationCenter.default.removeObserver(self) }
-
-  override func layoutSubviews() {
-    super.layoutSubviews()
-    surface.frame = bounds
-    effect.frame = surface.bounds
-    let scale = max(window?.screen.scale ?? traitCollection.displayScale, 1)
-    transparentInput.frame = surface.bounds.insetBy(dx: -2 / scale, dy: -2 / scale)
-    guard bounds.width > 0, bounds.height > 0, bounds.size != maskSize else { return }
-    maskSize = bounds.size
-    let radius = min(16, bounds.height / 3)
-    let feather = min(8, max(0, bounds.height / 3 - radius))
-    let gradient = CIFilter.linearGradient()
-    gradient.point0 = CGPoint(x: bounds.midX, y: bounds.height)
-    gradient.point1 = CGPoint(x: bounds.midX, y: -0.2 * bounds.height)
-    gradient.color0 = .black
-    gradient.color1 = .clear
-    guard let image = gradient.outputImage else { return }
-    let softened = image.clampedToExtent().applyingGaussianBlur(sigma: feather)
-    let rect = bounds.integral.offsetBy(dx: 0, dy: -round(feather * 1.25))
-    guard let mask = imageContext.createCGImage(softened, from: rect) else { return }
-    blur?.setValue(radius, forKey: "inputRadius")
-    blur?.setValue(mask, forKey: "inputMaskImage")
-    applyFilters()
-  }
-
-  override func didMoveToWindow() {
-    super.didMoveToWindow()
-    applyFilters()
-    if let backdrop = findBackdrop(in: effect), let screen = window?.screen {
-      backdrop.setValue(screen.scale, forKey: "scale")
-    }
-  }
-
-  @objc private func refreshFilters() { applyFilters() }
-
-  private func findBackdrop(in view: UIView) -> CALayer? {
-    if let type = NSClassFromString("CABackdropLayer"), view.layer.isKind(of: type) { return view.layer }
-    for child in view.subviews {
-      if let layer = findBackdrop(in: child) { return layer }
-    }
-    return nil
-  }
-
-  private func applyFilters() {
-    guard let backdrop = findBackdrop(in: effect), let blur, let saturation else { return }
-    backdrop.filters = []
-    surface.layer.filters = []
-    surface.layer.filters = [blur, saturation]
-  }
-
-  private static func filter(_ type: String) -> NSObject? {
-    guard let filterClass = NSClassFromString("CAFilter") as? NSObject.Type else { return nil }
-    return filterClass.perform(NSSelectorFromString("filterWithType:"), with: type)?.takeUnretainedValue() as? NSObject
-  }
-}

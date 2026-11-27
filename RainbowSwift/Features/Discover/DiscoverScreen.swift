@@ -105,9 +105,7 @@ struct DiscoverScreen: View {
         searching = true
         searchFocused = true
       } label: {
-        Image(systemName: "magnifyingglass")
-          .font(.system(size: 16, weight: .heavy))
-          .rainbowForeground(.label)
+        RText("􀊫", RainbowType(size: 16, lineHeight: 21, tracking: 0, weight: .heavy), token: .label)
           .frame(width: 36, height: 36)
           .rainbowBackground(.surfaceSecondaryElevated, in: Circle())
       }
@@ -129,9 +127,7 @@ struct DiscoverScreen: View {
   private var searchHeader: some View {
     HStack(spacing: 16) {
       HStack(spacing: 4) {
-        Image(systemName: "magnifyingglass")
-          .font(.system(size: 18, weight: .semibold))
-          .foregroundStyle(RColor.Legacy.blueGreyDark.opacity(0.6))
+        RText("􀊫", RainbowType(size: 18, lineHeight: 23, tracking: 0, weight: .semibold), color: RColor.Legacy.blueGreyDark.opacity(0.6))
         TextField("", text: $query, prompt: Text(L.t("discover.search.search_ethereum")).foregroundStyle(RColor.Legacy.blueGreyDark.opacity(0.6)))
           .font(.custom(RainbowWeight.semibold.rawValue, size: 18))
           .foregroundStyle(RColor.secondary80)
@@ -149,9 +145,8 @@ struct DiscoverScreen: View {
       .overlay(alignment: .trailing) {
         if !query.isEmpty {
           Button { query = "" } label: {
-            Image(systemName: "xmark.circle.fill")
-              .font(.system(size: 18, weight: .bold))
-              .foregroundStyle(RColor.Legacy.blueGreyDark.opacity(0.4))
+            RText("􀁡", RainbowType(size: 18, lineHeight: 23, tracking: 0, weight: .bold), color: RColor.Legacy.blueGreyDark.opacity(0.4))
+              .offset(y: -0.5)
               .frame(width: 40, height: 40)
           }
           .buttonStyle(.pressAnimation(scaleTo: 0.8))

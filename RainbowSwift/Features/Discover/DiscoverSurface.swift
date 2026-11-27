@@ -140,6 +140,13 @@ struct DiscoverMarketToken: Identifiable, Sendable {
       var seen = Set<String>()
       let unique = refs.filter { seen.insert($0).inserted }
       let limited = Array(unique.prefix(section.limit ?? unique.count))
+      let cached = limited.compactMap { ref -> DiscoverMarketToken? in
+        let parts = ref.split(separator: ":")
+        guard parts.count == 2, let chain = Int(parts[1]),
+              let token = ExternalTokenCache.cached(address: String(parts[0]), chainID: chain, currency: NativeCurrency.selected.code, query: Self.tokenQuery) else { return nil }
+        return Self.parseToken(token, ref: ref, chain: chain, address: String(parts[0]))
+      }
+      if !cached.isEmpty { tokens[placement] = cached }
       await withTaskGroup(of: (Int, DiscoverMarketToken?).self) { group in
         for (index, ref) in limited.enumerated() {
           group.addTask { (index, await Self.fetchToken(ref)) }
@@ -190,29 +197,28 @@ struct DiscoverMarketToken: Identifiable, Sendable {
     }
   }
 
+  nonisolated private static let tokenQuery = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { name symbol decimals iconUrl price { value relativeChange24h } priceCharts { day { points } } } }"
+
   nonisolated private static func fetchToken(_ ref: String) async -> DiscoverMarketToken? {
     let parts = ref.split(separator: ":")
-    guard parts.count == 2, let chain = Int(parts[1]), let url = URL(string: Env.metadataGraphQLURL) else { return nil }
-    let query = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { name symbol decimals iconUrl price { value relativeChange24h } priceCharts { day { points } } } }"
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    let variables: [String: Any] = ["address": String(parts[0]), "chainId": chain, "currency": NativeCurrency.selected.code]
-    let body: [String: Any] = ["query": query, "operationName": "externalToken", "variables": variables]
-    request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-    guard let (data, response) = try? await URLSession.shared.data(for: request),
-          (response as? HTTPURLResponse)?.statusCode == 200,
-          let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let payload = object["data"] as? [String: Any], let token = payload["token"] as? [String: Any],
-          let name = token["name"] as? String, let symbol = token["symbol"] as? String,
+    guard parts.count == 2, let chain = Int(parts[1]) else { return nil }
+    let address = String(parts[0])
+    let currency = NativeCurrency.selected.code
+    let token = (try? await ExternalTokenCache.fetch(address: address, chainID: chain, currency: currency, query: tokenQuery))
+      ?? ExternalTokenCache.cached(address: address, chainID: chain, currency: currency, query: tokenQuery)
+    guard let token else { return nil }
+    return parseToken(token, ref: ref, chain: chain, address: address)
+  }
+
+  nonisolated private static func parseToken(_ token: [String: Any], ref: String, chain: Int, address: String) -> DiscoverMarketToken? {
+    guard let name = token["name"] as? String, let symbol = token["symbol"] as? String,
           let decimals = token["decimals"] as? Int else { return nil }
     let price = token["price"] as? [String: Any] ?? [:]
     func number(_ value: Any?) -> Double { (value as? NSNumber)?.doubleValue ?? Double(value as? String ?? "") ?? 0 }
     let charts = token["priceCharts"] as? [String: Any]
     let day = charts?["day"] as? [String: Any]
     let points = (day?["points"] as? [[Double]] ?? []).compactMap { $0.count > 1 ? $0[1] : nil }
-    return DiscoverMarketToken(id: ref, address: String(parts[0]), chainId: chain, name: name, symbol: symbol, decimals: decimals,
+    return DiscoverMarketToken(id: ref, address: address, chainId: chain, name: name, symbol: symbol, decimals: decimals,
       iconURL: (token["iconUrl"] as? String).flatMap(URL.init(string:)), price: number(price["value"]), change: number(price["relativeChange24h"]), points: points)
   }
 }

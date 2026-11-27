@@ -52,7 +52,7 @@ struct QRScannerScreen: View {
         VStack {
           HStack {
             Button { torch = false; dismiss() } label: {
-              Image(systemName: "xmark").font(.system(size: 20, weight: .semibold))
+              RText("􀆄", .title20, weight: .semibold)
                 .frame(width: 44, height: 44)
             }
             .accessibilityLabel(L.t("button.close"))
@@ -60,9 +60,7 @@ struct QRScannerScreen: View {
             RText(L.t("wallet.qr.scan_to_connect"), .body17Semibold)
             Spacer()
             Button { torch.toggle() } label: {
-              Image(systemName: torch ? "bolt.fill" : "bolt.slash.fill")
-                .font(.system(size: 20, weight: .semibold))
-                .rainbowForeground(torch ? .accent : .label)
+              RText(torch ? "􀞋" : "􀝌", .title20, weight: .semibold, token: torch ? .accent : .label)
                 .frame(width: 44, height: 44)
             }
             .rainbowAccentColor(Color(hex: 0xFFDA24))
@@ -94,9 +92,9 @@ struct QRScannerScreen: View {
 
   private var authorizationView: some View {
     VStack(spacing: 0) {
-      Image(systemName: "camera.fill")
-        .font(.system(size: 43))
-        .foregroundStyle(Color(hex: 0x00E0A9).opacity(0.5))
+      Image("cameraIcon")
+        .resizable()
+        .foregroundStyle(Color(hex: 0x00E0A9))
         .frame(width: 43, height: 43)
       Text(L.t("wallet.qr.scan_to_pay_or_connect"))
         .font(.custom(RainbowWeight.bold.rawValue, size: 20))

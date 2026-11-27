@@ -172,7 +172,10 @@ struct ExpandedAssetSheet: View {
       SwapScreen(prefill: swapPrefill, onSubmitted: dismissAsset)
     }
     .watchingModeAlert(inSheet: true)
-    .task(id: asset.id) {
+    .task(id: "\(asset.id)|\(model.account?.address ?? "")|\(NativeCurrency.selected.code)") {
+      if let address = model.account?.address {
+        interactions = AssetSheetAPI.cachedInteractions(asset: asset, account: address) ?? []
+      }
       metadata = try? await AssetSheetAPI.metadata(asset: asset)
       if !asset.isNativeAsset, metadata?.type != nil, metadata?.type != "stablecoin", metadata?.type != "native" {
         if ExperimentalFlags.isOn(.topHolders) {
@@ -185,7 +188,7 @@ struct ExpandedAssetSheet: View {
       marketStats = (try? await AssetSheetAPI.marketStats(asset: asset)) ?? []
       selectedMarketTimeframe = marketStats.last?.duration
       if let address = model.account?.address {
-        interactions = (try? await AssetSheetAPI.interactions(asset: asset, account: address)) ?? []
+        if let refreshed = try? await AssetSheetAPI.interactions(asset: asset, account: address) { interactions = refreshed }
       }
     }
     .task(id: asset.chainId) {
@@ -223,7 +226,14 @@ struct ExpandedAssetSheet: View {
         Button {
           UIPasteboard.general.string = asset.address
         } label: {
-          Label(L.t("expanded_state.asset.menu.copy_contract_address"), systemImage: "square.on.square")
+          Label {
+            VStack(alignment: .leading) {
+              Text(L.t("expanded_state.asset.menu.copy_contract_address"))
+              Text("\(asset.address.prefix(6))...\(asset.address.suffix(4))")
+            }
+          } icon: {
+            Image(systemName: "square.on.square")
+          }
         }
       }
       if let url = metadata?.links?.rainbow?.url ?? claimNetwork.map({ "https://rainbow.me/token/\($0.label.lowercased())/\(asset.address)" }) {
@@ -806,8 +816,9 @@ struct ExpandedAssetSheet: View {
           .frame(width: 24)
         RText(title, .title20, weight: .heavy)
         Spacer()
-        Image(systemName: isOpen.wrappedValue ? "chevron.down" : "chevron.right")
-          .font(.system(size: 17, weight: .heavy)).foregroundStyle(accent)
+        RText("􀆈", RainbowType(size: 17, lineHeight: 20, tracking: 0, weight: .heavy), color: accent, align: .center)
+          .frame(width: 24, height: 14)
+          .rotationEffect(.degrees(isOpen.wrappedValue ? 0 : -90))
       }.contentShape(Rectangle())
     }.buttonStyle(.pressAnimation(scaleTo: 0.96))
   }
@@ -893,7 +904,7 @@ private struct AssetLaunchpad: Decodable {
   let launchpad: Platform?
 }
 
-private struct AssetInteraction: Decodable {
+private struct AssetInteraction: Codable {
   let interactedAt: FlexibleNumber?
   let direction: String?
   let type: String?
@@ -939,13 +950,18 @@ private struct AssetMarketSummary: Decodable {
   let stats: Values?
 }
 
-private struct FlexibleNumber: Decodable {
+private struct FlexibleNumber: Codable {
   let value: Double
   init(from decoder: Decoder) throws {
     let container = try decoder.singleValueContainer()
     if let number = try? container.decode(Double.self) { value = number }
     else if let number = Double(try container.decode(String.self)) { value = number }
     else { throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid number") }
+  }
+
+  func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(value)
   }
 }
 
@@ -1021,7 +1037,12 @@ private enum AssetSheetAPI {
     } ?? []
   }
 
+  static func cachedInteractions(asset: WalletAsset, account: String) -> [AssetInteraction]? {
+    WalletDataCache.load([AssetInteraction].self, name: "token-interactions-\(asset.chainId)", address: asset.address, currency: NativeCurrency.selected.code + "-" + account, version: 2, maxAge: 4 * 7 * 24 * 60 * 60)
+  }
+
   static func interactions(asset: WalletAsset, account: String) async throws -> [AssetInteraction] {
+    let currency = NativeCurrency.selected.code
     struct Response: Decodable {
       struct Payload: Decodable { let tokenInteractions: [AssetInteraction?]? }
       let data: Payload?
@@ -1034,10 +1055,12 @@ private enum AssetSheetAPI {
     request.httpBody = try JSONSerialization.data(withJSONObject: [
       "query": "query interactionsWithToken($chainID: Int!, $address: String!, $tokenAddress: String!, $currency: String) { tokenInteractions(chainID: $chainID, address: $address, tokenAddress: $tokenAddress, currency: $currency) { interactedAt direction type amount price explorerURL } }",
       "operationName": "interactionsWithToken",
-      "variables": ["chainID": asset.chainId, "address": account, "tokenAddress": asset.address, "currency": NativeCurrency.selected.code]
+      "variables": ["chainID": asset.chainId, "address": account, "tokenAddress": asset.address, "currency": currency]
     ])
     let response: Response = try await decodeSuccessfulResponse(request)
-    return response.data?.tokenInteractions?.compactMap { $0 } ?? []
+    let result = response.data?.tokenInteractions?.compactMap { $0 } ?? []
+    WalletDataCache.save(result, name: "token-interactions-\(asset.chainId)", address: asset.address, currency: currency + "-" + account, version: 2)
+    return result
   }
 
   private static func request<T: Decodable>(query: String, operation: String, asset: WalletAsset) async throws -> T {

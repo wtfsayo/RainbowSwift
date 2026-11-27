@@ -2,8 +2,8 @@ import Foundation
 import Observation
 
 // Wire representation of /v1/positions/ListPositions. Protobuf JSON omits empty fields.
-struct PositionsResponse: Decodable {
-  struct Result: Decodable {
+struct PositionsResponse: Codable {
+  struct Result: Codable {
     let positions: [PositionProtocol]?
     let uniqueTokens: [String]?
     let stats: PositionAggregateStats?
@@ -12,19 +12,19 @@ struct PositionsResponse: Decodable {
   let errors: [String]?
 }
 
-struct PositionAggregateStats: Decodable {
+struct PositionAggregateStats: Codable {
   let totals: PositionTotals?
   let canonicalProtocol: [String: PositionProtocolStats]?
 }
 
-struct PositionProtocolStats: Decodable {
+struct PositionProtocolStats: Codable {
   let canonicalProtocolName: String?
   let protocolIds: [String]?
   let totals: PositionTotals?
   let totalsByChain: [String: PositionTotals]?
 }
 
-struct PositionTotals: Decodable {
+struct PositionTotals: Codable {
   let netTotal: String?
   let totalLocked: String?
   let totalDeposits: String?
@@ -33,8 +33,8 @@ struct PositionTotals: Decodable {
   let overallTotal: String?
 }
 
-struct PositionProtocol: Decodable, Identifiable {
-  struct Dapp: Decodable {
+struct PositionProtocol: Codable, Identifiable {
+  struct Dapp: Codable {
     let name: String?
     let url: String?
     let iconUrl: String?
@@ -50,17 +50,17 @@ struct PositionProtocol: Decodable, Identifiable {
   let dapp: Dapp?
 }
 
-struct PositionPortfolioItem: Decodable {
-  struct Stats: Decodable {
+struct PositionPortfolioItem: Codable {
+  struct Stats: Codable {
     let assetValue: String?
     let debtValue: String?
     let netValue: String?
   }
-  struct Pool: Decodable {
+  struct Pool: Codable {
     let id: String?
     let chainId: LossyInt?
   }
-  struct Detail: Decodable {
+  struct Detail: Codable {
     let supplyTokenList: [PositionToken]?
     let rewardTokenList: [PositionToken]?
     let borrowTokenList: [PositionToken]?
@@ -80,7 +80,7 @@ struct PositionPortfolioItem: Decodable {
   let assetDict: [String: String]?
 }
 
-struct PositionToken: Decodable {
+struct PositionToken: Codable {
   let asset: PlatformAsset?
   let amount: String?
   let assetValue: String?
@@ -96,18 +96,22 @@ final class PositionsStore {
   private(set) var positions: DisplayPositions?
   private var generation = 0
   private let client: PlatformClient
+  private var cacheKey: String?
 
   init(client: PlatformClient = PlatformClient()) {
     self.client = client
+    if let address = WalletDataCache.selectedAddress {
+      restore(address: address, currency: NativeCurrency.selected.code)
+    }
   }
 
   func load(address: String, currency: String, chainIds: [Int]) async {
+    let key = address.lowercased() + "|" + currency.lowercased()
+    if cacheKey != key { restore(address: address, currency: currency) }
     generation += 1
     let requestGeneration = generation
-    response = nil
-    positions = nil
     error = nil
-    isLoading = true
+    isLoading = positions == nil
     do {
       let result: PositionsResponse = try await client.get(
         "/positions/ListPositions",
@@ -123,12 +127,23 @@ final class PositionsStore {
       response = result
       let selectedCurrency = NativeCurrency.all.first { $0.code.caseInsensitiveCompare(currency) == .orderedSame } ?? .usd
       positions = PositionsTransform.transform(result, currency: selectedCurrency)
+      WalletDataCache.save(result, name: "positions", address: address, currency: currency, version: 3)
       isLoading = false
     } catch {
       guard generation == requestGeneration else { return }
       self.error = error
       isLoading = false
     }
+  }
+
+  func restore(address: String, currency: String) {
+    guard cacheKey != address.lowercased() + "|" + currency.lowercased() else { return }
+    generation += 1
+    isLoading = false
+    cacheKey = address.lowercased() + "|" + currency.lowercased()
+    response = WalletDataCache.load(PositionsResponse.self, name: "positions", address: address, currency: currency, version: 3, maxAge: 2 * 24 * 60 * 60)
+    let selected = NativeCurrency.all.first { $0.code.caseInsensitiveCompare(currency) == .orderedSame } ?? .usd
+    positions = response.map { PositionsTransform.transform($0, currency: selected) }
   }
 }
 

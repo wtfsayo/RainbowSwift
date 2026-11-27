@@ -23,7 +23,7 @@ struct CashPaymentMethodsSheet: View {
           Spacer()
           Menu {
             Button(role: .destructive) { confirming = true } label: { Label(L.t("cash.payment_methods.remove_card"), systemImage: "trash") }
-          } label: { Image(systemName: "ellipsis").frame(width: 36, height: 36).foregroundStyle(RColor.blue) }
+          } label: { RText("􀍠", .body17, weight: .heavy, token: .blue, align: .center).frame(width: 36, height: 36) }
             .accessibilityIdentifier("cash-payment-methods-card-menu-\(card.id)")
         }.padding(.horizontal, 10)
       }

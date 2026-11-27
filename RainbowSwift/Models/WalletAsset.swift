@@ -2,7 +2,7 @@ import Foundation
 
 /// A user-held asset ready for display, ported from `transformUserAssetToParsedSearchAsset`
 /// (src/state/assets/utils.ts) and `isNativeAsset` (src/handlers/assets.ts). USD only.
-struct WalletAsset: Identifiable, Hashable {
+struct WalletAsset: Identifiable, Hashable, Codable {
   /// `${address}_${chainId}` (getUniqueId).
   let id: String
   let address: String

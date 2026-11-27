@@ -180,7 +180,13 @@ struct DappRequestSheet: View {
     VStack(alignment: .leading, spacing: 24) {
       HStack(spacing: 12) {
         if simulationLoading { ProgressView().frame(width: 24, height: 24) }
-        else { Image(systemName: scan == "WARNING" || scan == "MALICIOUS" || simulation?.error != nil ? "exclamationmark.triangle.fill" : "sparkles").frame(width: 24, height: 24) }
+        else if insufficient || scan == "WARNING" || scan == "MALICIOUS" || simulation?.error != nil {
+          RText("􀇿", .body17, weight: .bold, token: insufficient ? .blue : scan == "WARNING" ? .orange : .red).frame(width: 20, height: 20)
+        } else if noChanges && !isPersonalSign {
+          RText("􀻾 ", .body17, weight: .bold, token: .labelQuaternary).frame(width: 20, height: 20)
+        } else {
+          RText("􀬨", .sub15, weight: .bold, token: simulationFailed || isPersonalSign ? .labelQuaternary : .label).frame(width: 20, height: 20)
+        }
         RText(insufficient ? L.t("walletconnect.simulation.simulation_card.titles.not_enough_native_balance", ["symbol": nativeSymbol]) : noChanges ? L.t("walletconnect.simulation.simulation_card.messages.no_changes") : L.t("walletconnect.simulation.simulation_card.titles.\(title)"), .body17, weight: .bold, token: token)
         Spacer()
       }
@@ -235,7 +241,7 @@ struct DappRequestSheet: View {
       : asset?.decimals == 0 ? quantity + (shortSymbol.isEmpty ? "" : " " + shortSymbol)
       : quantity.isEmpty ? shortSymbol : AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: quantity, decimals: asset?.decimals ?? 18), decimals: asset?.decimals ?? 18, symbol: shortSymbol)
     return HStack(spacing: 12) {
-      Image(systemName: type == "send" ? "arrow.up.circle.fill" : type == "receive" ? "arrow.down.circle.fill" : "checkmark.circle.fill")
+      RText(type == "send" ? "􀁷" : type == "receive" ? "􀁹" : type == "revoke" ? "􀎠" : "􀎤", .body17, weight: .bold, color: type == "send" || type == "revoke" ? RColor.negative : RColor.positive).frame(width: 20, height: 20)
       RText(L.t("walletconnect.simulation.simulation_card.event_row.types.\(type)"), .body17, weight: .bold)
       if let price, price != 0 { RText(AmountFormatting.nativeDisplay(Decimal(price)), .caption13, weight: .bold, token: .labelQuaternary) }
       Spacer(minLength: 0)
@@ -253,7 +259,7 @@ struct DappRequestSheet: View {
   private var messageCard: some View {
     VStack(alignment: .leading, spacing: 16) {
       HStack(spacing: 12) {
-        Image(systemName: "doc.text").frame(width: 24, height: 24)
+        RText("􀙤", .sub15, weight: .bold, token: .label).frame(width: 20, height: 20)
         RText(L.t("walletconnect.simulation.message_card.title"), .body17, weight: .bold)
         Spacer()
         Button((copied ? "✓ " : "") + L.t("walletconnect.simulation.message_card.copy")) {
@@ -275,28 +281,28 @@ struct DappRequestSheet: View {
       VStack(alignment: .leading, spacing: 24) {
         Button { withAnimation(reduceMotion ? nil : .timingCurve(0.2, 0, 0, 1, duration: 0.3)) { detailsExpanded = true } } label: {
           HStack(spacing: 12) {
-            Image(systemName: "list.bullet.rectangle").frame(width: 24, height: 24)
+            RText("􁙠", .sub15, weight: .bold, resolvedColor: { [self] mode, contextAccent in detailsExpanded || noChanges ? RForeground.label.resolve(mode: mode, accent: contextAccent) : .blue50 }).frame(width: 20, height: 20)
             RText(L.t("walletconnect.simulation.details_card.title"), .body17, weight: .bold, resolvedColor: { [self] mode, contextAccent in detailsExpanded || noChanges ? RForeground.label.resolve(mode: mode, accent: contextAccent) : .blue50 })
             Spacer()
           }
         }.buttonStyle(.pressAnimation(scaleTo: 0.96)).disabled(simulationLoading)
         if detailsExpanded || noChanges {
-          detail("chain", network?.label ?? TransferNetwork.mainnet.name, icon: "network")
+          detail("chain", network?.label ?? TransferNetwork.mainnet.name, icon: "􀤆")
           if let to = simulation?.simulation?.meta?.to?.address ?? transaction.to ?? simulation?.simulation?.meta?.transferTo?.address {
             let target = simulation?.simulation?.meta?.to
             let contract = target?.function != nil || methodName != nil || target?.created != nil || target?.sourceCodeStatus != nil
-            detail(contract ? "contract" : "to", target?.name ?? AccountProfile.abbreviateAddress(to, truncationLength: 4, firstSectionLength: 6), icon: contract ? "doc.text" : "person", address: to)
+            detail(contract ? "contract" : "to", target?.name ?? AccountProfile.abbreviateAddress(to, truncationLength: 4, firstSectionLength: 6), icon: contract ? "􀉆" : "􀉩", address: to)
           }
           if let function = methodName ?? simulation?.simulation?.meta?.to?.function {
-            detail("function", function, icon: "function", badge: true)
+            detail("function", function, icon: "􀡅", badge: true)
           }
           if let status = simulation?.simulation?.meta?.to?.sourceCodeStatus {
-            detail("source_code", status, icon: "checkmark.shield", badge: true)
+            detail("source_code", status, icon: "􀕹", badge: true)
           }
           if let created = simulation?.simulation?.meta?.to?.created {
-            detail("contract_created", formattedDate(created), icon: "calendar")
+            detail("contract_created", formattedDate(created), icon: "􀉉")
           }
-          if let nonce = simulationNonce { detail("nonce", String(nonce), icon: "number") }
+          if let nonce = simulationNonce { detail("nonce", String(nonce), icon: "􀆃") }
         }
       }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
         .background(GeometryReader { proxy in
@@ -312,7 +318,7 @@ struct DappRequestSheet: View {
   }
   private func detail(_ key: String, _ value: String, icon: String, address: String? = nil, badge: Bool = false) -> some View {
     HStack(spacing: 12) {
-      Image(systemName: icon).font(.system(size: 13, weight: .bold)).foregroundStyle(RColor.labelQuaternary).frame(width: 24)
+      RText(icon, .caption13, weight: .semibold, token: .labelTertiary).frame(width: 20, height: 20)
       RText(L.t("walletconnect.simulation.details_card.types.\(key)"), .sub15, weight: .semibold, token: .labelTertiary, numberOfLines: 1)
       Spacer(minLength: 12)
       RText(key == "source_code" ? (value == "VERIFIED" ? "Verified" : value == "UNVERIFIED" ? "Unverified" : L.t("walletconnect.simulation.details_card.unknown")) : value,
@@ -321,7 +327,7 @@ struct DappRequestSheet: View {
         .background(badge && value == "VERIFIED" ? RColor.positive.opacity(0.05) : badge && value == "UNVERIFIED" ? RColor.negative.opacity(0.05) : .clear, in: RoundedRectangle(cornerRadius: 10))
         .overlay { if badge { RoundedRectangle(cornerRadius: 10).strokeBorder(RColor.separator, lineWidth: 1.25) } }
       if let address, let base = network?.defaultExplorer?.url, let url = URL(string: base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/address/" + address) {
-        Button { openURL(url) } label: { Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(RColor.labelQuaternary).frame(width: 16, height: 24) }
+        Button { openURL(url) } label: { RText("􀂄", .sub15, weight: .semibold, token: .labelQuaternary).frame(width: 16, height: 16) }
           .buttonStyle(.pressAnimation())
       }
     }.frame(minHeight: 10)
@@ -345,7 +351,7 @@ struct DappRequestSheet: View {
           } label: {
             HStack(spacing: 5) {
               if let account = app.account { avatar(account, size: 22); RText(account.displayName, .sub15, weight: .bold, numberOfLines: 1) }
-              Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .bold))
+              RText("􀁰", RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .bold))
             }.frame(height: 38)
           }
         }
@@ -375,8 +381,8 @@ struct DappRequestSheet: View {
     }.font(.custom(RainbowWeight.bold.rawValue, size: 17)).buttonStyle(.pressAnimation(scaleTo: 0.94))
   }
   private func siteIcon(size: CGFloat) -> some View {
-    Image(systemName: "globe").font(.system(size: size * 0.45, weight: .bold)).foregroundStyle(RColor.labelTertiary)
-      .frame(width: size, height: size).background(RColor.fill, in: RoundedRectangle(cornerRadius: 12))
+    RText(host.isEmpty ? "?" : host.split(separator: " ").compactMap(\.first).map(String.init).joined(), .sub15, weight: .semibold, color: .white)
+      .frame(width: size, height: size).background(RColor.Legacy.dark, in: RoundedRectangle(cornerRadius: 12))
   }
   private func avatar(_ account: Account, size: CGFloat) -> some View {
     Text(account.emoji).font(.system(size: size * 0.55)).frame(width: size, height: size)
@@ -483,12 +489,14 @@ struct DappRequestSheet: View {
     for asset in assets where asset.type != "NFT" {
       guard let address = asset.assetCode, externalAssets[address.lowercased()] == nil else { continue }
       let id = networks.first { $0.name.caseInsensitiveCompare(asset.network ?? "") == .orderedSame }?.id ?? chainID
-      guard let response = try? await graph(
-        "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { iconUrl symbol colors { primary fallback } } }",
-        variables: ["address": address, "chainId": id, "currency": NativeCurrency.selected.code.lowercased()]
-      ), let token = response["token"] as? [String: Any] else { continue }
-      let colors = token["colors"] as? [String: String]
-      externalAssets[address.lowercased()] = DappExternalAsset(iconUrl: token["iconUrl"] as? String, symbol: token["symbol"] as? String, color: colors?["primary"] ?? colors?["fallback"])
+      let currency = NativeCurrency.selected.code.lowercased()
+      func apply(_ token: [String: Any]) {
+        let colors = token["colors"] as? [String: String]
+        externalAssets[address.lowercased()] = DappExternalAsset(iconUrl: token["iconUrl"] as? String, symbol: token["symbol"] as? String, color: colors?["primary"] ?? colors?["fallback"])
+      }
+      let query = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { iconUrl symbol colors { primary fallback } } }"
+      if let cached = ExternalTokenCache.cached(address: address, chainID: id, currency: currency, query: query) { apply(cached) }
+      if let token = try? await ExternalTokenCache.fetch(address: address, chainID: id, currency: currency, query: query) { apply(token) }
     }
   }
   @MainActor private func loadSimulation() async {

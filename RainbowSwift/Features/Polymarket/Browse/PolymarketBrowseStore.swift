@@ -5,7 +5,7 @@
 import Foundation
 import Observation
 
-struct PolymarketPosition: Decodable, Identifiable {
+struct PolymarketPosition: Codable, Identifiable {
   let tokenId: String
   let eventId: String
   let slug: String
@@ -43,13 +43,41 @@ struct PolymarketPosition: Decodable, Identifiable {
   private var searchPage = 1
   private var searchHasMore = false
   private var query = ""
+  private var positionsAddress: String?
+  private struct CachedEvents: Codable {
+    let events: [PolymarketEvent]
+    let offset: Int
+    let hasMore: Bool
+  }
+
+  init() {
+    restoreEvents(category: category)
+    if let owner = WalletDataCache.selectedAddress,
+       let proxy = WalletDataCache.load(String.self, name: "polymarket-wallet", address: owner, version: 1, maxAge: 7 * 24 * 60 * 60) {
+      restorePositions(address: proxy)
+    }
+  }
+
+  func restorePositions(address: String?) {
+    let normalized = address?.lowercased()
+    guard positionsAddress != normalized else { return }
+    positionRequest = UUID()
+    positionsAddress = normalized
+    positionsLoading = false
+    positions = address.flatMap { WalletDataCache.load([PolymarketPosition].self, name: "polymarket-positions", address: $0, version: 3) } ?? []
+  }
+  private func restoreEvents(category: String) {
+    let cached = WalletDataCache.load(CachedEvents.self, name: "polymarket-events", address: category, version: 3)
+    events = cached?.events ?? []
+    offset = 0
+    hasMore = true
+  }
+
 
   func selectCategory(_ category: String) async {
     self.category = category
     browseRequest = UUID()
-    events = []
-    offset = 0
-    hasMore = true
+    restoreEvents(category: category)
     loading = false
     await loadMore()
   }
@@ -66,10 +94,12 @@ struct PolymarketPosition: Decodable, Identifiable {
     do {
       let page: [PolymarketEvent] = try await fetch(host: "gamma-api.polymarket.com", path: "/events", params: params)
       guard request == browseRequest else { return }
+      if requestedOffset == 0 { events = [] }
       let existing = Set(events.map(\.id))
       events.append(contentsOf: page.filter { $0.ended != true && !existing.contains($0.id) })
       offset += page.count
       hasMore = page.count == 26
+      WalletDataCache.save(CachedEvents(events: events, offset: offset, hasMore: hasMore), name: "polymarket-events", address: category, version: 3)
       loading = false
     } catch {
       guard request == browseRequest else { return }
@@ -111,9 +141,9 @@ struct PolymarketPosition: Decodable, Identifiable {
   }
 
   func loadPositions(address: String?) async {
+    restorePositions(address: address)
     positionRequest = UUID()
     let request = positionRequest
-    positions = []
     positionsError = nil
     guard let address, !address.isEmpty else { positionsLoading = false; return }
     positionsLoading = true
@@ -121,6 +151,7 @@ struct PolymarketPosition: Decodable, Identifiable {
       let page: PositionResponse = try await fetch(host: "data-api.polymarket.com", path: "/v2/positions", params: [URLQueryItem(name: "user", value: address), URLQueryItem(name: "filter_amount", value: "1")])
       guard request == positionRequest else { return }
       positions = page.data
+      WalletDataCache.save(page.data, name: "polymarket-positions", address: address, version: 3)
       positionsLoading = false
     } catch {
       guard request == positionRequest else { return }

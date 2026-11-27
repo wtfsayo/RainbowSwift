@@ -193,7 +193,7 @@ struct BackupRainbowButton: View {
   var body: some View {
     Button(action: action) {
       HStack(spacing: 5) {
-        if isLoading { ProgressView().tint(.white) } else { Image(systemName: systemImage) }
+        if isLoading { ProgressView().tint(.white) } else { RText("\u{1003BD}", .title20, weight: .heavy, color: enabled ? .white : RColor.Legacy.blueGreyDark.opacity(0.5)) }
         Text(label).lineLimit(1)
       }
       .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
@@ -206,7 +206,9 @@ struct BackupRainbowButton: View {
             gradient: Gradient(stops: [.init(color: Color(hex: 0x14C7FF), location: 0), .init(color: Color(hex: 0x7654FF), location: 0.774321),
                                        .init(color: Color(hex: 0x930AFF), location: 1)]),
             center: .center, startRadius: 0, endRadius: 260))
+            // RainbowButtonBackground.tsx:72-82.
             .opacity(enabled ? 1 : 0.6)
+            .overlay(Capsule().strokeBorder(RColor.Legacy.blueGreyDark, lineWidth: 1))
         } else {
           Capsule().strokeBorder(RColor.separatorSecondary, lineWidth: 1)
         }

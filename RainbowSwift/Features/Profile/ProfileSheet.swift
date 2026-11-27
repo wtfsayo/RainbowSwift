@@ -104,7 +104,7 @@ struct ProfileSheet: View {
                 }
                 if let firstTransaction {
                   HStack(spacing: 6) {
-                    Image(systemName: "calendar")
+                    RText("􀉉", .deprecated14, weight: .bold, token: .secondary80)
                     RText(L.t("profiles.records.since") + " " + firstTransaction.formatted(.dateTime.month(.abbreviated).year()), .deprecated14, token: .secondary80)
                   }
                   .padding(.horizontal, 10).frame(height: 30)
@@ -166,7 +166,12 @@ struct ProfileSheet: View {
           ShareLink(item: url) { Label(L.t("profiles.details.share"), systemImage: "square.and.arrow.up") }
         }
       } label: {
-        actionLabel(systemImage: "ellipsis")
+        HStack(spacing: 2.25) {
+          ForEach(0..<3) { _ in Circle().rainbowForeground(.secondary80).frame(width: 4, height: 4) }
+        }
+        .frame(width: 36, height: 36)
+        .rainbowBackground(.body, in: Circle())
+        .overlay(Circle().strokeBorder(lineWidth: 1.5).rainbowForeground(.divider100))
       }
       if let wallet = ownedWallet {
         Button {
@@ -207,7 +212,9 @@ struct ProfileSheet: View {
           Button {
             router.presentSend(SendPrefill(recipient: name ?? address))
           } label: {
-            actionLabel(systemImage: "arrow.up")
+            RText("􀈠", RainbowType(size: 15, lineHeight: 21, tracking: 0, weight: .heavy), token: .primary)
+              .frame(width: 36, height: 36)
+              .rainbowBackground(.action, in: Circle())
           }
           .buttonStyle(.pressAnimation())
           .accessibilityLabel("Send")
@@ -218,13 +225,6 @@ struct ProfileSheet: View {
     .padding(.top, 34)
   }
 
-  private func actionLabel(systemImage: String) -> some View {
-    Image(systemName: systemImage)
-      .font(.system(size: 15, weight: .heavy))
-      .rainbowForeground(.primary)
-      .frame(width: 36, height: 36)
-      .rainbowBackground(.action, in: Circle())
-  }
 
   @ViewBuilder
   private func imageButton(url: URL, circular: Bool) -> some View {
@@ -266,8 +266,8 @@ struct ProfileSheet: View {
       return value
     }()
     return HStack(spacing: 6) {
-      if key == "url" { Image(systemName: "link").font(.system(size: 14, weight: .bold)) }
-      if key == "email" { Image(systemName: "envelope").font(.system(size: 14, weight: .bold)) }
+      if key == "url" { RText("􀤆", .deprecated14, weight: .bold, token: .action) }
+      if key == "email" { RText("􀍕", .deprecated14, weight: .bold, token: .action) }
       RText(display, .deprecated14, token: .action)
     }
       .rainbowForeground(.action)

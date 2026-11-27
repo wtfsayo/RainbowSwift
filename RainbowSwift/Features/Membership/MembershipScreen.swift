@@ -181,8 +181,8 @@ struct MembershipScreen: View {
       }.padding(.horizontal, 4)
     }.membershipCard(horizontal: 20, vertical: 24)
       .overlay(alignment: .topTrailing) {
-        Image(systemName: "info.circle").font(.system(size: 17, weight: .bold))
-          .foregroundStyle(RColor.labelQuaternary).padding(.top, 24).padding(.trailing, 20)
+        RText("\u{100174}", .body17, weight: .bold, token: .labelQuaternary)
+          .padding(.top, 24).padding(.trailing, 20)
       }
   }
 }

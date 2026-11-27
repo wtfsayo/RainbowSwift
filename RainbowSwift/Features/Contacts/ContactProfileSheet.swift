@@ -40,30 +40,38 @@ struct ContactProfileSheet: View {
             .background(RColor.avatarPalette[colorIndex], in: Circle())
         }
       }
-      .padding(.top, 24)
+      .padding(.top, 26)
+      .padding(.bottom, 12)
       TextField(L.t("contacts.input_placeholder"), text: $nickname)
-        .font(.custom(RainbowWeight.heavy.rawValue, size: 22))
+        .font(.custom(RainbowWeight.heavy.rawValue, size: 23))
+        .tracking(0.4)
+        .frame(height: 28)
         .multilineTextAlignment(.center)
         .textInputAutocapitalization(.words)
         .focused($nameFocused)
         .accessibilityIdentifier("wallet-info-input")
         .submitLabel(.done)
         .onSubmit(save)
-        .padding(.top, 16)
       Button {
         UIPasteboard.general.string = address
       } label: {
-        RText(AccountProfile.abbreviateAddress(address, truncationLength: 4, firstSectionLength: 4), .deprecated16, weight: .bold, token: .secondary60)
+        Text(AccountProfile.abbreviateAddress(address, truncationLength: 4, firstSectionLength: 4))
+          .font(.custom(RainbowWeight.bold.rawValue, size: 18))
+          .tracking(0.6)
+          .foregroundStyle(RColor.Legacy.blueGreyDark.opacity(0.6))
       }
       .accessibilityLabel(L.t("wallet.settings.copy_address"))
       .padding(.top, 6)
+      .padding(.bottom, 5)
       Color.clear.frame(height: 30)
+      RColor.Legacy.rowDividerLight.frame(height: 2)
       Button(L.t("contacts.options.add"), action: save)
         .font(.custom(RainbowWeight.heavy.rawValue, size: 20)).foregroundStyle(RColor.Legacy.appleBlue)
         .frame(maxWidth: .infinity).frame(height: 58)
         .buttonStyle(.pressAnimation())
         .accessibilityIdentifier("wallet-info-submit-button")
         .disabled(nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+      RColor.Legacy.rowDividerLight.frame(height: 2)
       Button(L.t("contacts.options.cancel")) { onClose(nil) }
         .font(.custom(RainbowWeight.medium.rawValue, size: 20)).foregroundStyle(RColor.secondary60)
         .frame(maxWidth: .infinity).frame(height: 58)

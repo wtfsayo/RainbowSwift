@@ -12,6 +12,7 @@ struct SwapTokenList: View {
   enum Side { case sell, buy }
   let side: Side
   let inputAsset: WalletAsset?
+  var selectedColor: Color = RColor.label
   var onFocusChange: (Bool) -> Void = { _ in }
   let onCancel: () -> Void
   let onSelect: (WalletAsset) -> Void
@@ -80,51 +81,58 @@ struct SwapTokenList: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 12) {
-        Image(systemName: "magnifyingglass")
-          .foregroundStyle(RColor.labelTertiary)
+        RText("􀊫", RainbowType(size: 17, lineHeight: 17, tracking: 0, weight: .bold), token: .labelQuaternary)
           .frame(width: 36, height: 36)
-          .overlay(Circle().stroke(RColor.separator.opacity(0.4), lineWidth: 1))
-        TextField(side == .buy ? L.t("swap.find_a_token_to_buy") : L.t("swap.search_your_tokens"), text: $query)
+          .overlay(Circle().stroke(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x09111F).opacity(colorScheme == .dark ? 0.03 : 0.0003), lineWidth: 4.0 / 3.0))
+        TextField("", text: $query, prompt: Text(side == .buy ? L.t("swap.find_a_token_to_buy") : L.t("swap.search_your_tokens"))
+          .foregroundColor(colorScheme == .dark ? Color(hex: 0xF5F8FF).opacity(0.3) : RColor.labelQuaternary))
           .font(.custom(RainbowWeight.heavy.rawValue, size: 17))
           .focused($focused).textInputAutocapitalization(.never).autocorrectionDisabled()
         if focused {
           Button(L.t("button.cancel")) { query = ""; focused = false }
             .font(.custom(RainbowWeight.heavy.rawValue, size: 17))
-            .foregroundStyle(RColor.labelTertiary)
-            .padding(.horizontal, 12).frame(height: 36)
-            .background(RColor.fill.opacity(0.4), in: Capsule())
+            .foregroundStyle(selectedColor)
+            .padding(.horizontal, 12 - 4.0 / 3.0).frame(height: 36)
+            .background(selectedColor.opacity(colorScheme == .dark ? 0.1 : 0.08), in: Capsule())
+            .overlay(Capsule().stroke(selectedColor.opacity(colorScheme == .dark ? 0.06 : 0.01), lineWidth: 4.0 / 3.0))
+            .buttonStyle(.pressAnimation(scaleTo: 0.8))
         } else if side == .buy && query.isEmpty {
           Button(L.t("button.paste")) { query = UIPasteboard.general.string ?? "" }
             .font(.custom(RainbowWeight.heavy.rawValue, size: 17))
-            .foregroundStyle(RColor.Legacy.appleBlue)
-            .padding(.horizontal, 12).frame(height: 36)
-            .overlay(Capsule().stroke(RColor.Legacy.appleBlue.opacity(0.15), lineWidth: 1))
+            .foregroundStyle(Color.blue50)
+            .padding(.horizontal, 12 - 4.0 / 3.0).frame(height: 36)
+            .overlay(Capsule().stroke(Color.blue50.opacity(colorScheme == .dark ? 0.08 : 0.06), lineWidth: 4.0 / 3.0))
+            .buttonStyle(.pressAnimation(scaleTo: 0.8))
         } else if !query.isEmpty {
           Button(L.t("button.cancel")) { query = ""; focused = false }
             .font(.custom(RainbowWeight.heavy.rawValue, size: 17))
-            .foregroundStyle(RColor.labelTertiary)
-            .padding(.horizontal, 12).frame(height: 36)
-            .background(RColor.fill.opacity(0.4), in: Capsule())
+            .foregroundStyle(selectedColor)
+            .padding(.horizontal, 12 - 4.0 / 3.0).frame(height: 36)
+            .background(selectedColor.opacity(colorScheme == .dark ? 0.1 : 0.08), in: Capsule())
+            .overlay(Capsule().stroke(selectedColor.opacity(colorScheme == .dark ? 0.06 : 0.01), lineWidth: 4.0 / 3.0))
+            .buttonStyle(.pressAnimation(scaleTo: 0.8))
         } else {
           Button(L.t("button.done"), action: onCancel).foregroundStyle(RColor.label)
         }
       }
       .padding(.horizontal, 20).frame(height: 76)
       HStack(spacing: 6) {
-        Image(systemName: side == .buy ? "globe" : "wallet.pass")
-          .font(.system(size: 13, weight: .heavy)).frame(width: 16)
+        RText(side == .buy ? "􀆪" : "􀣽", RainbowType(size: 13, lineHeight: 13, tracking: 0, weight: side == .buy ? .heavy : .black), token: .labelSecondary).frame(width: 16)
         RText(L.t(side == .buy ? "exchange.filter_by_network" : "exchange.my_tokens"), .sub15, weight: .heavy, token: .labelSecondary)
         Spacer()
         Button { showingNetworks = true } label: {
           HStack(spacing: 6) {
             if let icon = store.selectedChain.flatMap({ store.networks[$0]?.icons?.badgeURL }).flatMap(URL.init(string:)) {
               AsyncImage(url: icon) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
-                .frame(width: 16, height: 16)
+                .frame(width: 25.6, height: 25.6).offset(y: 1.6)
+                .frame(width: 16, height: 16).clipShape(Circle())
             }
             RText(store.selectedChain.flatMap { store.networks[$0]?.label } ?? L.t("exchange.all_networks"), .sub15, weight: .heavy, token: .labelSecondary)
-            Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .bold))
-          }.foregroundStyle(RColor.labelTertiary)
+            RText("􀆏", RainbowType(size: 13, lineHeight: 13, tracking: 0, weight: .bold),
+                  color: colorScheme == .dark ? RColor.labelTertiary : RColor.labelSecondary)
+          }
         }.buttonStyle(.pressAnimation())
+        .accessibilityIdentifier("chain-selection-\(side == .buy ? "output" : "input")")
       }.padding(.horizontal, 20).frame(height: 48)
       GeometryReader { geometry in
       ScrollView {
@@ -133,12 +141,12 @@ struct SwapTokenList: View {
             ForEach(held) { asset in sellRow(asset) }
           } else {
             if let bridge {
-              section(L.t("token_search.section_header.bridge"), symbol: "arrow.left.arrow.right", color: RColor.labelSecondary, tokens: [bridge])
+              section(L.t("token_search.section_header.bridge"), symbol: "􀊝", color: RColor.labelSecondary, tokens: [bridge])
             }
-            section(L.t("token_search.section_header.recent"), symbol: "clock.fill", color: Color(hex: 0x268FFF), tokens: recent)
-            section(L.t("token_search.section_header.favorites"), symbol: "star.fill", color: Color(hex: 0xFFDA24), tokens: favorites.filter { token in token.id != bridge?.id && !recent.contains { $0.id == token.id } })
-            section(L.t("token_search.section_header.verified"), symbol: "checkmark.seal.fill", color: Color(hex: 0x268FFF), tokens: results.filter { $0.isVerified || $0.isNativeAsset })
-            section(L.t("token_search.section_header.unverified"), symbol: "exclamationmark.triangle.fill", color: Color(hex: 0xFFDA24), tokens: results.filter { !$0.isVerified && !$0.isNativeAsset })
+            section(L.t("token_search.section_header.recent"), symbol: "􀐫", color: Color(hex: 0x268FFF), tokens: recent)
+            section(L.t("token_search.section_header.favorites"), symbol: "􀋃", color: Color(hex: 0xFFDA24), tokens: favorites.filter { token in token.id != bridge?.id && !recent.contains { $0.id == token.id } })
+            section(L.t("token_search.section_header.verified"), symbol: "􀇻", color: Color(hex: 0x268FFF), tokens: results.filter { $0.isVerified || $0.isNativeAsset })
+            section(L.t("token_search.section_header.unverified"), symbol: "􀇿", color: Color(hex: 0xFFDA24), tokens: results.filter { !$0.isVerified && !$0.isNativeAsset })
           }
           if !store.isLoading && (side == .sell ? held.isEmpty : favoritesLoaded && !verifiedCache.loading.contains(store.selectedChain ?? 1) && bridge == nil && recent.isEmpty && favorites.isEmpty && results.isEmpty) {
             VStack(spacing: 16) {
@@ -157,7 +165,7 @@ struct SwapTokenList: View {
       }.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively)
       }
     }
-    .background(colorScheme == .dark ? Color(white: 0.07) : RColor.surfacePrimary)
+    .background(Color.clear)
     .onChange(of: focused) { _, value in onFocusChange(value) }
     .sheet(isPresented: $showingNetworks) {
       NetworkSelector(selected: $store.selectedChain) { _ in showingNetworks = false }
@@ -218,7 +226,7 @@ struct SwapTokenList: View {
   @ViewBuilder private func section(_ title: String, symbol: String, color: Color, tokens: [DiscoverToken]) -> some View {
     if !tokens.isEmpty {
       HStack(spacing: 6) {
-        Image(systemName: symbol).font(.system(size: 13, weight: .heavy)).foregroundStyle(color).frame(width: 16)
+        RText(symbol, RainbowType(size: 13, lineHeight: 13, tracking: 0, weight: .heavy), color: color).frame(width: 16, height: 8)
         RText(title, .sub15, weight: .heavy)
       }.padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 10).frame(height: 40)
       ForEach(tokens) { token in buyRow(token) }
@@ -256,9 +264,7 @@ struct SwapTokenList: View {
           Link(L.t("exchange.coin_row.view_on", ["blockExplorerName": store.networks[token.chainId]?.defaultExplorer?.label ?? "Explorer"]), destination: url)
         }
       } label: {
-        Image(systemName: "info")
-          .font(.system(size: 14, weight: .heavy))
-          .rainbowForeground(.labelQuaternary)
+        RText("􀅳", RainbowType(size: 14, lineHeight: 14, tracking: 0, weight: .heavy), token: .labelQuaternary)
           .opacity(colorScheme == .dark ? 1 : 0.75)
           .frame(width: 28, height: 28)
           .overlay(Circle().stroke(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x09111F).opacity(0.03), lineWidth: 4.0 / 3.0))
@@ -267,9 +273,8 @@ struct SwapTokenList: View {
       .fixedSize(horizontal: true, vertical: false)
       .layoutPriority(1)
       Button { store.toggleFavorite(token) } label: {
-        Image(systemName: "star.fill")
-          .font(.system(size: 12, weight: .black))
-          .foregroundStyle(favorite ? Color(hex: 0xFFCB0F) : RColor.labelQuaternary)
+        RText("􀋃", RainbowType(size: 12, lineHeight: 12, tracking: 0, weight: .black),
+              color: favorite ? Color(hex: 0xFFCB0F) : RColor.labelQuaternary)
           .opacity(colorScheme == .dark ? 1 : 0.75)
           .frame(width: 28, height: 28)
           .background {
@@ -278,7 +283,7 @@ struct SwapTokenList: View {
             } else if colorScheme == .dark {
               Circle().rainbowForeground(.fillQuaternary)
             } else {
-              Circle().fill(RColor.fillTertiary.opacity(0.04))
+              Circle().fill(Color(hex: 0x09111F).opacity(0.04))
             }
           }
           .overlay(Circle().stroke(favorite ? Color(hex: 0xFFCB0F).opacity(0.1) : RColor.separatorTertiary, lineWidth: 4.0 / 3.0))

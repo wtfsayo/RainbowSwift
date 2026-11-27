@@ -123,15 +123,15 @@ private struct PlatformTransactionDetailsSheet: View {
   private var showFee: Bool {
     !["speed_up", "cancel"].contains(row.type) && !(row.type == "swap" && transaction.status == "pending") && transaction.fee?.value != nil && row.network?.nativeAsset != nil
   }
-  private var divider: some View { Rectangle().fill(RColor.separatorTertiary).frame(height: 1).padding(.horizontal, -20) }
+  // TransactionDetailsDivider.tsx:5-8; Separator.tsx:16.
+  private var divider: some View { RDivider(inset: EdgeInsets(), color: RColor.separatorTertiary).padding(.horizontal, -20) }
 
   private var status: some View {
     VStack(spacing: 0) {
       Color.clear.frame(height: 40)
       VStack(spacing: 16) {
         if !statusIconHidden {
-          Image(systemName: transaction.status == "failed" ? "xmark" : transaction.status == "pending" ? "clock" : "checkmark")
-            .font(.system(size: 30, weight: .heavy)).rainbowForeground(statusToken)
+          RText(transaction.status == "failed" ? "􀆄" : transaction.status == "pending" ? "􀖇" : "􀆅", .heading30, weight: .heavy, token: statusToken)
             .frame(width: 60, height: 60)
             .background(RadialGradient(colors: [statusGradientColor.opacity(0.18), statusGradientColor.opacity(0.02)], center: .center, startRadius: 0, endRadius: 30), in: Circle())
         }
@@ -553,8 +553,7 @@ private struct PendingTransactionDetailsSheet: View {
     ScrollView {
       VStack(spacing: 0) {
         Color.clear.frame(height: 40)
-        Image(systemName: pending.resolution == nil ? "clock" : pending.resolution == "failed" ? "xmark" : "checkmark")
-          .font(.system(size: 30, weight: .heavy)).rainbowForeground(statusToken)
+        RText(pending.resolution == nil ? "􀖇" : pending.resolution == "failed" ? "􀆄" : "􀆅", .heading30, weight: .heavy, token: statusToken)
           .frame(width: 60, height: 60)
           .background(RadialGradient(colors: [statusGradientColor.opacity(0.18), statusGradientColor.opacity(0.02)], center: .center, startRadius: 0, endRadius: 30), in: Circle())
         RText(L.t("transactions.type.\(pending.action == "speed_up" ? "speed_up" : pending.action == "cancel" ? "cancel" : pending.action == "swap" ? "swap" : "send").\(pending.resolution == "confirmed" ? "confirmed" : pending.resolution == "failed" ? "failed" : "pending")"), .heading22, weight: .heavy, token: statusToken)
@@ -565,7 +564,10 @@ private struct PendingTransactionDetailsSheet: View {
           TransactionIdentityTile(address: pending.to, asset: nil, title: nil, subtitle: nil, imageURL: nil, chainBadge: nil)
         }
         .overlay {
-          Image(systemName: "chevron.right.2").font(.system(size: 14, weight: .semibold)).foregroundStyle(RColor.secondary60)
+          HStack(spacing: -6) {
+            RText("􀯻", .deprecated16, weight: .semibold, token: .secondary60)
+            RText("􀯻", .deprecated16, weight: .semibold, color: RColor.Legacy.blueGreyDark.opacity(0.4))
+          }
             .frame(width: 32, height: 32).background(RColor.surfacePrimary, in: Circle())
         }
         .padding(.vertical, 10)

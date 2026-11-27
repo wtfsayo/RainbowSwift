@@ -158,7 +158,7 @@ struct SendGasButton: View {
         } label: {
           HStack(spacing: 4) {
             Text(L.t("swap.gas.estimated_fee")).font(.custom(RainbowWeight.bold.rawValue, size: 14)).foregroundStyle(RColor.secondary60)
-            Image(systemName: "info.circle.fill").font(.system(size: 13)).foregroundStyle(RColor.secondary60.opacity(0.55))
+            RText("􀅵", .deprecated14, weight: .bold, color: RColor.Legacy.blueGreyDark.opacity(0.25))
           }
         }
         .disabled(network?.nativeAsset == nil)
@@ -182,9 +182,10 @@ struct SendGasButton: View {
         }
       } label: {
         HStack(spacing: 5) {
-          Image(systemName: speed.icon).font(.system(size: 13, weight: .bold))
+          Text(speed == .normal ? "⏱️" : speed == .fast ? "🚀" : speed == .urgent ? "🚨" : "⚙️")
+            .font(.system(size: 14))
           Text(L.t("gas.speeds.\(speed.rawValue)")).font(.custom(RainbowWeight.heavy.rawValue, size: 16))
-          Image(systemName: "chevron.down.circle").font(.system(size: 14, weight: .bold))
+          RText("􀁰", .deprecated16, weight: .heavy, color: RColor.label)
         }
         .foregroundStyle(RColor.label)
         .padding(.horizontal, 7).frame(height: 30)
@@ -192,9 +193,7 @@ struct SendGasButton: View {
       }
       .disabled(suggestions == nil)
       Button(action: openCustom) {
-        Image(systemName: "slider.horizontal.3")
-          .font(.system(size: 16, weight: .heavy))
-          .foregroundStyle(RColor.label)
+        RText("􀌆", .deprecated16, weight: .heavy, color: RColor.label)
           .frame(width: 36, height: 30)
           .overlay(Capsule().stroke(RColor.secondary60.opacity(0.25), lineWidth: 2))
       }
@@ -593,6 +592,7 @@ struct SendConfirmation: View {
   let networkName: String
   let send: () -> Void
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.colorScheme) private var colorScheme
   @Environment(\.panModalBottomInset) private var bottomInset
   @State private var pressing = false
   @State private var progress: CGFloat = 0
@@ -656,7 +656,10 @@ struct SendConfirmation: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      RText(L.t("wallet.transaction.sending_title"), .body17, weight: .heavy, token: .label)
+      Text(L.t("wallet.transaction.sending_title"))
+        .font(.custom(RainbowWeight.heavy.rawValue, size: 18))
+        .tracking(0.5)
+        .foregroundStyle(RColor.label)
         .frame(maxWidth: .infinity).padding(.top, 17)
       HStack {
         if let asset {
@@ -682,19 +685,17 @@ struct SendConfirmation: View {
         RText(L.t("account.tx_to_lowercase"), .deprecated16, weight: .heavy, token: .secondary60)
           .padding(.horizontal, 10).frame(height: 30).background(RColor.fill, in: Capsule())
         Spacer()
-        VStack(spacing: -6) {
-          Image(systemName: "chevron.down")
-          Image(systemName: "chevron.down")
+        VStack(spacing: -13) {
+          RText("􀆈", .title20, weight: .semibold, color: RColor.Legacy.blueGreyDark.opacity(0.15))
+          RText("􀆈", .title20, weight: .semibold, color: RColor.Legacy.blueGreyDark.opacity(0.09))
         }
-        .font(.system(size: 16, weight: .heavy))
-        .foregroundStyle(RColor.secondary60.opacity(0.3))
         .frame(width: 50, height: 34.5)
       }.padding(.vertical, 19)
       HStack {
         VStack(alignment: .leading, spacing: 12) {
           HStack(spacing: 4) {
             RText(AddressValidation.looksLikeAddress(recipient) ? AccountProfile.abbreviateAddress(recipient, truncationLength: 4, firstSectionLength: 8) : recipient, .heading26, weight: .heavy, token: .label, numberOfLines: 1)
-            Image(systemName: "ellipsis.circle").foregroundStyle(RColor.secondary60)
+            RText("\u{100361}", .title20, weight: .heavy, color: RColor.Legacy.blueGreyDark.opacity(colorScheme == .dark ? 0.5 : 0.6))
           }
           if isOwnWallet {
             RText(L.t("wallet.transaction.you_own_this_wallet"), .deprecated16, weight: .bold, token: .secondary60)
@@ -714,7 +715,10 @@ struct SendConfirmation: View {
             .background(RColor.avatarPalette[AccountProfile.addressHashedColorIndex(recipientAddress)], in: Circle())
         }
       }
-      .padding(.bottom, 60)
+      // SendConfirmationSheet.tsx:590 specifies a zero-inset divider.
+      .padding(.bottom, 30)
+      RDivider(inset: EdgeInsets(), color: RColor.Legacy.rowDividerExtraLight)
+        .padding(.bottom, 24)
       if chainId == 8453 {
         Button {
           explanation = .network(name: chainName, icon: badgeURL)
@@ -726,7 +730,7 @@ struct SendConfirmation: View {
               .font(.custom(RainbowWeight.heavy.rawValue, size: 14))
               .foregroundStyle(RColor.secondary80)
               .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.right").foregroundStyle(RColor.secondary60)
+            RText("􀅵", .deprecated14, weight: .heavy, color: RColor.Legacy.blueGreyDark.opacity(0.3))
           }
           .padding(10).background(RColor.fill, in: RoundedRectangle(cornerRadius: 16))
         }
@@ -740,7 +744,7 @@ struct SendConfirmation: View {
               .fill(supportsNetwork ? assetColor : .clear)
               .frame(width: 20, height: 20)
               .overlay(RoundedRectangle(cornerRadius: 7).stroke(supportsNetwork ? assetColor : RColor.secondary60, lineWidth: 2))
-              .overlay { if supportsNetwork { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.white) } }
+              .overlay { if supportsNetwork { RText("􀆅", RainbowType(size: 12, lineHeight: 14, tracking: 0.6, weight: .bold), weight: .bold, color: .white).padding(.leading, 1) } }
             RText(L.t("wallet.transaction.checkboxes.has_a_wallet_that_supports", ["networkName": networkName]), .sub15, weight: .bold,
                   resolvedColor: { [self] mode, contextAccent in supportsNetwork ? assetColor : RForeground.secondary80.resolve(mode: mode, accent: contextAccent) })
             Spacer()
@@ -751,21 +755,21 @@ struct SendConfirmation: View {
         .padding(.bottom, 24)
       }
       ZStack(alignment: .leading) {
+        // SendButton.js:22-29,36-51; HoldToAuthorizeButtonContent.tsx:66-68,239-252.
         Capsule().fill(assetColor)
         Circle().trim(from: 0, to: progress)
-          .stroke(RColor.label, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+          .stroke(Color.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
           .frame(width: 31, height: 31).rotationEffect(.degrees(-90)).padding(.leading, 15)
           .opacity(Double(min(1, progress * 4)))
           .scaleEffect(0.85 + 0.15 * max(0, min(1, (progress - 0.3) / 0.7)))
         HStack(spacing: 6) {
-          if !sending {
-            Image(systemName: tapToSend ? "lock.circle" : (biometry == .touchID ? "touchid" : "faceid"))
-              .font(.system(size: 21, weight: .bold))
+          if canSend && biometry != .none {
+            RText(biometry == .touchID ? "\u{1007D2}" : "\u{1003BD}", .title20, weight: .heavy, color: .white)
           }
           Text(sending ? L.t("wallet.transaction.sending_title") + "…" : sendLabel)
             .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
         }
-        .foregroundStyle(RColor.label).frame(maxWidth: .infinity)
+        .foregroundStyle(Color.white).frame(maxWidth: .infinity)
         if !AppEnvironment.isTest && !reduceMotion {
           GeometryReader { geometry in
             LinearGradient(colors: [.clear, .white.opacity(0.2), .clear], startPoint: .trailing, endPoint: .leading)
@@ -776,10 +780,9 @@ struct SendConfirmation: View {
         }
       }
       .frame(height: 56)
-      .opacity(canSend ? 1 : 0.5)
       .rainbowShadow([
-        ShadowLayer(x: 0, y: 10, blur: 30, color: .black, opacity: 0.2),
-        ShadowLayer(x: 0, y: 5, blur: 15, color: .black, opacity: 0.4),
+        ShadowLayer(x: 0, y: 10, blur: 30, color: RColor.Legacy.shadow, opacity: 0.2),
+        ShadowLayer(x: 0, y: 5, blur: 15, color: colorScheme == .dark ? RColor.Legacy.shadow : assetColor, opacity: 0.4),
       ])
       .onAppear {
         let context = LAContext()

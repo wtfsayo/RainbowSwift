@@ -14,6 +14,7 @@
 //    │  bottom/top -25; loading spinner 30 then no-data message after 20 seconds
 //    └─ buy button height 36, radius 99, white 10%, 15 bold, press scale .92
 // Loading: skeleton 20x20, 100x12, 110x12, 130x18 and full-width x36.
+// ChainImage.tsx:63-69,103-110.
 // The loaded card's cap-height layout is 284.3 points including card padding.
 
 import SwiftUI
@@ -127,13 +128,18 @@ struct EthCard: View {
 
 private struct EthChainBadge: View {
   let url: URL?
+  @Environment(\.colorScheme) private var colorScheme
   var body: some View {
     if let url {
-      AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+      let image = AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
         .frame(width: 32, height: 32)
         .offset(x: -6, y: -4)
         .frame(width: 20, height: 20, alignment: .topLeading)
-        .clipShape(Circle())
+      if colorScheme == .dark {
+        image.clipShape(Circle())
+      } else {
+        image
+      }
     }
   }
 }
@@ -302,37 +308,45 @@ private struct EthBasisLine: Shape {
 
 @MainActor @Observable
 final class EthCardLoader {
+  private static let query = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { price { value relativeChange24h } priceCharts { day { points } } } }"
   private(set) var price: Double?
   private(set) var priceChange24h: Double?
   private(set) var chartPoints: [EthChartPoint] = []
   private(set) var error: Error?
+  init() {
+    restore(currency: NativeCurrency.selected.code)
+  }
+
+  private func restore(currency: String) {
+    guard let token = ExternalTokenCache.cached(address: "eth", chainID: 1, currency: currency, query: Self.query) else {
+      price = nil
+      priceChange24h = nil
+      chartPoints = []
+      return
+    }
+    apply(token)
+  }
+
+  private func apply(_ value: [String: Any]) {
+    guard let data = try? JSONSerialization.data(withJSONObject: ["data": ["token": value]]),
+          let token = try? JSONDecoder().decode(TokenResponse.self, from: data).data?.token else { return }
+    price = token.price?.value
+    priceChange24h = token.price?.relativeChange24h
+    let points = token.priceCharts?.day?.points?.compactMap { point -> EthChartPoint? in
+      guard point.count >= 2, point[0].isFinite, point[1].isFinite, point[1] != 0 else { return nil }
+      return EthChartPoint(x: point[0], y: point[1])
+    } ?? []
+    chartPoints = EthCardChart.interpolated(points)
+  }
 
   func load() async {
     error = nil
     do {
-      // EthCard.tsx:40-44 and useChartInfo.ts:18-35 use metadata, not CoinGecko.
-      guard let url = URL(string: Env.metadataGraphQLURL) else { throw URLError(.badURL) }
-      var request = URLRequest(url: url)
-      request.httpMethod = "POST"
-      request.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
-      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-      request.httpBody = try JSONSerialization.data(withJSONObject: [
-        "query": "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { price { value relativeChange24h } priceCharts { day { points } } } }",
-        "operationName": "externalToken",
-        "variables": ["address": "eth", "chainId": 1, "currency": NativeCurrency.selected.code]
-      ])
-      let (data, response) = try await URLSession.shared.data(for: request)
-      guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-        throw URLError(.badServerResponse)
-      }
-      let token = try JSONDecoder().decode(TokenResponse.self, from: data).data?.token
-      price = token?.price?.value
-      priceChange24h = token?.price?.relativeChange24h
-      let points = token?.priceCharts?.day?.points?.compactMap { point -> EthChartPoint? in
-        guard point.count >= 2, point[0].isFinite, point[1].isFinite, point[1] != 0 else { return nil }
-        return EthChartPoint(x: point[0], y: point[1])
-      } ?? []
-      chartPoints = EthCardChart.interpolated(points)
+      let currency = NativeCurrency.selected.code
+      restore(currency: currency)
+      let token = try await ExternalTokenCache.fetch(address: "eth", chainID: 1, currency: currency, query: Self.query)
+      guard NativeCurrency.selected.code == currency else { return }
+      apply(token)
     } catch {
       self.error = error
     }

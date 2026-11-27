@@ -661,8 +661,7 @@ private struct NewPositionLiquidityCard: View {
 
   var body: some View {
     HStack(spacing: 12) {
-      Image(systemName: "exclamationmark.triangle.fill")
-        .font(.system(size: 20, weight: .heavy)).rainbowForeground(.orange)
+      RText("\u{1001FF}", .title20, weight: .heavy, token: .orange)
       VStack(alignment: .leading, spacing: 8) {
         RText(L.t(noSellers ? "predictions.new_position.no_liquidity_title" : "predictions.new_position.insufficient_liquidity_title"), .sub15, weight: .bold)
         RText(L.t(noSellers ? "predictions.new_position.no_liquidity_description" : "predictions.new_position.insufficient_liquidity_description"), .caption13, weight: .medium, token: .labelTertiary)

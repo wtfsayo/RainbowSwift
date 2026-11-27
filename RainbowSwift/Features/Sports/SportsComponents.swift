@@ -62,7 +62,8 @@ struct SportsGameCard: View {
             .background(colorScheme == .dark ? Color.white.opacity(0.07) : Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             RText(L.t("sports.chance_of_draw"), .caption13, weight: .bold, token: .labelQuaternary)
           }
-          Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(RColor.labelQuaternary)
+          RText("􀆊", RainbowType(size: 10, lineHeight: 14, tracking: 0, weight: .bold), token: .labelQuaternary)
+            .frame(width: 10, height: 10)
         }.frame(maxWidth: .infinity).padding(.horizontal, 12).frame(height: 39)
       } else {
         Color.clear.frame(height: 6)

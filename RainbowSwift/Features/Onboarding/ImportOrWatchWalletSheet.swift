@@ -278,7 +278,13 @@ private struct ImportWalletInput: UIViewRepresentable {
     let view = UITextView()
     view.delegate = context.coordinator
     view.backgroundColor = .clear
-    view.font = UIFont(name: RainbowWeight.semibold.rawValue, size: 17)
+    let font = UIFont(name: RainbowWeight.semibold.rawValue, size: 17) ?? .systemFont(ofSize: 17, weight: .semibold)
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.alignment = .center
+    paragraph.minimumLineHeight = 17 * 1.35
+    paragraph.maximumLineHeight = 17 * 1.35
+    view.typingAttributes = [.font: font, .kern: RainbowType.body17Semibold.tracking, .paragraphStyle: paragraph]
+    view.font = font
     view.textAlignment = .center
     view.textContainerInset = .zero
     view.textContainer.lineFragmentPadding = 0

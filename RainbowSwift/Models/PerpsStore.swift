@@ -63,12 +63,12 @@ struct PerpsMarket: Identifiable {
   var price: String { context.midPx ?? context.markPx }
 }
 
-struct PerpsClearinghouse: Decodable {
-  struct Summary: Decodable { let accountValue: String }
-  struct PositionEntry: Decodable {
-    struct Position: Decodable {
-      struct Leverage: Decodable { let type: String; let value: Int }
-      struct Funding: Decodable { let sinceOpen: String }
+struct PerpsClearinghouse: Codable {
+  struct Summary: Codable { let accountValue: String }
+  struct PositionEntry: Codable {
+    struct Position: Codable {
+      struct Leverage: Codable { let type: String; let value: Int }
+      struct Funding: Codable { let sinceOpen: String }
       let coin: String
       let szi: String
       let leverage: Leverage
@@ -87,8 +87,8 @@ struct PerpsClearinghouse: Decodable {
   let assetPositions: [PositionEntry]
 }
 
-struct PerpsSpotState: Decodable {
-  struct Balance: Decodable { let coin: String; let total: String; let hold: String }
+struct PerpsSpotState: Codable {
+  struct Balance: Codable { let coin: String; let total: String; let hold: String }
   let balances: [Balance]
 }
 
@@ -220,6 +220,11 @@ struct HyperliquidInfoClient {
   private let platform: PlatformClient
   private var dexIDs: [String] = []
   private var loadedAddress: String?
+  private struct CachedAccount: Codable {
+    let accounts: [String: PerpsClearinghouse]
+    let spot: PerpsSpotState?
+    let abstraction: String?
+  }
 
   var accountValue: Decimal? {
     if abstraction == "unifiedAccount" {
@@ -250,19 +255,24 @@ struct HyperliquidInfoClient {
   init(client: HyperliquidInfoClient = HyperliquidInfoClient(), platform: PlatformClient = PlatformClient()) {
     self.client = client
     self.platform = platform
+    if let address = WalletDataCache.selectedAddress { restore(address: address) }
+  }
+
+  func restore(address: String) {
+    guard loadedAddress?.caseInsensitiveCompare(address) != .orderedSame else { return }
+    loadedAddress = address
+    let cached = WalletDataCache.load(CachedAccount.self, name: "perps", address: address, version: 1, maxAge: 24 * 60 * 60)
+    accounts = cached?.accounts ?? [:]
+    spot = cached?.spot
+    abstraction = cached?.abstraction
+    openOrders = []
+    fills = []
+    historicalOrders = []
+    portfolio = []
   }
 
   func refresh(address: String) async {
-    if loadedAddress?.lowercased() != address.lowercased() {
-      loadedAddress = address
-      accounts = [:]
-      spot = nil
-      abstraction = nil
-      openOrders = []
-      fills = []
-      historicalOrders = []
-      portfolio = []
-    }
+    restore(address: address)
     isLoading = true
     defer { isLoading = false }
     do {
@@ -310,6 +320,7 @@ struct HyperliquidInfoClient {
       accounts = byDex
       spot = newSpot
       abstraction = newMode
+      WalletDataCache.save(CachedAccount(accounts: byDex, spot: newSpot, abstraction: newMode), name: "perps", address: address, version: 1)
       dexIDs = ids
       error = nil
     } catch {

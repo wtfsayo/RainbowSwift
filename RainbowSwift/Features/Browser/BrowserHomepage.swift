@@ -1,5 +1,6 @@
 // Port of src/features/dapp-browser/components/Homepage.tsx
 // Homepage.tsx:55-73,75-96,118-168,274-295,381-425,453-520.
+// Homepage.tsx:128-130,235-236,279-280,356-377,432-447,561-564.
 // Homepage sections use 24pt insets; trending cards bleed to the screen edge.
 import SwiftUI
 import UniformTypeIdentifiers
@@ -15,12 +16,12 @@ struct BrowserHomepage: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 40) {
           if !store.trending.isEmpty {
-            sectionTitle(L.t("dapp_browser.homepage.trending"), icon: "flame.fill", color: .red50)
+            sectionTitle(L.t("dapp_browser.homepage.trending"), icon: "􀙭", color: .red50)
             cards(store.trending, width: width, recent: false)
               .padding(.top, -22)
           }
           VStack(alignment: .leading, spacing: 18) {
-            sectionTitle(L.t("dapp_browser.homepage.favorites"), icon: "star.fill", color: .yellow50)
+            sectionTitle(L.t("dapp_browser.homepage.favorites"), icon: "􀋃", color: .yellow50)
             if store.favorites.isEmpty {
               HStack {
                 ForEach(0..<4, id: \.self) { index in
@@ -53,7 +54,7 @@ struct BrowserHomepage: View {
             }
           }
           VStack(alignment: .leading, spacing: 18) {
-            sectionTitle(L.t("dapp_browser.homepage.recents"), icon: "clock", color: .blue50)
+            sectionTitle(L.t("dapp_browser.homepage.recents"), icon: "􀐫", color: .blue50)
             if store.recents.isEmpty {
               HStack(spacing: 12) {
                 ForEach(0..<2, id: \.self) { _ in
@@ -79,7 +80,7 @@ struct BrowserHomepage: View {
 
   private func sectionTitle(_ title: String, icon: String, color: Color) -> some View {
     HStack(spacing: 6) {
-      Image(systemName: icon).font(.system(size: 15, weight: .heavy)).foregroundStyle(color)
+      RText(icon, RainbowType(size: 15, lineHeight: 18, tracking: 0, weight: .heavy), color: color, align: .center)
       RText(title, .title20, weight: .heavy)
     }
   }
@@ -142,9 +143,18 @@ struct BrowserHomepage: View {
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
           }
           .buttonStyle(.pressAnimation(scaleTo: 0.94))
-          .contextMenu {
-            Button(L.t(store.favorites.contains(where: { $0.url == site.url }) ? "dapp_browser.menus.undo_favorite" : "dapp_browser.menus.favorite")) { store.toggleFavorite(site) }
-            if recent { Button(L.t("dapp_browser.menus.remove"), role: .destructive) { store.recents.removeAll { $0.url == site.url } } }
+          .overlay(alignment: .topTrailing) {
+            Menu {
+              let isFavorite = store.favorites.contains { $0.url == site.url }
+              Button(L.t(isFavorite ? "dapp_browser.menus.undo_favorite" : "dapp_browser.menus.favorite"), systemImage: isFavorite ? "star.slash" : "star") { store.toggleFavorite(site) }
+              Button(L.t("dapp_browser.menus.remove"), systemImage: "trash") { store.recents.removeAll { $0.url == site.url } }
+            } label: {
+              RText("􀍠", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .heavy), token: .labelSecondary, align: .center)
+                .frame(width: 24, height: 24)
+                .rainbowBackground(.fillQuaternary, in: RoundedRectangle(cornerRadius: 12))
+                .frame(width: 48, height: 48)
+            }
+            .accessibilityLabel(L.t("dapp_browser.menus.remove"))
           }
         }
       }
@@ -161,7 +171,7 @@ struct BrowserHomepage: View {
         AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
           .frame(width: size, height: size).clipped()
       } else {
-        Image(systemName: "globe").font(.system(size: size * 0.4, weight: .black)).foregroundStyle(RColor.labelQuaternary.opacity(colorScheme == .dark ? 0.4 : 0.6))
+        RText("􀎭", RainbowType(size: 28, lineHeight: 32, tracking: 0, weight: .black), color: RColor.labelQuaternary.opacity(colorScheme == .dark ? 0.4 : 0.6), align: .center)
       }
     }
     .frame(width: size, height: size)

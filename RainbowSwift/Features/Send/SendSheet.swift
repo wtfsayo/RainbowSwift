@@ -41,6 +41,7 @@ struct SendSheet: View {
   @State private var showingContactProfile = false
   @State private var showingContactActions = false
   @State private var invalidPaste = false
+  @State private var hasClipboardData = false
   @FocusState private var recipientFocused: Bool
   @State private var removingContact: Contact?
   private enum AmountField: Hashable { case token, usd }
@@ -67,17 +68,35 @@ struct SendSheet: View {
       Capsule().fill(RColor.secondary60).frame(width: 36, height: 5).padding(.top, 8)
       RText(L.t("contacts.send_header"), .body17, weight: .heavy, token: .label).padding(.top, 8)
       HStack(spacing: 4) {
-        RText(L.t("contacts.to_header") + ":", .deprecated16, weight: .bold, token: .secondary60)
-        TextField(L.t("fields.address.long_placeholder"), text: $recipient)
-          .font(.custom(RainbowWeight.heavy.rawValue, size: 17))
+        Text(L.t("contacts.to_header") + ":")
+          .font(.custom(RainbowWeight.bold.rawValue, size: 18))
+          .tracking(0.6)
+          .foregroundStyle(RColor.secondary60)
+        // AddressField.js:16-24,80-84; useDimensions.ts:5-13,33-43.
+        TextField(L.t(UIScreen.main.bounds.height <= 568 ? "fields.address.short_placeholder" : "fields.address.long_placeholder"), text: $recipient)
+          .font(.custom(RainbowWeight.bold.rawValue, size: 18))
+          .tracking(0.6)
           .foregroundStyle(recipientDisplayName == nil ? (resolved == nil ? RColor.label : RColor.Legacy.appleBlue) : .clear)
           .textInputAutocapitalization(.never).autocorrectionDisabled()
           .focused($recipientFocused)
+          .onChange(of: recipientFocused) { _, focused in
+            if focused {
+              DispatchQueue.main.async {
+                if recipientFocused {
+                  UIApplication.shared.sendAction(#selector(UIResponderStandardEditActions.selectAll(_:)), to: nil, from: nil, for: nil)
+                }
+              }
+            }
+          }
           .accessibilityLabel("Recipient address or ENS name")
           .accessibilityIdentifier("send-asset-form-field")
           .overlay(alignment: .leading) {
             if let name = recipientDisplayName {
-              RText(name, .deprecated16, weight: .heavy, color: RColor.Legacy.appleBlue, numberOfLines: 1)
+              Text(name)
+                .font(.custom(RainbowWeight.bold.rawValue, size: 18))
+                .tracking(0.6)
+                .foregroundStyle(RColor.Legacy.appleBlue)
+                .lineLimit(1)
                 .allowsHitTesting(false)
             }
           }
@@ -88,13 +107,16 @@ struct SendSheet: View {
             if contact == nil { showingContactProfile = true } else { showingContactActions = true }
           } label: {
             HStack(spacing: 4) {
-              Image(systemName: contact == nil ? "person.crop.circle.badge.plus" : "ellipsis.circle")
-              if contact == nil { RText(L.t("button.save"), .deprecated16, weight: .heavy, color: RColor.Legacy.appleBlue) }
+              RText(contact == nil ? "\u{10026F}" : "\u{100361}", RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), weight: .heavy, color: RColor.Legacy.appleBlue)
+              if contact == nil {
+                Text(L.t("button.save")).font(.custom(RainbowWeight.heavy.rawValue, size: 18)).tracking(0.6)
+              }
             }.foregroundStyle(RColor.Legacy.appleBlue)
           }
           .accessibilityIdentifier(contact == nil ? "add-contact-button" : "edit-contact-button")
           .buttonStyle(.pressAnimation())
-        } else {
+        // PasteAddressButton.js:16-18,34-42; useClipboard.ts:29-38.
+        } else if hasClipboardData {
           Button {
             let value = UIPasteboard.general.string ?? ""
             if AddressValidation.isValidAddressOrDomainFormat(value) {
@@ -105,14 +127,17 @@ struct SendSheet: View {
             }
           } label: {
             HStack(spacing: 4) {
-              Image(systemName: "wand.and.stars")
-              RText(L.t("button.paste"), .deprecated16, weight: .heavy, color: RColor.Legacy.appleBlue)
+              RText("\u{10070D}", RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), weight: .heavy, color: RColor.Legacy.appleBlue)
+              Text(L.t("button.paste_address")).font(.custom(RainbowWeight.heavy.rawValue, size: 18)).tracking(0.6)
             }.foregroundStyle(RColor.Legacy.appleBlue)
           }
           .buttonStyle(.pressAnimation(scaleTo: 0.86))
           .accessibilityIdentifier("paste-address-button")
         }
       }.padding(.horizontal, 19).padding(.top, 23).padding(.bottom, 19)
+      if (selected == nil && selectedNFT == nil) || UIScreen.main.bounds.height <= 568 {
+        RDivider(inset: EdgeInsets(top: 0, leading: 19, bottom: 0, trailing: 19), color: RColor.Legacy.rowDividerExtraLight)
+      }
       if let nft = selectedNFT {
         SendNFTFlow(token: nft, recipient: resolved, recipientLabel: recipient, clear: { selectedNFT = nil }) {
           if let address = app.account?.address { await nftStore.load(address: address) }
@@ -127,7 +152,7 @@ struct SendSheet: View {
                 RText("\(asset.balanceDisplay) available", .deprecated14, weight: .bold, token: .secondary60)
               }
               Spacer()
-              Image(systemName: "chevron.right.circle").foregroundStyle(RColor.Legacy.appleBlue)
+              RText("􀁴", RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), weight: .heavy, color: RColor.Legacy.appleBlue)
             }.padding(.horizontal, 15).frame(height: 70)
               .background(RColor.fill.opacity(0.4), in: RoundedRectangle(cornerRadius: 20))
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))
@@ -143,7 +168,7 @@ struct SendSheet: View {
           Button { Task { await prepare() } } label: {
             HStack(spacing: 4) {
               if (Decimal(string: amount) ?? 0) > 0 {
-                Image(systemName: "doc.text.magnifyingglass").font(.system(size: 18, weight: .heavy))
+                RText("􀕹", RainbowType(size: 20, lineHeight: 24, tracking: 0.6, weight: .heavy), weight: .heavy, color: RColor.label)
               }
               Text((Decimal(string: amount) ?? 0) <= 0 ? L.t("button.confirm_exchange.enter_amount") : L.t("button.confirm_exchange.review"))
             }
@@ -226,6 +251,13 @@ struct SendSheet: View {
     }
     .ignoresSafeArea(.container, edges: keyboardVisible ? [] : .bottom)
     .background(RColor.surfacePrimary)
+    .onAppear { hasClipboardData = UIPasteboard.general.hasStrings }
+    .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in
+      hasClipboardData = UIPasteboard.general.hasStrings
+    }
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+      hasClipboardData = UIPasteboard.general.hasStrings
+    }
     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notification in
       guard let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
             let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
@@ -263,7 +295,7 @@ struct SendSheet: View {
             if let contact { savedContact = contact }
             showingContactProfile = false
           }
-            .frame(maxWidth: 290)
+            .frame(maxWidth: UIScreen.main.bounds.width - 110)
             .clipShape(RoundedRectangle(cornerRadius: 20))
             .padding(.top, 60)
         }

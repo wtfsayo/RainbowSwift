@@ -141,27 +141,17 @@ import Observation
       for await token in group {
         guard let token, revision == currentRevision, tokens[token.id] != nil, !Task.isCancelled else { continue }
         tokens[token.id] = token
-        persist()
       }
     }
+    if revision == currentRevision { persist() }
   }
 
   // externalAssetsQuery.ts:69–81 and metadata.graphql:312–328.
   private static func fetchMetadata(address: String, chainId: Int) async -> DiscoverToken? {
-    guard let url = URL(string: Env.metadataGraphQLURL) else { return nil }
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     let query = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { colors { fallback primary shadow } decimals iconUrl name networks transferable price { relativeChange24h value } symbol type } }"
     do {
-      request.httpBody = try JSONSerialization.data(withJSONObject: [
-        "query": query, "variables": ["address": address, "chainId": chainId, "currency": "USD"]
-      ])
-      let (data, response) = try await URLSession.shared.data(for: request)
-      guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-            let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-            let payload = root["data"] as? [String: Any],
-            var token = payload["token"] as? [String: Any] else { return nil }
+      guard var token = (try? await ExternalTokenCache.fetch(address: address, chainID: chainId, currency: "USD", query: query))
+        ?? ExternalTokenCache.cached(address: address, chainID: chainId, currency: "USD", query: query) else { return nil }
       token["address"] = address
       token["chainId"] = chainId
       token["icon_url"] = token["iconUrl"]

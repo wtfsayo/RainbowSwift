@@ -97,7 +97,7 @@ struct PolymarketWithdrawalChainButton: View {
         .frame(width: 24, height: 24).clipShape(Circle())
         HStack(spacing: 6) {
           RText(network?.label ?? "", .body17, weight: .heavy, token: .label, numberOfLines: 1)
-          Image(systemName: "chevron.down").font(.system(size: 15, weight: .heavy)).foregroundStyle(accent).frame(width: 16)
+          RText("\u{100188}", .sub15, weight: .heavy, color: accent).frame(width: 16).offset(y: 1)
         }
       }
       .padding(.leading, 10).padding(.trailing, 12).padding(.vertical, 8)
@@ -173,7 +173,6 @@ struct PolymarketWithdrawalNetworkPicker: View {
             .frame(width: 24, height: 24).clipShape(Circle())
             RText(network.label, .sub15Semibold, numberOfLines: 1)
             Spacer(minLength: 0)
-            if selected == network.id { Image(systemName: "checkmark") }
           }
           .padding(.horizontal, 12).frame(height: 48)
           .foregroundStyle(RColor.label)

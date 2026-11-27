@@ -51,7 +51,13 @@ struct WalletView: View {
   @State private var ethCard = EthCardLoader()
   @State private var ethBadgeURL: URL?
   @State private var nftStore = NFTStore()
-  @State private var summaryBalance: Decimal?
+  @State private var summaryBalance: Decimal? = {
+    guard let data = UserDefaults.standard.data(forKey: "wallets"),
+          let wallets = try? JSONDecoder().decode([Account].self, from: data),
+          let address = WalletDataCache.selectedAddress else { return nil }
+    return WalletSummaryClient.cachedBalance(address: address, addresses: wallets.map(\.address), currency: NativeCurrency.selected.code)
+  }()
+  @State private var summaryKey = (WalletDataCache.selectedAddress ?? "").lowercased() + "|" + NativeCurrency.selected.code.lowercased()
   @State private var liveTokens = LiveTokenStore()
   @State private var balancePositions = PositionsStore()
   @State private var balanceClaimables = ClaimablesStore()
@@ -220,16 +226,32 @@ struct WalletView: View {
     }
     // useWalletSummaryStore.ts:47-58: retry 10 (storesjs backoff), refetched every 2 min (staleTime) while mounted.
     .task(id: "\(app.account?.address ?? "")|\(currencyCode)") {
-      summaryBalance = nil
-      guard let address = app.account?.address else { return }
+      guard let address = app.account?.address else { summaryBalance = nil; return }
+      summaryBalance = WalletSummaryClient.cachedBalance(address: address, addresses: app.wallets.map(\.address), currency: currencyCode)
+      summaryKey = address.lowercased() + "|" + currencyCode.lowercased()
       while !Task.isCancelled {
         let balance = try? await QueryRetry.run(retries: 10) {
           try await WalletSummaryClient().balance(address: address, addresses: app.wallets.map(\.address), currency: currencyCode)
         }
         guard !Task.isCancelled, app.account?.address == address else { return }
-        if let balance { summaryBalance = balance }
+        if let balance {
+          summaryBalance = balance
+          WalletSummaryClient.saveBalance(balance, address: address, addresses: app.wallets.map(\.address), currency: currencyCode)
+        }
         do { try await Task.sleep(for: .seconds(120)) } catch { return }
       }
+    }
+    .onChange(of: app.account?.address, initial: true) { _, address in
+      nftStore.restore(address: address ?? "")
+    }
+    .onChange(of: "\(app.account?.address ?? "")|\(currencyCode)", initial: true) { _, _ in
+      let address = app.account?.address ?? ""
+      coinPreferences.load(address: address)
+      balancePositions.restore(address: address, currency: currencyCode)
+      perps.restore(address: address)
+      polymarketWallet.restoreWallet(owner: address)
+      polymarket.restorePositions(address: polymarketWallet.walletAddress)
+      balanceClaimables.restore(address: address, currency: currencyCode)
     }
     .task(id: "\(app.account?.address ?? "")|\(currencyCode)") {
       guard let address = app.account?.address,
@@ -283,9 +305,8 @@ struct WalletView: View {
     VStack(spacing: 0) {
       Color.clear.frame(height: 24)
       Group {
-        if profilesEnabled && hasENSAvatar && app.account?.ens != nil {
+        if hasENSAvatar && app.account?.ens != nil {
           Button { showProfile = true } label: { avatar }
-            .contextMenu { avatarMenuItems }
         } else {
           Menu { avatarMenuItems } label: { avatar }
         }
@@ -306,6 +327,7 @@ struct WalletView: View {
       }
       ProfileActionButtonsRow(
         accent: accent,
+        isCashEnabled: router.isCashEnabled,
         onBuy: { if isDamagedWallet { showWalletError = true } else { router.presentBuy() } },
         onSwap: { router.presentSwap(nil) },
         onSend: { router.presentSend(nil) },
@@ -396,6 +418,7 @@ struct WalletView: View {
           accent: accent,
           chainBadgeURL: ethBadgeURL,
           addCashEnabled: remoteConfig.bool("f2c_enabled"),
+          isCashEnabled: router.isCashEnabled,
           onPressAsset: {
             if let price = ethCard.price {
               selectedAsset = WalletAsset(externalETHPrice: price, change: ethCard.priceChange24h)
@@ -455,8 +478,8 @@ struct WalletView: View {
       Button { router.present(.polymarket) } label: {
         HStack(spacing: 8) {
           RText(L.t("account.tab_polymarket"), .heading22, weight: .heavy)
-          Image(systemName: "arrow.up.right").font(.system(size: 14, weight: .heavy))
-            .foregroundStyle(accent).frame(width: 28, height: 28)
+          RText("􀆊", RainbowType(size: 14, lineHeight: 18, tracking: 0, weight: .heavy), color: accent, align: .center)
+            .frame(width: 28, height: 28)
             .background(accent.opacity(0.16), in: Circle())
           Spacer()
           if let balance = polymarketWallet.collateralBalance, hasPolymarketContent {
@@ -498,8 +521,8 @@ struct WalletView: View {
       Button { router.present(.perps) } label: {
         HStack(spacing: 8) {
           RText(L.t("account.tab_perps"), .heading22, weight: .heavy)
-          Image(systemName: "arrow.up.right").font(.system(size: 14, weight: .heavy))
-            .foregroundStyle(accent).frame(width: 28, height: 28)
+          RText("􀆊", RainbowType(size: 14, lineHeight: 18, tracking: 0, weight: .heavy), color: accent, align: .center)
+            .frame(width: 28, height: 28)
             .background(accent.opacity(0.16), in: Circle())
           Spacer()
           if let value = perps.accountValue { RText(AmountFormatting.nativeDisplay(value), .title20, weight: .bold) }
@@ -591,8 +614,8 @@ struct WalletView: View {
             }
         }.buttonStyle(.pressAnimation(scaleTo: 0.96))
         Button { dismissedRnbwCard = true } label: {
-          Image(systemName: "xmark").font(.system(size: 13, weight: .bold))
-            .foregroundStyle(.white).frame(width: 28, height: 28)
+          RText("􀆄", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .bold), color: .white, align: .center)
+            .frame(width: 28, height: 28)
             .background(Color.black.opacity(0.32), in: Circle())
             .frame(width: 44, height: 44)
         }.buttonStyle(.pressAnimation(scaleTo: 0.8)).accessibilityLabel(L.t("button.dismiss"))
@@ -645,10 +668,16 @@ struct WalletView: View {
 
   private var hasTokens: Bool { !ownedAssets.isEmpty }
   private var isLoadingUserAssets: Bool { app.userAssets == nil && app.userAssetsLoading }
-  private var showsBalanceRow: Bool { hasTokens || isLoadingUserAssets || summaryBalance == nil }
+  private var currentSummary: Decimal? {
+    guard let address = app.account?.address else { return nil }
+    let key = address.lowercased() + "|" + currencyCode.lowercased()
+    return key == summaryKey ? summaryBalance : WalletSummaryClient.cachedBalance(address: address, addresses: app.wallets.map(\.address), currency: currencyCode)
+  }
+  private var showsBalanceRow: Bool { hasTokens || isLoadingUserAssets || currentSummary == nil }
 
   private var liveBalanceDisplay: String? {
     let initialAssets = ownedAssets.reduce(Decimal.zero) { $0 + $1.nativeValue }
+    if app.userAssets == nil, let summary = currentSummary { return AmountFormatting.nativeDisplay(summary) }
     if initialAssets == 0 && isLoadingUserAssets { return nil }
     let assets = initialAssets == 0 ? Decimal.zero : ownedAssets.reduce(Decimal.zero) { total, asset in
       let quote = liveTokens.quotes["\(asset.address):\(asset.chainId)".lowercased()]
@@ -975,6 +1004,7 @@ struct ProfileBalanceRow: View {
 
 struct ProfileActionButtonsRow: View {
   let accent: Color
+  let isCashEnabled: Bool
   let onBuy: (() -> Void)?
   let onSwap: (() -> Void)?
   let onSend: () -> Void
@@ -982,9 +1012,10 @@ struct ProfileActionButtonsRow: View {
 
   var body: some View {
     HStack(alignment: .top, spacing: 0) {
-      ActionButton(icon: "\u{10004C}", title: L.t("wallet.buy"), accent: accent, onPress: onBuy)
-      ActionButton(icon: "\u{100585}", title: L.t("button.swap"), accent: accent, onPress: onSwap)
-      ActionButton(icon: "\u{10021F}", title: L.t("button.send"), accent: accent, onPress: onSend)
+      // ProfileActionButtonsRow.tsx:147-183 — fixed testIDs; the buy label follows useAddCashRoute().isCashEnabled (:148).
+      ActionButton(icon: "\u{10004C}", title: isCashEnabled ? L.t("cash.add_cash") : L.t("wallet.buy"), accent: accent, onPress: onBuy, identifier: "buy-button")
+      ActionButton(icon: "\u{100585}", title: L.t("button.swap"), accent: accent, onPress: onSwap, identifier: "swap-button")
+      ActionButton(icon: "\u{10021F}", title: L.t("button.send"), accent: accent, onPress: onSend, identifier: "send-button")
       ActionButton(icon: "\u{100405}", title: L.t("wallet.copy"), accent: accent, onPress: onCopy, identifier: "receive-button")
     }
     .rainbowAccentColor(accent)

@@ -51,9 +51,7 @@ struct NetworkSelector: View {
       .frame(height: 66)
       if showBanner && !editing {
         HStack(spacing: 12) {
-          Image(systemName: "slider.horizontal.3")
-            .font(.system(size: 17, weight: .heavy))
-            .foregroundStyle(Color(hex: 0x268FFF))
+          RText("􀍱", RainbowType(size: 17, lineHeight: 22, tracking: 0, weight: .heavy), color: Color(hex: 0x268FFF))
             .frame(width: 36, height: 36)
             .background(Color(hex: 0x268FFF).opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
           VStack(alignment: .leading, spacing: 10) {
@@ -66,8 +64,7 @@ struct NetworkSelector: View {
           }
           Spacer(minLength: 0)
           Button { dismissBanner() } label: {
-            Image(systemName: "xmark").font(.system(size: 13, weight: .heavy))
-              .foregroundStyle(RColor.labelTertiary).frame(width: 44, height: 44)
+            RText("􀆄", .caption13, weight: .heavy, token: .labelQuaternary).frame(width: 44, height: 44)
           }
         }
         .padding(.horizontal, 16).frame(height: 68)
@@ -76,7 +73,7 @@ struct NetworkSelector: View {
       ScrollView {
         VStack(spacing: 14) {
           Button { choose(nil) } label: {
-            HStack { RText(L.t("network_selector.all_networks"), .body17Semibold); Spacer(); if selected == nil { Image(systemName: "checkmark") } }
+            HStack { RText(L.t("network_selector.all_networks"), .body17Semibold); Spacer() }
               .padding(.horizontal, 12).frame(height: 48)
               .background(selected == nil ? RColor.fill : RColor.separatorSecondary, in: Capsule())
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))
@@ -167,8 +164,8 @@ struct NetworkSelector: View {
                     .frame(width: 24, height: 24).background(RColor.fill.opacity(0.1), in: Circle())
                 }
                 RText(L.t(expanded ? "network_selector.show_less" : "network_selector.show_more"), .body17, weight: .bold, token: .labelQuaternary)
-                Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                  .font(.system(size: 13, weight: .heavy)).foregroundStyle(RColor.labelQuaternary)
+                RText(expanded ? "􀆇" : "􀆈", .caption13, weight: .heavy, token: .labelQuaternary)
+                  .frame(width: 16)
               }.frame(maxWidth: .infinity).frame(height: 68)
             }.buttonStyle(.pressAnimation(scaleTo: 0.925))
           }
@@ -214,7 +211,6 @@ struct NetworkSelector: View {
               .frame(width: 24, height: 24).clipShape(Circle())
             RText(network.label, .sub15Semibold, numberOfLines: 1)
             Spacer(minLength: 0)
-            if !editing && selected == network.id { Image(systemName: "checkmark") }
           }
           .padding(.horizontal, 12).frame(height: 48)
           .foregroundStyle(RColor.label)
