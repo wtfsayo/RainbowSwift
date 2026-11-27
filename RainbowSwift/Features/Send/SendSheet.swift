@@ -45,6 +45,7 @@ struct SendSheet: View {
   @State private var removingContact: Contact?
   private enum AmountField: Hashable { case token, usd }
   @State private var focusedField: AmountField?
+  @State private var keyboardVisible = false
 
   private struct SendQuote: Identifiable {
     let id = UUID()
@@ -156,7 +157,7 @@ struct SendSheet: View {
                         ethPrice: app.nativeAssetPrice(chainId: asset.chainId), l1Fee: l1Fee, chainId: asset.chainId,
                         networkName: asset.chainName ?? "Ethereum") { editingGas = true }
             .padding(.top, 19)
-        }.padding(.horizontal, 19).padding(.bottom, focusedField == nil ? 19 : 63)
+        }.padding(.horizontal, 19).padding(.bottom, keyboardVisible ? 63 : 19)
       } else if resolved == nil {
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 0) {
@@ -223,8 +224,18 @@ struct SendSheet: View {
         .accessibilityIdentifier("send-asset-list")
       }
     }
-    .ignoresSafeArea(.container, edges: focusedField == nil ? .bottom : [])
+    .ignoresSafeArea(.container, edges: keyboardVisible ? [] : .bottom)
     .background(RColor.surfacePrimary)
+    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notification in
+      guard let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+            let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+              .flatMap(\.windows).first(where: \.isKeyWindow) else { return }
+      let overlap = window.bounds.intersection(window.convert(frame, from: nil))
+      keyboardVisible = !overlap.isNull && overlap.height > window.safeAreaInsets.bottom
+    }
+    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+      keyboardVisible = false
+    }
     .overlay {
       if resolved != nil && selected == nil && selectedNFT == nil &&
           app.userAssets?.isEmpty == true && nftStore.collections.isEmpty {
