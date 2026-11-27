@@ -244,7 +244,7 @@ struct SwapTokenList: View {
             RText(token.symbol, .caption13Semibold, token: .labelTertiary, numberOfLines: 1)
           }
           Spacer(minLength: 0)
-        }.frame(maxWidth: .infinity).contentShape(Rectangle())
+        }.frame(minWidth: 0, maxWidth: .infinity).contentShape(Rectangle())
       }.buttonStyle(.pressAnimation(scaleTo: 0.95))
       .accessibilityElement(children: .ignore)
       .accessibilityLabel("\(token.name), \(token.symbol)")
@@ -256,7 +256,7 @@ struct SwapTokenList: View {
           Link(L.t("exchange.coin_row.view_on", ["blockExplorerName": store.networks[token.chainId]?.defaultExplorer?.label ?? "Explorer"]), destination: url)
         }
       } label: {
-        Image(systemName: "info.circle.fill")
+        Image(systemName: "info")
           .font(.system(size: 14, weight: .heavy))
           .rainbowForeground(.labelQuaternary)
           .opacity(colorScheme == .dark ? 1 : 0.75)
@@ -264,6 +264,8 @@ struct SwapTokenList: View {
           .overlay(Circle().stroke(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x09111F).opacity(0.03), lineWidth: 4.0 / 3.0))
           .frame(height: 44)
       }
+      .fixedSize(horizontal: true, vertical: false)
+      .layoutPriority(1)
       Button { store.toggleFavorite(token) } label: {
         Image(systemName: "star.fill")
           .font(.system(size: 12, weight: .black))
@@ -282,6 +284,8 @@ struct SwapTokenList: View {
           .overlay(Circle().stroke(favorite ? Color(hex: 0xFFCB0F).opacity(0.1) : RColor.separatorTertiary, lineWidth: 4.0 / 3.0))
           .frame(height: 44)
       }.buttonStyle(.pressAnimation())
+      .fixedSize(horizontal: true, vertical: false)
+      .layoutPriority(1)
         .accessibilityLabel(favorite ? "Remove from Favorites" : "Add to Favorites")
     }.padding(.horizontal, 20).frame(height: 56)
   }
