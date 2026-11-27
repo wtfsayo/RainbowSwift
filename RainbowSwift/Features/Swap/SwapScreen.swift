@@ -532,7 +532,7 @@ struct SwapScreen: View {
     .background(RColor.surfacePrimaryElevated, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
     .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
     .padding(.top, searchFocused ? max(0, (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-      .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0) - 12) : 0)
+      .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0) - 12) : (isSell ? 0 : -10))
     .padding(.horizontal, 12)
     .transition(reduceMotion ? .identity : .opacity)
   }

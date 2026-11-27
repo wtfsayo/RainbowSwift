@@ -275,14 +275,28 @@ struct SwapTokenList: View {
         Image(systemName: "info.circle.fill")
           .font(.system(size: 14, weight: .heavy))
           .rainbowForeground(.labelQuaternary)
+          .opacity(colorScheme == .dark ? 1 : 0.75)
           .frame(width: 28, height: 28)
-          .overlay(Circle().stroke(RColor.separatorTertiary, lineWidth: 4.0 / 3.0))
+          .overlay(Circle().stroke(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x09111F).opacity(0.03), lineWidth: 4.0 / 3.0))
           .frame(height: 44)
       }
       Button { store.toggleFavorite(favorite ?? token) } label: {
-        Image(systemName: favorite != nil ? "star.fill" : "star")
-          .foregroundStyle(favorite != nil ? Color(hex: 0xFFCB0F) : RColor.labelSecondary)
-          .frame(width: 28, height: 44)
+        Image(systemName: "star.fill")
+          .font(.system(size: 12, weight: .black))
+          .foregroundStyle(favorite != nil ? Color(hex: 0xFFCB0F) : RColor.labelQuaternary)
+          .opacity(colorScheme == .dark ? 1 : 0.75)
+          .frame(width: 28, height: 28)
+          .background {
+            if favorite != nil {
+              Circle().fill(Color(hex: 0xFFCB0F).opacity(colorScheme == .dark ? 0.16 : 0.25))
+            } else if colorScheme == .dark {
+              Circle().rainbowForeground(.fillQuaternary)
+            } else {
+              Circle().fill(RColor.fillTertiary.opacity(0.04))
+            }
+          }
+          .overlay(Circle().stroke(favorite != nil ? Color(hex: 0xFFCB0F).opacity(0.1) : RColor.separatorTertiary, lineWidth: 4.0 / 3.0))
+          .frame(height: 44)
       }.buttonStyle(.pressAnimation())
         .accessibilityLabel(favorite != nil ? "Remove from Favorites" : "Add to Favorites")
     }.padding(.horizontal, 20).frame(height: 56)
