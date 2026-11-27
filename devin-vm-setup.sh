@@ -5,6 +5,8 @@
 set -euo pipefail
 export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 W=~/work; mkdir -p "$W"; cd "$W"
+# Secrets come from the env (Devin session secrets) or from ~/work/secrets.env (materialized by the blueprint build).
+[ -f "$W/secrets.env" ] && { set -a; . "$W/secrets.env"; set +a; }
 
 # 1. Harness (RN test build + e2e/capture scripts) from the repo's orphan `harness` branch.
 if [ ! -d rn-build ]; then
