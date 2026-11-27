@@ -20,6 +20,7 @@ struct SwapTokenList: View {
   @Environment(\.colorScheme) private var colorScheme
   @State private var store = DiscoverStore()
   @State private var completedQuery = ""
+  @State private var defaultTokens: [DiscoverToken] = []
   @State private var favoritesLoaded = false
   @State private var query = ""
   @State private var inputMetadata: DiscoverToken?
@@ -38,12 +39,12 @@ struct SwapTokenList: View {
     }
   }
   private var favorites: [DiscoverToken] {
-    store.favorites.compactMap { token in
+    store.favoritesStore.orderedTokens.compactMap { token in
       guard let chain = store.selectedChain else { return token }
       return token.chainId == chain ? token : token.onNetwork(chain)
     }.filter {
       matches($0.name, $0.symbol, $0.address)
-    }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
   }
   private var bridge: DiscoverToken? {
     guard let inputAsset, let chain = store.selectedChain, inputAsset.chainId != chain,
@@ -58,7 +59,8 @@ struct SwapTokenList: View {
   }
   private var results: [DiscoverToken] {
     guard favoritesLoaded, completedQuery == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return [] }
-    return store.tokens.filter { token in
+    let tokens = query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? defaultTokens : store.tokens
+    return tokens.filter { token in
       (store.selectedChain == nil || token.chainId == store.selectedChain) &&
       token.id != bridge?.id && !recent.contains { $0.id == token.id } && !favorites.contains { $0.id == token.id }
     }
@@ -155,15 +157,45 @@ struct SwapTokenList: View {
       favoritesLoaded = true
       _ = await networks
     }
-    .task(id: query) {
+    .task(id: "\(query)|\(store.selectedChain ?? 1)") {
       guard side == .buy else { return }
       let searched = query.trimmingCharacters(in: .whitespacesAndNewlines)
-      await store.search(searched)
+      if searched.isEmpty {
+        await loadDefaultTokens(chainId: store.selectedChain ?? 1)
+      } else {
+        await store.search(searched)
+      }
       if !Task.isCancelled { completedQuery = searched }
     }
     .task(id: inputAsset?.id) {
       if side == .buy { store.selectedChain = inputAsset?.chainId ?? (preferredNetwork == 0 ? 1 : preferredNetwork) }
       await loadInputMetadata()
+    }
+  }
+
+  // searchV2.ts:355–371, 398–408, 598–653.
+  private func loadDefaultTokens(chainId: Int) async {
+    var components = URLComponents(string: Env.tokenSearchURL + "/v3/tokens/\(chainId)/")
+    components?.queryItems = [URLQueryItem(name: "list", value: "verifiedAssets")]
+    guard let url = components?.url else { return }
+    var request = URLRequest(url: url)
+    request.setValue("application/json", forHTTPHeaderField: "Accept")
+    struct Response: Decodable { let data: [DiscoverToken] }
+    do {
+      let response: Response = try await decodeSuccessfulResponse(request)
+      let ranked = response.data.enumerated().compactMap { index, token -> (Int, DiscoverToken)? in
+        guard let asset = token.chainId == chainId ? token : token.onNetwork(chainId),
+              asset.iconURL?.isEmpty == false else { return nil }
+        return (index, asset)
+      }.sorted {
+        if $0.1.isNativeAsset != $1.1.isNativeAsset { return $0.1.isNativeAsset }
+        if $0.1.highLiquidity != $1.1.highLiquidity { return $0.1.highLiquidity }
+        let left = $0.1.networks?.count ?? 0, right = $1.1.networks?.count ?? 0
+        return left == right ? $0.0 < $1.0 : left > right
+      }
+      if !Task.isCancelled { defaultTokens = ranked.prefix(24).map { $0.1 } }
+    } catch {
+      if !Task.isCancelled { defaultTokens = [] }
     }
   }
 
@@ -239,7 +271,14 @@ struct SwapTokenList: View {
            let url = URL(string: base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/address/" + token.address) {
           Link(L.t("exchange.coin_row.view_on", ["blockExplorerName": store.networks[token.chainId]?.defaultExplorer?.label ?? "Explorer"]), destination: url)
         }
-      } label: { Image(systemName: "info.circle").foregroundStyle(RColor.labelSecondary).frame(width: 28, height: 44) }
+      } label: {
+        Image(systemName: "info.circle.fill")
+          .font(.system(size: 14, weight: .heavy))
+          .rainbowForeground(.labelQuaternary)
+          .frame(width: 28, height: 28)
+          .overlay(Circle().stroke(RColor.separatorTertiary, lineWidth: 4.0 / 3.0))
+          .frame(height: 44)
+      }
       Button { store.toggleFavorite(favorite ?? token) } label: {
         Image(systemName: favorite != nil ? "star.fill" : "star")
           .foregroundStyle(favorite != nil ? Color(hex: 0xFFCB0F) : RColor.labelSecondary)

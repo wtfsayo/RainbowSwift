@@ -1009,16 +1009,15 @@ struct SettingsSheet: View {
       if let secret {
         VStack(spacing: 20) {
           if isBackingUp {
-            Image("ManuallyBackedUp").resizable().frame(width: 72, height: 72).padding(.bottom, -12)
+            Image("ManuallyBackedUp").resizable().scaledToFill().frame(width: 72, height: 72).clipped().padding(.bottom, -12)
           } else {
             RText(secretKind == .phrase ? "􀉆" : "􀟖", RainbowType(size: 34, lineHeight: 40, tracking: 0, weight: .bold), color: .orange50, align: .center)
           }
           RText(L.t(isBackingUp ? "back_up.manual.label" : "back_up.manual.with_your_label", ["typeName": kindName]), .title20, align: .center)
           RText(L.t(secretKind == .phrase ? "back_up.manual.seed.description" : "back_up.manual.pkey.description"), .sub15Semibold, token: .labelTertiary, align: .center)
-            .padding(.top, 16)
           Button { UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: secret]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(60)]) } label: {
             RText("􀐅 " + L.t("back_up.secret.copy_to_clipboard"), .deprecated16, weight: .bold, token: .action)
-          }.buttonStyle(.pressAnimation(scaleTo: 0.96)).padding(.vertical, 16)
+          }.buttonStyle(.pressAnimation(scaleTo: 0.96)).padding(.top, 16).padding(.bottom, 10)
           Group {
             if secretKind == .phrase {
               let words = secret.split(separator: " ").map(String.init)
@@ -1028,7 +1027,14 @@ struct SettingsSheet: View {
                 wordColumn(words, start: words.count / 2, end: words.count)
               }
             } else {
-              Text(secret).font(.custom(RainbowWeight.semibold.rawValue, size: 16)).textSelection(.enabled).multilineTextAlignment(.center)
+              Text(secret)
+                .font(.custom(RainbowWeight.semibold.rawValue, size: 16))
+                .tracking(0.6)
+                .lineSpacing(7)
+                .foregroundStyle(RColor.Legacy.dark)
+                .textSelection(.enabled)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             }
           }
           .frame(maxWidth: .infinity).frame(height: secretKind == .phrase ? 240 : 120)
@@ -1040,7 +1046,7 @@ struct SettingsSheet: View {
     }.background(RColor.surfacePrimary)
       .safeAreaInset(edge: .bottom) {
         if isBackingUp {
-          TintButton(title: L.t(secretKind == .phrase ? "back_up.manual.seed.confirm_save" : "back_up.manual.pkey.confirm_save"), accent: Color(hex: 0x0000FF), height: 52, style: .solid) {
+          TintButton(title: L.t(secretKind == .phrase ? "back_up.manual.seed.confirm_save" : "back_up.manual.pkey.confirm_save"), accent: Color(hex: 0x0000FF), height: 46, style: .solid) {
             guard let account = backupAccount else { return }
             UserDefaults.standard.set(true, forKey: "manualBackup.\((account.groupID ?? account.id).uuidString)")
             let ids = Set(app.wallets.filter { ($0.groupID ?? $0.id) == (account.groupID ?? account.id) }.map(\.id))
@@ -1056,7 +1062,7 @@ struct SettingsSheet: View {
             }
           }
           .accessibilityIdentifier("saved-these-words")
-          .padding(.horizontal, 24).padding(.bottom, 20)
+          .padding(.horizontal, 24).padding(.bottom, 31)
         }
       }
       .onDisappear { secret = nil }

@@ -44,7 +44,7 @@ struct SendSheet: View {
   @FocusState private var recipientFocused: Bool
   @State private var removingContact: Contact?
   private enum AmountField: Hashable { case token, usd }
-  @FocusState private var focusedField: AmountField?
+  @State private var focusedField: AmountField?
 
   private struct SendQuote: Identifiable {
     let id = UUID()
@@ -122,7 +122,7 @@ struct SendSheet: View {
             HStack(spacing: 10) {
               RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: nil, size: 40, chainBadge: asset.chainId == 1 ? nil : asset.chainBadgeURL)
               VStack(alignment: .leading, spacing: 5) {
-                RText(asset.name, .deprecated16, weight: .semibold, token: .label)
+                RText(asset.name, .deprecated16, weight: .semibold, token: focusedField == nil ? .label : .secondary60)
                 RText("\(asset.balanceDisplay) available", .deprecated14, weight: .bold, token: .secondary60)
               }
               Spacer()
@@ -139,9 +139,16 @@ struct SendSheet: View {
           if TransferNetwork.broadcasting(chainId: asset.chainId) == nil {
             RText("The network specified in this request is not supported by Rainbow.", .deprecated14, weight: .bold, token: .secondary60)
           }
-          Button((Decimal(string: amount) ?? 0) <= 0 ? L.t("button.confirm_exchange.enter_amount") : L.t("button.confirm_exchange.review")) { Task { await prepare() } }
+          Button { Task { await prepare() } } label: {
+            HStack(spacing: 4) {
+              if (Decimal(string: amount) ?? 0) > 0 {
+                Image(systemName: "doc.text.magnifyingglass").font(.system(size: 18, weight: .heavy))
+              }
+              Text((Decimal(string: amount) ?? 0) <= 0 ? L.t("button.confirm_exchange.enter_amount") : L.t("button.confirm_exchange.review"))
+            }
             .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
             .foregroundStyle(RColor.label).frame(maxWidth: .infinity).frame(height: 52)
+          }
             .background(RColor.Legacy.appleBlue, in: Capsule())
             .buttonStyle(.pressAnimation(scaleTo: 0.96))
             .disabled(TransferNetwork.broadcasting(chainId: asset.chainId) == nil || (Decimal(string: amount) ?? 0) <= 0)
@@ -149,7 +156,7 @@ struct SendSheet: View {
                         ethPrice: app.nativeAssetPrice(chainId: asset.chainId), l1Fee: l1Fee, chainId: asset.chainId,
                         networkName: asset.chainName ?? "Ethereum") { editingGas = true }
             .padding(.top, 19)
-        }.padding(.horizontal, 19).padding(.bottom, 19)
+        }.padding(.horizontal, 19).padding(.bottom, focusedField == nil ? 19 : 63)
       } else if resolved == nil {
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 0) {
@@ -202,6 +209,8 @@ struct SendSheet: View {
             }.allowsHitTesting(false)
           }
         }
+      } else if app.userAssets?.isEmpty == true && nftStore.collections.isEmpty {
+        Color.clear
       } else {
         ScrollView {
           LazyVStack(spacing: 0) {
@@ -216,6 +225,21 @@ struct SendSheet: View {
     }
     .ignoresSafeArea(.container, edges: focusedField == nil ? .bottom : [])
     .background(RColor.surfacePrimary)
+    .overlay {
+      if resolved != nil && selected == nil && selectedNFT == nil &&
+          app.userAssets?.isEmpty == true && nftStore.collections.isEmpty {
+        VStack(spacing: 16) {
+          Text("👻").font(.system(size: 26))
+          VStack(spacing: 12) {
+            RText(L.t("exchange.no_results.nothing_to_send"), .body17, weight: .bold, token: .label)
+            RText(L.t("exchange.no_results.description_no_assets", ["action": L.t("button.send").lowercased()]),
+                  .sub15, weight: .semibold, token: .labelSecondary, align: .center)
+          }
+        }
+        .padding(.horizontal, 50).offset(y: -27)
+        .allowsHitTesting(false)
+      }
+    }
     .overlay { Toast(text: "􀉾 \(L.t("toasts.invalid_paste"))", isVisible: invalidPaste) }
     .accessibilityHidden(showingContactProfile)
     .overlay {
@@ -265,8 +289,8 @@ struct SendSheet: View {
       }
     }
     .task(id: "\(selected?.id ?? "")|\(resolved ?? "")|\(amount)") {
-      gasLimit = nil
-      l1Fee = nil
+      gasLimit = selected == nil ? nil : 21_000
+      l1Fee = selected == nil ? nil : 0
       guard let asset = selected, let network = TransferNetwork.broadcasting(chainId: asset.chainId), let to = resolved, let account = app.account,
             let value = Decimal(string: amount), value > 0, asset.decimals >= 0, asset.decimals <= 38 else { return }
       do {
@@ -345,12 +369,22 @@ struct SendSheet: View {
 
   private func amountField(title: String, value: Binding<String>, changed: @escaping (String) -> Void) -> some View {
     HStack {
-      TextField(title == "USD" ? "0.00" : "0", text: value).keyboardType(.decimalPad)
-        .font(.custom(RainbowWeight.semibold.rawValue, size: 30))
-        .foregroundStyle(title == "USD" ? RColor.secondary60 : RColor.Legacy.appleBlue)
+      SendAmountTextField(
+        value: value,
+        isFocused: Binding(
+          get: { focusedField == (title == "USD" ? .usd : .token) },
+          set: { focused in
+            let field: AmountField = title == "USD" ? .usd : .token
+            if focused { focusedField = field }
+            else if focusedField == field { focusedField = nil }
+          }
+        ),
+        placeholder: title == "USD" ? "0.00" : "0",
+        color: title == "USD" ? RColor.secondary60 : RColor.Legacy.appleBlue
+      )
+        .frame(height: 40)
         .accessibilityLabel("Amount in \(title)")
         .accessibilityIdentifier(title == "USD" ? "selected-asset-field-native-input" : "selected-asset-field-input")
-        .focused($focusedField, equals: title == "USD" ? .usd : .token)
         .onChange(of: value.wrappedValue) { _, newValue in
           if focusedField == (title == "USD" ? .usd : .token) { changed(newValue) }
         }
@@ -375,7 +409,8 @@ struct SendSheet: View {
 
   private func updateUSD(_ text: String) {
     guard let price = selected?.priceUSD, let value = Decimal(string: text), price > 0 else { usd = ""; return }
-    let next = AmountFormatting.plainString(value * Decimal(price))
+    let converted = AmountFormatting.round(value * Decimal(price), places: 2)
+    let next = AmountFormatting.grouped(converted, fractionDigits: 2).replacingOccurrences(of: ",", with: "")
     if usd != next { usd = next }
   }
   private func updateAmount(_ text: String) {
@@ -608,5 +643,66 @@ private struct SendEmptyIcon: Shape {
     p.addCurve(to: CGPoint(x: 12.62, y: 1.079), control1: CGPoint(x: 10.678, y: -0.353), control2: CGPoint(x: 11.873, y: -0.366))
     p.closeSubpath()
     return p.applying(CGAffineTransform(scaleX: rect.width / 23, y: rect.height / 22))
+  }
+}
+
+// SendAssetFormToken.js uses numeric input without an iOS editing menu.
+private struct SendAmountTextField: UIViewRepresentable {
+  @Binding var value: String
+  @Binding var isFocused: Bool
+  let placeholder: String
+  let color: Color
+
+  final class Field: UITextField {
+    var wantsFocus = false
+    func removeEditMenu() {
+      for interaction in interactions where interaction is UIEditMenuInteraction { removeInteraction(interaction) }
+    }
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      removeEditMenu()
+      if window != nil && wantsFocus && !isFirstResponder { becomeFirstResponder() }
+    }
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool { false }
+  }
+
+  final class Coordinator: NSObject, UITextFieldDelegate {
+    var parent: SendAmountTextField
+    init(_ parent: SendAmountTextField) { self.parent = parent }
+    @objc func changed(_ field: UITextField) { parent.value = field.text ?? "" }
+    func textFieldDidBeginEditing(_ textField: UITextField) {
+      (textField as? Field)?.removeEditMenu()
+      if !parent.isFocused { parent.isFocused = true }
+    }
+    func textFieldDidEndEditing(_ textField: UITextField) {
+      if parent.isFocused { parent.isFocused = false }
+    }
+    func textField(_ textField: UITextField, editMenuForCharactersIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+      UIMenu(children: [])
+    }
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+  func makeUIView(context: Context) -> Field {
+    let field = Field()
+    field.keyboardType = .decimalPad
+    field.autocorrectionType = .no
+    field.textContentType = nil
+    field.font = UIFont(name: RainbowWeight.semibold.rawValue, size: 30)
+    field.delegate = context.coordinator
+    field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+    return field
+  }
+
+  func updateUIView(_ field: Field, context: Context) {
+    context.coordinator.parent = self
+    if field.text != value { field.text = value }
+    field.placeholder = placeholder
+    field.textColor = UIColor(color)
+    field.tintColor = UIColor(color)
+    field.wantsFocus = isFocused
+    if isFocused && field.window != nil && !field.isFirstResponder { field.becomeFirstResponder() }
+    else if !isFocused && field.isFirstResponder { field.resignFirstResponder() }
   }
 }

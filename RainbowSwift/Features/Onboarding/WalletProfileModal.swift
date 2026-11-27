@@ -156,6 +156,8 @@ private struct ProfileNameField: UIViewRepresentable {
     field.autocapitalizationType = .words
     field.autocorrectionType = .no
     field.spellCheckingType = .no
+    // Input.tsx:29 textContentType 'none' → RCTBaseTextInputView.mm:275,345-347 sets "" (disables QuickType suggestions).
+    field.textContentType = UITextContentType(rawValue: "")
     field.returnKeyType = .done
     return field
   }
