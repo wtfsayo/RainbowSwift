@@ -622,8 +622,9 @@ struct SwapScreen: View {
 
   // SettingsPanel.tsx:69–120; useSwapSettings.ts:17–42.
   private var settings: some View {
-    VStack(spacing: 28) {
+    VStack(spacing: 0) {
       RText(L.t("expanded_state.swap_details_v2.settings"), .title20, weight: .heavy)
+        .padding(.bottom, 28)
       Button {
         withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) { degenMode.toggle() }
       } label: {
@@ -649,12 +650,14 @@ struct SwapScreen: View {
       .accessibilityLabel(L.t("expanded_state.swap_details_v2.degen_mode"))
       .accessibilityValue(degenMode ? "On" : "Off")
       .accessibilityIdentifier("swap-settings-panel-degen-mode-button")
+      .padding(.bottom, 28)
       if degenMode && sell != nil && buy != nil {
         SwapSlippageRow(slippageTenths: $slippageTenths)
           .padding(.horizontal, 12)
+        Rectangle().fill(RColor.separator.opacity(0.03)).frame(height: 1)
+          .padding(.horizontal, 12).padding(.vertical, 28)
       }
       VStack(spacing: 28) {
-        Rectangle().fill(RColor.separator.opacity(0.03)).frame(height: 1)
         HStack(spacing: 12) {
           Image(systemName: "network").font(.system(size: 13, weight: .bold))
             .rainbowForeground(.labelTertiary).frame(width: 16)

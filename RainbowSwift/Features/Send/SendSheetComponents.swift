@@ -561,7 +561,7 @@ struct SendAssetRow: View {
     Button(action: action) {
       HStack(spacing: 10) {
         RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: nil, size: 40, chainBadge: asset.chainId == 1 ? nil : asset.chainBadgeURL)
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 10) {
           RText(asset.name, .deprecated16, weight: .regular, token: .label)
           RText(asset.balanceDisplay, .deprecated14, weight: .regular, token: .secondary60)
         }

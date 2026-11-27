@@ -209,12 +209,12 @@ struct SendSheet: View {
               SendAssetRow(asset: asset) { selected = asset; amount = ""; usd = ""; gasLimit = nil; recipientFocused = false; focusedField = .token }
             }
             SendNFTPicker(store: nftStore) { token in selectedNFT = token }
-          }.padding(.horizontal, 19)
+          }.padding(.horizontal, 19).padding(.top, 8)
         }
         .accessibilityIdentifier("send-asset-list")
       }
     }
-    .ignoresSafeArea(.container, edges: .bottom)
+    .ignoresSafeArea(.container, edges: focusedField == nil ? .bottom : [])
     .background(RColor.surfacePrimary)
     .overlay { Toast(text: "􀉾 \(L.t("toasts.invalid_paste"))", isVisible: invalidPaste) }
     .accessibilityHidden(showingContactProfile)
@@ -238,6 +238,11 @@ struct SendSheet: View {
       if let address = app.account?.address { await nftStore.load(address: address) }
     }
     .task(id: recipient) { await resolveRecipient() }
+    .onChange(of: resolved) { _, address in
+      if address != nil && selected == nil && selectedNFT == nil {
+        recipientFocused = false
+      }
+    }
     .task(id: recipient) {
       recipientAvatarURL = nil
       guard AddressValidation.getNameService(recipient) == .ens else { return }

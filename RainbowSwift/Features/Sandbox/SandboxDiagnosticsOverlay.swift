@@ -6,6 +6,7 @@ import WebKit
 
 struct SandboxDiagnosticsOverlay: View {
   @State private var store = SandboxDiagnosticsStore.shared
+  @State private var rowsHeight: CGFloat = 0
 
   static var isAvailable: Bool {
     if AppEnvironment.isTest { return true }
@@ -31,7 +32,16 @@ struct SandboxDiagnosticsOverlay: View {
                   if id != SandboxCaseID.allCases.last { RColor.separatorTertiary.frame(height: 1) }
                 }
               }
-            }.padding(.top, 12)
+              .fixedSize(horizontal: false, vertical: true)
+              .background {
+                GeometryReader { proxy in
+                  Color.clear.preference(key: SandboxRowsHeightKey.self, value: proxy.size.height)
+                }
+              }
+            }
+            .frame(height: min(rowsHeight, max(0, geometry.size.height * 0.8 - 130)))
+            .onPreferenceChange(SandboxRowsHeightKey.self) { rowsHeight = $0 }
+            .padding(.top, 12)
             HStack(spacing: 12) {
               Button { store.runAll() } label: {
                 RText("Run all", .sub15, weight: .semibold, token: .white)
@@ -65,6 +75,11 @@ struct SandboxDiagnosticsOverlay: View {
       }.ignoresSafeArea()
     }
   }
+}
+
+private struct SandboxRowsHeightKey: PreferenceKey {
+  static var defaultValue: CGFloat = 0
+  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 private struct SandboxCaseRow: View {
