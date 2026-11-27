@@ -264,7 +264,7 @@ private struct ToastExpandedRow: View {
 
 private extension RainbowToast {
   var title: String {
-    let action = transaction.action == "swap" ? "swap" : transaction.action == "speed_up" ? "speed_up" : transaction.action == "cancel" ? "cancel" : "send"
+    let action = transaction.action == "purchase" ? "purchase" : transaction.action == "swap" ? "swap" : transaction.action == "speed_up" ? "speed_up" : transaction.action == "cancel" ? "cancel" : "send"
     let status = transaction.resolution == "confirmed" ? "confirmed" : transaction.resolution == "failed" ? "failed" : "pending"
     return L.t("transactions.type.\(action).\(status)")
   }

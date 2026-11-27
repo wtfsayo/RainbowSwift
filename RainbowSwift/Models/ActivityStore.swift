@@ -167,6 +167,7 @@ struct ActivitySection: Identifiable {
   }
 
   private func transactionStatus(hash: String, chainID: Int, address: String) async throws -> String? {
+    if let status = try await CashTestMode.transactionStatus(hash: hash) { return status }
     do {
       let response: TransactionStatusResponse = try await PlatformClient().get(
         "/transactions/GetTransactionByHash",
@@ -330,6 +331,7 @@ struct ActivitySection: Identifiable {
   }
   func pendingCashPurchaseSaved(_ purchase: PendingCashPurchase) {
     guard address?.caseInsensitiveCompare(purchase.walletAddress) == .orderedSame else { return }
+    RainbowToastStore.shared.handleTransaction(purchase.toastTransaction)
     mergePending(platform: platformTransactions)
   }
 
@@ -351,6 +353,7 @@ struct ActivitySection: Identifiable {
         current.resolution = status
         current.resolvedAt = Date()
         PendingCashPurchaseStore.save(current)
+        RainbowToastStore.shared.handleTransaction(current.toastTransaction)
         mergePending(platform: platformTransactions)
         return true
       } catch { throw error }
@@ -423,15 +426,26 @@ struct ActivitySection: Identifiable {
       return !indexed
     }
     pendingTransactions = PendingSendStore.forAddress(address).filter { $0.resolution == nil }
-    hasPendingCashPurchases = PendingCashPurchaseStore.forAddress(address).contains { $0.resolution == nil }
+    var cashIDs = Set<String>()
     let purchases = PendingCashPurchaseStore.forAddress(address).compactMap { purchase -> PlatformTransaction? in
-      if visiblePlatform.contains(where: { $0.chainId.value == purchase.chainID && $0.hash.caseInsensitiveCompare(purchase.hash) == .orderedSame }) {
+      if let indexed = visiblePlatform.first(where: {
+        ($0.status == "confirmed" || $0.status == "failed") && $0.chainId.value == purchase.chainID && $0.hash.caseInsensitiveCompare(purchase.hash) == .orderedSame
+      }) {
+        if purchase.resolution == nil {
+          var settled = purchase
+          settled.resolution = indexed.status
+          settled.resolvedAt = Date()
+          RainbowToastStore.shared.handleTransaction(settled.toastTransaction)
+        }
         PendingCashPurchaseStore.remove(purchase)
         return nil
       }
+      cashIDs.insert(purchase.id)
       return purchase.platformTransaction
     }
-    rows = (unresolved + resolved).sorted { $0.createdAt > $1.createdAt }.map { ActivityRowModel(source: .pending($0)) } + makeRows(purchases + visiblePlatform)
+    hasPendingCashPurchases = PendingCashPurchaseStore.forAddress(address).contains { $0.resolution == nil }
+    let history = visiblePlatform.filter { !cashIDs.contains("\($0.chainId.value)-\($0.hash.lowercased())") }
+    rows = (unresolved + resolved).sorted { $0.createdAt > $1.createdAt }.map { ActivityRowModel(source: .pending($0)) } + makeRows(purchases + history)
   }
   private func makeRows(_ transactions: [PlatformTransaction]) -> [ActivityRowModel] {
     let byID = Dictionary(networks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

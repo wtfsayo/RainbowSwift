@@ -9,4 +9,11 @@ enum CashTestMode {
     false
     #endif
   }
+
+  // src/features/cash/utils/mockCashTransactionByHash.ts:30-84
+  static func transactionStatus(hash: String) async throws -> String? {
+    guard enabled, hash.hasPrefix("mock-tx-") else { return nil }
+    try await Task.sleep(for: .seconds(5))
+    return "confirmed"
+  }
 }

@@ -622,6 +622,8 @@ struct SwapScreen: View {
       .padding(.vertical, -12)
     }
     .buttonStyle(.pressAnimation(scaleTo: 0.9))
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("\(from) \u{10012D} \(to)")
     .accessibilityIdentifier("swap-exchange-rate-bubble")
   }
 

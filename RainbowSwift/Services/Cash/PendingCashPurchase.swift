@@ -13,14 +13,30 @@ struct PendingCashPurchase: Codable, Identifiable {
   var resolvedAt: Date?
   var id: String { "\(chainID)-\(hash.lowercased())" }
 
+  private var contract: String {
+    chainID == 8453 ? "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913" : "0x75faf114eafb1bdbe2f0316df893fd58ce46aa4d"
+  }
+  private var network: String { chainID == 8453 ? "base" : "arbitrumSepolia" }
+  private var iconURL: URL? {
+    URL(string: "https://rainbowme-res.cloudinary.com/image/upload/assets/\(network)/\(contract).png")
+  }
+
+  var toastTransaction: PendingSend {
+    let amount = Decimal(string: cryptoAmount, locale: Locale(identifier: "en_US_POSIX")) ?? 0
+    return PendingSend(hash: hash, from: walletAddress, to: walletAddress, contract: contract,
+                       amountUnits: NSDecimalNumber(decimal: amount * 1_000_000).stringValue,
+                       gasLimit: nil, nonce: nil, chainID: chainID, symbol: "USDC", assetName: "USD Coin",
+                       iconURL: iconURL, decimals: 6, createdAt: createdAt, action: "purchase",
+                       resolution: resolution, resolvedAt: resolvedAt)
+  }
+
   var platformTransaction: PlatformTransaction? {
     guard let amount = Decimal(string: cryptoAmount, locale: Locale(identifier: "en_US_POSIX")), amount > 0 else { return nil }
     let units = NSDecimalNumber(decimal: amount * 1_000_000).stringValue
-    let network = chainID == 8453 ? "base" : "arbitrumSepolia"
-    let contract = chainID == 8453 ? "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913" : "0x75faf114eafb1bdbe2f0316df893fd58ce46aa4d"
     let timestamp = ISO8601DateFormatter().string(from: resolvedAt ?? createdAt)
-    let asset: [String: Any] = ["assetCode": "USDC", "address": contract, "chainId": chainID, "decimals": 6,
-                                "name": "USD Coin", "network": network, "symbol": "USDC", "type": "token", "price": ["value": 1]]
+    let asset: [String: Any] = ["assetCode": contract, "address": contract, "chainId": chainID, "decimals": 6,
+                                "name": "USD Coin", "network": network, "symbol": "USDC", "type": "token",
+                                "iconUrl": iconURL?.absoluteString ?? "", "price": ["value": 1]]
     let change: [String: Any] = ["asset": asset, "direction": "in", "addressTo": walletAddress, "quantity": units, "value": units]
     let object: [String: Any] = ["id": id, "type": "transaction", "chainId": chainID, "network": network,
                                  "minedAt": timestamp, "status": resolution ?? "pending", "hash": hash.lowercased(),
