@@ -59,6 +59,7 @@ struct SwapScreen: View {
   @State private var initialized = false
   @State private var buy: SwapAsset?
   @State private var amount = ""
+  @State private var amountFromSlider = false
   @State private var nativeAmount = ""
   @State private var outputAmount = ""
   @State private var outputNativeAmount = ""
@@ -242,6 +243,7 @@ struct SwapScreen: View {
           sell = buy
           buy = previous
           amount = output.map(AmountFormatting.plainString) ?? amount
+          amountFromSlider = false
           nativeAmount = ""
           entryMethod = .inputAmount
           focusedEntry = .inputAmount
@@ -310,6 +312,7 @@ struct SwapScreen: View {
         var rounded = Decimal()
         NSDecimalRound(&rounded, &raw, sell?.decimals ?? 18, .down)
         amount = AmountFormatting.plainString(rounded)
+        amountFromSlider = true
         focusedEntry = .inputAmount
         entryMethod = .inputAmount
       }
@@ -491,6 +494,7 @@ struct SwapScreen: View {
       if let asset = initial?.inputAsset ?? preferredNative ?? native ?? preferred ?? fallback {
         sell = SwapAsset(asset)
         amount = AmountFormatting.plainString(asset.amount / 2)
+        amountFromSlider = true
         if !AppEnvironment.isTest {
           let configured = (remoteConfig.value("default_slippage_bips_chainId") as? [String: Any])?[String(asset.chainId)] as? Int
           let fallback = asset.chainId == 1 ? 100 : [56, 137].contains(asset.chainId) ? 200 : 500
@@ -542,7 +546,7 @@ struct SwapScreen: View {
           focusedEntry = isSell ? .inputAmount : .outputAmount
         } label: {
           let displayed: String = isSell
-            ? (entryMethod == .inputAmount ? amount : sellAmount.map(AmountFormatting.plainString) ?? "")
+            ? formattedSellAmount
             : (entryMethod == .outputAmount ? outputAmount : quotedOutput.map { SwapAmountFormatter.quote($0, nativePrice: asset?.priceUSD, assetType: asset?.walletAsset?.type) } ?? "")
           RText(displayed.isEmpty ? "0" : displayed, .heading30, weight: .bold,
                 color: displayed.isEmpty || displayed == "0" ? RColor.labelQuaternary : (isSell ? sellAmountColor : buyAmountColor),
@@ -580,6 +584,7 @@ struct SwapScreen: View {
         Button {
           guard isSell, let maximum = maxSwappable else { return }
           amount = AmountFormatting.plainString(maximum)
+          amountFromSlider = false
           focusedEntry = .inputAmount
           entryMethod = .inputAmount
         } label: {
@@ -959,6 +964,36 @@ struct SwapScreen: View {
     .frame(height: 209, alignment: .top)
   }
 
+  // useSwapInputsController.ts:132–164; decimalFormatter.ts:35–92.
+  private var formattedSellAmount: String {
+    guard let value = sellAmount, let sell else { return entryMethod == .inputAmount ? amount : "" }
+    if let maximum = maxSwappable, maximum > 0, value == maximum {
+      var display = AmountFormatting.significantDecimals(value, decimals: sell.decimals)
+      if display.contains(".") {
+        while display.last == "0" { display.removeLast() }
+        if display.last == "." { display.removeLast() }
+      }
+      return display
+    }
+    guard amountFromSlider || entryMethod != .inputAmount, value > 0 else { return amount }
+    let number = NSDecimalNumber(decimal: value).doubleValue
+    let order = Int(floor(log10(number)))
+    let price = NSDecimalNumber(decimal: sell.priceUSD ?? 0).doubleValue
+    let cents = price > 0 ? Int(round(max(0, log10(price / 0.01)))) : 6
+    let fraction = AmountFormatting.plainString(value).split(separator: ".", omittingEmptySubsequences: false).dropFirst().first ?? ""
+    let significant = fraction.firstIndex(where: { $0 != "0" }).map { fraction.distance(from: fraction.startIndex, to: $0) + 1 } ?? 0
+    let stableMinimum = sell.walletAsset?.type == "stablecoin" ? 2 : 0
+    let minimum = order < 1 ? max(stableMinimum, significant) : stableMinimum
+    let maximum = max(minimum, order < 1 ? max(2, cents, significant + 1) : max(order > 2 ? 0 : 2, cents - order))
+    let formatter = NumberFormatter()
+    formatter.locale = Locale(identifier: "en_US")
+    formatter.numberStyle = .decimal
+    formatter.roundingMode = .up
+    formatter.minimumFractionDigits = min(20, minimum)
+    formatter.maximumFractionDigits = min(20, maximum)
+    return formatter.string(from: NSDecimalNumber(decimal: value)) ?? AmountFormatting.plainString(value)
+  }
+
   private func displayedAmount(isSell: Bool) -> String {
     if isSell {
       return entryMethod == .inputAmount ? amount : sellAmount.map(AmountFormatting.plainString) ?? ""
@@ -976,6 +1011,7 @@ struct SwapScreen: View {
           AmountFormatting.decimalPlaces(parsed) <= (isSell ? sell?.decimals ?? 18 : buy?.decimals ?? 18) else { return }
     focusedEntry = isSell ? .inputAmount : .outputAmount
     entryMethod = focusedEntry
+    amountFromSlider = false
     if isSell { amount = text } else { outputAmount = text }
   }
 
@@ -1015,6 +1051,7 @@ struct SwapScreen: View {
       text = text == "0" ? key : text + key
     }
     entryMethod = focusedEntry
+    amountFromSlider = false
     switch focusedEntry {
     case .inputAmount: amount = text
     case .inputNative: nativeAmount = text

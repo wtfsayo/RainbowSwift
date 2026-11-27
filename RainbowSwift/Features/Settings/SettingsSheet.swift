@@ -142,28 +142,9 @@ struct SettingsSheet: View {
           case .supportCategories: supportCategories.navigationTitle(L.t("settings.support.entry.contact_support"))
           }
           }
-          .toolbar(isBackupPage(page) ? .hidden : .visible, for: .navigationBar)
-          .safeAreaInset(edge: .top, spacing: 0) {
-            if isBackupPage(page) {
-              backupHeader(page)
-            }
-          }
+          .toolbar(.hidden, for: .navigationBar)
+          .safeAreaInset(edge: .top, spacing: 0) { backupHeader(page) }
           .navigationBarBackButtonHidden()
-          .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-              Button { path.removeLast() } label: {
-                Image(systemName: "chevron.left")
-                  .foregroundStyle(Color.blue60)
-              }
-              .buttonStyle(.plain)
-              .accessibilityLabel(Text("Back"))
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-              Button(L.t("settings.done")) { dismissSettings() }
-                .fontWeight(.semibold)
-                .buttonStyle(.plain)
-            }
-          }
         }
     }
     .tint(RColor.Legacy.appleBlue)
@@ -222,16 +203,25 @@ struct SettingsSheet: View {
     }
   }
 
-  private func isBackupPage(_ page: Page) -> Bool {
+  private func pageTitle(_ page: Page) -> String {
     switch page {
-    case .backup, .walletBackup, .manualBackup, .warning, .secret: true
-    default: false
+    case .backup: L.t("settings.backup")
+    case .walletBackup, .manualBackup, .warning, .secret: backupAccount?.displayName ?? L.t("wallet.wallet_title")
+    case .currency: L.t("settings.currency.title")
+    case .language: L.t("settings.language")
+    case .privacy: L.t("settings.privacy")
+    case .appIcon: L.t("settings.app_icon")
+    case .developer: L.t("settings.developer")
+    case .support: L.t("settings.support.title")
+    case .supportCategories: L.t("settings.support.entry.contact_support")
+    case .notifications: L.t("settings.notifications")
+    case .notificationWallet(let account), .walletDelegations(let account): account.displayName
     }
   }
 
   private func backupHeader(_ page: Page) -> some View {
     ZStack {
-      RText(page == .backup ? L.t("settings.backup") : (backupAccount?.displayName ?? L.t("wallet.wallet_title")), itemType, weight: .heavy)
+      RText(pageTitle(page), itemType, weight: .heavy)
       HStack {
         Button { path.removeLast() } label: {
           Image(systemName: "chevron.left")
@@ -243,7 +233,7 @@ struct SettingsSheet: View {
         .accessibilityLabel(Text("Back"))
         Spacer()
         Button { dismissSettings() } label: {
-          RText(L.t("settings.done"), itemType, weight: .semibold, color: RColor.Legacy.appleBlue)
+          RText(L.t("settings.done"), itemType, weight: .bold, color: RColor.Legacy.appleBlue)
             .frame(minWidth: 44, minHeight: 44)
         }
         .buttonStyle(.plain)
