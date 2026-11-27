@@ -29,8 +29,8 @@ enum AssetColor {
     return measured
   }
 
-  static func color(for asset: WalletAsset, fallbackColor: String? = nil, forceETHColor: Bool = false) async -> Color {
-    await rgb(for: asset, fallbackColor: fallbackColor, forceETHColor: forceETHColor, isDark: true).color
+  static func color(for asset: WalletAsset, fallbackColor: String? = nil, forceETHColor: Bool = false, isDark: Bool) async -> Color {
+    await rgb(for: asset, fallbackColor: fallbackColor, forceETHColor: forceETHColor, isDark: isDark).color
   }
 
   /// GasSpeedButton.tsx:179,489 and useColorForAsset.ts:42-67.

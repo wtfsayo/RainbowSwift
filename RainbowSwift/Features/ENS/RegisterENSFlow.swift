@@ -35,7 +35,6 @@ struct RegisterENSFlow: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.colorMode) private var inheritedMode
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var page: Page = .intro
   @State private var query = ""
   @State private var search: SearchState = .idle
@@ -343,7 +342,7 @@ struct RegisterENSFlow: View {
           RText(L.t("profiles.search.loading_fees"), .deprecated16, weight: .bold, token: .secondary60)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 15)
         }
-      }.padding(.horizontal, 19).padding(.top, 19)
+      }.padding(.top, 19)
     case .pending:
       RText(L.t("profiles.search.already_registering_name"), .deprecated16, weight: .bold, token: .secondary60).padding(.top, 30)
     case .taken:
@@ -360,7 +359,7 @@ struct RegisterENSFlow: View {
           RText(L.t("profiles.search.registered_on", ["content": registrationDate.formatted(.dateTime.month(.wide).day().year())]), .deprecated16, weight: .bold, token: .secondary60)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 15)
         }
-      }.padding(.horizontal, 19).padding(.top, 19)
+      }.padding(.top, 19)
     case .invalid(let hint):
       RText(hint, .deprecated16, weight: .bold, token: .secondary60, align: .center).padding(.horizontal, 30)
     case .failed(let message):
@@ -512,7 +511,7 @@ struct RegisterENSFlow: View {
       }
       switch confirmation {
       case .details:
-        hold(gasLabel("profiles.confirm.hold_to_begin"), disabled: !canAuthorize || price == nil) { Task { await begin() } }
+        hold(gasLabel("profiles.confirm.hold_to_begin"), disabled: !canAuthorize || !sufficientRegistrationBalance) { Task { await begin() } }
       case .editing:
         hold(gasLabel("profiles.confirm.hold_to_confirm"), disabled: !canAuthorize) { Task { await saveEdits() } }
       case .register:
@@ -582,11 +581,16 @@ struct RegisterENSFlow: View {
     guard let gasLimit, let gasBalance, let selectedGasPrice else { return false }
     return gasBalance >= gasValue + Decimal(gasLimit) * selectedGasPrice
   }
+  private var sufficientRegistrationBalance: Bool {
+    guard let price, let estimatedFee, let gasBalance else { return false }
+    return gasBalance >= (price + estimatedFee) * Decimal(string: "1.1")!
+  }
   private var canAuthorize: Bool {
     app.account != nil && app.account?.isReadOnly == false && validGas && sufficientGas
   }
   private func gasLabel(_ key: String) -> String {
-    L.t(validGas && !sufficientGas ? "profiles.confirm.insufficient_eth" : key)
+    let insufficientTotal = confirmation == .details && price != nil && estimatedFee != nil && !sufficientRegistrationBalance
+    return L.t(validGas && (!sufficientGas || insufficientTotal) ? "profiles.confirm.insufficient_eth" : key)
   }
 
   private func refreshGas() async {
@@ -767,13 +771,14 @@ struct RegisterENSFlow: View {
                 RText("􀅵", .deprecated16, weight: .bold, token: .secondary30)
               }
             }
-          }.tint(accent).disabled(!validGas)
+          }.tint(accent).disabled(!validGas || !sufficientGas)
         }
       }.padding(.top, 90)
     case .editing:
       VStack(spacing: 24) {
         if app.account?.ens?.lowercased() != fullName.lowercased() {
           Toggle(L.t("profiles.confirm.set_ens_name"), isOn: $setReverseRecord).tint(accent)
+            .disabled(!validGas || !sufficientGas)
         }
       }.padding(.top, 30)
     case .complete:
@@ -833,7 +838,7 @@ struct RegisterENSFlow: View {
   }
 
   private func registrationStepIndicator(_ step: Int) -> some View {
-    TimelineView(.animation(paused: reduceMotion)) { timeline in
+    TimelineView(.animation) { timeline in
       let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3)
       let opacity = phase < 1 ? phase : phase < 2 ? 1 : 3 - phase
       let offset = phase < 1 ? -phase : phase < 2 ? -1.0 : phase - 3
@@ -846,12 +851,12 @@ struct RegisterENSFlow: View {
                   Capsule().fill(accent)
                 } else if index == step {
                   Capsule().fill(accent)
-                    .opacity(reduceMotion ? 1 : opacity)
-                    .offset(x: reduceMotion ? 0 : geometry.size.width * CGFloat(offset))
+                    .opacity(opacity)
+                    .offset(x: geometry.size.width * CGFloat(offset))
                 }
               }
               .clipShape(Capsule())
-              .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: step)
+              .animation(.easeOut(duration: 0.3), value: step)
           }.frame(height: 4)
         }
       }.padding(10)

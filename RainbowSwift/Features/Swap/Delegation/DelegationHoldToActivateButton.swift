@@ -36,7 +36,6 @@ struct DelegationHoldToActivateButton: View {
   // Reanimated withTiming default easing: Easing.inOut(Easing.quad).
   private static let quadInOut = (0.455, 0.03, 0.515, 0.955)
 
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var progress: CGFloat = 0
   @State private var latched = false
   @State private var scale: CGFloat = 1
@@ -72,7 +71,7 @@ struct DelegationHoldToActivateButton: View {
         }
         .frame(maxWidth: .infinity)
         .animation(.interpolatingSpring(mass: 0.8, stiffness: 800, damping: 42), value: isProcessing ? processingLabel : label)
-        if !disabled && !disableShimmerAnimation && !AppEnvironment.isTest && !reduceMotion {
+        if !disabled && !disableShimmerAnimation && !AppEnvironment.isTest {
           LinearGradient(colors: [Color.white.opacity(0), Color.white.opacity(0.2), Color.white.opacity(0)],
                          startPoint: .trailing, endPoint: .leading)
             .frame(width: geometry.size.width)
@@ -144,7 +143,7 @@ struct DelegationHoldToActivateButton: View {
   // MARK: Shimmer (ShimmerAnimation.tsx:19-23,59-70): -1.5w → 1.5w, 2500 ms, bezier(0.76, 0, 0.24, 1), repeating.
 
   private func startShimmer() {
-    guard !disabled, !disableShimmerAnimation, !AppEnvironment.isTest, !reduceMotion else { return }
+    guard !disabled, !disableShimmerAnimation, !AppEnvironment.isTest else { return }
     shimmerOffset = -1.5
     withAnimation(.timingCurve(0.76, 0, 0.24, 1, duration: 2.5).repeatForever(autoreverses: false)) { shimmerOffset = 1.5 }
   }
@@ -215,7 +214,6 @@ private struct DelegationHoldProgressRing: View, Animatable {
 struct DelegationSpinner: View {
   let color: Color
   var size: CGFloat = 28
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var rotation = 0.0
   @State private var visible = false
 
@@ -231,9 +229,7 @@ struct DelegationSpinner: View {
       .opacity(visible ? 1 : 0)
       .accessibilityHidden(true)
       .task { @MainActor in
-        if !reduceMotion {
-          withAnimation(.linear(duration: 0.5).repeatForever(autoreverses: false)) { rotation = 360 }
-        }
+        withAnimation(.linear(duration: 0.5).repeatForever(autoreverses: false)) { rotation = 360 }
         // SPINNER_ENTER_ANIMATION = FadeIn.delay(400).duration(150) (HoldToActivateButton.tsx:38).
         try? await Task.sleep(for: .milliseconds(400))
         withAnimation(.easeInOut(duration: 0.15)) { visible = true }

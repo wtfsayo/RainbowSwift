@@ -459,7 +459,8 @@ struct CustomGasSheet: View {
     .ignoresSafeArea(.keyboard, edges: .bottom)
     .task(id: "\(asset?.id ?? nft?.id ?? "")-\(fallbackColor ?? "")-\(colorScheme == .dark)") {
       let nftFallback = nft == nil ? fallbackColor : (colorScheme == .dark ? "#1F87FF" : "#0E76FD")
-      doneColor = await AssetColor.gasChillColor(for: asset, nftImageURL: nft?.images.lowResUrl.flatMap(URL.init(string:)), fallbackColor: nftFallback, isDark: colorScheme == .dark)
+      let color = await AssetColor.gasChillColor(for: asset, nftImageURL: nft?.images.lowResUrl.flatMap(URL.init(string:)), fallbackColor: nftFallback, isDark: colorScheme == .dark)
+      if !Task.isCancelled { doneColor = color }
     }
     .task(id: chainId) {
       network = try? await BackendNetworksClient().fetchNetworks().first { $0.id == chainId }
@@ -655,7 +656,6 @@ struct SendConfirmation: View {
   let send: () -> Void
   @Environment(AppModel.self) private var app
   @Environment(\.openURL) private var openURL
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.panModalBottomInset) private var bottomInset
   @State private var pressing = false
@@ -927,7 +927,7 @@ struct SendConfirmation: View {
             .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
         }
         .foregroundStyle(Color.white).frame(maxWidth: .infinity)
-        if !AppEnvironment.isTest && !reduceMotion {
+        if !AppEnvironment.isTest {
           GeometryReader { geometry in
             LinearGradient(colors: [.clear, .white.opacity(0.2), .clear], startPoint: .trailing, endPoint: .leading)
               .offset(x: geometry.size.width * (shimmer ? 1.5 : -1.5))
@@ -944,12 +944,12 @@ struct SendConfirmation: View {
       .onAppear {
         let context = LAContext()
         biometry = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) ? context.biometryType : .none
-        guard !AppEnvironment.isTest, !reduceMotion else { return }
+        guard !AppEnvironment.isTest else { return }
         withAnimation(.timingCurve(0.76, 0, 0.24, 1, duration: 2.5).repeatForever(autoreverses: false)) {
           shimmer = true
         }
       }
-      .scaleEffect(reduceMotion ? 1 : (pressing ? 0.97 : 1))
+      .scaleEffect(pressing ? 0.97 : 1)
       .contentShape(Capsule())
       .onTapGesture {
         guard tapToSend, canSend else { return }
@@ -958,7 +958,7 @@ struct SendConfirmation: View {
       }
       .onLongPressGesture(minimumDuration: 0.5, maximumDistance: 30, pressing: { down in
         guard !tapToSend, canSend else { return }
-        withAnimation(reduceMotion ? nil : .linear(duration: down ? 0.5 : 0.15)) {
+        withAnimation(.linear(duration: down ? 0.5 : 0.15)) {
           pressing = down
           progress = down ? 1 : 0
         }
@@ -991,8 +991,11 @@ struct SendConfirmation: View {
       guard let record = try? await resolver.text(forName: name, key: "avatar") else { return }
       recipientAvatarURL = try? await resolver.imageURL(record: record)
     }
-    .task(id: asset?.id) {
-      if let asset { tokenColor = await AssetColor.color(for: asset) }
+    .task(id: "\(asset?.id ?? "")|\(colorScheme)") {
+      if let asset {
+        let color = await AssetColor.color(for: asset, isDark: colorScheme == .dark)
+        if !Task.isCancelled { tokenColor = color }
+      }
     }
   }
   @MainActor private func loadInteractionHistory() async {

@@ -109,7 +109,10 @@ struct SwapScreen: View {
   @State private var legacyGasPrice: Decimal?
   @State private var gasLimit: Int?
   @State private var editingGas = false
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var draftGasSpeed: SendGasSpeed = .fast
+  @State private var draftCustomFee: (base: Decimal, priority: Decimal)?
+  @State private var draftLegacyGasPrice: Decimal?
+  @State private var gasPanelEdited = false
 
   private var sellAmount: Decimal? {
     if entryMethod == .outputAmount || entryMethod == .outputNative {
@@ -363,7 +366,7 @@ struct SwapScreen: View {
       if searchingSell != true && !searchFocused {
       Button {
         let output = quote.flatMap { q in buy.map { AmountFormatting.decimalAmount(raw: q.buyAmount, decimals: $0.decimals) } }
-        withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
           let previous = sell
           sell = buy
           buy = previous
@@ -387,17 +390,17 @@ struct SwapScreen: View {
           .overlay(Circle().stroke(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0xFFFFFF).opacity(colorScheme == .dark ? 0.03 : 0.5), lineWidth: 4.0 / 3.0))
           .overlay {
             if quoteFetchID != nil {
-              TimelineView(.animation(paused: reduceMotion)) { context in
+              TimelineView(.animation) { context in
                 Image("SwapSpinner").renderingMode(.template).resizable()
                   .foregroundStyle(buyColor).frame(width: 32, height: 32)
-                  .rotationEffect(.degrees(reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.5) * 720))
+                  .rotationEffect(.degrees(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.5) * 720))
               }
               .frame(width: 32, height: 32)
                 .transition(.opacity)
                 .allowsHitTesting(false)
             }
           }
-          .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: quoteFetchID != nil)
+          .animation(.easeInOut(duration: 0.3), value: quoteFetchID != nil)
       }.buttonStyle(.pressAnimation())
       .frame(height: 12)
       .zIndex(1)
@@ -597,10 +600,10 @@ struct SwapScreen: View {
           if value.translation.height > 60 || value.predictedEndTranslation.height > 200 { dismiss() }
         }
     )
-    .task(id: buy?.id) {
+    .task(id: "\(buy?.id ?? "")|\(colorScheme)") {
       extractedBuyColor = nil
       guard let asset = buy?.walletAsset, asset.primaryColor == nil else { return }
-      let color = await AssetColor.color(for: asset)
+      let color = await AssetColor.color(for: asset, isDark: colorScheme == .dark)
       if !Task.isCancelled { extractedBuyColor = color }
     }
     .task(id: atomicKey) {
@@ -713,7 +716,7 @@ struct SwapScreen: View {
 
   private func tokenSearch(isSell: Bool) -> some View {
     SwapTokenList(side: isSell ? .sell : .buy, inputAsset: sell?.walletAsset, selectedColor: isSell ? sellColor : (buy == nil ? .blue50 : buyColor), onFocusChange: { searchFocused = $0 }, onCancel: {
-      withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) { searchingSell = nil }
+      withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { searchingSell = nil }
     }) { selected in
       searchFocused = false
       let asset = SwapAsset(selected)
@@ -728,7 +731,7 @@ struct SwapScreen: View {
         buy = asset
         if entryMethod == .outputNative && (asset.priceUSD ?? 0) <= 0 { entryMethod = .outputAmount; focusedEntry = .outputAmount }
       }
-      withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) { searchingSell = nil }
+      withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { searchingSell = nil }
     }
     .frame(height: searchFocused ? UIScreen.main.bounds.height - (UIApplication.shared.connectedScenes
       .compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0)
@@ -742,7 +745,7 @@ struct SwapScreen: View {
     .padding(.top, searchFocused ? max(0, (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
       .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0) - 12) : 0)
     .padding(.horizontal, 12)
-    .transition(reduceMotion ? .identity : .opacity)
+    .transition(.opacity)
   }
 
   // ExchangeRateBubble.tsx:96-130; decimalFormatter.ts:35-92.
@@ -847,7 +850,7 @@ struct SwapScreen: View {
             Button(L.t("paste")) { pasteAmount(UIPasteboard.general.string, isSell: isSell) }
           }
         }
-        Button { withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) { searchingSell = isSell } } label: {
+        Button { withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { searchingSell = isSell } } label: {
           HStack(spacing: 5) {
             RText(asset?.symbol ?? L.t("swap.select"), .body17, weight: .heavy, color: asset == nil ? .white : (isSell ? .white : buyActionTextColor))
             RText("􀆏", RainbowType(size: 15, lineHeight: 18, tracking: 0, weight: .bold), color: asset == nil ? .white : (isSell ? .white : buyActionTextColor)).opacity(colorScheme == .dark ? 0.76 : 0.8)
@@ -931,7 +934,7 @@ struct SwapScreen: View {
       RText(L.t("expanded_state.swap_details_v2.settings"), .title20, weight: .heavy)
         .padding(.bottom, 28)
       Button {
-        withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) { degenMode.toggle() }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { degenMode.toggle() }
       } label: {
         HStack(alignment: .top) {
           VStack(alignment: .leading, spacing: 12) {
@@ -1008,21 +1011,28 @@ struct SwapScreen: View {
     .accessibilityIdentifier("swap-settings-panel")
   }
 
+  private func openGasPanel() {
+    draftGasSpeed = gasSpeed
+    draftCustomFee = customFee
+    draftLegacyGasPrice = legacyGasPrice
+    gasPanelEdited = false
+    editingGas = true
+  }
+
   @ViewBuilder private var gasPanel: some View {
     if let gasSuggestions {
       VStack(spacing: 0) {
-        SwapGasPanel(suggestions: gasSuggestions, speed: $gasSpeed, customFee: $customFee,
-          legacyGasPrice: $legacyGasPrice, gasLimit: gasLimit, ethPrice: app.nativeAssetPrice(chainId: sell?.chainId ?? 1),
+        SwapGasPanel(suggestions: gasSuggestions, speed: $draftGasSpeed,
+          customFee: Binding(get: { draftCustomFee }, set: { draftCustomFee = $0; gasPanelEdited = true }),
+          legacyGasPrice: Binding(get: { draftLegacyGasPrice }, set: { draftLegacyGasPrice = $0; gasPanelEdited = true }),
+          gasLimit: gasLimit, ethPrice: app.nativeAssetPrice(chainId: sell?.chainId ?? 1),
           isEIP1559: gasSuggestions.isEIP1559, supportsPriorityFee: gasSuggestions.supportsPriorityFee)
         Button {
-          if gasSuggestions.isEIP1559 {
-            if customFee == nil {
-              customFee = (gasSuggestions.maxBaseFee(for: gasSpeed), gasSuggestions.priority(for: gasSpeed))
-            }
-          } else if legacyGasPrice == nil {
-            legacyGasPrice = gasSuggestions.maxFee(for: gasSpeed)
+          if gasPanelEdited {
+            customFee = draftCustomFee
+            legacyGasPrice = draftLegacyGasPrice
+            gasSpeed = .custom
           }
-          gasSpeed = .custom
           editingGas = false
         } label: {
           RText(L.t("button.done"), .body17, weight: .heavy, color: buyActionTextColor)
@@ -1143,8 +1153,10 @@ struct SwapScreen: View {
             if let suggestions = gasSuggestions, let gasLimit, let chain = sell?.chainId,
                let price = app.nativeAssetPrice(chainId: chain) {
               let gasPrice = gasSpeed == .custom
-                ? min((customFee?.base ?? 0) + (customFee?.priority ?? 0),
-                      (Decimal(string: suggestions.data.currentBaseFee) ?? 0) + (customFee?.priority ?? 0))
+                ? (suggestions.isEIP1559
+                    ? min((customFee?.base ?? 0) + (customFee?.priority ?? 0),
+                          (Decimal(string: suggestions.data.currentBaseFee) ?? 0) + (customFee?.priority ?? 0))
+                    : (legacyGasPrice ?? 0))
                 : suggestions.estimatedFee(for: gasSpeed)
               RText(AmountFormatting.nativeDisplay(gasPrice * Decimal(gasLimit) / pow(10, 18) * Decimal(price)), .sub15, weight: .heavy)
               if let time = suggestions.estimatedTime(for: gasSpeed, custom: customFee) {
@@ -1177,11 +1189,12 @@ struct SwapScreen: View {
         .buttonStyle(.pressAnimation(scaleTo: 0.825))
         .disabled(gasSuggestions == nil)
         .accessibilityIdentifier("gas-speed-pager")
-        Button { editingGas = true } label: {
+        Button { openGasPanel() } label: {
           RText("􀌆", RainbowType(size: 15, lineHeight: 18, tracking: 0, weight: .heavy), token: .label).frame(width: 30, height: 30)
             .overlay(Circle().stroke(RColor.separatorSecondary, lineWidth: 4.0 / 3.0))
         }
         .buttonStyle(.pressAnimation())
+        .disabled(gasSuggestions == nil)
         .accessibilityLabel(L.t("expanded_state.swap_details_v2.settings"))
       }
     }
@@ -1191,8 +1204,7 @@ struct SwapScreen: View {
     ForEach([SendGasSpeed.normal, .fast, .urgent, .custom], id: \.self) { speed in
       Button {
         if speed == .custom {
-          if customFee != nil || legacyGasPrice != nil { gasSpeed = .custom }
-          editingGas = true
+          openGasPanel()
         } else {
           gasSpeed = speed
         }
@@ -1481,7 +1493,8 @@ struct SwapScreen: View {
             gasLimit: nil, nonce: nil, chainID: quote.chainId, symbol: sell.symbol, assetName: sell.name,
             iconURL: sell.icon, decimals: sell.decimals, createdAt: Date(), action: "swap", maxFee: nil, priorityFee: nil,
             swapOutput: PendingSend.SwapOutput(symbol: buy.symbol, name: buy.name, iconURL: buy.icon,
-              amountUnits: quote.buyAmount, decimals: buy.decimals, address: buy.address),
+              amountUnits: quote.buyAmount, decimals: buy.decimals, address: buy.address, price: outputNativePrice),
+            price: inputNativePrice, priceCurrency: currencyCode,
             relayExecutionID: status.executionId, relayDestinationTxHashes: status.destinationHashes)
         case .wallet(let receipt):
           pending = PendingSend(hash: receipt.hash, from: account.address, to: receipt.to,
@@ -1491,7 +1504,8 @@ struct SwapScreen: View {
             maxFee: receipt.maxFeePerGas, priorityFee: receipt.maxPriorityFeePerGas, gasPricingType: receipt.gasPricingType,
             call: PendingSend.Call(to: receipt.to, value: receipt.value, data: receipt.data),
             swapOutput: PendingSend.SwapOutput(symbol: buy.symbol, name: buy.name, iconURL: buy.icon,
-              amountUnits: quote.buyAmount, decimals: buy.decimals, address: buy.address),
+              amountUnits: quote.buyAmount, decimals: buy.decimals, address: buy.address, price: outputNativePrice),
+            price: inputNativePrice, priceCurrency: currencyCode,
             isDelegation: receipt.requiresDelegationAuthorization)
         }
         PendingSendStore.save(pending)
@@ -1518,7 +1532,8 @@ struct SwapScreen: View {
         createdAt: Date(), action: "swap", maxFee: maximum, priorityFee: priority, gasPricingType: pricingType, legacyGasPrice: legacyPrice,
         call: PendingSend.Call(to: result.call.to, value: result.call.value, data: result.call.data),
         swapOutput: PendingSend.SwapOutput(symbol: buy.symbol, name: buy.name, iconURL: buy.icon,
-                                           amountUnits: quote.buyAmount, decimals: buy.decimals, address: buy.address)))
+                                           amountUnits: quote.buyAmount, decimals: buy.decimals, address: buy.address, price: outputNativePrice),
+        price: inputNativePrice, priceCurrency: currencyCode))
       reviewing = false
       dismiss()
       onSubmitted?()
@@ -1534,7 +1549,6 @@ struct SwapScreen: View {
 private struct SwapCaret: View {
   let color: Color
   let native: Bool
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var started = Date()
 
   var body: some View {
@@ -1542,7 +1556,7 @@ private struct SwapCaret: View {
       let elapsed = context.date.timeIntervalSince(started).truncatingRemainder(dividingBy: 1)
       let phase = elapsed < 0.7 ? (elapsed - 0.4) / 0.3 : (elapsed - 0.7) / 0.3
       let fade = caretCurve(max(0, phase))
-      let opacity = AppEnvironment.isTest || reduceMotion || elapsed < 0.4 ? 1 : elapsed < 0.7 ? 1 - fade : fade
+      let opacity = AppEnvironment.isTest || elapsed < 0.4 ? 1 : elapsed < 0.7 ? 1 - fade : fade
       RoundedRectangle(cornerRadius: 1).fill(color)
         .frame(width: native ? 1.5 : 2, height: native ? 19 : 32)
         .opacity(opacity)

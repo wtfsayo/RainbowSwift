@@ -13,7 +13,6 @@ struct AvatarBuilder: View {
   var onClose: () -> Void
   @State private var category = 0
   @State private var scrollOffset: CGFloat = 0
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private let sections: [(String, String, CGFloat)] = [
     ("smileys", "EmojiSmileys", 138), ("animals", "EmojiAnimals", 143),
@@ -56,7 +55,7 @@ struct AvatarBuilder: View {
                 Circle().stroke(RColor.avatarPalette[colorIndex], lineWidth: 3)
                   .frame(width: 38, height: 38)
                   .offset(x: CGFloat(colorIndex * 40 + 1))
-                  .animation(reduceMotion ? nil : .interpolatingSpring(mass: 1, stiffness: 600, damping: 38, initialVelocity: 0), value: colorIndex)
+                  .animation(.interpolatingSpring(mass: 1, stiffness: 600, damping: 38, initialVelocity: 0), value: colorIndex)
                   .allowsHitTesting(false)
               }
               .padding(.horizontal, 10)
@@ -129,7 +128,7 @@ struct AvatarBuilder: View {
                   Button {
                     UISelectionFeedbackGenerator().selectionChanged()
                     category = index
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { proxy.scrollTo(index, anchor: .top) }
+                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(index, anchor: .top) }
                   } label: {
                     Group {
                       if category == index {

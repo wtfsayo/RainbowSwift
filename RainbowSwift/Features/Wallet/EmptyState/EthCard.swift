@@ -145,18 +145,15 @@ private struct EthChainBadge: View {
 private struct EthSkeleton: View {
   let width: CGFloat?
   let height: CGFloat
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var moving = false
   var body: some View {
     GeometryReader { geometry in
       Capsule().fill(RColor.Legacy.skeleton)
         .overlay {
-          if !reduceMotion {
-            LinearGradient(colors: [.clear, RColor.Legacy.shimmer, .clear], startPoint: .leading, endPoint: .trailing)
-              .frame(width: geometry.size.width)
-              .offset(x: moving ? geometry.size.width * 1.5 : -geometry.size.width * 1.5)
-              .clipShape(Capsule())
-          }
+          LinearGradient(colors: [.clear, RColor.Legacy.shimmer, .clear], startPoint: .leading, endPoint: .trailing)
+            .frame(width: geometry.size.width)
+            .offset(x: moving ? geometry.size.width * 1.5 : -geometry.size.width * 1.5)
+            .clipShape(Capsule())
         }
         .clipped()
     }
@@ -172,7 +169,6 @@ private struct EthCardChart: View {
   let width: CGFloat
   let color: Color
   @Environment(\.colorScheme) private var colorScheme
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var pulse = false
 
   var body: some View {
@@ -204,7 +200,7 @@ private struct EthCardChart: View {
       }
       .frame(width: width, height: 80, alignment: .topLeading)
       .onAppear {
-        guard !reduceMotion && !AppEnvironment.isTest else { return }
+        guard !AppEnvironment.isTest else { return }
         withAnimation(.linear(duration: 1.25).delay(0.75).repeatForever(autoreverses: false)) { pulse = true }
       }
     }

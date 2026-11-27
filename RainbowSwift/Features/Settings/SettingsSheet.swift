@@ -71,6 +71,7 @@ struct SettingsSheet: View {
   @State private var secret: String?
   @State private var authenticationError = false
   @State private var backupAccount: Account?
+  @State private var secretAccount: Account?
   @State private var hasPhrase = false
   @State private var isBackingUp = false
   @State private var iconError = false
@@ -80,6 +81,7 @@ struct SettingsSheet: View {
   @State private var showingCloudBackup = false
   @State private var selectedCloudBackup: CloudBackupFile?
   @State private var cloudLoading = false
+  @State private var cloudCreating = false
   @State private var showingCloudManagement = false
   @State private var confirmingCloudDeletion = false
   @State private var cloudDeletionComplete = false
@@ -87,6 +89,9 @@ struct SettingsSheet: View {
   @State private var cloudFiles: [CloudBackupFile] = []
   @State private var cloudListError: String?
   @State private var showingNewWalletGroup = false
+  @State private var newWalletGroupID: UUID?
+  @State private var newWalletEmoji: String?
+  @State private var newWalletColor: Int?
   @State private var showingNewWalletBackup = false
   @State private var pendingCloudBackup: (account: Account, addToCurrentBackup: Bool)?
   @State private var cloudBackupAccount: Account?
@@ -113,7 +118,6 @@ struct SettingsSheet: View {
   @State private var notificationPending: [String: Bool] = [:]
   @State private var notificationPendingGroup: (readOnly: Bool, enabled: Bool)?
   @State private var notificationLoadingKey: String?
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var notificationUpdating = false
   @State private var notificationError: String?
   @AppStorage("notificationGroup.owner") private var ownerNotifications = true
@@ -264,6 +268,29 @@ struct SettingsSheet: View {
           } catch { walletCreationError = error.localizedDescription }
         } onCancel: { showingNewWalletGroup = false }
       }
+      if let groupID = newWalletGroupID {
+        WalletProfileModal(address: "", initialName: "", submitTitle: L.t("wallet.new.create_wallet"),
+                           onAvatarChange: { emoji, color in
+          newWalletEmoji = emoji
+          newWalletColor = color
+        }) { name in
+          newWalletGroupID = nil
+          Task {
+            do {
+              try await app.createAccount(inGroup: groupID)
+              if let account = app.account, !name.isEmpty { app.rename(account, label: name) }
+              if let emoji = newWalletEmoji { app.account?.emoji = emoji }
+              if let color = newWalletColor { app.account?.colorIndex = color }
+              newWalletEmoji = nil
+              newWalletColor = nil
+            } catch { walletCreationError = error.localizedDescription }
+          }
+        } onCancel: {
+          newWalletGroupID = nil
+          newWalletEmoji = nil
+          newWalletColor = nil
+        }
+      }
     }
     .alert(L.t("wallet.new.alert.oops"), isPresented: Binding(get: { walletCreationError != nil }, set: { if !$0 { walletCreationError = nil } })) {
       Button(L.t("button.ok"), role: .cancel) { walletCreationError = nil }
@@ -303,7 +330,8 @@ struct SettingsSheet: View {
     switch page {
     case .backup: L.t("settings.backup")
     case .cloudBackups: L.t("back_up.cloud.manage_platform_backups", ["cloudPlatformName": "iCloud"])
-    case .walletBackup, .manualBackup, .warning, .secret: backupAccount?.displayName ?? L.t("wallet.wallet_title")
+    case .walletBackup, .manualBackup: backupAccount?.displayName ?? L.t("wallet.wallet_title")
+    case .warning, .secret: (secretAccount ?? backupAccount)?.displayName ?? L.t("wallet.wallet_title")
     case .currency: L.t("settings.currency.title")
     case .language: L.t("settings.language")
     case .privacy: L.t("settings.privacy")
@@ -651,7 +679,7 @@ struct SettingsSheet: View {
               }.padding(.horizontal, 16).frame(height: 52)
             }
           }
-          .transition(.opacity.combined(with: reduceMotion ? .identity : .offset(y: -20)))
+          .transition(.opacity.combined(with: .offset(y: -20)))
         }
       }.padding(.horizontal, 19).padding(.top, 12)
     }.background(RColor.surfacePrimary)
@@ -667,19 +695,21 @@ struct SettingsSheet: View {
               Image(BackupsStore.backupProvider == .cloud ? (hasUnbackedWallets ? "CloudBackupWarning" : "BackedUpCloud") : "WalletsAndBackup")
                 .resizable().frame(width: 72, height: 72)
               RText(L.t("wallet.back_ups.cloud_backup_title"), itemType, weight: .heavy, align: .center)
-              let statusKey = !CloudBackupService.available ? "not_enabled" : (cloudLoading ? "syncing" : (hasUnbackedWallets ? "out_of_date" : "up_to_date"))
-              let statusColor: Color = !CloudBackupService.available ? RColor.secondary60 : (cloudLoading ? RColor.Legacy.yellow : (hasUnbackedWallets ? RColor.Legacy.brightRed : RColor.Legacy.green))
+              let statusKey = !CloudBackupService.available ? "not_enabled" : (cloudLoading || cloudCreating ? "syncing" : (hasUnbackedWallets ? "out_of_date" : "up_to_date"))
+              let statusColor: Color = !CloudBackupService.available ? RColor.secondary60 : (cloudLoading || cloudCreating ? RColor.Legacy.yellow : (hasUnbackedWallets ? RColor.Legacy.brightRed : RColor.Legacy.green))
               RText(L.t("back_up.cloud.statuses.\(statusKey)"), .caption14, weight: .bold, color: statusColor)
                 .padding(8)
                 .background(statusColor.opacity(0.2), in: Capsule())
                 .padding(.top, 8).padding(.bottom, 16)
-              RText(L.t(BackupsStore.backupProvider == .cloud ? (hasUnbackedWallets ? "wallet.back_ups.cloud_backup_out_of_date_description" : "wallet.back_ups.backed_up_to_cloud_message") : "wallet.back_ups.cloud_backup_description", ["cloudPlatform": "iCloud"]), .deprecated14, weight: .medium, token: .secondary60, align: .center)
-              if BackupsStore.backupProvider != .cloud || !hasUnbackedWallets {
-                Button { showingBackupLearn = true } label: {
-                  Text(L.t("wallet.back_ups.cloud_backup_link"))
-                    .font(.custom(RainbowWeight.medium.rawValue, size: 14)).foregroundStyle(RColor.Legacy.appleBlue)
-                }
-              }
+              Text(backupDescription)
+                .font(.custom(RainbowWeight.medium.rawValue, size: 14))
+                .foregroundStyle(RColor.secondary60)
+                .multilineTextAlignment(.center)
+                .environment(\.openURL, OpenURLAction { url in
+                  guard url == URL(string: "rainbow-settings://backup-learn")! else { return .systemAction }
+                  showingBackupLearn = true
+                  return .handled
+                })
             }.frame(maxWidth: .infinity).padding(.horizontal, 32).padding(.top, 8).padding(.bottom, 24)
           }
         }
@@ -710,6 +740,7 @@ struct SettingsSheet: View {
           group {
             Button {
               backupAccount = account
+              secretAccount = nil
               hasPhrase = account.groupID != nil
               path.append(.walletBackup)
             } label: {
@@ -736,7 +767,7 @@ struct SettingsSheet: View {
                 SettingsPillLayout(spacing: 4) {
                   ForEach(accounts) { item in
                     HStack(spacing: 6) {
-                      Text(item.emoji).font(.system(size: 12)).frame(width: 20, height: 20).background(item.accentColor, in: Circle())
+                      SettingsWalletPillAvatar(account: item)
                       RText(item.displayName, RainbowType(size: 11, lineHeight: 14, tracking: 0, weight: .bold), weight: .bold, token: .labelSecondary)
                     }.padding(.leading, 4).padding(.trailing, 8).padding(.vertical, 4)
                       .rainbowBackground(.fillQuaternary, in: Capsule())
@@ -784,7 +815,7 @@ struct SettingsSheet: View {
         if cloudLoading {
           ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
         } else if cloudFiles.isEmpty {
-          RText(L.t("back_up.cloud.latest_backup"), .caption14, weight: .bold, token: .secondary60).padding(.horizontal, 16)
+          RText(L.t("back_up.cloud.most_recent_backup"), .caption14, weight: .bold, token: .secondary60).padding(.horizontal, 16)
           group { row(L.t("back_up.cloud.no_backups"), height: 52) {}.disabled(true) }
         } else {
           if let latest = cloudFiles.first {
@@ -830,23 +861,45 @@ struct SettingsSheet: View {
   }
 
 
+  private var backupDescription: AttributedString {
+    let key = BackupsStore.backupProvider == .cloud
+      ? (hasUnbackedWallets ? "wallet.back_ups.cloud_backup_out_of_date_description" : "wallet.back_ups.backed_up_to_cloud_message")
+      : "wallet.back_ups.cloud_backup_description"
+    var label = AttributedString(L.t(key, ["cloudPlatform": "iCloud"]))
+    if BackupsStore.backupProvider != .cloud || !hasUnbackedWallets {
+      var link = AttributedString(" " + L.t("wallet.back_ups.cloud_backup_link"))
+      link.link = URL(string: "rainbow-settings://backup-learn")!
+      link.foregroundColor = RColor.Legacy.appleBlue
+      label.append(link)
+    }
+    return label
+  }
+
   private func startPendingCloudBackup() {
     guard let pending = pendingCloudBackup else { return }
     pendingCloudBackup = nil
+    beginCloudBackup(account: pending.account, addToCurrentBackup: pending.addToCurrentBackup)
+  }
+
+  private func beginCloudBackup(account: Account?, addToCurrentBackup: Bool) {
+    guard !cloudCreating else { return }
     guard CloudBackupService.available else { cloudUnavailable = true; return }
     do {
       if let password = try LocalBackupPassword.load(), !password.isEmpty {
+        cloudCreating = true
         Task { @MainActor in
           do {
-            try await CloudBackupCreateSheet.createBackup(app: app, account: pending.account, password: password, addToCurrentBackup: pending.addToCurrentBackup)
+            try await CloudBackupCreateSheet.createBackup(app: app, account: account, password: password, addToCurrentBackup: addToCurrentBackup)
+            cloudCreating = false
             refreshCloudBackups()
           } catch {
+            cloudCreating = false
             cloudBackupError = error.localizedDescription
           }
         }
       } else {
-        cloudBackupAccount = pending.account
-        cloudBackupAddToCurrent = pending.addToCurrentBackup
+        cloudBackupAccount = account
+        cloudBackupAddToCurrent = addToCurrentBackup
         showingCloudBackup = true
       }
     } catch {
@@ -857,10 +910,9 @@ struct SettingsSheet: View {
   private var cloudBackupButton: some View {
     group {
       backupAction(L.t(BackupsStore.backupProvider == .cloud ? "back_up.cloud.backup_to_cloud_now" : "back_up.cloud.enable_cloud_backups", ["cloudPlatformName": "iCloud"]), icon: BackupsStore.backupProvider == .cloud ? "􀎽" : "􀊯", muted: BackupsStore.backupProvider == .manual && !CloudBackupService.available) {
-        if CloudBackupService.available { showingCloudBackup = true }
-        else { cloudUnavailable = true }
+        beginCloudBackup(account: nil, addToCurrentBackup: false)
       }
-      .disabled(BackupsStore.backupProvider == .manual && !CloudBackupService.available)
+      .disabled(cloudLoading || cloudCreating || (BackupsStore.backupProvider == .manual && !CloudBackupService.available))
         .accessibilityIdentifier("backup-now-button")
     }
   }
@@ -905,15 +957,13 @@ struct SettingsSheet: View {
         if !account.isReadOnly && (!isBackedUp(account) || account.backupType == BackupProvider.manual.rawValue) {
           group {
             backupAction(L.t("back_up.cloud.back_up_all_wallets_to_cloud", ["cloudPlatformName": "iCloud"]), icon: "􀎽") {
-              if CloudBackupService.available {
-                cloudBackupAccount = account
-                cloudBackupAddToCurrent = true
-                showingCloudBackup = true
-              } else { cloudUnavailable = true }
+              beginCloudBackup(account: account, addToCurrentBackup: false)
             }
+            .disabled(cloudLoading || cloudCreating)
             if !isBackedUp(account) {
             separator
             backupAction(L.t("back_up.manual.backup_manually"), icon: "􀈊") {
+              secretAccount = nil
               if hasPhrase {
                 path.append(.manualBackup)
               } else {
@@ -929,9 +979,9 @@ struct SettingsSheet: View {
         if !account.isReadOnly {
           group {
             if hasPhrase {
-              backupAction(L.t("wallet.back_ups.view_secret_phrase"), icon: "􀉆") { isBackingUp = false; secretKind = .phrase; path.append(.warning) }
+              backupAction(L.t("wallet.back_ups.view_secret_phrase"), icon: "􀉆") { secretAccount = nil; isBackingUp = false; secretKind = .phrase; path.append(.warning) }
             } else {
-              backupAction(L.t("wallet.back_ups.view_private_key"), icon: "􀟖") { isBackingUp = false; secretKind = .key; path.append(.warning) }
+              backupAction(L.t("wallet.back_ups.view_private_key"), icon: "􀟖") { secretAccount = nil; isBackingUp = false; secretKind = .key; path.append(.warning) }
             }
           }.padding(.horizontal, 19).padding(.top, 36)
         }
@@ -948,7 +998,7 @@ struct SettingsSheet: View {
               }
               if !account.isReadOnly {
                 Button {
-                  backupAccount = member; isBackingUp = false; secretKind = .key; path.append(.warning)
+                  secretAccount = member; isBackingUp = false; secretKind = .key; path.append(.warning)
                 } label: {
                   Label(L.t("wallet.back_ups.view_private_key"), systemImage: "key")
                 }
@@ -975,10 +1025,7 @@ struct SettingsSheet: View {
           VStack(alignment: .leading, spacing: 12) {
             group {
               backupAction(L.t("wallet.back_ups.create_new_wallet"), icon: "􀁍") {
-                Task {
-                  do { try await app.createAccount(inGroup: groupID) }
-                  catch { walletCreationError = error.localizedDescription }
-                }
+                newWalletGroupID = groupID
               }
             }
             RText(L.t("wallet.back_ups.create_new_wallet_description"), .caption14, token: .secondary60)
@@ -1005,7 +1052,7 @@ struct SettingsSheet: View {
               RText(L.t("settings.currency.\(currency.code).label"), itemType, token: .primary, numberOfLines: 1)
               Spacer(minLength: 8)
               if currency.code == currencyCode {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(RColor.Legacy.appleBlue)
+                SettingsCheckmarkCircled()
                   .shadow(color: (colorScheme == .dark ? Color.black : RColor.Legacy.appleBlue).opacity(0.4), radius: 6, y: 4)
               }
             }.padding(.horizontal, 16).frame(height: 52).contentShape(Rectangle())
@@ -1331,7 +1378,7 @@ struct SettingsSheet: View {
   }
 
   @MainActor private func reveal() async {
-    guard let account = backupAccount, !account.isReadOnly else { return }
+    guard let account = secretAccount ?? backupAccount, !account.isReadOnly else { return }
     do {
       let service = app.walletService
       defer {
@@ -1539,5 +1586,52 @@ private struct SettingsPillLayout: Layout {
       rowHeight = max(rowHeight, size.height)
     }
     return (CGSize(width: max(widest, max(0, x - spacing)), height: y + rowHeight), positions)
+  }
+}
+
+private struct SettingsWalletPillAvatar: View {
+  let account: Account
+  @State private var resolvedAvatar: URL?
+
+  var body: some View {
+    Group {
+      if let url = account.avatarURL ?? resolvedAvatar {
+        AccountAvatarImage(url: url) {
+          Text(account.emoji).font(.system(size: 12)).frame(width: 20, height: 20).background(account.accentColor, in: Circle())
+        }.clipShape(Circle())
+      } else {
+        Text(account.emoji).font(.system(size: 12)).frame(width: 20, height: 20).background(account.accentColor, in: Circle())
+      }
+    }
+    .frame(width: 20, height: 20)
+    .task(id: account.ens) {
+      resolvedAvatar = nil
+      guard account.avatarURL == nil, let name = account.ens,
+            let record = try? await EnsResolver().text(forName: name, key: "avatar") else { return }
+      resolvedAvatar = try? await EnsResolver().imageURL(record: record)
+    }
+  }
+}
+
+private struct SettingsCheckmarkCircled: View {
+  var body: some View {
+    ZStack {
+      Circle().fill(RColor.Legacy.appleBlue)
+      Path { path in
+        path.move(to: CGPoint(x: 8.4843, y: 16.0134))
+        path.addCurve(to: CGPoint(x: 9.57904, y: 16.5815), control1: CGPoint(x: 8.80009, y: 16.3816), control2: CGPoint(x: 9.14746, y: 16.5815))
+        path.addCurve(to: CGPoint(x: 10.6422, y: 15.9818), control1: CGPoint(x: 10.0001, y: 16.5815), control2: CGPoint(x: 10.379, y: 16.3711))
+        path.addLine(to: CGPoint(x: 15.979, y: 7.75418))
+        path.addCurve(to: CGPoint(x: 16.2633, y: 6.96508), control1: CGPoint(x: 16.1369, y: 7.50167), control2: CGPoint(x: 16.2633, y: 7.21759))
+        path.addCurve(to: CGPoint(x: 15.1369, y: 5.94452), control1: CGPoint(x: 16.2633, y: 6.35485), control2: CGPoint(x: 15.7159, y: 5.94452))
+        path.addCurve(to: CGPoint(x: 14.1896, y: 6.55475), control1: CGPoint(x: 14.7685, y: 5.94452), control2: CGPoint(x: 14.4422, y: 6.14442))
+        path.addLine(to: CGPoint(x: 9.54746, y: 13.9407))
+        path.addLine(to: CGPoint(x: 7.13693, y: 10.9526))
+        path.addCurve(to: CGPoint(x: 6.22115, y: 10.4792), control1: CGPoint(x: 6.86325, y: 10.6265), control2: CGPoint(x: 6.57904, y: 10.4792))
+        path.addCurve(to: CGPoint(x: 5.14746, y: 11.5629), control1: CGPoint(x: 5.63167, y: 10.4792), control2: CGPoint(x: 5.14746, y: 10.9526))
+        path.addCurve(to: CGPoint(x: 5.46325, y: 12.373), control1: CGPoint(x: 5.14746, y: 11.847), control2: CGPoint(x: 5.2422, y: 12.1205))
+        path.closeSubpath()
+      }.fill(.white)
+    }.frame(width: 22, height: 22)
   }
 }

@@ -33,7 +33,6 @@ private struct BrowserScrollOffsetKey: PreferenceKey {
 struct DappBrowserScreen: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
   private var browserBackground: Color { colorScheme == .dark ? .black : Color(hex: 0xF7F7F9) }
@@ -422,10 +421,10 @@ struct DappBrowserScreen: View {
                 .offset(x: transform.x + (tabDragOffsets[tab.id] ?? 0),
                   y: transform.y + tabScrollOffset * (1 - min(1, max(0, tabViewProgress / 100))))
                 .offset(x: transform.surroundingX)
-                .animation(reduceMotion ? nil : .interpolatingSpring(mass: 1.25, stiffness: 420, damping: 40),
+                .animation(.interpolatingSpring(mass: 1.25, stiffness: 420, damping: 40),
                   value: transform.surroundingX)
                 .opacity(transform.opacity)
-                .animation(reduceMotion || (switchState.held && abs(switchState.translationX * 1.25) > 40 && switchState.gestureProgress < 5)
+                .animation((switchState.held && abs(switchState.translationX * 1.25) > 40 && switchState.gestureProgress < 5)
                   ? nil : .interpolatingSpring(mass: 0.8, stiffness: 800, damping: 42),
                   value: transform.opacity)
                 .zIndex(tab.id == store.activeID ? 2 : 1)
@@ -553,7 +552,7 @@ struct DappBrowserScreen: View {
 
   private func setTabViewVisible(_ visible: Bool) {
     showingTabs = visible
-    withAnimation(reduceMotion ? nil : .spring(duration: 0.8, bounce: 0.18), completionCriteria: .removed) {
+    withAnimation(.spring(duration: 0.8, bounce: 0.18), completionCriteria: .removed) {
       tabViewProgress = visible ? 100 : 0
     } completion: {
       guard showingTabs == visible else { return }
@@ -579,7 +578,7 @@ struct DappBrowserScreen: View {
           switchGestureID = id
           DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             guard switchGestureID == id, switchState.phase == .active else { return }
-            withAnimation(reduceMotion ? nil : .interpolatingSpring(mass: 0.8, stiffness: 800, damping: 42)) {
+            withAnimation(.interpolatingSpring(mass: 0.8, stiffness: 800, damping: 42)) {
               switchState.held = true
             }
           }
@@ -631,7 +630,7 @@ struct DappBrowserScreen: View {
         let spring: Animation = didSwipeUp || didSwipeDown || previous || next
           ? .interpolatingSpring(mass: 1.4, stiffness: 350, damping: 36)
           : .interpolatingSpring(mass: 1.25, stiffness: 420, damping: 40)
-        withAnimation(reduceMotion ? nil : spring, completionCriteria: .removed) {
+        withAnimation(spring, completionCriteria: .removed) {
           switchState.translationX = -CGFloat(target - index) * (size.width + 40) / 1.25
           switchState.gestureProgress = entering ? 100 : 0
           tabViewProgress = entering ? 100 : 0

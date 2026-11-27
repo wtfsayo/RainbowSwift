@@ -84,7 +84,7 @@ struct SendSheet: View {
   }
 
   private var gasEstimateID: String {
-    "\(gasSpeed.rawValue)|\(customFee?.base.description ?? "")|\(customFee?.priority.description ?? "")|\(gasSuggestions?.data.baseFeeSuggestion ?? "")|\(gasSuggestions?.data.maxPriorityFeeSuggestions.normal ?? "")|\(gasSuggestions?.data.maxPriorityFeeSuggestions.fast ?? "")|\(gasSuggestions?.data.maxPriorityFeeSuggestions.urgent ?? "")"
+    "\(gasSpeed.rawValue)|\(customFee?.base.description ?? "")|\(customFee?.priority.description ?? "")|\(gasSuggestions?.isEIP1559.description ?? "")|\(gasSuggestions?.data.baseFeeSuggestion ?? "")|\(gasSuggestions?.data.maxPriorityFeeSuggestions.normal ?? "")|\(gasSuggestions?.data.maxPriorityFeeSuggestions.fast ?? "")|\(gasSuggestions?.data.maxPriorityFeeSuggestions.urgent ?? "")|\(gasSuggestions?.legacyPrices?.normal.description ?? "")|\(gasSuggestions?.legacyPrices?.fast.description ?? "")|\(gasSuggestions?.legacyPrices?.urgent.description ?? "")"
   }
 
   private func currentGasPrice(_ quote: SendQuote) -> Decimal {
@@ -394,9 +394,12 @@ struct SendSheet: View {
             let url = try? await resolver.imageURL(record: record), !Task.isCancelled else { return }
       recipientAvatarURL = url
     }
-    .task(id: selected?.id) {
+    .task(id: "\(selected?.id ?? "")|\(colorScheme)") {
       tokenColor = RColor.Legacy.blueGreyDark
-      if let asset = selected { tokenColor = await AssetColor.color(for: asset) }
+      if let asset = selected {
+        let color = await AssetColor.color(for: asset, forceETHColor: true, isDark: colorScheme == .dark)
+        if !Task.isCancelled { tokenColor = color }
+      }
     }
     .task(id: selected?.id) {
       gasSuggestions = nil
@@ -516,7 +519,8 @@ struct SendSheet: View {
         placeholder: field == .usd && NativeCurrency.selected.decimals == 2 ? "0.00" : "0",
         color: field == .usd ? RColor.secondary60 : tokenColor,
         maximumFractionDigits: field == .usd ? NativeCurrency.selected.decimals : nil,
-        maximumIntegerDigits: field == .usd ? (NativeCurrency.selected.code == "ETH" ? 11 : 12) : nil
+        maximumIntegerDigits: field == .usd ? (NativeCurrency.selected.code == "ETH" ? 11 : 12) : nil,
+        decimalSeparator: field == .usd && NativeCurrency.selected.code == "RUB" ? "," : "."
       )
         .frame(height: 40)
         .accessibilityLabel("Amount in \(title)")
@@ -547,11 +551,11 @@ struct SendSheet: View {
     guard let price = selected?.priceUSD, let value = Decimal(string: text), price > 0 else { usd = ""; return }
     let decimals = NativeCurrency.selected.decimals
     let converted = AmountFormatting.round(value * Decimal(price), places: decimals)
-    let next = AmountFormatting.grouped(converted, fractionDigits: decimals).replacingOccurrences(of: ",", with: "")
+    let next = AmountFormatting.grouped(converted, fractionDigits: decimals).replacingOccurrences(of: ",", with: "").replacingOccurrences(of: ".", with: NativeCurrency.selected.code == "RUB" ? "," : ".")
     if usd != next { usd = next }
   }
   private func updateAmount(_ text: String) {
-    guard let price = selected?.priceUSD, let value = Decimal(string: text), price > 0 else { amount = ""; return }
+    guard let price = selected?.priceUSD, let value = Decimal(string: text.replacingOccurrences(of: ",", with: ".")), price > 0 else { amount = ""; return }
     // Programmatic changes are ignored by the field's focus-aware handler.
     let next = AmountFormatting.plainString(value / Decimal(price))
     if amount != next { amount = next }
@@ -730,7 +734,7 @@ struct SendSheet: View {
   }
 
   @MainActor private func broadcast(_ quote: SendQuote) async {
-    guard !sending, !confirmationGasChecking, confirmationFeeID == gasEstimateID, let account = app.account, !account.isReadOnly,
+    guard !sending, !confirmationGasChecking, confirmationFeeID == gasEstimateID, let gasSuggestions, let account = app.account, !account.isReadOnly,
           account.address == quote.owner, selected?.id == quote.asset.id, resolved == quote.recipientAddress,
           amount == quote.amount, let value = Decimal(string: quote.amount), value > 0,
           let network = TransferNetwork.broadcasting(chainId: quote.asset.chainId) else { return }
@@ -748,7 +752,10 @@ struct SendSheet: View {
       let call = PendingSend.Call(to: asset.isNativeAsset ? to : asset.address,
                                   value: asset.isNativeAsset ? units : "0",
                                   data: asset.isNativeAsset ? Data() : try TransferSigner.erc20TransferData(to: to, amountUnits: units))
-      let fee = TransferSigner.Fee.eip1559(maxFee: AmountFormatting.plainString(price), priorityFee: AmountFormatting.plainString(priority))
+      let isEIP1559 = gasSuggestions.isEIP1559
+      let fee: TransferSigner.Fee = isEIP1559
+        ? .eip1559(maxFee: AmountFormatting.plainString(price), priorityFee: AmountFormatting.plainString(priority))
+        : .legacy(AmountFormatting.plainString(price))
       let input = try asset.isNativeAsset
         ? TransferSigner.nativeInput(to: to, amountUnits: units, fee: fee, gasLimit: limit, nonce: n, chainId: c)
         : TransferSigner.contractCallInput(to: call.to, valueWei: call.value, data: call.data, fee: fee, gasLimit: limit, nonce: n, chainId: c)
@@ -758,7 +765,7 @@ struct SendSheet: View {
                                         amountUnits: units, gasLimit: limit, nonce: n, chainID: c,
                                         symbol: asset.symbol, assetName: asset.name, iconURL: asset.iconURL, decimals: asset.decimals,
                                         createdAt: Date(), action: "send",
-                                        maxFee: AmountFormatting.plainString(price), priorityFee: AmountFormatting.plainString(priority), gasPricingType: "eip1559",
+                                        maxFee: AmountFormatting.plainString(price), priorityFee: AmountFormatting.plainString(priority), gasPricingType: isEIP1559 ? "eip1559" : "legacy", legacyGasPrice: isEIP1559 ? nil : AmountFormatting.plainString(price),
                                         call: call))
       dismissAfterSend = true
       confirmation = nil
@@ -901,6 +908,7 @@ private struct SendAmountTextField: UIViewRepresentable {
   let color: Color
   let maximumFractionDigits: Int?
   let maximumIntegerDigits: Int?
+  let decimalSeparator: Character
 
   final class Field: UITextField {
     var wantsFocus = false
@@ -922,8 +930,8 @@ private struct SendAmountTextField: UIViewRepresentable {
     func textField(_ textField: UITextField, shouldChangeCharactersIn range: NSRange, replacementString replacement: String) -> Bool {
       guard let current = textField.text, let textRange = Range(range, in: current) else { return false }
       let next = current.replacingCharacters(in: textRange, with: replacement)
-      guard next.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }) else { return false }
-      let parts = next.split(separator: ".", omittingEmptySubsequences: false)
+      guard next.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == parent.decimalSeparator) }) else { return false }
+      let parts = next.split(separator: parent.decimalSeparator, omittingEmptySubsequences: false)
       guard parts.count <= 2 else { return false }
       if let maximum = parent.maximumIntegerDigits, parts[0].count > maximum { return false }
       if let maximum = parent.maximumFractionDigits {

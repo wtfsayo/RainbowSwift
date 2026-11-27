@@ -222,7 +222,10 @@ struct PolymarketNavigator: View {
   }
 
   private func eventOutcomes(_ event: PolymarketEvent) -> [(String, String, String?)] {
-    let markets = (event.markets ?? []).filter { $0.active != false && $0.closed != true }
+    let markets = (event.markets ?? []).filter { market in
+      let resolution = market.version == "v2" ? market.resolutionStatus : ((market.version == nil || market.version == "v1") && market.umaResolutionStatus == "resolved" ? "resolved" : nil)
+      return market.active != false && market.closed != true && resolution != "resolved" && resolution != "inactive"
+    }
     guard let first = markets.first else { return [("", L.t("predictions.outcomes.yes"), nil)] }
     if markets.count == 1 || (first.sportsMarketType == "moneyline" && first.outcomeNames.first != "Yes") {
       return Array(first.outcomeNames.prefix(2).enumerated()).map { index, name in

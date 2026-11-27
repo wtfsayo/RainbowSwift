@@ -7,6 +7,8 @@ import SwiftUI
 struct ClaimablesSection: View {
   let address: String
   let store: ClaimablesStore
+  @Environment(AppModel.self) private var app
+  @AppStorage("nativeCurrency") private var currencyCode = NativeCurrency.usd.code
   @State private var isOpen = false
   @State private var selected: AddysClaimable?
   @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
@@ -49,11 +51,13 @@ struct ClaimablesSection: View {
       ClaimClaimablePanel(claimable: claimable, address: address, onClaimed: {
         store.markClaimed(claimable.uniqueID, address: address, currency: NativeCurrency.selected.code)
       }, onSponsoredSettled: {
+        let currency = currencyCode
         Task {
-          try? await Task.sleep(for: .seconds(20))
-          if let networks = try? await BackendNetworksClient().fetchNetworks() {
-            await store.load(address: address, currency: NativeCurrency.selected.code, chainIds: networks.map(\.id))
-          }
+          do { try await Task.sleep(for: .seconds(20)) } catch { return }
+          guard app.account?.address == address, currencyCode == currency,
+                let networks = try? await BackendNetworksClient().fetchNetworks(),
+                app.account?.address == address, currencyCode == currency else { return }
+          await store.load(address: address, currency: currency, chainIds: networks.map(\.id))
         }
       })
     }

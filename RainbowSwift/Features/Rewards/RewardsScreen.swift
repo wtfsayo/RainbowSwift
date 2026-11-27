@@ -9,7 +9,6 @@ import SwiftUI
 struct RewardsScreen: View {
   @Environment(AppModel.self) private var app
   @State private var store = RewardsStore()
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var floating = false
   @State private var showClaim = false
 
@@ -123,9 +122,9 @@ struct RewardsScreen: View {
     return Image("RnbwCoin").resizable()
       .frame(width: size * scale, height: size * scale)
       .opacity(opacity).blur(radius: blur)
-      .offset(x: left * scale + (floating && !reduceMotion ? x : 0),
-              y: top * scale + (floating && !reduceMotion ? y : 0))
-      .animation(reduceMotion ? nil : .easeInOut(duration: duration).repeatForever(autoreverses: true), value: floating)
+      .offset(x: left * scale + (floating ? x : 0),
+              y: top * scale + (floating ? y : 0))
+      .animation(.easeInOut(duration: duration).repeatForever(autoreverses: true), value: floating)
   }
 }
 

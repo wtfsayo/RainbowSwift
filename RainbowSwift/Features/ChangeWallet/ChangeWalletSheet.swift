@@ -28,7 +28,6 @@ struct ChangeWalletSheet: View {
   @Environment(AppModel.self) private var app
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @Environment(\.dismiss) private var dismiss
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var editMode = false
   @State private var editing: Account?
   @State private var removing: Account?
@@ -352,7 +351,7 @@ struct ChangeWalletSheet: View {
   private func pinnedWalletContent(_ wallet: Account, width: CGFloat) -> some View {
     let size = min(105, (width - 108) / 3)
     return VStack(spacing: 12) {
-      TimelineView(.animation(paused: !editMode || reduceMotion)) { timeline in
+      TimelineView(.animation(paused: !editMode)) { timeline in
         ZStack(alignment: .bottomTrailing) {
           Group {
             if let url = wallet.avatarURL {
@@ -376,7 +375,7 @@ struct ChangeWalletSheet: View {
             }.accessibilityLabel(L.t("wallet.action.remove"))
           }
         }
-        .rotationEffect(.degrees(editMode && !reduceMotion ? 2 * sin(timeline.date.timeIntervalSinceReferenceDate * .pi * 8) : 0))
+        .rotationEffect(.degrees(editMode ? 2 * sin(timeline.date.timeIntervalSinceReferenceDate * .pi * 8) : 0))
       }
       HStack(spacing: 4) {
         if wallet.ledgerDeviceID != nil { RText("􀤃", .caption13, token: .labelTertiary) }

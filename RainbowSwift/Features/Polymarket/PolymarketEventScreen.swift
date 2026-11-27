@@ -52,9 +52,15 @@ struct PolymarketEventScreen: View {
             let eventPositions = positions.positions.filter { $0.eventId == eventId }
             if !eventPositions.isEmpty {
               VStack(alignment: .leading, spacing: 20) {
-                RText(L.t("predictions.event.open_positions"), .title20, weight: .heavy)
-                ForEach(eventPositions) { position in
-                  PolymarketPositionRow(position: position, showEventTitle: false, onAction: { selectedPosition = position })
+                HStack(spacing: 10) {
+                  Text("􁎢").font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(colorScheme == .dark ? RColor.label.opacity(0.4) : (store.eventColor ?? PolymarketTeamColors.colorBySeed(event.id)).color(isDark: false))
+                  RText(L.t("predictions.event.open_positions"), .title20, weight: .heavy)
+                }
+                VStack(spacing: 12) {
+                  ForEach(eventPositions) { position in
+                    PolymarketPositionRow(position: position, showEventTitle: false, onAction: { selectedPosition = position })
+                  }
                 }
               }
               Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
@@ -117,7 +123,7 @@ struct PolymarketEventScreen: View {
       .sheet(item: $selectedMarket, onDismiss: { initialTradeToken = nil }) { market in
         if let event = store.event {
           if let index = selectedOutcome {
-            let ids = metadata.first { $0.id == market.id }?.tokenIDs ?? []
+            let ids = market.tokenIDs
             PolymarketTradeSheet(market: market, event: event, outcomeIndex: index, tokenID: initialTradeToken ?? (index < ids.count ? ids[index] : nil))
           } else {
             PolymarketMarketSheet(market: market, event: event, metadata: metadata.first { $0.id == market.id })
@@ -227,17 +233,26 @@ struct PolymarketEventScreen: View {
 
   private func chartTokenIDs(_ event: PolymarketEvent) -> [String] {
     let markets = event.markets ?? []
-    if markets.count == 1 { return metadata.first { $0.id == markets[0].id }?.tokenIDs ?? [] }
-    return markets.filter { $0.closed != true }.compactMap { market in metadata.first { $0.id == market.id }?.tokenIDs.first }
+    if markets.count == 1 { return markets[0].tokenIDs }
+    return markets.filter { $0.closed != true }.compactMap { $0.tokenIDs.first }
   }
 
   private func sportsMarkets(_ event: PolymarketEvent) -> some View {
-    let order = ["moneyline", "tennis_first_set_winner", "first_half_moneyline", "child_moneyline", "both_teams_to_score", "spreads", "first_half_spreads", "totals", "first_half_totals", "tennis_match_totals", "tennis_set_handicap", "tennis_set_totals", "tennis_first_set_totals", "ufc_method_of_victory", "ufc_go_the_distance"]
+    let order = ["moneyline", "tennis_first_set_winner", "first_half_moneyline", "child_moneyline", "both_teams_to_score", "spreads", "first_half_spreads", "totals", "first_half_totals", "tennis_match_totals", "tennis_set_handicap", "tennis_set_totals", "tennis_first_set_totals"]
+    let supported = order + ["ufc_method_of_victory", "ufc_go_the_distance"]
     let labels = ["moneyline": "Winner", "tennis_first_set_winner": "1st Set Winner", "first_half_moneyline": "First Half", "spreads": "Spreads: Full Match", "first_half_spreads": "Spreads: First Half", "totals": "Totals: Full Match", "first_half_totals": "Totals: First Half", "tennis_match_totals": "Total Games", "tennis_set_handicap": "Set Handicap", "tennis_set_totals": "Total Sets", "tennis_first_set_totals": "1st Set Total Games"]
-    let grouped = Dictionary(grouping: (event.markets ?? []).filter { order.contains($0.sportsMarketType ?? "") }, by: { $0.sportsMarketType ?? "" })
-    let types = ["moneyline", "spreads", "totals", "other"].filter { type in order.contains { grouped[$0] != nil && sportsBetType($0) == type } }
+    let grouped = Dictionary(grouping: (event.markets ?? []).filter { supported.contains($0.sportsMarketType ?? "") }, by: { $0.sportsMarketType ?? "" })
+    let sourceTypes = (event.markets ?? []).compactMap(\.sportsMarketType).reduce(into: [String]()) { types, type in
+      if supported.contains(type) && !types.contains(type) { types.append(type) }
+    }
+    let orderedTypes = sourceTypes.enumerated().sorted {
+      let left = order.firstIndex(of: $0.element) ?? -1
+      let right = order.firstIndex(of: $1.element) ?? -1
+      return left == right ? $0.offset < $1.offset : left < right
+    }.map(\.element)
+    let types = ["moneyline", "spreads", "totals", "other"].filter { type in orderedTypes.contains { sportsBetType($0) == type } }
     let selected = types.contains(selectedBetType) ? selectedBetType : types.first
-    let visibleGroups = order.filter { grouped[$0] != nil && sportsBetType($0) == selected }
+    let visibleGroups = orderedTypes.filter { sportsBetType($0) == selected }
     return VStack(alignment: .leading, spacing: 24) {
       if types.count > 1 {
         HStack(spacing: 8) {
@@ -259,7 +274,7 @@ struct PolymarketEventScreen: View {
         let sorted = items.sorted { abs($0.line ?? 0) < abs($1.line ?? 0) }
         let main = type == "spreads" ? event.spreadsMainLine : type == "totals" ? event.totalsMainLine : nil
         let chosen = selectedLines[type] ?? abs(main ?? sorted.first?.line ?? 0)
-        let market = sorted.first { abs($0.line ?? 0) == chosen } ?? sorted.first
+        let market = sorted.first { abs($0.line ?? 0) == chosen } ?? main.flatMap { main in sorted.first { abs($0.line ?? 0) == abs(main) } } ?? sorted.first
         VStack(alignment: .leading, spacing: 24) {
           if type != visibleGroups.first { Rectangle().fill(RColor.separatorSecondary).frame(height: 1) }
           if sportsBetType(type) != "other" {
@@ -365,11 +380,14 @@ struct PolymarketEventScreen: View {
   }
 
   private func outcomeRow(market: PolymarketMarket, title: String, index: Int, single: Bool) -> some View {
-    let ids = metadata.first { $0.id == market.id }?.tokenIDs ?? []
-    let price = index < ids.count ? (livePrices.sell[ids[index]] ?? (index < market.prices.count ? Double(market.prices[index]) : nil)) : (index < market.prices.count ? Double(market.prices[index]) : nil)
-    let resolved = market.closed == true && price != nil && (price == 0 || price == 1)
+    let ids = market.tokenIDs
+    let fallback = single || game != nil || store.event?.hasGame == true ? (index < market.prices.count ? Double(market.prices[index]) : nil) : (market.lastTradePrice ?? 0)
+    let price = index < ids.count ? (livePrices.sell[ids[index]] ?? fallback) : fallback
+    let resolved = single && (market.version == "v2" ? market.resolutionStatus == "resolved" : ((market.version == nil || market.version == "v1") && market.umaResolutionStatus == "resolved"))
+    let won = market.prices.firstIndex(of: "1") == index
     let outcome = index < market.outcomeNames.count ? market.outcomeNames[index] : title
     let threeWay = !single && market.sportsMarketType == "moneyline" && (game != nil || store.event?.hasGame == true)
+    let multiMarket = !single && game == nil && store.event?.hasGame != true && market.closed != true
     let teamOutcome = threeWay ? title : outcome
     let teamIndex = threeWay ? ((store.event?.markets ?? []).filter { $0.sportsMarketType == "moneyline" }.firstIndex { $0.id == market.id } ?? 0) : index
     let team = PolymarketTeamColors.isTeamBasedOutcome(teamOutcome) && !(threeWay && teamIndex == 1) ? PolymarketTeamColors.team(outcome: teamOutcome, outcomeIndex: teamIndex, teams: store.teams) : nil
@@ -392,14 +410,34 @@ struct PolymarketEventScreen: View {
           SportsImage(url: teamImage, size: 40, name: team?.name ?? outcome).clipShape(RoundedRectangle(cornerRadius: 9))
         }
         VStack(alignment: .leading, spacing: 12) {
-          RText(title, .body17, weight: .bold, numberOfLines: 1)
-          if market.isInReview { RText(L.t("predictions.in_review"), .sub15, weight: .bold, color: colorScheme == .dark ? .yellow50 : .yellow60) }
+          HStack(spacing: 8) {
+            RText(title, .body17, weight: .bold, numberOfLines: 1)
+            if multiMarket, let change = market.oneDayPriceChange, abs(change) >= 0.01 {
+              let color = change > 0 ? RColor.positive : RColor.negative
+              HStack(spacing: 3) {
+                Text("􀛤").font(.system(size: 8, weight: .heavy))
+                  .rotationEffect(.degrees(change > 0 ? 0 : 180))
+                RText("\(abs(floor(change * 100 + 0.5)).formatted(.number.precision(.fractionLength(0...2))))%", .sub15, weight: .heavy, color: color)
+              }.foregroundStyle(color)
+            }
+          }
+          if (multiMarket && market.volume != nil) || market.isInReview {
+            HStack(spacing: 8) {
+              if multiMarket, let volume = market.volume, let value = Double(volume) {
+                RText(compactVolume(value), .sub15, weight: .bold, token: .labelSecondary)
+              }
+              if market.isInReview {
+                if multiMarket && market.volume != nil { Circle().fill(RColor.labelSecondary).frame(width: 4, height: 4) }
+                RText(L.t("predictions.in_review"), .sub15, weight: .bold, color: colorScheme == .dark ? .yellow50 : .yellow60)
+              }
+            }
+          }
         }
         Spacer()
         if resolved {
-          RText(L.t(price == 1 ? "predictions.outcomes.yes_badge" : "predictions.outcomes.no_badge"), .sub15, weight: .heavy, color: .white)
+          RText(L.t(won ? "predictions.outcomes.yes_badge" : "predictions.outcomes.no_badge"), .sub15, weight: .heavy, color: .white)
             .padding(.horizontal, 12).frame(height: 36)
-            .background(price == 1 ? RColor.positive : RColor.negative, in: Capsule())
+            .background(won ? RColor.positive : RColor.negative, in: Capsule())
         } else if let price, price.isFinite, (0...1).contains(price) {
           RText("\(formattedOutcomePrice(price, tick: market.orderPriceMinTickSize))%", .heading26, weight: .heavy, color: accent)
             .shadow(color: accent.opacity(0.6), radius: 20)
@@ -421,6 +459,10 @@ struct PolymarketEventScreen: View {
       .onChange(of: ids) { _, newIDs in
         let key = "\(market.id):\(index)"
         if visibleMarketTokens[key] != nil { visibleMarketTokens[key] = index < newIDs.count && !resolved ? newIDs[index] : "" }
+      }
+      .onChange(of: resolved) { _, isResolved in
+        let key = "\(market.id):\(index)"
+        if visibleMarketTokens[key] != nil { visibleMarketTokens[key] = index < ids.count && !isResolved ? ids[index] : "" }
       }
       .onDisappear { visibleMarketTokens.removeValue(forKey: "\(market.id):\(index)") }
   }
@@ -454,11 +496,31 @@ struct PolymarketEventScreen: View {
           RText(L.t("predictions.event.market_resolved"), .sub15, weight: .heavy)
         }
         if let raw = event.closedTime, let date = parseDate(raw) {
-          RText(date.formatted(date: .abbreviated, time: .shortened), .caption13, weight: .bold, token: .labelQuaternary)
+          RText(formatResolvedTimestamp(date), .caption13, weight: .bold, token: .labelQuaternary)
         }
       }.frame(maxWidth: .infinity)
       Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
     }
+  }
+
+  private func formatResolvedTimestamp(_ date: Date) -> String {
+    let calendar = Calendar.current
+    let formatter = DateFormatter()
+    let uses12Hour = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") == true
+    formatter.dateFormat = uses12Hour ? "hh:mm a" : "HH:mm"
+    let time = formatter.string(from: date)
+    let day: String
+    if calendar.isDateInToday(date) {
+      day = L.t("time.today_caps")
+    } else if calendar.isDateInYesterday(date) {
+      day = L.t("time.yesterday_caps")
+    } else {
+      let month = calendar.component(.month, from: date) - 1
+      let number = calendar.component(.day, from: date)
+      let year = calendar.component(.year, from: date)
+      day = "\(L.t("expanded_state.chart.date.months.month_\(String(format: "%02d", month))")) \(String(format: "%02d", number))" + (year == calendar.component(.year, from: Date()) ? "" : ", \(year)")
+    }
+    return "\(time) \(day)"
   }
 
   private func parseDate(_ raw: String) -> Date? {

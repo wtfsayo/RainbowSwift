@@ -141,7 +141,6 @@ struct ENSIntroMarquee: View {
   let small: Bool
   let onSelect: (String) -> Void
   @State private var accounts: [ENSMarqueeAccount] = ENSMarqueeAccount.cached ?? ENSMarqueeAccount.initial
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var epoch = Date()
   @State private var dragOffset: CGFloat = 0
   @GestureState private var dragging: CGFloat = 0
@@ -163,9 +162,9 @@ struct ENSIntroMarquee: View {
   }
 
   var body: some View {
-    TimelineView(.animation(paused: reduceMotion || pausedAt != nil)) { timeline in
+    TimelineView(.animation(paused: pausedAt != nil)) { timeline in
       let now = pausedAt ?? timeline.date
-      let elapsed = reduceMotion ? 0 : now.timeIntervalSince(epoch)
+      let elapsed = now.timeIntervalSince(epoch)
       let distance = dragOffset + dragging - CGFloat(elapsed * 15)
       let offset = contentWidth > 0 ? distance.truncatingRemainder(dividingBy: contentWidth) : 0
       HStack(spacing: 0) {
@@ -1130,17 +1129,16 @@ enum ENSPinata {
 // Port of src/components/animations/HourglassAnimation.tsx
 struct ENSCommitHourglass: View {
   let accent: Color
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    TimelineView(.animation(paused: reduceMotion)) { context in
+    TimelineView(.animation) { context in
       let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3.6) / 1.2
       let segment = Int(phase)
       let fraction = phase - Double(segment)
       let eased = (1 - cos(fraction * .pi)) / 2
       let start = segment == 0 ? 0.0 : segment == 1 ? 180.0 : 0.0
       let end = segment == 0 ? 180.0 : segment == 1 ? 0.0 : -180.0
-      let angle = reduceMotion ? 0 : start + (end - start) * eased
+      let angle = start + (end - start) * eased
       Canvas { canvas, _ in
         let hourglass = Path { path in
           path.move(to: CGPoint(x: 50.2, y: 36))
@@ -1162,7 +1160,7 @@ struct ENSCommitHourglass: View {
         var sandContext = canvas
         sandContext.clip(to: hourglass)
         let sandPhase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 4.8) / 2.4
-        let sandLevel = reduceMotion ? 0.5 : (sandPhase <= 1 ? sandPhase : 2 - sandPhase)
+        let sandLevel = sandPhase <= 1 ? sandPhase : 2 - sandPhase
         let sand = Path(CGRect(x: 45, y: CGFloat(40 + 34 * sandLevel), width: 31, height: 44))
         sandContext.fill(sand, with: .color(accent))
         canvas.stroke(hourglass, with: .color(accent), lineWidth: 3)

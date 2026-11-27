@@ -9,7 +9,6 @@ import CoreImage.CIFilterBuiltins
 struct ReceiveModal: View {
   @Environment(AppModel.self) private var app
   @Environment(\.dismiss) private var dismiss
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var matrix: [[Bool]] = []
   @State private var toastVisible = false
   @State private var copyCount = 0
@@ -33,9 +32,7 @@ struct ReceiveModal: View {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             copyCount += 1
             toastVisible = true
-            if !reduceMotion {
-              particles.append(ReceiveParticle(id: UUID(), start: Date(), x: .random(in: 0...80), index: particles.count))
-            }
+            particles.append(ReceiveParticle(id: UUID(), start: Date(), x: .random(in: 0...80), index: particles.count))
           } label: {
             VStack(spacing: 2) {
               Text(account.displayName)

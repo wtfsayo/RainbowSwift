@@ -681,7 +681,6 @@ private struct NewPositionHoldButton: View {
   let action: () -> Void
   @State private var pressing = false
   @State private var progress: CGFloat = 0
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     GeometryReader { geometry in
@@ -699,7 +698,7 @@ private struct NewPositionHoldButton: View {
       .onLongPressGesture(minimumDuration: 0.5, maximumDistance: 30, pressing: { down in
         guard !disabled && !processing else { return }
         pressing = down
-        withAnimation(reduceMotion ? nil : (down ? .linear(duration: 0.5) : .spring())) {
+        withAnimation(down ? .linear(duration: 0.5) : .spring()) {
           progress = down ? 1 : 0
         }
       }, perform: {

@@ -15,6 +15,7 @@ struct DappRequestSheet: View {
   let queue: DappRequestQueue
   @Environment(AppModel.self) private var app
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.scenePhase) private var scenePhase
   @State private var submitting = false
   @State private var resolved = false
   @State private var error: String?
@@ -41,7 +42,6 @@ struct DappRequestSheet: View {
   @State private var network: BackendNetwork?
   @State private var methodName: String?
   @State private var externalAssets: [String: DappExternalAsset] = [:]
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.openURL) private var openURL
 
   private var chainID: Int { request.chainID }
@@ -83,9 +83,10 @@ struct DappRequestSheet: View {
     return app.userAssets?.first { $0.isNativeAsset && $0.chainId == chainID }
   }
   private var nativeBalanceDisplay: String? {
-    if let nativeAsset { return nativeAsset.balanceDisplay }
-    guard let balanceWei else { return nil }
-    return AmountFormatting.balanceDisplay(balanceWei / pow(Decimal(10), 18), decimals: 18, symbol: nativeSymbol)
+    if let balanceWei {
+      return AmountFormatting.balanceDisplay(balanceWei / pow(Decimal(10), 18), decimals: 18, symbol: nativeSymbol)
+    }
+    return nativeAsset?.balanceDisplay
   }
   private var message: String {
     switch request.kind {
@@ -102,7 +103,10 @@ struct DappRequestSheet: View {
       }
       guard let formatted = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]),
             let text = String(data: formatted, encoding: .utf8) else { return json }
-      return text
+      return text.split(separator: "\n", omittingEmptySubsequences: false).map { line in
+        let indentation = line.prefix { $0 == " " }.count
+        return String(repeating: " ", count: indentation * 2) + String(line.dropFirst(indentation))
+      }.joined(separator: "\n")
     default: return ""
     }
   }
@@ -135,7 +139,7 @@ struct DappRequestSheet: View {
         }
       }
     }
-    .sheet(isPresented: $showingFiatOnRamp) {
+    .sheet(isPresented: $showingFiatOnRamp, onDismiss: { Task { await refreshBalance() } }) {
       if let signingAddress {
         FiatOnRampSheet(walletAddress: signingAddress) { showingFiatOnRamp = false }
       }
@@ -147,6 +151,9 @@ struct DappRequestSheet: View {
     .task(id: request.id) { await loadGas() }
     .task(id: request.id) { await loadSimulation() }
     .task(id: request.id) { await loadRequestMetadata() }
+    .onChange(of: scenePhase) { _, phase in
+      if phase == .active { Task { await refreshBalance() } }
+    }
     .panModalSheet(isPresented: $showingCustomGas, longFormHeight: .content, backdropOpacity: 1,
                    background: .clear, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
       if let suggestions {
@@ -235,7 +242,7 @@ struct DappRequestSheet: View {
       (scan == "MALICIOUS" || simulation?.error != nil ? .red :
         (noChanges || simulationFailed || isPersonalSign || (isMessage && simulation == nil) ? .labelQuaternary : .label))
     return ScrollView {
-    VStack(alignment: .leading, spacing: 24) {
+    VStack(alignment: .leading, spacing: simulation?.error != nil || insufficient ? 16 : 24) {
       HStack(spacing: 12) {
         if simulationLoading { ProgressView().frame(width: 24, height: 24) }
         else if insufficient || scan == "WARNING" || scan == "MALICIOUS" || simulation?.error != nil {
@@ -249,23 +256,25 @@ struct DappRequestSheet: View {
         Spacer()
       }
       if expanded {
-        if insufficient {
-          RText(L.t("walletconnect.simulation.simulation_card.messages.need_more_native", ["symbol": nativeSymbol, "network": network?.label ?? TransferNetwork.mainnet.name]), .caption13, weight: .semibold, token: .labelQuaternary)
-        } else {
-          if simulationFailed { simulationMessage("tx_api_error") }
-          if simulation?.error != nil { simulationMessage("failed_to_simulate") }
-          if scan == "WARNING" { simulationMessage("warning") }
-          if scan == "MALICIOUS" { simulationMessage("malicious") }
-        }
-        if !insufficient, let changes = simulation?.simulation {
-          ForEach(Array((changes.approvals ?? []).enumerated()), id: \.offset) { _, change in
-            simulationRow("approve", amount: change.quantityAllowed, asset: change.asset, price: nil)
+        VStack(alignment: .leading, spacing: 20) {
+          if insufficient {
+            RText(L.t("walletconnect.simulation.simulation_card.messages.need_more_native", ["symbol": nativeSymbol, "network": network?.label ?? TransferNetwork.mainnet.name]), .caption13, weight: .semibold, token: .labelQuaternary)
+          } else {
+            if simulationFailed { simulationMessage("tx_api_error") }
+            if simulation?.error != nil { simulationMessage("failed_to_simulate") }
+            if scan == "WARNING" { simulationMessage("warning") }
+            if scan == "MALICIOUS" { simulationMessage("malicious") }
           }
-          ForEach(Array((changes.out ?? []).enumerated()), id: \.offset) { _, change in
-            simulationRow("send", amount: change.quantity, asset: change.asset, price: change.price)
-          }
-          ForEach(Array((changes.inbound ?? []).enumerated()), id: \.offset) { _, change in
-            simulationRow("receive", amount: change.quantity, asset: change.asset, price: change.price)
+          if !insufficient, let changes = simulation?.simulation {
+            ForEach(Array((changes.approvals ?? []).enumerated()), id: \.offset) { _, change in
+              simulationRow("approve", amount: change.quantityAllowed, asset: change.asset, price: nil)
+            }
+            ForEach(Array((changes.out ?? []).enumerated()), id: \.offset) { _, change in
+              simulationRow("send", amount: change.quantity, asset: change.asset, price: change.price)
+            }
+            ForEach(Array((changes.inbound ?? []).enumerated()), id: \.offset) { _, change in
+              simulationRow("receive", amount: change.quantity, asset: change.asset, price: change.price)
+            }
           }
         }
       }
@@ -279,7 +288,7 @@ struct DappRequestSheet: View {
     .scrollIndicators(.hidden)
     .modifier(DappCardSurface(colorScheme: colorScheme, fullyExpanded: expandedCard == .simulation))
     .onTapGesture { if expanded && simulationContentHeight > 176 { expandedCard = expandedCard == .simulation ? nil : .simulation } }
-    .animation(reduceMotion ? nil : .timingCurve(0.2, 0, 0, 1, duration: 0.3), value: expanded)
+    .animation(.timingCurve(0.2, 0, 0, 1, duration: 0.3), value: expanded)
   }
 
   private func simulationMessage(_ key: String) -> some View {
@@ -320,8 +329,8 @@ struct DappRequestSheet: View {
         Spacer()
         Button {
           UIPasteboard.general.string = rawMessage
-          withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { copied = true }
-          Task { try? await Task.sleep(for: .seconds(2)); withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { copied = false } }
+          withAnimation(.easeInOut(duration: 0.3)) { copied = true }
+          Task { try? await Task.sleep(for: .seconds(2)); withAnimation(.easeInOut(duration: 0.3)) { copied = false } }
         } label: {
           HStack(spacing: 4) {
             if copied {
@@ -338,7 +347,7 @@ struct DappRequestSheet: View {
       ScrollView { RText(message, .sub15, weight: .medium, token: .labelTertiary).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
         .background(GeometryReader { proxy in Color.clear.onAppear { messageContentHeight = proxy.size.height }.onChange(of: proxy.size.height) { _, height in messageContentHeight = height } })
       }
-        .frame(maxHeight: expandedCard == .message ? max(0, expandedHeight - messageHeaderHeight - 16 - 45) : 110)
+        .frame(maxHeight: max(0, (expandedCard == .message ? expandedHeight : 176) - messageHeaderHeight - 16 - 45))
     }.padding(22.5).frame(maxWidth: .infinity, alignment: .leading)
       .modifier(DappCardSurface(colorScheme: colorScheme, fullyExpanded: expandedCard == .message))
       .onTapGesture { if messageContentHeight + messageHeaderHeight + 16 + 45 > 176 { expandedCard = expandedCard == .message ? nil : .message } }
@@ -348,7 +357,7 @@ struct DappRequestSheet: View {
     if case .sendTransaction(let transaction) = request.kind, hasEnoughBalance != false || simulationLoading {
       ScrollView {
       VStack(alignment: .leading, spacing: 24) {
-        Button { withAnimation(reduceMotion ? nil : .timingCurve(0.2, 0, 0, 1, duration: 0.3)) { detailsExpanded = true } } label: {
+        Button { withAnimation(.timingCurve(0.2, 0, 0, 1, duration: 0.3)) { detailsExpanded = true } } label: {
           HStack(spacing: 12) {
             RText("􁙠", .sub15, weight: .bold, resolvedColor: { [self] mode, contextAccent in detailsExpanded || noChanges ? RForeground.label.resolve(mode: mode, accent: contextAccent) : .blue50 }).frame(width: 20, height: 20)
             RText(L.t("walletconnect.simulation.details_card.title"), .body17, weight: .bold, resolvedColor: { [self] mode, contextAccent in detailsExpanded || noChanges ? RForeground.label.resolve(mode: mode, accent: contextAccent) : .blue50 })
@@ -381,7 +390,7 @@ struct DappRequestSheet: View {
       }
       .frame(height: expandedCard == .details ? min(detailsContentHeight, expandedHeight) : detailsExpanded || noChanges ? min(176, max(56, detailsContentHeight)) : 56)
       .scrollIndicators(.hidden)
-      .animation(reduceMotion ? nil : .timingCurve(0.2, 0, 0, 1, duration: 0.3), value: detailsExpanded || noChanges)
+      .animation(.timingCurve(0.2, 0, 0, 1, duration: 0.3), value: detailsExpanded || noChanges)
       .modifier(DappCardSurface(colorScheme: colorScheme, fullyExpanded: expandedCard == .details))
       .onTapGesture { if (detailsExpanded || noChanges) && detailsContentHeight > 176 { expandedCard = expandedCard == .details ? nil : .details } }
     }
@@ -396,7 +405,7 @@ struct DappRequestSheet: View {
             .sub15, weight: .semibold, resolvedColor: { [self] mode, contextAccent in badge ? (value == "VERIFIED" ? RColor.Legacy.green.opacity(0.76) : value == "UNVERIFIED" ? RColor.Legacy.red.opacity(0.76) : RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent)) : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) }, numberOfLines: 1, align: .trailing)
         .padding(.horizontal, badge ? 5.75 : 0).frame(minHeight: badge ? 24 : 10)
         .background(badge && value == "VERIFIED" ? (colorScheme == .dark ? RColor.Legacy.green.opacity(0.05) : Color.green10) : badge && value == "UNVERIFIED" ? (colorScheme == .dark ? RColor.Legacy.red.opacity(0.05) : Color.red10) : .clear, in: RoundedRectangle(cornerRadius: 10))
-        .overlay { if badge { RoundedRectangle(cornerRadius: 10).strokeBorder(value == "VERIFIED" ? RColor.Legacy.green.opacity(0.02) : value == "UNVERIFIED" ? RColor.Legacy.red.opacity(0.02) : RColor.separatorTertiary.opacity(colorScheme == .dark ? 1 : 0.025), lineWidth: 1.25) } }
+        .overlay { if badge { RoundedRectangle(cornerRadius: 10).strokeBorder(value == "VERIFIED" ? RColor.Legacy.green.opacity(0.02) : value == "UNVERIFIED" ? RColor.Legacy.red.opacity(0.02) : colorScheme == .dark ? RColor.separatorTertiary : Color(hex: 0x09111F).opacity(0.025), lineWidth: 1.25) } }
       if let address, let base = network?.defaultExplorer?.url, let url = URL(string: base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/address/" + address) {
         Button { openURL(url) } label: { RText("􀂄", .sub15, weight: .semibold, token: .labelQuaternary).frame(width: 16, height: 16) }
           .buttonStyle(.pressAnimation())
@@ -638,6 +647,14 @@ struct DappRequestSheet: View {
       simulationFailed = true
     }
   }
+  @MainActor private func refreshBalance() async {
+    guard case .sendTransaction(let transaction) = request.kind,
+          let network = TransferNetwork.broadcasting(chainId: chainID) else { return }
+    if let balance = try? await network.rpc.balance(address: transaction.from) {
+      balanceWei = balance
+    }
+  }
+
   @MainActor private func loadGas() async {
     guard case .sendTransaction(let transaction) = request.kind else { return }
     gasError = nil
@@ -669,13 +686,23 @@ private struct DappCardSurface: ViewModifier {
   let fullyExpanded: Bool
 
   func body(content: Content) -> some View {
+    let surface = colorScheme == .dark ? Color.white10 : Color(hex: 0xFBFCFD)
     content
-      .background(colorScheme == .dark ? Color.white10 : Color(hex: 0xFBFCFD), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+      .background(surface, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+      .overlay(alignment: .top) {
+        LinearGradient(colors: [surface, surface.opacity(0)], startPoint: .top, endPoint: .bottom)
+          .frame(height: 20).allowsHitTesting(false)
+      }
+      .overlay(alignment: .bottom) {
+        LinearGradient(colors: [surface, surface.opacity(0)], startPoint: .bottom, endPoint: .top)
+          .frame(height: 20).allowsHitTesting(false)
+      }
       .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(
         colorScheme == .dark ? Color(hex: fullyExpanded ? 0x242527 : 0x1F2023) : Color(hex: fullyExpanded ? 0xFBFCFD : 0xF5F7F8),
         lineWidth: 1.5
       ))
       .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+      .shadow(color: .black.opacity(fullyExpanded ? (colorScheme == .dark ? 0.9 : 0.16) : 0), radius: 15, x: 0, y: 10)
   }
 }
 

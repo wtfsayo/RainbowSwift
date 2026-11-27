@@ -8,7 +8,6 @@ import SwiftUI
 struct RnbwAirdropScreen: View {
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var balance: RnbwAirdropResponse.Result?
   @State private var preparing = false
   @State private var claiming = false
@@ -32,13 +31,13 @@ struct RnbwAirdropScreen: View {
               .foregroundStyle(.white).frame(width: 36, height: 36)
               .background(Color(hex: 0x1F9E39), in: Circle())
               .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 2))
-              .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
+              .transition(.scale.combined(with: .opacity))
           }
         }
         .frame(width: claimed ? 108 : (claiming ? 90 : 160), height: claimed ? 108 : (claiming ? 90 : 160))
         .padding(.top, claimed ? 246 : (claiming ? 262 : 75))
-        .animation(reduceMotion ? nil : .timingCurve(0.2, 0.9, 0.2, 1, duration: 1).delay(0.1), value: claiming)
-        .animation(reduceMotion ? nil : .timingCurve(0.2, 0.9, 0.2, 1, duration: 1).delay(0.1), value: claimed)
+        .animation(.timingCurve(0.2, 0.9, 0.2, 1, duration: 1).delay(0.1), value: claiming)
+        .animation(.timingCurve(0.2, 0.9, 0.2, 1, duration: 1).delay(0.1), value: claimed)
         if claimed {
           VStack(spacing: 24) {
             RText(L.t("rnbw_rewards.airdrop_claim_finished.airdrop_claimed"),
@@ -49,7 +48,7 @@ struct RnbwAirdropScreen: View {
               .foregroundColor(RColor.label).bold())
               .font(.system(size: 17, weight: .semibold)).multilineTextAlignment(.center)
           }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.top, 374)
-            .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -24)).combined(with: .scale(scale: 0.96)))
+            .transition(.opacity.combined(with: .offset(y: -24)).combined(with: .scale(scale: 0.96)))
           VStack {
             Spacer()
             Button { dismiss() } label: {
@@ -61,16 +60,15 @@ struct RnbwAirdropScreen: View {
           }.padding(.horizontal, 42).padding(.bottom, 24).frame(height: geometry.size.height)
         } else if claiming {
           Circle().trim(from: 0, to: 0.72).stroke(Color(hex: 0xF6D66C), style: StrokeStyle(lineWidth: 2, lineCap: .round))
-            .frame(width: 112, height: 112).rotationEffect(.degrees(spinning && !reduceMotion ? 360 : 0))
+            .frame(width: 112, height: 112).rotationEffect(.degrees(spinning ? 360 : 0))
             .padding(.top, 251)
             .onAppear {
-              guard !reduceMotion else { return }
               withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { spinning = true }
             }
           VStack(spacing: 0) {
             RText(claimExiting ? " " : (claimLabelIndex == 0 ? L.t("rnbw_rewards.loading_labels.claiming_airdrop") : L.t("rnbw_rewards.loading_labels.submitting_transaction")),
                   .title20, weight: .heavy, color: Color(hex: 0x858585), align: .center)
-              .id(claimLabelIndex).transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -24)).combined(with: .scale(scale: 0.96)))
+              .id(claimLabelIndex).transition(.opacity.combined(with: .offset(y: -24)).combined(with: .scale(scale: 0.96)))
             Spacer()
             if longerThanUsual {
               HStack(spacing: 12) {
@@ -91,7 +89,7 @@ struct RnbwAirdropScreen: View {
                   try? await Task.sleep(for: .milliseconds(500))
                   break
                 }
-                withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .timingCurve(0.2, 0.9, 0.2, 1, duration: 1)) {
+                withAnimation(.timingCurve(0.2, 0.9, 0.2, 1, duration: 1)) {
                   claimLabelIndex = 1
                 }
               }
@@ -174,7 +172,7 @@ struct RnbwAirdropScreen: View {
       ])
       balance = response.result
       if let claimStarted { await finishClaimAnimation(started: claimStarted) }
-      withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .timingCurve(0.2, 0.9, 0.2, 1, duration: 1)) { claimed = true }
+      withAnimation(.timingCurve(0.2, 0.9, 0.2, 1, duration: 1)) { claimed = true }
       await model.refreshUserAssets()
       Task {
         try? await Task.sleep(for: .seconds(5))
@@ -192,7 +190,7 @@ struct RnbwAirdropScreen: View {
     let elapsed = Date().timeIntervalSince(started)
     let nextTick = max(4, (floor(elapsed / 2) + 1) * 2)
     try? await Task.sleep(for: .seconds(max(0, nextTick - elapsed)))
-    withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .timingCurve(0.2, 0.9, 0.2, 1, duration: 1)) {
+    withAnimation(.timingCurve(0.2, 0.9, 0.2, 1, duration: 1)) {
       claimExiting = true
     }
     try? await Task.sleep(for: .milliseconds(500))

@@ -50,7 +50,6 @@ struct CandlestickChart: View {
   @State private var panStart: CGFloat?
   @State private var selected: Int?
   @State private var crosshairY: CGFloat = 0
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   private let green = Color(rnRed: 0, green: 204, blue: 75)
   private let red = Color(rnRed: 250, green: 83, blue: 67)
   private var grid: Color { accent.opacity(0.12) }
@@ -97,10 +96,10 @@ struct CandlestickChart: View {
           candleCard(candles[selected])
             .frame(height: 75)
             .offset(y: -95)
-            .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 1.02)))
+            .transition(.opacity.combined(with: .scale(scale: 1.02)))
         }
       }
-      .animation(reduceMotion ? nil : .timingCurve(0.25, 0.46, 0.45, 0.94, duration: 0.16), value: selected != nil)
+      .animation(.timingCurve(0.25, 0.46, 0.45, 0.94, duration: 0.16), value: selected != nil)
     }
     .background(background)
     .onChange(of: selected) { old, new in
@@ -213,7 +212,7 @@ struct CandlestickChart: View {
           .overlay(Capsule().stroke(color.opacity(0.15), lineWidth: 1))
           .fixedSize()
           .offset(x: plotWidth + 3, y: y(last.close) - 9)
-          .animation(reduceMotion || AppEnvironment.isTest ? nil : .interpolatingSpring(mass: 0.1, stiffness: 50, damping: 50), value: last.close)
+          .animation(AppEnvironment.isTest ? nil : .interpolatingSpring(mass: 0.1, stiffness: 50, damping: 50), value: last.close)
           .allowsHitTesting(false)
       }
     }

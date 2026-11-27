@@ -170,6 +170,7 @@ struct CloudBackupCreateSheet: View {
 
 /// components/fields/PasswordField.tsx:36-110: 46pt, radius 16, padding 19 / 40, semibold large text, invalid badge.
 struct BackupPasswordField: View {
+  @Environment(\.colorScheme) private var colorScheme
   let placeholder: String
   @Binding var text: String
   var isInvalid = false
@@ -195,6 +196,14 @@ struct BackupPasswordField: View {
       if isInvalid {
         Image(systemName: "exclamationmark.circle.fill")
           .font(.system(size: 22)).foregroundStyle(RColor.Legacy.red)
+          .background {
+            Circle()
+              .fill(.white)
+              .shadow(
+                color: colorScheme == .dark ? RColor.Legacy.shadow.opacity(0.1) : RColor.Legacy.red.opacity(0.4),
+                radius: 6, x: 0, y: 4
+              )
+          }
           .padding(.trailing, 12).accessibilityHidden(true)
       }
     }

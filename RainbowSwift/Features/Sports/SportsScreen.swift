@@ -8,7 +8,6 @@ import SwiftUI
 struct SportsScreen: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorScheme) private var colorScheme
   @State private var store = SportsStore()
   @State private var expanded: Set<String> = []
@@ -144,10 +143,9 @@ struct SportsScreen: View {
   private var liveIndicator: some View {
     ZStack {
       Circle().stroke(RColor.Legacy.red.opacity(0.3), lineWidth: 6).frame(width: 22, height: 22)
-        .scaleEffect(livePulse && !reduceMotion ? 1.10825 : 1)
-        .opacity(livePulse && !reduceMotion ? 0.56 : 1)
+        .scaleEffect(livePulse ? 1.10825 : 1)
+        .opacity(livePulse ? 0.56 : 1)
         .onAppear {
-          guard !reduceMotion else { return }
           withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) { livePulse = true }
         }
       Circle().fill(RColor.Legacy.red).frame(width: 8, height: 8)

@@ -179,7 +179,7 @@ struct SwapGasPanel: View {
     if base < suggestions.maxBaseFee(for: .normal) * Decimal(string: "0.9")! { return L.t("gas.lower_than_suggested") }
     return nil
   }
-  private var maxFee: Decimal { isEIP1559 ? base + priority : (legacyGasPrice ?? suggestions.maxFee(for: speed)) }
+  private var maxFee: Decimal { isEIP1559 ? base + priority : (speed == .custom ? legacyGasPrice ?? suggestions.maxFee(for: .normal) : suggestions.maxFee(for: speed)) }
 
   var body: some View {
     VStack(spacing: 28) {
@@ -210,7 +210,7 @@ struct SwapGasPanel: View {
           HStack {
             explainLabel(L.t("gas.gas_price"), type: .maxBaseFee)
             Spacer()
-            input(legacyGasPrice ?? suggestions.maxFee(for: speed)) { legacyGasPrice = $0; speed = .custom }
+            input(speed == .custom ? legacyGasPrice ?? suggestions.maxFee(for: .normal) : suggestions.maxFee(for: speed)) { legacyGasPrice = $0; speed = .custom }
           }
         }
         Rectangle().fill(RColor.separator.opacity(0.03)).frame(height: 1)
@@ -278,7 +278,6 @@ struct SwapHoldButton: View {
   let action: () -> Void
   @State private var pressing = false
   @State private var progress: CGFloat = 0
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
@@ -317,9 +316,9 @@ struct SwapHoldButton: View {
         pressing = down
         onPressingChanged(down)
         if down {
-          withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.4)) { progress = 1 }
+          withAnimation(.easeInOut(duration: 0.4)) { progress = 1 }
         } else {
-          withAnimation(reduceMotion ? nil : .spring()) { progress = 0 }
+          withAnimation(.spring()) { progress = 0 }
         }
       }, perform: {
         guard !disabled else { return }

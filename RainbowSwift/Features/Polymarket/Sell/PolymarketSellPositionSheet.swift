@@ -46,7 +46,6 @@ struct PolymarketSellPositionSheet: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorMode) private var colorMode
   @Environment(\.colorScheme) private var colorScheme
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var event: PolymarketEvent?
   @State private var market: PolymarketMarket?
   @State private var book: PolymarketOrderBook?
@@ -188,7 +187,7 @@ struct PolymarketSellPositionSheet: View {
       .onLongPressGesture(minimumDuration: 0.5, maximumDistance: 30, pressing: { down in
         guard canSubmit && !processing else { return }
         pressing = down
-        withAnimation(reduceMotion ? nil : (down ? .linear(duration: 0.5) : .spring())) { progress = down ? 1 : 0 }
+        withAnimation(down ? .linear(duration: 0.5) : .spring()) { progress = down ? 1 : 0 }
       }, perform: { if canSubmit && !processing { Task { await submit() } } })
       .accessibilityElement().accessibilityLabel(L.t("predictions.manage_position.hold_to_cash_out"))
       .accessibilityAddTraits(.isButton).accessibilityAction { if canSubmit && !processing { Task { await submit() } } }

@@ -7,7 +7,6 @@ struct PerpsSlider: View {
   var enabled = true
   var onSettle: ((Double) -> Void)? = nil
   @Environment(\.colorScheme) private var colorScheme
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var startValue: Double?
   @State private var active = false
   @State private var overshoot: CGFloat = 0
@@ -37,8 +36,7 @@ struct PerpsSlider: View {
           case .began:
             startValue = value
             UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-            if reduceMotion { active = true }
-            else { withAnimation(.interpolatingSpring(mass: 1.25, stiffness: 450, damping: 40)) { active = true } }
+            withAnimation(.interpolatingSpring(mass: 1.25, stiffness: 450, damping: 40)) { active = true }
           case .changed:
             guard enabled, let startValue else { return }
             let raw = startValue + Double(translation / width)
@@ -52,8 +50,7 @@ struct PerpsSlider: View {
           case .ended:
             defer { startValue = nil }
             let oldOvershoot = overshoot
-            if reduceMotion { active = false; overshoot = 0 }
-            else { withAnimation(.interpolatingSpring(mass: 1.25, stiffness: 450, damping: 40)) { active = false; overshoot = 0 } }
+            withAnimation(.interpolatingSpring(mass: 1.25, stiffness: 450, damping: 40)) { active = false; overshoot = 0 }
             guard enabled else { UINotificationFeedbackGenerator().notificationOccurred(.error); return }
             var target = value
             var edge = false
@@ -63,17 +60,13 @@ struct PerpsSlider: View {
               if velocity > 0 { target = snapPoints.first(where: { $0 > value + 0.005 }) ?? 1 }
               else { target = snapPoints.last(where: { $0 < value - 0.005 }) ?? 0 }
             }
-            if reduceMotion { value = target; onSettle?(target) }
-            else {
-              let spring: Animation = edge
-                ? .interpolatingSpring(mass: 0.8, stiffness: 275, damping: 100)
-                : .interpolatingSpring(mass: 0.8, stiffness: 800, damping: 42)
-              withAnimation(spring, completionCriteria: .logicallyComplete) { value = target } completion: { onSettle?(target) }
-            }
+            let spring: Animation = edge
+              ? .interpolatingSpring(mass: 0.8, stiffness: 275, damping: 100)
+              : .interpolatingSpring(mass: 0.8, stiffness: 800, damping: 42)
+            withAnimation(spring, completionCriteria: .logicallyComplete) { value = target } completion: { onSettle?(target) }
           case .cancelled, .failed:
             startValue = nil
-            if reduceMotion { active = false; overshoot = 0 }
-            else { withAnimation(.interpolatingSpring(mass: 1.25, stiffness: 450, damping: 40)) { active = false; overshoot = 0 } }
+            withAnimation(.interpolatingSpring(mass: 1.25, stiffness: 450, damping: 40)) { active = false; overshoot = 0 }
           default: break
           }
         }.frame(height: 80)

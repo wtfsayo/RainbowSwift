@@ -26,7 +26,6 @@ struct AssetChart: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.colorMode) private var colorMode
   @Environment(\.scenePhase) private var scenePhase
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @AppStorage("nativeCurrency") private var currencyCode = "USD"
   @State private var liveTokens = LiveTokenStore()
   let asset: WalletAsset
@@ -87,7 +86,7 @@ struct AssetChart: View {
             RText("↑", .title20, weight: .heavy, color: color)
               .rotationEffect(.degrees((change ?? 0) > 0 ? 0 : 180))
               .opacity(change == nil ? 0 : 1)
-              .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: (change ?? 0) > 0)
+              .animation(.easeInOut(duration: 0.3), value: (change ?? 0) > 0)
             AnimatedNumber(value: change.map { String(format: "%.2f%%", abs($0)) } ?? " ", type: .title20,
                            color: color, disabled: !showCandles && selectedPoint != nil)
           }
@@ -106,8 +105,8 @@ struct AssetChart: View {
       }
       .accessibilityIdentifier("expanded-state-header")
       .opacity(showCandles && candleInspecting ? 0 : 1)
-      .scaleEffect(showCandles && candleInspecting && !reduceMotion ? 0.98 : 1)
-      .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: candleInspecting)
+      .scaleEffect(showCandles && candleInspecting ? 0.98 : 1)
+      .animation(.easeInOut(duration: 0.16), value: candleInspecting)
       if showCandles {
         candleChart($candlePrice, $candleChange, $candleInspecting, $candleTimeframe)
           .padding(.horizontal, -24)
@@ -284,7 +283,6 @@ struct AssetLineChart: View {
     self.lineWidth = lineWidth
   }
   @State private var pulseStart = Date()
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     GeometryReader { geometry in
@@ -299,9 +297,9 @@ struct AssetLineChart: View {
             .stroke(selectedPoint == nil ? color : color.interpolated(to: background, t: 0.3),
                     style: StrokeStyle(lineWidth: selectedPoint == nil ? lineWidth : min(lineWidth, 3), lineCap: .round, lineJoin: .round))
             .animation(.easeInOut(duration: 0.08), value: selectedPoint == nil)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: points)
+            .animation(.easeInOut(duration: 0.3), value: points)
           if showEndpoint, let end = positions.last {
-            if !AppEnvironment.isTest && !reduceMotion && selectedPoint == nil {
+            if !AppEnvironment.isTest && selectedPoint == nil {
               TimelineView(.animation) { context in
                 let phase = context.date.timeIntervalSince(pulseStart).truncatingRemainder(dividingBy: 2)
                 let progress = min(max(phase / 1.25, 0), 1)
@@ -314,7 +312,7 @@ struct AssetLineChart: View {
               .frame(width: 10, height: 10)
               .animation(.easeInOut(duration: 0.08), value: selectedPoint == nil)
               .shadow(color: .black.opacity(0.6), radius: 4.5, y: 3).position(end)
-              .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: points)
+              .animation(.easeInOut(duration: 0.3), value: points)
           }
           if showExtremes,
              let low = points.filter({ !excludeZero || $0.value != 0 }).min(by: { $0.value < $1.value }),
@@ -334,7 +332,7 @@ struct AssetLineChart: View {
               .transition(.scale.combined(with: .opacity))
           }
         }
-        .animation(reduceMotion ? nil : .interpolatingSpring(mass: 1, stiffness: 600, damping: 15), value: scrubPosition == nil)
+        .animation(.interpolatingSpring(mass: 1, stiffness: 600, damping: 15), value: scrubPosition == nil)
         .overlay {
           ChartScrubGesture { location in
             guard let location else {

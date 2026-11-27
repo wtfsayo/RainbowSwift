@@ -18,7 +18,6 @@ struct DiscoverScreen: View {
   @State private var searching = false
   @State private var query = ""
   @State private var selectedAsset: WalletAsset?
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var spinnerRotating = false
   @FocusState private var searchFocused: Bool
 
@@ -146,18 +145,18 @@ struct DiscoverScreen: View {
         ZStack {
           RText("􀊫", RainbowType(size: 18, lineHeight: 23, tracking: 0, weight: .semibold), color: RColor.Legacy.blueGreyDark.opacity(0.6))
             .opacity(store.isLoading && !query.isEmpty ? 0 : 1)
-            .scaleEffect(reduceMotion || !(store.isLoading && !query.isEmpty) ? 1 : 0.01)
+            .scaleEffect(!(store.isLoading && !query.isEmpty) ? 1 : 0.01)
           Image("DiscoverSearchSpinner")
             .renderingMode(.template)
             .resizable()
             .foregroundStyle(RColor.Legacy.blueGreyDark.opacity(0.6))
             .frame(width: 20, height: 20)
-            .rotationEffect(.degrees(spinnerRotating && !reduceMotion ? 360 : 0))
+            .rotationEffect(.degrees(spinnerRotating ? 360 : 0))
             .opacity(store.isLoading && !query.isEmpty ? 1 : 0)
-            .scaleEffect(reduceMotion || (store.isLoading && !query.isEmpty) ? 1 : 0.01)
+            .scaleEffect(store.isLoading && !query.isEmpty ? 1 : 0.01)
         }
         .frame(width: 20, height: 20)
-        .animation(.easeInOut(duration: reduceMotion ? 0.2 : 0.3), value: store.isLoading && !query.isEmpty)
+        .animation(.easeInOut(duration: 0.3), value: store.isLoading && !query.isEmpty)
         .onAppear {
           withAnimation(.linear(duration: 0.5).repeatForever(autoreverses: false)) {
             spinnerRotating = true

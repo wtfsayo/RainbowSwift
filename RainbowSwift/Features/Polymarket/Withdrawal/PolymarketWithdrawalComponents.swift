@@ -17,7 +17,6 @@ struct PolymarketWithdrawalSlider: View {
   let onChange: (Double) -> Void
   let onMax: () -> Void
   @Environment(\.colorScheme) private var colorScheme
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var dragging = false
   @State private var dragStart = 0.0
 
@@ -62,7 +61,7 @@ struct PolymarketWithdrawalSlider: View {
             onChange(next * 100)
           }
           .onEnded { _ in
-            withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.85)) { dragging = false }
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { dragging = false }
           })
         .accessibilityElement()
         .accessibilityLabel(L.t("perps.withdraw.slider_label"))
@@ -74,7 +73,7 @@ struct PolymarketWithdrawalSlider: View {
     }
     .padding(.horizontal, 20)
     .frame(height: 78)
-    .animation(reduceMotion || dragging ? nil : .spring(response: 0.35, dampingFraction: 0.8), value: progress)
+    .animation(dragging ? nil : .spring(response: 0.35, dampingFraction: 0.8), value: progress)
   }
 }
 

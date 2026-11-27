@@ -74,7 +74,6 @@ struct RainbowCoinEffect: View {
   let imageURL: URL
   let size: CGFloat
   @Environment(\.colorScheme) private var colorScheme
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.scenePhase) private var scenePhase
   @State private var colors: [Color] = []
   @State private var motion = CoinMotion()
@@ -97,15 +96,14 @@ struct RainbowCoinEffect: View {
     .frame(width: size, height: size)
     .rotation3DEffect(.degrees(motion.tilt), axis: (x: 0, y: 1, z: 0), perspective: size / 80)
     .contentShape(Circle().size(width: size + 40, height: size + 40).offset(x: -20, y: -20))
-    .onTapGesture { if !reduceMotion { motion.spin(extra: false) } }
-    .onLongPressGesture { if !reduceMotion { motion.spin(extra: true) } }
+    .onTapGesture { motion.spin(extra: false) }
+    .onLongPressGesture { motion.spin(extra: true) }
     .accessibilityLabel("Coin")
-    .onAppear { colors = Self.gradientColors(color, dark: colorScheme == .dark); if !reduceMotion { motion.start() } }
+    .onAppear { colors = Self.gradientColors(color, dark: colorScheme == .dark); motion.start() }
     .onDisappear { motion.stop() }
     .onChange(of: colorScheme) { _, mode in colors = Self.gradientColors(color, dark: mode == .dark) }
     .onChange(of: color) { _, newColor in colors = Self.gradientColors(newColor, dark: colorScheme == .dark) }
-    .onChange(of: scenePhase) { _, phase in if phase == .active && !reduceMotion { motion.start() } else { motion.stop() } }
-    .onChange(of: reduceMotion) { _, reduced in if reduced { motion.stop() } else { motion.start() } }
+    .onChange(of: scenePhase) { _, phase in if phase == .active { motion.start() } else { motion.stop() } }
   }
 
 

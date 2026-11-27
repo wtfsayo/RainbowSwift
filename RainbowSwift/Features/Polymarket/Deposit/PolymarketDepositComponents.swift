@@ -49,7 +49,6 @@ struct PolymarketDepositHoldButton: View {
   let disabled: Bool
   let onHold: () -> Void
   @Environment(\.colorScheme) private var colorScheme
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var pressing = false
   @State private var progress: CGFloat = 0
 
@@ -78,9 +77,9 @@ struct PolymarketDepositHoldButton: View {
         pressing = down
         if down {
           progress = 0
-          withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.4)) { progress = 1 }
+          withAnimation(.easeInOut(duration: 0.4)) { progress = 1 }
         } else {
-          withAnimation(reduceMotion ? nil : .spring()) { progress = 0 }
+          withAnimation(.spring()) { progress = 0 }
         }
       }, perform: {
         guard !disabled else { return }
@@ -159,7 +158,6 @@ struct PolymarketDepositSlider: View {
   let color: Color
   let onChange: (Double) -> Void
   let onMax: () -> Void
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var dragging = false
   @State private var position = 0.0
   @State private var dragStart = 0.0
@@ -207,7 +205,7 @@ struct PolymarketDepositSlider: View {
             onChange(position * 100)
           }
           .onEnded { _ in
-            withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.85)) { dragging = false }
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { dragging = false }
             if !hasBalance {
               if position > 0 { UINotificationFeedbackGenerator().notificationOccurred(.error) }
               position = 0

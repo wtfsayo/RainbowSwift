@@ -47,7 +47,10 @@ final class AddressValidationTests: XCTestCase {
     XCTAssertEqual(EnsResolver.namehash("vitalik.eth"), "0xee6c4522aab0003e8d14cd40a6af439055fd2577951148c14b6cea9a53475835")
     XCTAssertEqual(EnsResolver.namehash("VITALIK.ETH"), EnsResolver.namehash("vitalik.eth"))
     XCTAssertEqual(EnsResolver.namehash(""), "0x" + String(repeating: "0", count: 64))
-    XCTAssertNil(EnsResolver.namehash("éth.eth"))
+    // ENSIP-15: non-ASCII labels normalize (case-folded); disallowed characters are rejected.
+    XCTAssertNotNil(EnsResolver.namehash("éth.eth"))
+    XCTAssertEqual(EnsResolver.namehash("ÉTH.eth"), EnsResolver.namehash("éth.eth"))
+    XCTAssertNil(EnsResolver.namehash("a b.eth"))
     XCTAssertNil(EnsResolver.namehash("a..eth"))
   }
 }

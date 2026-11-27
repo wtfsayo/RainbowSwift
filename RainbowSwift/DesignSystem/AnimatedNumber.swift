@@ -9,14 +9,13 @@ struct AnimatedNumber: View {
   var weight: RainbowWeight = .heavy
   var color: Color?
   var disabled = false
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorMode) private var colorMode
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.rainbowAccentColor) private var accent
 
   var body: some View {
     let color = color ?? RForeground.label.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light), accent: accent)
-    if disabled || reduceMotion || AppEnvironment.isTest {
+    if disabled || AppEnvironment.isTest {
       RText(value, type, weight: weight, color: color, numberOfLines: 1)
     } else {
       let characters = Array(value)

@@ -8,7 +8,6 @@ struct PolymarketRedeemPositionSheet: View {
   @Environment(AppRouter.self) private var router
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var processing = false
   @State private var showingError = false
   @State private var progress: CGFloat = 0
@@ -160,7 +159,7 @@ struct PolymarketRedeemPositionSheet: View {
       .contentShape(Capsule())
       .onLongPressGesture(minimumDuration: 0.5, maximumDistance: 30, pressing: { down in
         guard !processing else { return }
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: down ? 0.5 : 0.15)) { progress = down ? 1 : 0 }
+        withAnimation(.easeInOut(duration: down ? 0.5 : 0.15)) { progress = down ? 1 : 0 }
       }, perform: redeem)
       .accessibilityElement().accessibilityLabel(processing ? loadingLabel : label)
       .accessibilityAddTraits(.isButton).accessibilityAction { redeem() }

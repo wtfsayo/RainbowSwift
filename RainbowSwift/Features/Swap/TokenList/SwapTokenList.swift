@@ -83,11 +83,11 @@ struct SwapTokenList: View {
   private var otherNetworks: [DiscoverToken] {
     let term = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
       .replacingOccurrences(of: "^\\$", with: "", options: .regularExpression)
-    guard term.count > 2, completedQuery.lowercased() == query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+    guard term.count > 1, completedQuery.lowercased() == query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
       bridge == nil, recent.isEmpty, favorites.isEmpty, !results.contains(where: { $0.isVerified || $0.isNativeAsset }),
       let chain = store.selectedChain else { return [] }
     return store.tokens.filter { token in
-      token.isVerified && token.decimals > 0 && token.chainId != chain && token.networks?[String(chain)] == nil &&
+      token.isVerified && token.chainId != chain && token.networks?[String(chain)] == nil &&
         (token.name.lowercased() == term || token.symbol.lowercased() == term ||
           token.address.lowercased() == term || token.networks?.values.contains(where: { $0.address.lowercased() == term }) == true)
     }

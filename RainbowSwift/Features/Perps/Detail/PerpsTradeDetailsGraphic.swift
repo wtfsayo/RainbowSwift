@@ -5,7 +5,6 @@ import SwiftUI
 struct PerpsTradeDetailsGraphic: View {
   let trade: PerpsTrade
   @Environment(\.colorScheme) private var colorScheme
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var sparks = (0..<12).map { _ in Spark() }
 
   private struct Spark {
@@ -72,7 +71,7 @@ struct PerpsTradeDetailsGraphic: View {
 
   var body: some View {
     GeometryReader { geometry in
-      TimelineView(.animation(paused: reduceMotion || outcome == .info)) { timeline in
+      TimelineView(.animation(paused: outcome == .info)) { timeline in
         Canvas { context, size in
           let width = size.width
           let dark = colorScheme == .dark
@@ -82,7 +81,7 @@ struct PerpsTradeDetailsGraphic: View {
             context.fill(rect, with: .linearGradient(Gradient(colors: [topGradient.opacity(0.03), .clear]), startPoint: .zero, endPoint: CGPoint(x: 0, y: 143)))
             context.fill(rect, with: .linearGradient(Gradient(colors: [.clear, bottomGradient.opacity(0.2)]), startPoint: CGPoint(x: 0, y: 32), endPoint: CGPoint(x: 0, y: 175)))
           }
-          if outcome != .info && !reduceMotion {
+          if outcome != .info {
             let positions: [CGFloat] = [4, 10, 11, 22, 35, 48, 60, 72, 78, 80, 88, 95]
             for (index, position) in positions.enumerated() {
               guard let start = sparks[index].start else { continue }
@@ -123,8 +122,8 @@ struct PerpsTradeDetailsGraphic: View {
     }
     .frame(height: 245)
     .clipped()
-    .task(id: reduceMotion || outcome == .info) {
-      guard !reduceMotion && outcome != .info else { return }
+    .task(id: outcome == .info) {
+      guard outcome != .info else { return }
       await withTaskGroup(of: Void.self) { group in
         for index in sparks.indices {
           group.addTask { await animateSpark(index) }

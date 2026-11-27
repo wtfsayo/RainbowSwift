@@ -19,7 +19,6 @@ struct SwapAmountSlider: View {
   let onChange: (Double) -> Void
 
   @Environment(\.colorScheme) private var colorScheme
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var dragging = false
   @State private var dragStart = 0.0
   @State private var position = 0.0
@@ -32,8 +31,8 @@ struct SwapAmountSlider: View {
         if !symbol.isEmpty { RainbowCoinIcon(icon: icon, symbol: symbol, size: 16) }
         HStack(spacing: 3) {
           if hasBalance { RText(L.t("swap.modal_types.swap"), .sub15, weight: .bold, token: colorScheme == .dark ? .labelQuaternary : .labelTertiary) }
-          TimelineView(.animation(paused: !staleOutput || reduceMotion)) { context in
-            let pulse = staleOutput && !reduceMotion ? 0.75 + 0.25 * cos(context.date.timeIntervalSinceReferenceDate * .pi) : 1
+          TimelineView(.animation(paused: !staleOutput)) { context in
+            let pulse = staleOutput ? 0.75 + 0.25 * cos(context.date.timeIntervalSinceReferenceDate * .pi) : 1
             RText(hasBalance ? "\(Int((position * 100).rounded()))%" : L.t("swap.no_balance"), .sub15, weight: .heavy, token: .labelSecondary)
               .opacity((hasBalance && position > 0 && !staleOutput ? 1 : 0.2) * pulse)
           }
@@ -107,7 +106,7 @@ struct SwapAmountSlider: View {
               result = velocity > 0 ? (points.first { $0 > position + 0.005 } ?? 1) : (points.last { $0 < position - 0.005 } ?? 0)
             } else if position >= 0.995 { result = 1 }
             else if position < 0.005 { result = 0 }
-            withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.85)) {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
               position = result
               overshoot = 0
               dragging = false

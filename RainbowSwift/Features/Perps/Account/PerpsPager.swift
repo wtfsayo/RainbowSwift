@@ -10,7 +10,6 @@ struct PerpsPager: View {
   @Environment(AppModel.self) private var app
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.dismiss) private var dismiss
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var page: PerpsPage = .account
   @State private var history: [PerpsPage] = []
   @State private var future: [PerpsPage] = []
@@ -117,11 +116,7 @@ struct PerpsPager: View {
     let direction: CGFloat = translation > 0 ? 1 : -1
     let commit = !cancelled && width > 0 && target != nil &&
       (velocity * direction > 300 || (velocity * direction >= -300 && abs(translation) >= width / 2))
-    if reduceMotion {
-      drag = 0
-    } else {
-      withAnimation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70, initialVelocity: 0)) { drag = 0 }
-    }
+    withAnimation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70, initialVelocity: 0)) { drag = 0 }
     guard commit, let target else { return }
     if history.last == target { goBack(fallback: target) }
     else if future.last == target { goForward() }
@@ -160,11 +155,7 @@ struct PerpsPager: View {
       searchFocused = false
       UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
-    if reduceMotion {
-      page = destination
-    } else {
-      withAnimation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70, initialVelocity: 0)) { page = destination }
-    }
+    withAnimation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70, initialVelocity: 0)) { page = destination }
   }
 
   private var title: String {

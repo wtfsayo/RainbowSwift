@@ -65,7 +65,7 @@ private struct PlatformTransactionDetailsSheet: View {
         if showValue || showFee {
           divider
           VStack(spacing: 20) {
-            if showValue, let raw = row.changes.first?.value ?? transaction.balance?.display, let asset = row.asset {
+            if showValue, let raw = value, let asset = row.asset {
               let amount = AmountFormatting.decimalAmount(raw: raw, decimals: asset.decimals ?? 18)
               detailRow(title: L.t("transaction_details.value"), value: AmountFormatting.balanceDisplay(amount, decimals: asset.decimals ?? 18, symbol: asset.symbol ?? ""), secondary: (asset.price?.value).flatMap { $0.value > 0 ? AmountFormatting.nativeDisplay(amount * Decimal($0.value)) : nil }) {
                 coin(asset, size: 40)
@@ -109,14 +109,36 @@ private struct PlatformTransactionDetailsSheet: View {
     .panModalSheet(item: $replacement, longFormHeight: .content, topOffset: 0,
                    backdropOpacity: 0.6, background: RColor.surfacePrimary, showsHandle: false,
                    transitionDuration: 0.5) { kind in
-      if let pending = PendingSendStore.find(hash: transaction.hash, chainID: transaction.chainId.value) {
-        ReplacementSheet(pending: pending, kind: kind)
+      if let pending = replacementPending {
+        if PendingSendStore.find(hash: transaction.hash, chainID: transaction.chainId.value) != nil {
+          ReplacementSheet(pending: pending, kind: kind)
+        } else {
+          PlatformReplacementLoader(pending: pending, kind: kind)
+        }
       }
     }
   }
 
+  private var value: String? {
+    if let change = row.changes.first?.value, !change.isEmpty { return change }
+    guard let balance = transaction.balance?.display, !balance.isEmpty else { return nil }
+    return balance
+  }
+
+  private var replacementPending: PendingSend? {
+    guard transaction.status == "pending", transaction.minedAt == nil,
+          let from = transaction.addressFrom, from.lowercased() == app.account?.address.lowercased() else { return nil }
+    if let stored = PendingSendStore.find(hash: transaction.hash, chainID: transaction.chainId.value) { return stored }
+    return PendingSend(hash: transaction.hash, from: from, to: transaction.addressTo ?? "",
+      contract: nil, amountUnits: "0", gasLimit: nil, nonce: transaction.nonce?.value,
+      chainID: transaction.chainId.value, symbol: row.asset?.symbol ?? "", assetName: row.asset?.name ?? "",
+      iconURL: row.asset?.iconUrl.flatMap(URL.init(string:)), decimals: row.asset?.decimals ?? 18,
+      createdAt: row.date ?? Date(), action: row.type, maxFee: nil, priorityFee: nil,
+      isDelegation: ["delegate", "revoke_delegation"].contains(row.type))
+  }
+
   private var showValue: Bool {
-    !["speed_up", "cancel"].contains(row.type) && !(row.type == "swap" && transaction.status == "pending") && row.asset?.type != "nft" && !(row.changes.first?.value ?? transaction.balance?.display ?? "").isEmpty
+    !["speed_up", "cancel"].contains(row.type) && !(row.type == "swap" && transaction.status == "pending") && row.asset?.type != "nft" && value != nil
   }
   private var showFee: Bool {
     !["speed_up", "cancel"].contains(row.type) && !(row.type == "swap" && transaction.status == "pending") && transaction.fee?.value != nil && row.network?.nativeAsset != nil
@@ -126,7 +148,7 @@ private struct PlatformTransactionDetailsSheet: View {
 
   private var status: some View {
     VStack(spacing: 0) {
-      ReplacementMenu(pending: transaction.status == "pending" && transaction.minedAt == nil && transaction.addressFrom?.lowercased() == app.account?.address.lowercased() ? PendingSendStore.find(hash: transaction.hash, chainID: transaction.chainId.value) : nil, replacement: $replacement)
+      ReplacementMenu(pending: replacementPending, replacement: $replacement)
       VStack(spacing: 16) {
         if !statusIconHidden {
           RText(transaction.status == "failed" ? "􀆄" : transaction.status == "pending" ? "􀖇" : "􀆅", .heading30, weight: .heavy, token: statusToken)
@@ -316,7 +338,15 @@ private struct TransactionIdentityTile: View {
   var body: some View {
     let short = address.map { AccountProfile.abbreviateAddress($0, truncationLength: 4, firstSectionLength: 6) } ?? ""
     let isYou = address?.caseInsensitiveCompare(app.account?.address ?? "") == .orderedSame
-    let name = isYou && asset == nil && title == nil ? L.t("transaction_details.you") : (account?.label ?? ensName ?? contact?.nickname ?? contact?.ens ?? short)
+    let label: String? = account?.label.flatMap { value -> String? in
+      var stripped = value
+      if let first = value.first,
+         first.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation || ($0.properties.isEmoji && $0.value > 0x7f) || $0.value == 0x20e3 }) {
+        stripped = String(value.dropFirst()).trimmingCharacters(in: .whitespaces)
+      }
+      return stripped.isEmpty ? nil : stripped
+    }
+    let name = isYou && asset == nil && title == nil ? L.t("transaction_details.you") : (label ?? ensName ?? account?.ens ?? contact?.nickname ?? contact?.ens ?? short)
     VStack(spacing: 10) {
       if let asset {
         RainbowCoinIcon(icon: asset.iconUrl.flatMap(URL.init(string:)), symbol: asset.symbol ?? "", color: assetColor, size: 40, chainBadge: chainBadge)
@@ -339,7 +369,7 @@ private struct TransactionIdentityTile: View {
       if let _ = asset { return }
       guard imageURL == nil, let address else { return }
       let resolver = EnsResolver()
-      let fetchedName = contact?.nickname.isEmpty != false && account?.label == nil ? (try? await resolver.name(forAddress: address)) : nil
+      let fetchedName = contact?.nickname.isEmpty != false && label == nil ? (try? await resolver.name(forAddress: address)) : nil
       guard !Task.isCancelled else { return }
       ensName = fetchedName
       guard let name = fetchedName ?? contact?.ens ?? account?.ens else { return }
@@ -384,6 +414,7 @@ struct PendingSend: Codable, Identifiable {
     let amountUnits: String
     let decimals: Int
     let address: String
+    var price: Decimal? = nil
   }
   var hash: String
   var id: String { "\(chainID)-\(hash.lowercased())" }
@@ -408,6 +439,8 @@ struct PendingSend: Codable, Identifiable {
   var resolution: String? = nil
   var resolvedAt: Date? = nil
   var swapOutput: SwapOutput? = nil
+  var price: Decimal? = nil
+  var priceCurrency: String? = nil
   var isDelegation: Bool? = nil
   // callsExecutionTracking.ts:47-55; managed executions are keyed by relay ID before an onchain hash exists.
   var relayExecutionID: String? = nil
@@ -441,6 +474,7 @@ enum PendingSendStore {
     if let data = try? JSONEncoder().encode(all) { UserDefaults.standard.set(data, forKey: key) }
   }
 
+
   static func save(_ transaction: PendingSend) {
     if transaction.action == "swap", transaction.swapOutput != nil {
       var hashes = Set(UserDefaults.standard.stringArray(forKey: swapMetadataKey) ?? [])
@@ -467,6 +501,73 @@ extension Notification.Name {
 enum ReplacementKind: String, Identifiable {
   case speedUp, cancel
   var id: String { rawValue }
+}
+private struct PlatformReplacementLoader: View {
+  let pending: PendingSend
+  let kind: ReplacementKind
+  @State private var loaded: PendingSend?
+  @State private var error: String?
+
+  private struct Response: Decodable {
+    struct Transaction: Decodable {
+      let hash: String
+      let from: String
+      let to: String?
+      let nonce: String
+      let gas: String
+      let value: String
+      let input: String
+      let gasPrice: String?
+      let maxFeePerGas: String?
+      let maxPriorityFeePerGas: String?
+      let blockHash: String?
+    }
+    let result: Transaction?
+  }
+
+  var body: some View {
+    Group {
+      if let loaded {
+        ReplacementSheet(pending: loaded, kind: kind)
+      } else if let error {
+        RText(error, .body17, token: .labelSecondary).padding(24)
+      } else {
+        ProgressView().frame(maxWidth: .infinity).padding(48)
+      }
+    }
+    .task {
+      do {
+        guard let network = TransferNetwork.broadcasting(chainId: pending.chainID),
+              try await network.rpc.chainID() == pending.chainID else { throw RPCError.badResponse }
+        var request = URLRequest(url: network.rpc.endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+          "jsonrpc": "2.0", "id": 1, "method": "eth_getTransactionByHash", "params": [pending.hash],
+        ])
+        let (data, _) = try await URLSession.shared.data(for: request)
+        guard let tx = try JSONDecoder().decode(Response.self, from: data).result,
+              tx.hash.caseInsensitiveCompare(pending.hash) == .orderedSame,
+              tx.from.caseInsensitiveCompare(pending.from) == .orderedSame, tx.blockHash == nil,
+              let to = tx.to, let nonce = Int(tx.nonce.dropFirst(2), radix: 16),
+              let gas = Int(tx.gas.dropFirst(2), radix: 16),
+              let value = Decimal(hexQuantity: tx.value), tx.input.hasPrefix("0x"),
+              let input = tx.input == "0x" ? Data() : Data(hexString: String(tx.input.dropFirst(2))) else { throw RPCError.badResponse }
+        let maxFee = tx.maxFeePerGas.flatMap(Decimal.init(hexQuantity:)).map(AmountFormatting.plainString)
+        let priority = tx.maxPriorityFeePerGas.flatMap(Decimal.init(hexQuantity:)).map(AmountFormatting.plainString)
+        let legacy = tx.gasPrice.flatMap(Decimal.init(hexQuantity:)).map(AmountFormatting.plainString)
+        loaded = PendingSend(hash: pending.hash, from: pending.from, to: to, contract: nil,
+          amountUnits: AmountFormatting.plainString(value), gasLimit: gas, nonce: nonce, chainID: pending.chainID,
+          symbol: pending.symbol, assetName: pending.assetName, iconURL: pending.iconURL, decimals: pending.decimals,
+          createdAt: pending.createdAt, action: pending.action, maxFee: maxFee, priorityFee: priority,
+          gasPricingType: maxFee == nil ? "legacy" : "eip1559", legacyGasPrice: legacy,
+          call: PendingSend.Call(to: to, value: AmountFormatting.plainString(value), data: input),
+          isDelegation: pending.isDelegation)
+      } catch {
+        self.error = error.localizedDescription
+      }
+    }
+  }
 }
 
 struct ReplacementSheet: View {
@@ -537,7 +638,7 @@ struct ReplacementSheet: View {
 
   private func action(_ label: String, color: Color, perform: @escaping () -> Void) -> some View {
     Button(action: perform) {
-      RText(label, .body17, weight: .bold, color: .white).frame(maxWidth: .infinity).frame(height: 52)
+      RText(label, RainbowType(size: 20, lineHeight: 52, tracking: 0, weight: .bold), color: .white).padding(.horizontal, 19).frame(maxWidth: .infinity).frame(height: 52)
         .background(color, in: Capsule())
     }
     .buttonStyle(.pressAnimation(scaleTo: 0.96))
@@ -546,7 +647,8 @@ struct ReplacementSheet: View {
 
   private func secondaryAction(_ label: String, perform: @escaping () -> Void) -> some View {
     Button(action: perform) {
-      RText(label, .body17, weight: .bold, color: RColor.Legacy.blueGreyDark.opacity(0.8))
+      RText(label, RainbowType(size: 20, lineHeight: 52, tracking: 0, weight: .bold), color: RColor.Legacy.blueGreyDark.opacity(0.8))
+        .padding(.horizontal, 19)
         .frame(maxWidth: .infinity).frame(height: 52)
         .background(RColor.surfacePrimary, in: Capsule())
     }.buttonStyle(.pressAnimation(scaleTo: 0.96))
@@ -569,18 +671,18 @@ struct ReplacementSheet: View {
       let tip: String?
       let legacy: String?
       if isL2 {
-        let old = (pending.legacyGasPrice ?? pending.maxFee).flatMap { Decimal(string: $0) } ?? 0
+        let minimum = pending.legacyGasPrice.flatMap { Decimal(string: $0) }.map(bumped) ?? 0
         let proposed = speed == .custom ? proposedMax : suggestions.maxFee(for: .urgent)
-        legacy = AmountFormatting.plainString(max(bumped(old), proposed))
+        legacy = AmountFormatting.plainString(max(minimum, proposed))
         maximum = nil
         tip = nil
         fee = .legacy(legacy!)
       } else {
-        let oldMax = pending.maxFee.flatMap { Decimal(string: $0) } ?? 0
-        let oldTip = pending.priorityFee.flatMap { Decimal(string: $0) } ?? 0
-        let newTip = max(bumped(oldTip), proposedTip)
+        let minMax = pending.maxFee.flatMap { Decimal(string: $0) }.map(bumped) ?? 0
+        let minTip = pending.priorityFee.flatMap { Decimal(string: $0) }.map(bumped) ?? 0
+        let newTip = max(minTip, proposedTip)
         tip = AmountFormatting.plainString(newTip)
-        maximum = AmountFormatting.plainString(max(max(bumped(oldMax), proposedMax), newTip))
+        maximum = AmountFormatting.plainString(max(max(minMax, proposedMax), newTip))
         legacy = nil
         fee = .eip1559(maxFee: maximum!, priorityFee: tip!)
       }
@@ -608,7 +710,7 @@ struct ReplacementSheet: View {
                              iconURL: kind == .cancel ? nil : pending.iconURL, decimals: kind == .cancel ? 18 : pending.decimals,
                              createdAt: Date(), action: kind == .cancel ? "cancel" : "speed_up",
                              maxFee: maximum, priorityFee: tip, gasPricingType: isL2 ? "legacy" : "eip1559", legacyGasPrice: legacy,
-                             call: call, swapOutput: kind == .cancel ? nil : pending.swapOutput, isDelegation: pending.isDelegation)
+                             call: call, swapOutput: kind == .cancel ? nil : pending.swapOutput, price: pending.price, priceCurrency: pending.priceCurrency, isDelegation: pending.isDelegation)
       PendingSendStore.save(next)
       dismiss()
     } catch { self.error = error.localizedDescription }
@@ -644,8 +746,8 @@ private struct PendingTransactionDetailsSheet: View {
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
         HStack(spacing: 9) {
           if pending.action == "swap", let output = pending.swapOutput {
-            pendingSwapTile(address: pending.contract ?? "eth", icon: pending.iconURL, symbol: pending.symbol, raw: pending.amountUnits, decimals: pending.decimals)
-            pendingSwapTile(address: output.address, icon: output.iconURL, symbol: output.symbol, raw: output.amountUnits, decimals: output.decimals)
+            pendingSwapTile(icon: pending.iconURL, symbol: pending.symbol, raw: pending.amountUnits, decimals: pending.decimals, price: pending.price)
+            pendingSwapTile(icon: output.iconURL, symbol: output.symbol, raw: output.amountUnits, decimals: output.decimals, price: output.price)
           } else {
             TransactionIdentityTile(address: pending.from, asset: nil, title: nil, subtitle: nil, imageURL: nil, chainBadge: nil)
             TransactionIdentityTile(address: pending.to, asset: nil, title: nil, subtitle: nil, imageURL: nil, chainBadge: nil)
@@ -722,10 +824,9 @@ private struct PendingTransactionDetailsSheet: View {
     .onDisappear { toastTask?.cancel() }
   }
 
-  private func pendingSwapTile(address: String, icon: URL?, symbol: String, raw: String, decimals: Int) -> some View {
+  private func pendingSwapTile(icon: URL?, symbol: String, raw: String, decimals: Int, price: Decimal?) -> some View {
     let amount = AmountFormatting.decimalAmount(raw: raw, decimals: decimals)
-    let asset = app.userAssets?.first { $0.chainId == pending.chainID && $0.address.caseInsensitiveCompare(address) == .orderedSame }
-    let native = asset?.priceUSD.map { AmountFormatting.nativeDisplay(amount * Decimal($0)) } ?? "-"
+    let native = price.flatMap { $0 > 0 ? AmountFormatting.nativeDisplay(amount * $0, currency: NativeCurrency.all.first { $0.code == pending.priceCurrency } ?? .selected) : nil } ?? "-"
     return VStack(spacing: 10) {
       RainbowCoinIcon(icon: icon, symbol: symbol, size: 40)
       RText(AmountFormatting.balanceDisplay(amount, decimals: decimals, symbol: symbol), .deprecated16, weight: .semibold, token: .label, numberOfLines: 1, align: .center)

@@ -273,6 +273,11 @@ final class NFTStore {
     persist()
   }
 
+  func refreshTokenPreferences(address: String) async {
+    guard self.address.caseInsensitiveCompare(address) == .orderedSame else { return }
+    await refreshTokenPreferences(address: address, generation: accountGeneration)
+  }
+
   private func refreshTokenPreferences(address: String, generation: Int) async {
     let generationAtStart = preferenceGeneration
     do {

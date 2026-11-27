@@ -55,6 +55,8 @@ struct ExpandedAssetSheet: View {
   @State private var selectedPnl: SpotSelection?
   @State private var ownTrade: SpotTrade?
   @State private var liveTokens = LiveTokenStore()
+  @State private var balancePositions = PositionsStore()
+  @State private var externalTransferable: Bool?
   @State private var accent: Color = RColor.Legacy.blueGreyDark
   @State private var coinPreferences = CoinListPreferences.shared
   @State private var inspectedCandlePrice: Double?
@@ -211,6 +213,24 @@ struct ExpandedAssetSheet: View {
         if let refreshed = try? await AssetSheetAPI.interactions(asset: asset, account: address) { interactions = refreshed }
       }
     }
+    .task(id: "\(model.account?.address ?? "")|\(NativeCurrency.selected.code)") {
+      guard let address = model.account?.address else { return }
+      let currency = NativeCurrency.selected.code
+      balancePositions.restore(address: address, currency: currency)
+      guard let chains = try? await WalletSummaryClient().supportedChains(), !Task.isCancelled else { return }
+      await balancePositions.load(address: address, currency: currency, chainIds: chains.positions)
+    }
+    .task(id: "\(asset.id)|\(NativeCurrency.selected.code)") {
+      let currency = NativeCurrency.selected.code
+      let query = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { transferable } }"
+      externalTransferable = ExternalTokenCache.cached(address: asset.address, chainID: asset.chainId, currency: currency, query: query)?["transferable"] as? Bool
+      while !Task.isCancelled {
+        if let token = try? await ExternalTokenCache.fetch(address: asset.address, chainID: asset.chainId, currency: currency, query: query), !Task.isCancelled {
+          externalTransferable = token["transferable"] as? Bool
+        }
+        try? await Task.sleep(for: .seconds(30))
+      }
+    }
     .task(id: asset.chainId) {
       networkSupport = AssetSheetAPI.bundledNetworkSupport(chainId: asset.chainId)
       if let updated = try? await AssetSheetAPI.networkSupport(chainId: asset.chainId) { networkSupport = updated }
@@ -221,7 +241,10 @@ struct ExpandedAssetSheet: View {
         try? await Task.sleep(for: LiveTokenStore.refreshInterval)
       }
     }
-    .task(id: asset.id) { accent = await AssetColor.color(for: asset) }
+    .task(id: "\(asset.id)|\(colorScheme)") {
+      let color = await AssetColor.color(for: asset, isDark: colorScheme == .dark)
+      if !Task.isCancelled { accent = color }
+    }
     .task(id: model.account?.address) {
       guard let address = model.account?.address else { return }
       guard let networks = try? await BackendNetworksClient().fetchNetworks() else { return }
@@ -322,7 +345,7 @@ struct ExpandedAssetSheet: View {
   private var balance: some View {
     let ownedAsset = accountAsset ?? asset
     let livePrice = liveTokens.quote.flatMap { Decimal(string: $0.price) }
-    let fallbackPrice = ownedAsset.amount == 0 ? 0 : ownedAsset.nativeValue / ownedAsset.amount
+    let fallbackPrice = ownedAsset.nativePrice ?? 0
     let price = inspectedCandlePrice.map { Decimal($0) } ?? livePrice ?? fallbackPrice
     let uncapped = ownedAsset.amount * price
     let cap = liveTokens.quote?.reliability?.metadata?.liquidityCap.flatMap { Decimal(string: $0) }
@@ -379,11 +402,11 @@ struct ExpandedAssetSheet: View {
   }
 
   private var showBuyEth: Bool {
-    remoteConfig.bool("f2c_enabled") && !(model.userAssets?.contains { $0.nativeValue != 0 } ?? false)
+    remoteConfig.bool("f2c_enabled") && UserAssetsStore.chainsWithBalance(assets: model.userAssets ?? [], positions: balancePositions.positions).isEmpty
   }
 
   private var showSend: Bool {
-    isOwnedAsset && accountAsset?.transferable == true
+    isOwnedAsset && (externalTransferable ?? asset.transferable ?? true)
   }
 
   private func swapButton(_ title: String, input: Bool) -> some View {
@@ -503,7 +526,7 @@ struct ExpandedAssetSheet: View {
           let candidates: [(String, String?)] = [
             ("market_cap", metadata.marketCap.flatMap { $0.value == 0 ? nil : formattedStat(liveTokens.quote?.marketData?.circulatingMarketCap.flatMap(Double.init) ?? $0.value, currency: true) }),
             ("volume_24_hours", metadata.volume1d.flatMap { $0.value == 0 ? nil : formattedStat($0.value, currency: true) }),
-            ("created", asset.creationDate.map { $0.formatted(.dateTime.month(.abbreviated).day().year().hour().minute()) }),
+            ("created", asset.creationDate.map { formattedCreationDate($0) }),
             ("fully_diluted_valuation", metadata.fullyDilutedValuation.flatMap { $0.value == 0 ? nil : formattedStat($0.value, currency: true) }),
             ("circulating_supply", metadata.circulatingSupply.flatMap { $0.value == 0 ? nil : formattedStat($0.value, currency: false) }),
             ("max_supply", metadata.totalSupply.flatMap { $0.value == 0 ? nil : formattedStat($0.value, currency: false) })
@@ -541,6 +564,45 @@ struct ExpandedAssetSheet: View {
       }
     }
   }
+  private func formattedCreationDate(_ date: Date) -> String {
+    let seconds = abs(date.timeIntervalSinceNow)
+    let days = Int(ceil(seconds / 86_400))
+    let weeks = days / 7
+    let months = Int(Double(days) / 30.44)
+    let count: Int
+    let key: String
+    if days <= 1 {
+      let hours = Int(seconds / 3_600)
+      if hours == 0 {
+        count = Int(seconds / 60)
+        key = "minutes_ago"
+      } else {
+        count = hours
+        key = hours == 1 ? "hour_ago" : "hours_ago"
+      }
+    } else if days < 7 {
+      count = days
+      key = "days_ago"
+    } else if weeks == 1 {
+      count = weeks
+      key = "week_ago"
+    } else if Double(days) < 30.44 {
+      count = weeks
+      key = "weeks_ago"
+    } else if months == 1 {
+      count = months
+      key = "month_ago"
+    } else if Double(days) < 365.25 {
+      count = months
+      key = "months_ago"
+    } else {
+      let formatter = DateFormatter()
+      formatter.setLocalizedDateFormatFromTemplate("MMM yyyy")
+      return formatter.string(from: date)
+    }
+    return "\(count) \(L.t("walletconnect.simulation.formatted_dates.\(key)"))"
+  }
+
 
   private func formattedStat(_ value: Double, currency: Bool) -> String {
     let magnitude = abs(value)
@@ -982,8 +1044,11 @@ private struct ExpandedAssetSheetModifier<Sheet: View>: ViewModifier {
                      background: colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white,
                      showsHandle: false, transitionDuration: 0.3, springDamping: 1,
                      content: sheetContent)
-      .task(id: item?.id) {
-        if let item { accent = await AssetColor.color(for: item) }
+      .task(id: "\(item?.id ?? "")|\(colorScheme)") {
+        if let item {
+          let color = await AssetColor.color(for: item, isDark: colorScheme == .dark)
+          if !Task.isCancelled { accent = color }
+        }
       }
   }
 }

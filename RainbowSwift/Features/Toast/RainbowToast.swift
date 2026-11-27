@@ -64,7 +64,6 @@ struct RainbowToastDisplay: View {
   @Environment(ActivityStore.self) private var activity
   @Environment(AppRouter.self) private var router
   @Environment(RemoteConfigStore.self) private var config
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @AppStorage("experimental.Rainbow Toasts") private var experimental = false
   @State private var store = RainbowToastStore.shared
   @State private var selected: PendingSend?
@@ -78,8 +77,8 @@ struct RainbowToastDisplay: View {
     }
     .onPreferenceChange(ToastHitRegions.self) { store.hitRegions = $0 }
     .onChange(of: selected?.id) { _, id in store.showingDetails = id != nil }
-    .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85), value: store.toasts.map(\.id))
-    .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85), value: store.expanded)
+    .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.toasts.map(\.id))
+    .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.expanded)
     .sheet(item: $selected, onDismiss: {
       if retrySwapAfterDismiss {
         retrySwapAfterDismiss = false
@@ -102,7 +101,7 @@ struct RainbowToastDisplay: View {
           .scaleEffect(AppEnvironment.isTest ? 1 : 1 - CGFloat(index) * 0.025)
           .offset(y: CGFloat(index) * (index > 1 ? 3.5 : 4) + (AppEnvironment.isTest ? CGFloat(index) * 52 : 0))
           .zIndex(Double(3 - index))
-          .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+          .transition(.move(edge: .top).combined(with: .opacity))
       }
     }
     .padding(.top, 10)
@@ -152,7 +151,6 @@ private struct ToastCapsule: View {
   let index: Int
   let dismiss: () -> Void
   let expand: () -> Void
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorScheme) private var colorScheme
   @State private var drag: CGFloat = 0
   @State private var shimmer = false
@@ -197,7 +195,7 @@ private struct ToastCapsule: View {
           }
       }
       .overlay {
-        if toast.transaction.resolution == nil && !reduceMotion {
+        if toast.transaction.resolution == nil {
           GeometryReader { proxy in
             LinearGradient(colors: [.clear, .white.opacity(0.08), .clear], startPoint: .leading, endPoint: .trailing)
               .frame(width: proxy.size.width)
@@ -221,7 +219,7 @@ private struct ToastCapsule: View {
         if abs(value.translation.width) > geometry.size.width * 0.1 && abs(value.velocity.width) >= 80 {
           dismiss()
         } else {
-          withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85)) { drag = 0 }
+          withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { drag = 0 }
         }
       })
       .simultaneousGesture(DragGesture(minimumDistance: 0).updating($pressed) { _, state, _ in state = true })

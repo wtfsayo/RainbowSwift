@@ -543,21 +543,17 @@ struct UniqueTokenExpandedSheet: View {
 
 private struct ENSInfoSkeleton: View {
   let width: CGFloat
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var phase: CGFloat = -1.5
 
   var body: some View {
     ZStack {
       RColor.Legacy.blueGreyDark.opacity(0.04)
-      if !reduceMotion {
-        LinearGradient(colors: [.clear, RColor.Legacy.blueGreyDark.opacity(0.06), .clear], startPoint: .trailing, endPoint: .leading)
-          .offset(x: phase * width)
-      }
+      LinearGradient(colors: [.clear, RColor.Legacy.blueGreyDark.opacity(0.06), .clear], startPoint: .trailing, endPoint: .leading)
+        .offset(x: phase * width)
     }
     .frame(width: width, height: 24)
     .clipShape(RoundedRectangle(cornerRadius: 12))
     .onAppear {
-      guard !reduceMotion else { return }
       withAnimation(.timingCurve(0.76, 0, 0.24, 1, duration: 2.5).repeatForever(autoreverses: false)) {
         phase = 1.5
       }

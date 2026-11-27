@@ -58,6 +58,7 @@ struct WalletView: View {
     return WalletSummaryClient.cachedBalance(address: address, addresses: wallets.map(\.address), currency: NativeCurrency.selected.code)
   }()
   @State private var summaryKey = (WalletDataCache.selectedAddress ?? "").lowercased() + "|" + NativeCurrency.selected.code.lowercased()
+  @State private var accountGeneration = 0
   @State private var liveTokens = LiveTokenStore()
   @State private var balancePositions = PositionsStore()
   @State private var balanceClaimables = ClaimablesStore()
@@ -124,6 +125,16 @@ struct WalletView: View {
           async let networks = try? BackendNetworksClient().fetchNetworks()
           if let address = app.account?.address {
             let currency = currencyCode
+            let generation = accountGeneration
+            let addresses = app.wallets.map(\.address)
+            Task { await nftStore.refreshTokenPreferences(address: address) }
+            Task {
+              if let balance = try? await WalletSummaryClient().balance(address: address, addresses: addresses, currency: currency),
+                 accountGeneration == generation, app.account?.address == address, currencyCode == currency {
+                summaryBalance = balance
+                WalletSummaryClient.saveBalance(balance, address: address, addresses: addresses, currency: currency)
+              }
+            }
             async let nfts: Void = nftStore.load(address: address, staleTime: 5)
             async let perpRefresh: Void = perps.refresh(address: address)
             async let marketRefresh: Void = {
@@ -131,16 +142,18 @@ struct WalletView: View {
               await polymarket.loadPositions(address: polymarketWallet.walletAddress)
             }()
             async let sectionRefresh: Void = {
-              guard let chains = try? await WalletSummaryClient().supportedChains() else { return }
-              async let positions: Void = balancePositions.load(address: address, currency: currency, chainIds: chains.positions)
-              async let claimables: Void = balanceClaimables.load(address: address, currency: currency, chainIds: chains.all)
+              guard let chains = try? await WalletSummaryClient().supportedChains(),
+                    accountGeneration == generation, app.account?.address == address, currencyCode == currency else { return }
+              async let positions: Void = {
+                guard accountGeneration == generation, app.account?.address == address, currencyCode == currency else { return }
+                await balancePositions.load(address: address, currency: currency, chainIds: chains.positions)
+              }()
+              async let claimables: Void = {
+                guard accountGeneration == generation, app.account?.address == address, currencyCode == currency else { return }
+                await balanceClaimables.load(address: address, currency: currency, chainIds: chains.all)
+              }()
               _ = await (positions, claimables)
             }()
-            if let balance = try? await WalletSummaryClient().balance(address: address, addresses: app.wallets.map(\.address), currency: currency),
-               app.account?.address == address, currencyCode == currency {
-              summaryBalance = balance
-              WalletSummaryClient.saveBalance(balance, address: address, addresses: app.wallets.map(\.address), currency: currency)
-            }
             _ = await (nfts, perpRefresh, marketRefresh, sectionRefresh)
           }
           let loadedNetworks = await networks
@@ -280,6 +293,7 @@ struct WalletView: View {
       nftStore.restore(address: address ?? "")
     }
     .onChange(of: "\(app.account?.address ?? "")|\(currencyCode)", initial: true) { _, _ in
+      accountGeneration += 1
       let address = app.account?.address ?? ""
       coinPreferences.load(address: address)
       balancePositions.restore(address: address, currency: currencyCode)
@@ -289,11 +303,20 @@ struct WalletView: View {
       balanceClaimables.restore(address: address, currency: currencyCode)
     }
     .task(id: "\(app.account?.address ?? "")|\(currencyCode)") {
-      guard let address = app.account?.address,
-            let chains = try? await WalletSummaryClient().supportedChains(),
-            !Task.isCancelled else { return }
-      async let positions: Void = balancePositions.load(address: address, currency: currencyCode, chainIds: chains.positions)
-      async let claimables: Void = balanceClaimables.load(address: address, currency: currencyCode, chainIds: chains.all)
+      guard let address = app.account?.address else { return }
+      let currency = currencyCode
+      let generation = accountGeneration
+      guard let chains = try? await WalletSummaryClient().supportedChains(),
+            !Task.isCancelled, accountGeneration == generation,
+            app.account?.address == address, currencyCode == currency else { return }
+      async let positions: Void = {
+        guard !Task.isCancelled, accountGeneration == generation, app.account?.address == address, currencyCode == currency else { return }
+        await balancePositions.load(address: address, currency: currency, chainIds: chains.positions)
+      }()
+      async let claimables: Void = {
+        guard !Task.isCancelled, accountGeneration == generation, app.account?.address == address, currencyCode == currency else { return }
+        await balanceClaimables.load(address: address, currency: currency, chainIds: chains.all)
+      }()
       _ = await (positions, claimables)
     }
     .task(id: app.account?.address ?? "") {

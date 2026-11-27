@@ -232,7 +232,6 @@ private struct BaseTabIcon: View {
 
 // ActivityTabIcon.tsx:24-56; AnimatedSpinner.tsx:22-27,54-58,70-78,98-102.
 private struct ActivityTabIcon: View {
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let count: Int
   let accent: Color
   @State private var rotation = false
@@ -250,25 +249,16 @@ private struct ActivityTabIcon: View {
         .resizable()
         .renderingMode(.template)
         .foregroundStyle(accent)
-        .rotationEffect(.degrees(rotation && !reduceMotion ? 360 : 0))
-        .scaleEffect(visible || reduceMotion ? 1 : 0)
-        .opacity(visible || reduceMotion ? 1 : 0)
+        .rotationEffect(.degrees(rotation ? 360 : 0))
+        .scaleEffect(visible ? 1 : 0)
+        .opacity(visible ? 1 : 0)
       RText("\(count)", textType, weight: .heavy, color: accent, align: .center)
     }
     .frame(width: TabBarMetrics.iconSize, height: TabBarMetrics.iconSize)
     .accessibilityIdentifier("transactions-pending-tab-icon")
     .onAppear {
-      guard !reduceMotion else { return }
       withAnimation(.linear(duration: 0.5).repeatForever(autoreverses: false)) { rotation = true }
       withAnimation(.easeInOut(duration: 0.3)) { visible = true }
-    }
-    .onChange(of: reduceMotion) { _, reduced in
-      if reduced {
-        rotation = false
-        visible = true
-      } else {
-        withAnimation(.linear(duration: 0.5).repeatForever(autoreverses: false)) { rotation = true }
-      }
     }
   }
 }

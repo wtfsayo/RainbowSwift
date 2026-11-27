@@ -12,6 +12,8 @@ struct PolymarketMarket: Codable, Identifiable {
   let outcomes: String?
   let outcomePrices: String?
   let lastTradePrice: Double?
+  let volume: String?
+  let oneDayPriceChange: Double?
   let bestAsk: Double?
   let bestBid: Double?
   let sportsMarketType: String?

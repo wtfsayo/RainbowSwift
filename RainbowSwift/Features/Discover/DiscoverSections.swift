@@ -45,7 +45,7 @@ struct DiscoverSections: View {
                             .buttonStyle(.pressAnimation(scaleTo: 0.96))
                         }
                       } else if let perpItems {
-                        ForEach(perpItems) { market in
+                        ForEach(Array(perpItems.prefix(section.limit ?? perpItems.count))) { market in
                           Button { router.present(.perps) } label: { DiscoverPerpCard(market: market, tile: true, flexible: true) }
                             .buttonStyle(.pressAnimation(scaleTo: 0.96))
                         }
@@ -489,8 +489,9 @@ private struct DiscoverMarketRow: View {
     .background(colorScheme == .dark ? Color(hex: 0x202429).opacity(0.4) : Color.white.opacity(0.92))
     .clipShape(RoundedRectangle(cornerRadius: 24))
     .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.05 : 0.8), lineWidth: colorScheme == .dark ? 1 : 2))
-    .task(id: token.id) {
-      accent = await AssetColor.color(for: token.walletAsset(networks: [:]))
+    .task(id: "\(token.id)-\(colorScheme)") {
+      let color = await AssetColor.color(for: token.walletAsset(networks: [:]), isDark: colorScheme == .dark)
+      if !Task.isCancelled { accent = color }
     }
   }
 }
@@ -674,16 +675,24 @@ private struct DiscoverTokenCard: View {
   let tile: Bool
   var flexible = false
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.scenePhase) private var scenePhase
+  @AppStorage("nativeCurrency") private var currencyCode = "USD"
+  @State private var liveTokens = LiveTokenStore()
+  @State private var chartPoints: [Double]?
   @State private var accent = Color.clear
 
+  private var livePrice: Double { liveTokens.quote?.value ?? token.price }
+  private var liveChange: Double { liveTokens.quote?.dayChange ?? token.change }
+  private var points: [Double] { chartPoints ?? token.points }
+
   private var changeColor: Color {
-    token.change > 0 ? RColor.positive : token.change < 0 ? RColor.negative : RColor.labelTertiary
+    liveChange > 0 ? RColor.positive : liveChange < 0 ? RColor.negative : RColor.labelTertiary
   }
   private var price: String {
-    token.price >= 1 ? AmountFormatting.nativeDisplay(Decimal(token.price)) : NativeCurrency.selected.symbol + AmountFormatting.significantDecimals(Decimal(token.price), decimals: 8)
+    livePrice >= 1 ? AmountFormatting.nativeDisplay(Decimal(livePrice)) : NativeCurrency.selected.symbol + AmountFormatting.significantDecimals(Decimal(livePrice), decimals: 8)
   }
   private var change: String {
-    String(format: "%@ %.2f%%", token.change >= 0 ? "↑" : "↓", abs(token.change))
+    String(format: "%@ %.2f%%", liveChange >= 0 ? "↑" : "↓", abs(liveChange))
   }
   private func icon(size: CGFloat, textSize: CGFloat) -> some View {
     ZStack {
@@ -706,9 +715,9 @@ private struct DiscoverTokenCard: View {
             RText(change, .sub15, weight: .bold, color: changeColor)
           }
           ZStack {
-            DiscoverSparkline(points: token.points, filled: true)
+            DiscoverSparkline(points: points, filled: true)
               .fill(LinearGradient(colors: [changeColor.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom))
-            DiscoverSparkline(points: token.points)
+            DiscoverSparkline(points: points)
               .stroke(changeColor, style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
           }.frame(height: 52).padding(.top, 6)
           Spacer(minLength: 0)
@@ -741,6 +750,31 @@ private struct DiscoverTokenCard: View {
         .overlay(Capsule().strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.05 : 0.8)))
       }
     }
-    .task(id: token.id) { accent = await AssetColor.color(for: token.walletAsset(networks: [:])) }
+    .task(id: "\(token.id)-\(colorScheme)") {
+      let color = await AssetColor.color(for: token.walletAsset(networks: [:]), isDark: colorScheme == .dark)
+      if !Task.isCancelled { accent = color }
+    }
+    .task(id: "\(token.id)-\(currencyCode)-\(scenePhase)") {
+      guard scenePhase == .active else { return }
+      while !Task.isCancelled {
+        try? await liveTokens.refresh(address: token.address, chainId: token.chainId, currency: currencyCode)
+        do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
+      }
+    }
+    .task(id: "\(token.id)-\(currencyCode)-\(scenePhase)") {
+      chartPoints = nil
+      guard scenePhase == .active else { return }
+      let query = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { priceCharts { day { points } } } }"
+      while !Task.isCancelled {
+        if let result = try? await ExternalTokenCache.fetch(address: token.address, chainID: token.chainId, currency: currencyCode, query: query),
+           !Task.isCancelled,
+           let charts = result["priceCharts"] as? [String: Any],
+           let day = charts["day"] as? [String: Any],
+           let rawPoints = day["points"] as? [[Double]] {
+          chartPoints = rawPoints.compactMap { $0.count >= 2 && $0[1].isFinite ? $0[1] : nil }
+        }
+        do { try await Task.sleep(for: .seconds(120)) } catch { return }
+      }
+    }
   }
 }
