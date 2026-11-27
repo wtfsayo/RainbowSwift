@@ -84,7 +84,7 @@ struct AddWalletSheet: View {
     Button(action: action) {
       ZStack(alignment: .trailing) {
         VStack(alignment: .leading, spacing: 16) {
-          Image(image).resizable().frame(width: 64, height: 64)
+          Image(image).resizable().frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 32))
             .padding(-12)
           RText(title, .title20, weight: .heavy)
             .fixedSize(horizontal: false, vertical: true)

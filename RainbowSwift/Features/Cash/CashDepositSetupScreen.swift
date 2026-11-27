@@ -1,11 +1,13 @@
 // Port of src/features/cash/screens/cash-deposit-setup/CashDepositSetupScreen.tsx
 // Setup: header and progress, phone, OTP, identity, SSN, review, passkey, card, outcome sheets.
 import SwiftUI
+import AuthenticationServices
 
 struct CashDepositSetupScreen: View {
   let reviewDelay: TimeInterval
   let onClose: () -> Void
   let onComplete: () -> Void
+  let onOtherMethods: () -> Void
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.colorScheme) private var colorScheme
   @State private var setup = CashSetupSession.shared
@@ -15,11 +17,13 @@ struct CashDepositSetupScreen: View {
   @State private var cvc = ""
   @State private var zip = ""
   @State private var cardError = false
+  @State private var accessUnavailable = false
   @State private var cardBusy = false
   @State private var showDate = false
   @State private var selectedDate = Calendar.current.date(byAdding: .year, value: -18, to: Date()) ?? Date()
   @State private var showCancel = false
   @State private var editingReview = false
+  @State private var cardEnteredFromAllDone = false
   @FocusState private var focusedField: String?
 
   var body: some View {
@@ -81,7 +85,14 @@ struct CashDepositSetupScreen: View {
       Button(L.t("cash.deposit_setup.cancel_sheet.confirm"), role: .destructive) { setup.reset(); onClose() }
     } message: { Text(L.t("cash.deposit_setup.cancel_sheet.description")) }
     .overlay {
-      if let notice = noticeBinding.wrappedValue {
+      if cardBusy || cardError {
+        ZStack(alignment: .bottom) {
+          Color.black.opacity(0.44).ignoresSafeArea()
+          cardStatusSheet
+            .background(RColor.listPanelBackground, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
+            .padding(.horizontal, 8)
+        }
+      } else if let notice = noticeBinding.wrappedValue {
         ZStack(alignment: .bottom) {
           Color.black.opacity(0.44).ignoresSafeArea()
           statusSheet(notice)
@@ -109,9 +120,12 @@ struct CashDepositSetupScreen: View {
     .onChange(of: setup.notice) { _, notice in
       if notice != nil { focusedField = nil; UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
     }
-    .alert(L.t("cash.deposit_setup.card_details.error_title"), isPresented: $cardError) {
-      Button(L.t("cash.deposit_setup.card_details.edit_details"), role: .cancel) {}
-    } message: { Text(L.t("cash.deposit_setup.card_details.error_description")) }
+    .alert(L.t("cash.access_unavailable.title"), isPresented: $accessUnavailable) {
+      Button(L.t("cash.access_unavailable.got_it"), role: .cancel) {}
+    } message: { Text(L.t("cash.access_unavailable.description")) }
+    .onChange(of: cardError) { _, value in
+      if value { focusedField = nil }
+    }
     .onChange(of: setup.code) { _, value in
       let digits = String(value.filter(\.isNumber).prefix(6))
       if digits != value { setup.code = digits }
@@ -125,10 +139,10 @@ struct CashDepositSetupScreen: View {
     HStack {
       if canGoBack {
         Button(action: back) { RText("􀆉", .body17, weight: .heavy, align: .center).frame(width: 36, height: 36).background(RColor.fillTertiary, in: Circle()) }
-          .disabled(setup.busy || setup.kycSubmitted).accessibilityIdentifier("cash-setup-back")
+          .disabled(setup.busy || (setup.kycSubmitted && setup.step != .cardDetails)).accessibilityIdentifier("cash-setup-back")
       } else { Color.clear.frame(width: 36, height: 36) }
       Spacer()
-      Button { showCancel = true } label: {
+      Button { cancel() } label: {
         RText(L.t("button.cancel"), .body17, weight: .bold).padding(.horizontal, 12).frame(height: 36).background(RColor.fillTertiary, in: Capsule())
       }
         .buttonStyle(.pressAnimation(scaleTo: 0.92))
@@ -307,9 +321,40 @@ struct CashDepositSetupScreen: View {
     case .confirmPhone: setup.step = .phone
     case .ssn: setup.step = .identity
     case .review: setup.step = .ssn
-    case .cardDetails: setup.step = .allDone
+    case .cardDetails:
+      if cardEnteredFromAllDone { setup.step = .allDone } else { cancel() }
     default: break
     }
+  }
+  private func cancel() {
+    if CashAccountStore.shared.userID == nil || setup.restoringAccess {
+      if setup.challenge != nil || setup.phoneVerified { showCancel = true }
+      else { onClose() }
+    } else {
+      onComplete()
+    }
+  }
+  private var validIdentity: Bool {
+    let pattern = #"^\p{L}+(?:[ '\-]\p{L}+)*$"#
+    let first = setup.firstName.trimmingCharacters(in: .whitespacesAndNewlines)
+    let last = setup.lastName.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard first.utf16.count <= 100, last.utf16.count <= 100,
+          first.range(of: pattern, options: .regularExpression) != nil,
+          last.range(of: pattern, options: .regularExpression) != nil,
+          let date = setup.birthDate else { return false }
+    return date < Calendar.current.startOfDay(for: Date())
+  }
+  private var validCard: Bool {
+    let digits = cardNumber.filter(\.isNumber)
+    guard digits.hasPrefix("4"), digits.count >= 12 else { return false }
+    let parts = expiry.split(separator: "/", omittingEmptySubsequences: false)
+    guard parts.count == 2, parts[0].count == 2, parts[1].count == 2,
+          let month = Int(parts[0]), (1...12).contains(month), let year = Int(parts[1]) else { return false }
+    let now = Calendar.current.dateComponents([.year, .month], from: Date())
+    guard let currentYear = now.year, let currentMonth = now.month,
+          2000 + year > currentYear || (2000 + year == currentYear && month >= currentMonth) else { return false }
+    return cvc.range(of: #"^\d{3,4}$"#, options: .regularExpression) != nil &&
+      !zip.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
   private var actionLabel: String {
     switch setup.step {
@@ -325,10 +370,10 @@ struct CashDepositSetupScreen: View {
     switch setup.step {
     case .phone: return setup.phone.count == 10
     case .confirmPhone: return setup.code.count == 6
-    case .identity: return !setup.firstName.isEmpty && !setup.lastName.isEmpty && setup.birthDate != nil
+    case .identity: return validIdentity
     case .ssn: return setup.identity != nil
     case .review: return setup.identity != nil
-    case .cardDetails: return cardNumber.hasPrefix("4") && cardNumber.filter(\.isNumber).count >= 12 && expiry.count == 5 && (3...4).contains(cvc.count) && !zip.isEmpty
+    case .cardDetails: return validCard
     default: return true
     }
   }
@@ -350,7 +395,7 @@ struct CashDepositSetupScreen: View {
         await setup.enrollPasskey()
         if recovering && setup.step == .allDone { onComplete() }
       }
-    case .allDone: setup.step = .cardDetails
+    case .allDone: cardEnteredFromAllDone = true; setup.step = .cardDetails
     case .cardDetails: submitCard()
     case .cardAdded: onComplete()
     }
@@ -359,12 +404,42 @@ struct CashDepositSetupScreen: View {
     guard !cardBusy else { return }
     cardBusy = true
     Task { @MainActor in
-      defer { cardBusy = false; cvc = "" }
+      defer { cardBusy = false }
       do {
         _ = try await cardLink.link(card: .init(number: cardNumber, expiry: expiry, cvc: cvc, zip: zip))
-        cardNumber = ""; expiry = ""; zip = ""; setup.step = .cardAdded
-      } catch { cardError = true }
+        cardNumber = ""; expiry = ""; cvc = ""; zip = ""; setup.step = .cardAdded
+      } catch let error as ASAuthorizationError where error.code == .canceled {
+        return
+      } catch CashRampClient.RampError.accessBlocked {
+        accessUnavailable = true
+      } catch {
+        cardLink.reset()
+        cardError = true
+      }
     }
+  }
+  private var cardStatusSheet: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      if cardBusy {
+        ProgressView().tint(RColor.blue).frame(width: 64, height: 64)
+      } else {
+        RText("􀁠", .heading44, weight: .heavy, token: .red).frame(height: 64)
+      }
+      RText(L.t(cardBusy ? "cash.deposit_setup.card_details.adding_title" : "cash.deposit_setup.card_details.error_title"), .heading26, weight: .heavy)
+        .padding(.top, 32)
+      RText(L.t(cardBusy ? "cash.deposit_setup.card_details.adding_description" : "cash.deposit_setup.card_details.error_description"), .body17, weight: .bold, token: .labelQuaternary)
+        .padding(.top, 24)
+      if cardError {
+        Button { cardError = false } label: {
+          RText(L.t("cash.deposit_setup.card_details.edit_details"), .heading22, weight: .heavy, token: .blue)
+            .frame(maxWidth: .infinity).frame(height: 48).background(RColor.blue.opacity(0.12), in: Capsule())
+        }.padding(.top, 32).accessibilityIdentifier("cash-setup-card-error-edit")
+        Button { cardError = false; cardLink.reset(); back() } label: {
+          RText(L.t("button.cancel"), .heading22, weight: .heavy, token: .blue).frame(maxWidth: .infinity).frame(height: 48)
+        }.padding(.top, 16).accessibilityIdentifier("cash-setup-card-error-cancel")
+      }
+    }.padding(.horizontal, 32).padding(.top, 52).padding(.bottom, 20)
+      .accessibilityIdentifier(cardBusy ? "cash-setup-card-adding" : "cash-setup-card-error")
   }
   private var noticeBinding: Binding<CashSetupSession.Notice?> {
     Binding(get: {
@@ -382,7 +457,11 @@ struct CashDepositSetupScreen: View {
         setup.notice = nil
         switch notice {
         case .approved: setup.step = .passkey
-        case .reviewing, .rejected, .unsupportedState, .recoveryLocked: onClose()
+        case .reviewing: onClose()
+        case .rejected, .recoveryLocked:
+          if let url = URL(string: "https://rainbow.me/support") { UIApplication.shared.open(url) }
+          onClose()
+        case .unsupportedState: onOtherMethods()
         case .existingAccount:
           Task { @MainActor in
             do { try await CashAuthentication.shared.signIn(nationalNumber: setup.phone); onComplete() }
@@ -390,6 +469,7 @@ struct CashDepositSetupScreen: View {
           }
         case .passkeyError: Task { await setup.enrollPasskey() }
         case .identityMismatch: setup.step = .identity
+        case .error: Task { await setup.submitReview(reviewDelay: reviewDelay) }
         default: break
         }
       } label: {
@@ -405,6 +485,12 @@ struct CashDepositSetupScreen: View {
           RText(L.t("cash.deposit_setup.phone.existing_account.recover"), .heading22, weight: .heavy, token: .blue)
             .frame(maxWidth: .infinity).frame(height: 48)
         }.padding(.top, 16).accessibilityIdentifier("cash-setup-existing-account-recover")
+      }
+      if notice == .rejected || notice == .recoveryLocked || notice == .unsupportedState {
+        Button { setup.notice = nil; onClose() } label: {
+          RText(L.t("cash.deposit_setup.kyc.close"), .heading22, weight: .heavy, token: .blue)
+            .frame(maxWidth: .infinity).frame(height: 48)
+        }.padding(.top, 16)
       }
     }.padding(.horizontal, 32).padding(.top, 52).padding(.bottom, 20)
   }
@@ -430,7 +516,9 @@ struct CashDepositSetupScreen: View {
     case .approved: return L.t("cash.deposit_setup.kyc.verified_title")
     case .reviewing: return L.t("cash.deposit_setup.kyc.reviewing_title")
     case .rejected: return L.t("cash.deposit_setup.kyc.rejected_title")
-    case .unsupportedState: return L.t("cash.deposit_setup.kyc.state_not_supported_title_fallback")
+    case .unsupportedState:
+      return setup.rejection?.regionName.map { L.t("cash.deposit_setup.kyc.state_not_supported_title", ["regionName": $0]) }
+        ?? L.t("cash.deposit_setup.kyc.state_not_supported_title_fallback")
     case .passkeyError: return L.t("cash.deposit_setup.passkey.error_title")
     case .existingAccount: return L.t("cash.deposit_setup.phone.existing_account.title")
     case .identityMismatch: return L.t("cash.deposit_setup.review.error_title")
@@ -443,7 +531,9 @@ struct CashDepositSetupScreen: View {
     case .approved: return L.t("cash.deposit_setup.kyc.verified_description")
     case .reviewing: return L.t("cash.deposit_setup.kyc.reviewing_description")
     case .rejected: return L.t("cash.deposit_setup.kyc.rejected_description")
-    case .unsupportedState: return L.t("cash.deposit_setup.kyc.state_not_supported_description_fallback")
+    case .unsupportedState:
+      return setup.rejection?.regionCode.map { L.t("cash.deposit_setup.kyc.state_not_supported_description", ["regionCode": $0]) }
+        ?? L.t("cash.deposit_setup.kyc.state_not_supported_description_fallback")
     case .passkeyError: return L.t("cash.deposit_setup.passkey.error_description")
     case .existingAccount: return L.t("cash.deposit_setup.phone.existing_account.description")
     case .identityMismatch: return L.t("cash.deposit_setup.review.error_description")
@@ -457,6 +547,9 @@ struct CashDepositSetupScreen: View {
     case .existingAccount: return L.t("cash.deposit_setup.phone.existing_account.sign_in")
     case .identityMismatch: return L.t("cash.deposit_setup.review.edit_details")
     case .passkeyError: return L.t("cash.deposit_setup.passkey.try_again")
+    case .rejected, .recoveryLocked: return L.t("cash.deposit_setup.kyc.contact_support")
+    case .unsupportedState: return L.t("cash.deposit_intro.other_deposit_methods")
+    case .error: return L.t("cash.deposit_setup.review.try_again")
     default: return L.t("button.continue")
     }
   }

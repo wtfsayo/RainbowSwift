@@ -18,9 +18,12 @@ struct ImportOrWatchWalletSheet: View {
 
   @Environment(AppModel.self) private var app
   @Environment(\.colorScheme) private var colorScheme
+  @AppStorage("experimental.ENS Profiles") private var profilesEnabled = true
   @State private var input = ""
   @State private var busy = false
   @State private var profile: PendingProfile?
+  @State private var pendingImport: (profile: PendingProfile, name: String)?
+  @State private var importing = false
   @State private var pendingAvatar: (emoji: String, colorIndex: Int)?
   @State private var alertTitle = ""
   @State private var alertMessage = ""
@@ -114,10 +117,16 @@ struct ImportOrWatchWalletSheet: View {
       }
       if busy {
         Color.black.opacity(0.7).ignoresSafeArea()
-        ProgressView()
-          .tint(RColor.Legacy.blueGreyDark)
-          .padding(.top, 19).padding(.horizontal, 19).padding(.bottom, 22)
-          .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+        HStack(spacing: 8) {
+          ProgressView()
+            .tint(RColor.Legacy.blueGreyDark)
+            .frame(width: importing ? 25 : nil, height: importing ? 25 : nil)
+          if importing {
+            RText(L.t("loading.importing_wallet"), .title20, weight: .semibold, color: RColor.Legacy.blueGreyDark)
+          }
+        }
+        .padding(.top, 19).padding(.horizontal, 19).padding(.bottom, 22)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
       }
     }
     }
@@ -128,12 +137,19 @@ struct ImportOrWatchWalletSheet: View {
       }
     }
     .fullScreenCover(item: $profile, onDismiss: {
-      if let completion { onComplete(completion) }
+      if let pendingImport {
+        self.pendingImport = nil
+        finish(pendingImport.profile, name: pendingImport.name)
+      }
     }) { profile in
       WalletProfileModal(address: profile.address, initialName: profile.name, initialAvatarURL: profile.avatarURL, additionalKeyboardPadding: true, onAvatarChange: { emoji, color in
         pendingAvatar = (emoji, color)
       }) { name in
-        finish(profile, name: name)
+        guard !busy else { return }
+        busy = true
+        importing = true
+        pendingImport = (profile, name)
+        self.profile = nil
       } onCancel: {
         self.profile = nil
         pendingAvatar = nil
@@ -153,10 +169,10 @@ struct ImportOrWatchWalletSheet: View {
       }
     }
     .task(id: profile?.id) {
-      guard profile == nil, completion == nil else { return }
+      guard profile == nil, completion == nil, !busy else { return }
       do {
         try await Task.sleep(for: .milliseconds(500))
-        inputFocused = true
+        if !busy { inputFocused = true }
       } catch {}
     }
     .onChange(of: inputFocused) { _, focused in
@@ -229,36 +245,40 @@ struct ImportOrWatchWalletSheet: View {
   }
 
   private func ensAvatarURL(for name: String) async -> URL? {
-    guard !name.isEmpty, let record = try? await EnsResolver().text(forName: name, key: "avatar") else { return nil }
+    guard profilesEnabled, !name.isEmpty, let record = try? await EnsResolver().text(forName: name, key: "avatar") else { return nil }
     return try? await EnsResolver().imageURL(record: record)
   }
 
   private func finish(_ profile: PendingProfile, name: String) {
-    do {
-      switch profile.source {
-      case .address(let address): app.watch(address: address, name: name.isEmpty ? nil : name)
-      case .mnemonic(let phrase): try app.importWallet(mnemonic: phrase)
-      case .privateKey(let key): try app.importPrivateKey(key)
+    Task { @MainActor in
+      try? await Task.sleep(for: .milliseconds(17))
+      defer { busy = false; importing = false }
+      do {
+        switch profile.source {
+        case .address(let address): app.watch(address: address, name: name.isEmpty ? nil : name)
+        case .mnemonic(let phrase): try app.importWallet(mnemonic: phrase)
+        case .privateKey(let key): try app.importPrivateKey(key)
+        }
+        if !name.isEmpty { app.account?.label = name }
+        if let pendingAvatar {
+          app.account?.emoji = pendingAvatar.emoji
+          app.account?.colorIndex = pendingAvatar.colorIndex
+          app.account?.avatarURL = nil
+        } else {
+          app.account?.avatarURL = profilesEnabled ? profile.avatarURL : nil
+        }
+        let isSecret: Bool
+        switch profile.source {
+        case .address: isSecret = false
+        case .mnemonic, .privateKey: isSecret = true
+        }
+        let result: ImportCompletion = !wasOnboarding && isSecret && !AppEnvironment.isTest && BackupsStore.backupProvider == .cloud
+          ? .backupCloud : .imported
+        completion = result
+        onComplete(result)
+      } catch {
+        showAlert(L.t("wallet.new.alert.oops"), message: error.localizedDescription)
       }
-      if !name.isEmpty { app.account?.label = name }
-      if let pendingAvatar {
-        app.account?.emoji = pendingAvatar.emoji
-        app.account?.colorIndex = pendingAvatar.colorIndex
-        app.account?.avatarURL = nil
-      } else {
-        app.account?.avatarURL = profile.avatarURL
-      }
-      let isSecret: Bool
-      switch profile.source {
-      case .address: isSecret = false
-      case .mnemonic, .privateKey: isSecret = true
-      }
-      completion = !wasOnboarding && isSecret && !AppEnvironment.isTest && BackupsStore.backupProvider == .cloud
-        ? .backupCloud : .imported
-      self.profile = nil
-    } catch {
-      self.profile = nil
-      showAlert(L.t("wallet.new.alert.oops"), message: error.localizedDescription)
     }
   }
 

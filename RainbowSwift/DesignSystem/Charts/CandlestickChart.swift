@@ -2,7 +2,14 @@ import SwiftUI
 import UIKit
 
 // Port of src/features/charts/candlestick and its platform candle endpoint.
+struct ChartPriceIndicator {
+  let label: String
+  let price: Double
+  let color: Color
+}
+
 struct CandlestickChart: View {
+  @Environment(\.colorScheme) private var colorScheme
   let candles: [ChartCandle]
   var loading: Bool
   var failed: Bool
@@ -14,6 +21,7 @@ struct CandlestickChart: View {
   let accent: Color
   let background: Color
   private let currency: NativeCurrency?
+  private let indicators: [ChartPriceIndicator]
   @Binding var displayedPrice: Double?
   @Binding var displayedChange: Double?
   @Binding var isInspecting: Bool
@@ -26,7 +34,8 @@ struct CandlestickChart: View {
        displayedPrice: Binding<Double?> = .constant(nil),
        displayedChange: Binding<Double?> = .constant(nil),
        isInspecting: Binding<Bool> = .constant(false),
-       timeframeLabel: Binding<String> = .constant("1H"), currency: NativeCurrency? = nil) {
+       timeframeLabel: Binding<String> = .constant("1H"), currency: NativeCurrency? = nil,
+       indicators: [ChartPriceIndicator] = []) {
     self.candles = candles
     self.loading = loading
     self.failed = failed
@@ -38,6 +47,7 @@ struct CandlestickChart: View {
     self.accent = accent
     self.background = background
     self.currency = currency
+    self.indicators = indicators
     self._displayedPrice = displayedPrice
     self._displayedChange = displayedChange
     self._isInspecting = isInspecting
@@ -146,8 +156,8 @@ struct CandlestickChart: View {
     let end = max(0, min(candles.count - 1, candles.count - 1 - Int(offset / stride)))
     let start = max(0, end - Int(ceil(plotWidth / stride)) - 1)
     let visible = candles[start...end]
-    let low = visible.map(\.low).min() ?? 0
-    let high = visible.map(\.high).max() ?? 1
+    let low = min(visible.map(\.low).min() ?? 0, indicators.map(\.price).min() ?? .infinity)
+    let high = max(visible.map(\.high).max() ?? 1, indicators.map(\.price).max() ?? -.infinity)
     let range = high - low == 0 ? max(abs(high) * 0.01, 0.00000001) : high - low
     let minPrice = low - range * 0.1
     let maxPrice = high + range * 0.1
@@ -156,6 +166,25 @@ struct CandlestickChart: View {
     let origin = plotWidth - CGFloat(candles.count) * stride + offset
     func x(_ index: Int) -> CGFloat { origin + CGFloat(index) * stride + width / 2 }
     func y(_ price: Double) -> CGFloat { candleHeight * (1 - CGFloat((price - minPrice) / (maxPrice - minPrice))) }
+    let indicatorFont = UIFont(name: RainbowWeight.bold.rawValue, size: 11) ?? .systemFont(ofSize: 11, weight: .bold)
+    let textAttributes: [NSAttributedString.Key: Any] = [.font: indicatorFont, .kern: 0.56]
+    let indicatorPositions: [(indicator: ChartPriceIndicator, text: String, labelWidth: CGFloat, bubbleWidth: CGFloat, priceY: CGFloat, bubbleY: CGFloat)] = {
+      var positions: [(indicator: ChartPriceIndicator, text: String, labelWidth: CGFloat, bubbleWidth: CGFloat, priceY: CGFloat, bubbleY: CGFloat)] = []
+      for indicator in indicators.filter({ $0.price.isFinite && $0.price != 0 }).sorted(by: { $0.price > $1.price }) {
+        let priceY = y(indicator.price)
+        guard priceY >= 0, priceY <= candleHeight else { continue }
+        let bubbleY = positions.last.map { max(priceY, $0.bubbleY + 24) } ?? priceY
+        let text = indicator.price >= 100_000
+          ? "$" + indicator.price.formatted(.number.grouping(.automatic).precision(.fractionLength(0)))
+          : price(indicator.price)
+        let labelWidth = (indicator.label as NSString).size(withAttributes: textAttributes).width
+        let bubbleWidth = labelWidth + 3 + (text as NSString).size(withAttributes: textAttributes).width + 12
+        positions.append((indicator, text, labelWidth, bubbleWidth, priceY, bubbleY))
+      }
+      return positions
+    }()
+    let maximumBubbleWidth = indicatorPositions.map(\.bubbleWidth).max() ?? 0
+    let chartEndX = size.width - (size.width - plotWidth - 40)
     let timeFormatter = DateFormatter()
     let hour12 = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") == true
     timeFormatter.dateFormat = hour12 ? "hh:mm a MMM dd, yyyy" : "HH:mm MMM dd, yyyy"
@@ -186,6 +215,48 @@ struct CandlestickChart: View {
         let top = y(max(candle.open, candle.close))
         let rect = CGRect(x: cx - width / 2, y: top, width: width, height: max(0.7, y(min(candle.open, candle.close)) - top))
         context.fill(Path(roundedRect: rect, cornerRadius: min(6, width / 3)), with: .color(color))
+      }
+      for position in indicatorPositions {
+        let bubbleRight = 8 + position.bubbleWidth
+        let reach = chartEndX - bubbleRight
+        var line = Path()
+        line.move(to: CGPoint(x: bubbleRight, y: position.bubbleY))
+        if reach <= 0.001 {
+          line.addLine(to: CGPoint(x: chartEndX, y: position.priceY))
+        } else if abs(position.priceY - position.bubbleY) <= 0.001 {
+          line.addLine(to: CGPoint(x: chartEndX, y: position.bubbleY))
+        } else {
+          let anchorReach = min(reach, max(44, 24 + maximumBubbleWidth - position.bubbleWidth))
+          let third = anchorReach / 3
+          line.addCurve(to: CGPoint(x: bubbleRight + anchorReach, y: position.priceY),
+                        control1: CGPoint(x: bubbleRight + third, y: position.bubbleY),
+                        control2: CGPoint(x: bubbleRight + 2 * third, y: position.priceY))
+          if bubbleRight + anchorReach < chartEndX { line.addLine(to: CGPoint(x: chartEndX, y: position.priceY)) }
+        }
+        context.stroke(line, with: .linearGradient(Gradient(colors: [position.indicator.color.opacity(0.4), position.indicator.color.opacity(0)]), startPoint: CGPoint(x: chartEndX - 80, y: position.priceY), endPoint: CGPoint(x: chartEndX, y: position.priceY)), style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
+      }
+      for position in indicatorPositions {
+        let rect = CGRect(x: 8, y: position.bubbleY - 9, width: position.bubbleWidth, height: 18)
+        let bubble = Path(roundedRect: rect, cornerRadius: 9)
+        if colorScheme == .dark {
+          context.drawLayer { layer in
+            layer.addFilter(.shadow(color: background.opacity(0.48), radius: 5, x: 0, y: 4))
+            layer.fill(bubble, with: .color(background.opacity(0.48)))
+          }
+          context.drawLayer { layer in
+            layer.addFilter(.shadow(color: background.opacity(0.48), radius: 5, x: 0, y: -4))
+            layer.fill(bubble, with: .color(background.opacity(0.48)))
+          }
+        }
+        context.fill(bubble, with: .color(position.indicator.color.opacity(0.24)))
+        if colorScheme == .dark {
+          context.stroke(Path(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 8.5), with: .color(position.indicator.color.opacity(0.15)), lineWidth: 1)
+        }
+        let font = Font.custom(RainbowWeight.bold.rawValue, size: 11)
+        context.draw(Text(position.indicator.label).font(font).tracking(0.56).foregroundColor(position.indicator.color),
+                     at: CGPoint(x: 14, y: position.bubbleY), anchor: .leading)
+        context.draw(Text(position.text).font(font).tracking(0.56).foregroundColor(position.indicator.color),
+                     at: CGPoint(x: 17 + position.labelWidth, y: position.bubbleY), anchor: .leading)
       }
       if let last = candles.last, y(last.close) >= 0, y(last.close) <= size.height {
         var line = Path(); line.move(to: CGPoint(x: 0, y: y(last.close))); line.addLine(to: CGPoint(x: plotWidth, y: y(last.close)))

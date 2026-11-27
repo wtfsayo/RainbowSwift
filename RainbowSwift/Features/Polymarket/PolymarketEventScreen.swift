@@ -296,8 +296,8 @@ struct PolymarketEventScreen: View {
                     Button(line.formatted()) { selectedLines[type] = line }
                       .font(.custom(RainbowWeight.bold.rawValue, size: 15))
                       .padding(.horizontal, 16).frame(height: 36)
-                      .background(line == chosen ? (colorScheme == .dark ? Color.white : Color.black).opacity(0.06) : Color.clear, in: RoundedRectangle(cornerRadius: 17))
-                      .overlay(RoundedRectangle(cornerRadius: 17).stroke(line == chosen ? (colorScheme == .dark ? Color.white : Color.black).opacity(colorScheme == .dark ? 0.06 : 0.03) : .clear, lineWidth: 2))
+                      .background(line == abs(market.line ?? 0) ? (colorScheme == .dark ? Color.white : Color.black).opacity(0.06) : Color.clear, in: RoundedRectangle(cornerRadius: 17))
+                      .overlay(RoundedRectangle(cornerRadius: 17).stroke(line == abs(market.line ?? 0) ? (colorScheme == .dark ? Color.white : Color.black).opacity(colorScheme == .dark ? 0.06 : 0.03) : .clear, lineWidth: 2))
                   }
                 }.padding(6)
               }.overlay(RoundedRectangle(cornerRadius: 28).stroke(RColor.separatorSecondary, lineWidth: 4 / 3))
@@ -383,7 +383,7 @@ struct PolymarketEventScreen: View {
     let ids = market.tokenIDs
     let fallback = single || game != nil || store.event?.hasGame == true ? (index < market.prices.count ? Double(market.prices[index]) : nil) : (market.lastTradePrice ?? 0)
     let price = index < ids.count ? (livePrices.sell[ids[index]] ?? fallback) : fallback
-    let resolved = single && (market.version == "v2" ? market.resolutionStatus == "resolved" : ((market.version == nil || market.version == "v1") && market.umaResolutionStatus == "resolved"))
+    let resolved = single ? (market.version == "v2" ? market.resolutionStatus == "resolved" : ((market.version == nil || market.version == "v1") && market.umaResolutionStatus == "resolved")) : market.closed == true
     let won = market.prices.firstIndex(of: "1") == index
     let outcome = index < market.outcomeNames.count ? market.outcomeNames[index] : title
     let threeWay = !single && market.sportsMarketType == "moneyline" && (game != nil || store.event?.hasGame == true)
@@ -411,7 +411,7 @@ struct PolymarketEventScreen: View {
         }
         VStack(alignment: .leading, spacing: 12) {
           HStack(spacing: 8) {
-            RText(title, .body17, weight: .bold, numberOfLines: 1)
+            RText(title, .body17, weight: .bold, token: resolved && !single && !won ? .labelTertiary : .label, numberOfLines: 1)
             if multiMarket, let change = market.oneDayPriceChange, abs(change) >= 0.01 {
               let color = change > 0 ? RColor.positive : RColor.negative
               HStack(spacing: 3) {
@@ -421,9 +421,9 @@ struct PolymarketEventScreen: View {
               }.foregroundStyle(color)
             }
           }
-          if (multiMarket && market.volume != nil) || market.isInReview {
+          if ((multiMarket || (resolved && !single)) && market.volume != nil) || market.isInReview {
             HStack(spacing: 8) {
-              if multiMarket, let volume = market.volume, let value = Double(volume) {
+              if (multiMarket || (resolved && !single)), let volume = market.volume, let value = Double(volume) {
                 RText(compactVolume(value), .sub15, weight: .bold, token: .labelSecondary)
               }
               if market.isInReview {
@@ -435,9 +435,14 @@ struct PolymarketEventScreen: View {
         }
         Spacer()
         if resolved {
-          RText(L.t(won ? "predictions.outcomes.yes_badge" : "predictions.outcomes.no_badge"), .sub15, weight: .heavy, color: .white)
-            .padding(.horizontal, 12).frame(height: 36)
-            .background(won ? RColor.positive : RColor.negative, in: Capsule())
+          HStack(spacing: 6) {
+            if !single {
+              Text(won ? "􀆅" : "􀆄").font(.system(size: 13, weight: .heavy)).foregroundStyle(.white)
+            }
+            RText(L.t(won ? "predictions.outcomes.yes_badge" : "predictions.outcomes.no_badge"), .sub15, weight: .heavy, color: .white)
+          }
+          .padding(.horizontal, 12).frame(height: 36)
+          .background(won ? RColor.positive : RColor.negative, in: Capsule())
         } else if let price, price.isFinite, (0...1).contains(price) {
           RText("\(formattedOutcomePrice(price, tick: market.orderPriceMinTickSize))%", .heading26, weight: .heavy, color: accent)
             .shadow(color: accent.opacity(0.6), radius: 20)

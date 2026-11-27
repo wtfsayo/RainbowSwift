@@ -100,9 +100,9 @@ struct PolymarketRedeemPositionSheet: View {
         HStack {
           statistic("predictions.position.odds", position.currentPrice.map { ($0 * 100).formatted(.number.precision(.fractionLength(0...8)).grouping(.never)) + "%" } ?? "—")
           Spacer(minLength: 4)
-          statistic("predictions.position.bet", position.entryCostUSDC.map { $0.formatted(.currency(code: "USD")) } ?? "—")
+          statistic("predictions.position.bet", position.entryCostUSDC.map { polymarketCompactUSD($0, decimals: 2) } ?? "—")
           Spacer(minLength: 4)
-          statistic(isClaim ? "predictions.position.won" : "predictions.position.to_win", position.currentSize.formatted(.currency(code: "USD")))
+          statistic(isClaim ? "predictions.position.won" : "predictions.position.to_win", polymarketCompactUSD(position.currentSize, decimals: 2))
         }
       }.padding(.horizontal, 4)
     }

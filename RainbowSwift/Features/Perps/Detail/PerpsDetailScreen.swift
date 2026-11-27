@@ -43,6 +43,8 @@ struct PerpsDetailScreen: View {
   @State private var showStopLoss = false
   @State private var cancellingOrders: Set<Int64> = []
   @State private var orderError: String?
+  @State private var annotation: PerpsAnnotation?
+  @State private var showAbout = false
 
   private var market: PerpsMarket? { store.markets.first { $0.symbol == symbol } }
   private var position: PerpsClearinghouse.PositionEntry.Position? {
@@ -64,20 +66,21 @@ struct PerpsDetailScreen: View {
               HStack(spacing: 8) {
                 RText(market.metadata?.name ?? symbol, .heading22, weight: .heavy, token: .labelSecondary)
                 pill(L.t("perps.about.perp"))
-                if let position { pill("\(position.leverage.value)x"); pill(L.t((Double(position.szi) ?? 0) >= 0 ? "perps.position_side.long" : "perps.position_side.short")) }
+                if let position {
+                  pill("\(position.leverage.value)x")
+                  let isLong = (Double(position.szi) ?? 0) >= 0
+                  let sideColor = isLong ? RColor.positive : RColor.negative
+                  RText(L.t(isLong ? "perps.position_side.long" : "perps.position_side.short"), .sub15, weight: .heavy, color: sideColor)
+                    .padding(.horizontal, 6.5).frame(height: 24)
+                    .background(sideColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(sideColor.opacity(0.16), lineWidth: 5 / 3))
+                }
               }
             }
             PerpsPriceChart(symbol: symbol, price: market.price)
               .padding(.horizontal, -24)
             if let position {
-              VStack(alignment: .leading, spacing: 12) {
-                RText(L.t("perps.actions.open_position"), .title20, weight: .heavy)
-                stat(L.t("perps.positions.position_value"), usd(position.positionValue), highlighted: true)
-                if let entry = position.entryPx { stat(L.t("perps.positions.entry_price"), usd(entry)) }
-                stat(L.t("perps.positions.mark_price_full"), usd(market.price), highlighted: true)
-                if let liquidation = position.liquidationPx { stat(L.t("perps.positions.liquidation_price"), usd(liquidation)) }
-                stat(L.t("perps.positions.funding"), usd(position.cumFunding.sinceOpen), highlighted: true)
-              }
+              positionCards(position, market: market)
               separator
               VStack(alignment: .leading, spacing: 12) {
                 RText(L.t("perps.trigger_orders.title"), .title20, weight: .heavy)
@@ -134,19 +137,30 @@ struct PerpsDetailScreen: View {
               }
             }
             separator
-            sectionHeader(L.t("perps.about.title"), expanded: $aboutExpanded)
+            sectionHeader(L.t("perps.about.title"), expanded: $aboutExpanded) { marketIcon(market, size: 24) }
             if aboutExpanded {
-              VStack(spacing: 4) {
-                stat(L.t("perps.about.asset_type"), L.t("perps.about.perp"), highlighted: true)
-                stat(L.t("perps.about.platform"), "Hyperliquid")
-                stat(L.t("perps.about.market_deployer"), market.dex.isEmpty ? "Hyperliquid" : market.dex, highlighted: true)
-                stat(L.t("perps.about.volume_24h"), usd(market.context.dayNtlVlm))
-                stat(L.t("perps.about.open_interest"), usdProduct(market.context.openInterest, market.price), highlighted: true)
-                stat(L.t("perps.about.funding"), percent(market.context.funding))
+              VStack(spacing: 16) {
+                if let description = annotation?.description, !description.isEmpty {
+                  Button { showAbout = true } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                      RText(description, RainbowType(size: 17, lineHeight: 25.5, tracking: 0.37, weight: .medium), token: .labelTertiary).lineLimit(3)
+                      HStack { Spacer(); RText(L.t("perps.about.read_more") + " 􀯻", .sub15, weight: .bold, color: perpsGreen) }
+                    }.padding(20).background(perpsGreen.opacity(0.03), in: RoundedRectangle(cornerRadius: 26))
+                      .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(perpsGreen.opacity(0.02), lineWidth: 5 / 3))
+                  }.buttonStyle(.pressAnimation(scaleTo: 0.97))
+                }
+                VStack(spacing: 4) {
+                  aboutStat("􀬎", L.t("perps.about.asset_type"), L.t("perps.about.perp"), highlighted: true)
+                  aboutStat("􀐞", L.t("perps.about.platform"), "Hyperliquid", logo: "HyperliquidLogo")
+                  aboutStat("􀉭", L.t("perps.about.market_deployer"), deployerName(market.dex), highlighted: true, logo: deployerLogo(market.dex))
+                  aboutStat("􀣉", L.t("perps.about.volume_24h"), compactUSD(perpsDecimal(market.context.dayNtlVlm)))
+                  aboutStat("􀘾", L.t("perps.about.open_interest"), compactUSD(perpsDecimal(market.context.openInterest) * perpsDecimal(market.price)), highlighted: true)
+                  aboutStat("􀓞", L.t("perps.about.funding"), percent(market.context.funding))
+                }
               }
             }
             separator
-            sectionHeader(L.t("perps.history.title"), expanded: $historyExpanded)
+            sectionHeader(L.t("perps.history.title"), expanded: $historyExpanded) { RText("􀐫", .title20, weight: .heavy, color: perpsGreen).frame(width: 24, height: 24) }
             if historyExpanded {
               if let historyError { RText(historyError, .caption13, color: RColor.negative) }
               else if trades.isEmpty { RText(L.t("perps.history.no_trades"), .body17, weight: .heavy, token: .labelQuaternary).frame(maxWidth: .infinity).padding(.vertical, 28) }
@@ -193,6 +207,12 @@ struct PerpsDetailScreen: View {
       } else if store.isLoading { ProgressView().tint(RColor.label) }
       else { RText(store.error ?? "Market unavailable", .body17, token: .labelSecondary) }
     }
+    .sheet(isPresented: $showAbout) {
+      PerpsAboutSheet(symbol: symbol, name: annotation?.displayName ?? market?.metadata?.name, description: annotation?.description, iconURL: market?.metadata?.iconUrl.flatMap(URL.init(string:)))
+    }
+    .task(id: symbol) {
+      annotation = try? await HyperliquidInfoClient().request(["type": "perpAnnotation", "coin": symbol], as: PerpsAnnotation.self)
+    }
     .sheet(item: $selectedTrade) { trade in PerpsTradeDetailsSheet(trade: trade) }
     .sheet(isPresented: $showNewPosition) { PerpsNewPositionScreen(symbol: symbol) }
     .panModalSheet(isPresented: $showClosePosition, longFormHeight: .content, cornerRadius: 0, background: .clear, showsHandle: false) {
@@ -220,6 +240,89 @@ struct PerpsDetailScreen: View {
     }
   }
 
+  private func deployerName(_ dex: String) -> String {
+    switch dex {
+    case "": "Hyperliquid"
+    case "xyz": "Trade XYZ"
+    case "para": "Paragon"
+    case "io": "Entropy"
+    case "mkts": "Markets by Kinetiq"
+    default: store.dexNames[dex] ?? dex
+    }
+  }
+
+  private func deployerLogo(_ dex: String) -> String? {
+    switch dex {
+    case "": "HyperliquidLogo"
+    case "xyz": "PerpsDeployerXYZ"
+    case "para": "PerpsDeployerPara"
+    case "io": "PerpsDeployerIO"
+    case "mkts": "PerpsDeployerMkts"
+    default: nil
+    }
+  }
+
+  private func positionCards(_ position: PerpsClearinghouse.PositionEntry.Position, market: PerpsMarket) -> some View {
+    let pnl = perpsDecimal(position.unrealizedPnl)
+    let equity = perpsDecimal(position.marginUsed) + (position.leverage.type == "isolated" ? 0 : pnl)
+    let pnlColor = pnl > 0 ? RColor.positive : pnl < 0 ? RColor.negative : RColor.labelTertiary
+    let mark = Double(market.price) ?? 0
+    let liquidation = position.liquidationPx.flatMap(Double.init)
+    let distance = liquidation.flatMap { mark > 0 ? ($0 / mark - 1) * 100 : nil }
+    let close = distance.map { abs($0) < 2 } ?? false
+    let lightFill = Color(hex: 0x09111F).opacity(0.02)
+    return VStack(spacing: 16) {
+      VStack(spacing: 14) {
+        HStack {
+          RText(L.t("perps.positions.position_value"), .body17, weight: .bold, token: colorScheme == .dark ? .labelSecondary : .labelTertiary)
+          Spacer()
+          RText(String(format: "%@ %.2f%%", pnl > 0 ? "􀄨" : "􀄩", abs((Double(position.returnOnEquity) ?? 0) * 100)), .body17, weight: .heavy, color: pnlColor)
+        }
+        HStack {
+          RText(AmountFormatting.nativeDisplay(equity), .heading22, weight: .heavy, color: colorScheme == .dark ? RColor.label : perpsGreen)
+          Spacer()
+          RText((pnl > 0 ? "+" : "-") + AmountFormatting.nativeDisplay(abs(pnl)), .heading22, weight: .heavy, color: pnlColor)
+        }
+      }.padding(20)
+        .background(colorScheme == .dark ? Color(hex: 0x171E20) : perpsGreen.opacity(0.08), in: RoundedRectangle(cornerRadius: 28))
+        .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(perpsGreen.opacity(0.05), lineWidth: colorScheme == .dark ? 2 : 5 / 3))
+      VStack(spacing: 16) {
+        HStack {
+          VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+              if close { RText("􀇿", .caption13, weight: .semibold, color: RColor.negative) }
+              RText(L.t("perps.positions.liquidation_price"), .body17, weight: .semibold, token: .labelSecondary)
+            }
+            if let distance {
+              HStack(spacing: 5) {
+                RText(String(format: "%.2f%%", distance), .caption13, weight: .heavy, color: close ? RColor.negative : RColor.labelSecondary)
+                RText(L.t("perps.new_position.from_current_price"), .caption13, weight: .bold, token: .labelTertiary)
+              }
+            }
+          }
+          Spacer()
+          RText(position.liquidationPx.map(usd) ?? L.t("perps.common.not_available"), .body17, weight: .bold)
+        }
+        separator
+        positionDetailRow(L.t("perps.positions.mark_price_full"), usd(market.price))
+        separator
+        positionDetailRow(L.t("perps.positions.entry_price"), position.entryPx.map(usd) ?? L.t("perps.common.not_available"))
+        separator
+        positionDetailRow(L.t("perps.positions.funding"), (perpsDecimal(position.cumFunding.sinceOpen) > 0 ? "-" : "") + AmountFormatting.nativeDisplay(abs(perpsDecimal(position.cumFunding.sinceOpen))))
+      }.padding(20)
+        .background(colorScheme == .dark ? Color(hex: 0x171E20) : lightFill, in: RoundedRectangle(cornerRadius: 28))
+        .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(colorScheme == .dark ? perpsGreen.opacity(0.06) : lightFill, lineWidth: colorScheme == .dark ? 2 : 5 / 3))
+    }
+  }
+
+  private func positionDetailRow(_ title: String, _ value: String) -> some View {
+    HStack {
+      RText(title, .body17, weight: .semibold, token: .labelSecondary)
+      Spacer()
+      RText(value, .body17, weight: .bold)
+    }
+  }
+
   @MainActor private func cancel(_ order: PerpsOpenOrder, market: PerpsMarket) async {
     guard !cancellingOrders.contains(order.oid), order.oid >= 0, let account = app.account else { return }
     cancellingOrders.insert(order.oid)
@@ -244,6 +347,27 @@ private struct PerpsPriceChart: View {
   @State private var displayedChange: Double?
   @State private var inspecting = false
   @State private var error: String?
+  @AppStorage("chartSettings.perpsIndicators") private var showIndicators = true
+  private var position: PerpsClearinghouse.PositionEntry.Position? {
+    store.accounts.values.flatMap(\.assetPositions).map(\.position).first { $0.coin == symbol && perpsDecimal($0.szi) != 0 }
+  }
+  private var indicators: [ChartPriceIndicator] {
+    guard showIndicators, let position else { return [] }
+    var result: [ChartPriceIndicator] = []
+    if let price = position.liquidationPx.flatMap(Double.init), price.isFinite {
+      result.append(ChartPriceIndicator(label: "LIQ", price: price, color: Color(rnRed: 250, green: 83, blue: 67)))
+    }
+    let orders = store.openOrders.filter { $0.coin == symbol && $0.isPositionTpsl }
+    if let order = orders.last(where: { $0.orderType == "Stop Limit" || $0.orderType == "Stop Market" }),
+       let price = Double(order.triggerPx), price.isFinite {
+      result.append(ChartPriceIndicator(label: "SL", price: price, color: Color(hex: 0xFFA500)))
+    }
+    if let order = orders.last(where: { $0.orderType == "Take Profit Limit" || $0.orderType == "Take Profit Market" }),
+       let price = Double(order.triggerPx), price.isFinite {
+      result.append(ChartPriceIndicator(label: "TP", price: price, color: Color(hex: 0x3ECFAD)))
+    }
+    return result
+  }
   enum ChartRange: String, CaseIterable {
     case minute = "1M", fiveMinutes = "5M", fifteenMinutes = "15M", hour = "1H"
     case fourHours = "4H", twelveHours = "12H", day = "1D", week = "1W"
@@ -268,7 +392,24 @@ private struct PerpsPriceChart: View {
           RText(String(format: "%+.2f%%  %@", change, range.rawValue), .title20, weight: .heavy,
                 color: change >= 0 ? RColor.Legacy.green : RColor.Legacy.red)
         }
-      }.padding(.horizontal, 24)
+      }.opacity(inspecting ? 0 : 1)
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .bottomTrailing) {
+          if position != nil {
+            let chartAccent = colorScheme == .dark ? Color(hex: 0x677483) : RColor.labelSecondary
+            Button { UIImpactFeedbackGenerator(style: .medium).impactOccurred(); showIndicators.toggle() } label: {
+              RText("􁣃", RainbowType(size: 12, lineHeight: 16, tracking: 0, weight: .black), weight: .black, token: showIndicators ? .labelTertiary : .labelQuaternary)
+                .frame(width: 32, height: 32)
+                .background(showIndicators ? (colorScheme == .dark ? Color(hex: 0x22262B) : Color.white) : .clear, in: Circle())
+                .shadow(color: showIndicators && colorScheme == .light ? Color.black.opacity(0.1) : .clear, radius: 3, y: 2)
+                .overlay(Circle().strokeBorder(colorScheme == .dark && showIndicators ? chartAccent.opacity(0.08) : .clear, lineWidth: 2))
+                .padding(4).background(colorScheme == .dark ? Color.white.opacity(0.08) : .clear, in: Circle())
+                .overlay(Circle().strokeBorder(chartAccent.opacity(colorScheme == .dark ? 0.08 : 0.03), lineWidth: 5 / 3))
+            }.opacity(inspecting ? 0 : 1).allowsHitTesting(!inspecting)
+              .padding(.trailing, 20).offset(y: 9)
+          }
+        }
       Group {
         if loading { ProgressView().tint(RColor.label).frame(maxWidth: .infinity, maxHeight: .infinity) }
         else if let error { RText(error, .caption13, token: .labelTertiary).frame(maxWidth: .infinity, maxHeight: .infinity) }
@@ -285,7 +426,7 @@ private struct PerpsPriceChart: View {
             },
             symbol: symbol, accent: colorScheme == .dark ? Color(hex: 0x677483) : RColor.labelSecondary, background: perpsBackground,
             displayedPrice: $displayedPrice, displayedChange: $displayedChange, isInspecting: $inspecting,
-            currency: .usd
+            currency: .usd, indicators: indicators
           )
         }
       }
@@ -466,8 +607,35 @@ struct PerpsExplainSheet: View {
 private func marketIcon(_ market: PerpsMarket, size: CGFloat) -> some View { RainbowCoinIcon(icon: market.metadata?.iconUrl.flatMap(URL.init(string:)), symbol: market.symbol, size: size) }
 private var separator: some View { Rectangle().fill(RColor.separatorSecondary).frame(height: 1) }
 private func pill(_ text: String) -> some View { RText(text, .sub15, weight: .heavy, token: .labelTertiary).padding(.horizontal, 6).frame(height: 24).background(perpsNeutralPill, in: RoundedRectangle(cornerRadius: 10)) }
-private func sectionHeader(_ title: String, expanded: Binding<Bool>) -> some View { Button { expanded.wrappedValue.toggle() } label: { HStack { RText(title, .title20, weight: .heavy); Spacer(); RText("\u{100188}", .body17, weight: .heavy, color: perpsGreen).frame(width: 24, height: 14).rotationEffect(.degrees(expanded.wrappedValue ? 0 : -90)) } }.buttonStyle(.pressAnimation(scaleTo: 0.98)) }
+private func sectionHeader<Icon: View>(_ title: String, expanded: Binding<Bool>, @ViewBuilder icon: () -> Icon) -> some View { Button { expanded.wrappedValue.toggle() } label: { HStack(spacing: 10) { icon(); RText(title, .title20, weight: .heavy); Spacer(); RText("􀆈", .body17, weight: .heavy, color: perpsGreen).frame(width: 24, height: 14).rotationEffect(.degrees(expanded.wrappedValue ? 0 : -90)) } }.buttonStyle(.pressAnimation(scaleTo: 0.98)) }
 private func stat(_ title: String, _ value: String, highlighted: Bool = false) -> some View { HStack { RText(title, .body17, weight: .semibold, token: .labelSecondary); Spacer(); RText(value, .body17, weight: .medium) }.padding(.horizontal, 10).frame(height: 36).background(highlighted ? perpsGreen.opacity(0.03) : .clear, in: RoundedRectangle(cornerRadius: 14)) }
+private struct PerpsAnnotation: Decodable { let displayName: String?; let description: String? }
+private func aboutStat(_ icon: String, _ title: String, _ value: String, highlighted: Bool = false, logo: String? = nil) -> some View {
+  HStack(spacing: 12) {
+    RText(icon, .sub15, weight: .medium, token: .labelSecondary).frame(width: 20)
+    RText(title, .body17, weight: .semibold, token: .labelSecondary)
+    Spacer()
+    if let logo {
+      if logo == "HyperliquidLogo" {
+        Image(logo).renderingMode(.template).resizable().scaledToFit().foregroundStyle(Color(hex: 0x98FBE4)).frame(width: 10, height: 10)
+          .frame(width: 16, height: 16).background(Color(hex: 0x072723), in: RoundedRectangle(cornerRadius: 6))
+          .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(hex: 0x1B3833), lineWidth: 1))
+      } else {
+        Image(logo).resizable().scaledToFit().frame(width: 16, height: 16).clipShape(RoundedRectangle(cornerRadius: 5))
+      }
+    }
+    RText(value, .body17, weight: .medium).lineLimit(1)
+  }.padding(.leading, 10).padding(.trailing, 12).frame(height: 36)
+    .background(highlighted ? perpsGreen.opacity(0.03) : .clear, in: RoundedRectangle(cornerRadius: 14))
+    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(highlighted ? perpsGreen.opacity(0.02) : .clear, lineWidth: 5 / 3))
+}
+private func compactUSD(_ value: Decimal) -> String {
+  let number = NSDecimalNumber(decimal: value).doubleValue
+  let magnitude = abs(number)
+  let divisor: Double = magnitude >= 1_000_000_000 ? 1_000_000_000 : magnitude >= 1_000_000 ? 1_000_000 : magnitude >= 1_000 ? 1_000 : 1
+  let suffix = divisor == 1_000_000_000 ? "B" : divisor == 1_000_000 ? "M" : divisor == 1_000 ? "K" : ""
+  return String(format: "$%.2f%@", number / divisor, suffix)
+}
 private func usd(_ value: String) -> String { AmountFormatting.nativeDisplay(perpsDecimal(value)) }
 private func usdProduct(_ a: String, _ b: String) -> String { AmountFormatting.nativeDisplay(perpsDecimal(a) * perpsDecimal(b)) }
 private func percent(_ value: String) -> String { "\(AmountFormatting.plainString(perpsDecimal(value) * 100))%" }

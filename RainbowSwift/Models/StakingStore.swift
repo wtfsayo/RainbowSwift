@@ -1,3 +1,4 @@
+// Port of src/features/rnbw-staking/utils/{stakeRnbw,unstakeRnbw,estimateStakeGasLimit}.ts
 import Foundation
 import WalletCore
 
@@ -75,14 +76,97 @@ final class StakingStore {
       }
   }
 
-  func stake(amount: Decimal, address: String) async throws {
+  // Port of src/features/rnbw-staking/utils/estimateStakeGasLimit.ts
+  func estimateStakeGas(amount: Decimal, address: String) async throws -> (limit: Decimal, balance: Decimal, price: Decimal) {
+    guard amount > 0, let network = TransferNetwork.broadcasting(chainId: Self.chainID),
+          let owner = Data(hexString: String(address.dropFirst(2))),
+          let spender = Data(hexString: String(Self.contract.dropFirst(2))) else { throw TransferError.invalidAmount }
+    let units = Data.bigEndianDecimal(Units.baseUnits(amount, decimals: 18))
+    let allowanceData = try Self.callData("allowance(address,address)", words: [owner, spender])
+    let allowanceHex = try await network.rpc.ethCall(to: Self.token, data: "0x" + allowanceData.hexString)
+    guard let allowance = Decimal(hexQuantity: allowanceHex),
+          let requested = Decimal(string: Units.baseUnits(amount, decimals: 18)) else { throw RPCError.badResponse }
+    let stakeData = try Self.callData("stake(uint256)", words: [units])
+    var gas = (try? await network.rpc.estimateGas(from: address, to: Self.contract, value: 0, data: stakeData)) ?? 200_000
+    if allowance < requested {
+      let approval = try Self.callData("approve(address,uint256)", words: [spender, units])
+      gas += (try? await network.rpc.estimateGas(from: address, to: Self.token, value: 0, data: approval)) ?? 55_000
+    }
+    async let price = network.rpc.gasPrice()
+    async let balance = network.rpc.balance(address: address)
+    return try await (gas, balance, price)
+  }
+
+  // Port of src/features/rnbw-staking/utils/prepareStakeRnbw.ts and stakeRnbwCalls.ts.
+  func prepareSponsoredStake(account: Account, walletAmount: Decimal, remoteConfig: RemoteConfigStore) async throws -> SponsoredCallsReview? {
+    let service = DelegationExecutionService(remoteConfig: remoteConfig)
+    guard walletAmount > 0, service.canUseDelegatedExecution(account: account) else { return nil }
+    let calls = try await stakeCalls(amount: walletAmount, address: account.address)
+    return try await service.prepareSponsoredCalls(account: account, chainId: Self.chainID, calls: calls)
+  }
+
+  private func stakeCalls(amount: Decimal, address: String) async throws -> [RelayCall] {
+    guard let network = TransferNetwork.broadcasting(chainId: Self.chainID),
+          let owner = Data(hexString: String(address.dropFirst(2))),
+          let spender = Data(hexString: String(Self.contract.dropFirst(2))) else { throw RPCError.badResponse }
+    let raw = Units.baseUnits(amount, decimals: 18)
+    let units = Data.bigEndianDecimal(raw)
+    let allowanceData = try Self.callData("allowance(address,address)", words: [owner, spender])
+    let allowanceHex = try await network.rpc.ethCall(to: Self.token, data: "0x" + allowanceData.hexString)
+    guard let allowance = Decimal(hexQuantity: allowanceHex), let requested = Decimal(string: raw) else { throw RPCError.badResponse }
+    var calls: [RelayCall] = []
+    if allowance < requested {
+      calls.append(RelayCall(to: Self.token, value: "0x0",
+        data: "0x" + (try Self.callData("approve(address,uint256)", words: [spender, units])).hexString))
+    }
+    calls.append(RelayCall(to: Self.contract, value: "0x0",
+      data: "0x" + (try Self.callData("stake(uint256)", words: [units])).hexString))
+    return calls
+  }
+
+  func stake(amount: Decimal, address: String, fee: TransferSigner.Fee? = nil, maxFeePerGas: Decimal? = nil,
+             sponsoredReview: SponsoredCallsReview? = nil, remoteConfig: RemoteConfigStore? = nil) async throws {
     guard pendingTransactionHash == nil, amount >= 1, let network = TransferNetwork.broadcasting(chainId: Self.chainID),
           AddressValidation.isValidAddress(address),
           let owner = Data(hexString: String(address.dropFirst(2))),
           let spender = Data(hexString: String(Self.contract.dropFirst(2))) else {
       throw TransferError.invalidAmount
     }
-    let raw = Units.baseUnits(amount, decimals: 18)
+    let rewards = RewardsStore()
+    await rewards.load(address: address, currency: NativeCurrency.selected.code)
+    if let error = rewards.error { throw error }
+    guard let balance = rewards.balance, let rawRewards = Decimal(string: balance.claimableRnbw) else { throw RPCError.badResponse }
+    let claimable = balance.hasPendingClaim ? 0 : rawRewards / pow(Decimal(10), balance.decimals)
+    let claimToStaking = claimable >= 1 && amount >= claimable
+    let requiredWallet = amount >= claimable ? amount - claimable : amount
+    if requiredWallet > 0 {
+      let balanceCall = try Self.callData("balanceOf(address)", words: [owner])
+      let walletHex = try await network.rpc.ethCall(to: Self.token, data: "0x" + balanceCall.hexString)
+      guard let walletRaw = Decimal(hexQuantity: walletHex),
+            let requiredRaw = Decimal(string: Units.baseUnits(requiredWallet, decimals: 18)),
+            walletRaw >= requiredRaw else { throw TransferError.invalidAmount }
+    }
+    if claimable > 0 {
+      try await RewardsClaim.submit(address: address, currency: NativeCurrency.selected.code, toStaking: claimToStaking)
+    }
+    let walletStake = claimToStaking ? amount - claimable : amount
+    if walletStake == 0 { return }
+    if let sponsoredReview, let remoteConfig {
+      let expected = try await stakeCalls(amount: walletStake, address: address)
+      guard sponsoredReview.sourceCalls.count == expected.count,
+            zip(sponsoredReview.sourceCalls, expected).allSatisfy({ actual, intended in
+              actual.to.lowercased() == intended.to.lowercased() &&
+              actual.data.lowercased() == intended.data.lowercased() && Decimal(hexQuantity: actual.value) == 0
+            }),
+            try WalletService.shared.ethereumAddress().lowercased() == address.lowercased() else { throw RPCError.badResponse }
+      let service = DelegationExecutionService(remoteConfig: remoteConfig)
+      let status = try await service.execute(sponsoredReview, wallet: WalletService.shared)
+      pendingTransactionHash = status.executionId
+      defer { pendingTransactionHash = nil }
+      try await service.waitForConfirmation(executionId: status.executionId)
+      return
+    }
+    let raw = Units.baseUnits(walletStake, decimals: 18)
     let units = Data.bigEndianDecimal(raw)
     let allowanceData = try Self.callData("allowance(address,address)", words: [owner, spender])
     let allowanceHex = try await network.rpc.ethCall(to: Self.token, data: "0x" + allowanceData.hexString)
@@ -91,39 +175,83 @@ final class StakingStore {
     }
     if allowance < requested {
       let approval = try Self.callData("approve(address,uint256)", words: [spender, units])
-      try await send(to: Self.token, data: approval, address: address, network: network)
+      try await send(to: Self.token, data: approval, address: address, network: network, fee: fee, maxFeePerGas: maxFeePerGas)
     }
     let stakeCall = try Self.callData("stake(uint256)", words: [units])
-    try await send(to: Self.contract, data: stakeCall, address: address, network: network)
+    try await send(to: Self.contract, data: stakeCall, address: address, network: network, fee: fee, maxFeePerGas: maxFeePerGas)
   }
 
-  func unstake(address: String) async throws {
+  // Port of src/features/rnbw-staking/utils/prepareUnstakeRnbw.ts
+  func prepareSponsoredUnstake(account: Account, remoteConfig: RemoteConfigStore) async throws -> SponsoredCallsReview? {
+    let service = DelegationExecutionService(remoteConfig: remoteConfig)
+    guard remoteConfig.bool("sponsored_rnbw_unstaking_enabled"), service.canUseDelegatedExecution(account: account) else { return nil }
+    let data = try Self.callData("unstakeAll()")
+    let call = RelayCall(to: Self.contract, value: "0x0", data: "0x" + data.hexString)
+    return try await service.prepareSponsoredCalls(account: account, chainId: Self.chainID, calls: [call])
+  }
+
+  func executeSponsoredUnstake(_ review: SponsoredCallsReview, account: Account, remoteConfig: RemoteConfigStore) async throws -> String {
+    let callData = "0x" + (try Self.callData("unstakeAll()")).hexString
+    guard pendingTransactionHash == nil, review.sourceCalls.count == 1,
+          let call = review.sourceCalls.first, call.to.lowercased() == Self.contract.lowercased(),
+          call.data.lowercased() == callData.lowercased(), Decimal(hexQuantity: call.value) == 0,
+          try WalletService.shared.ethereumAddress().lowercased() == account.address.lowercased() else {
+      throw RPCError.badResponse
+    }
+    let service = DelegationExecutionService(remoteConfig: remoteConfig)
+    let status = try await service.execute(review, wallet: WalletService.shared)
+    pendingTransactionHash = status.executionId
+    return status.executionId
+  }
+
+  func waitForSponsoredUnstake(executionID: String, address: String, remoteConfig: RemoteConfigStore) async throws {
+    defer { pendingTransactionHash = nil }
+    try await DelegationExecutionService(remoteConfig: remoteConfig).waitForConfirmation(executionId: executionID)
+    await load(address: address)
+  }
+
+  func unstake(address: String) async throws -> String {
     guard pendingTransactionHash == nil, let network = TransferNetwork.broadcasting(chainId: Self.chainID) else { throw RPCError.badResponse }
     let data = try Self.callData("unstakeAll()")
-    try await send(to: Self.contract, data: data, address: address, network: network)
+    return try await send(to: Self.contract, data: data, address: address, network: network, waitForReceipt: false)
   }
 
-  private func send(to: String, data: Data, address: String, network: TransferNetwork) async throws {
+  @discardableResult private func send(to: String, data: Data, address: String, network: TransferNetwork,
+                                       waitForReceipt: Bool = true, fee: TransferSigner.Fee? = nil,
+                                       maxFeePerGas: Decimal? = nil) async throws -> String {
     guard network.chainID == Self.chainID, try await network.rpc.chainID() == network.chainID,
           try WalletService.shared.ethereumAddress().lowercased() == address.lowercased() else {
       throw RPCError.badResponse
     }
     let gas = try await network.rpc.estimateGas(from: address, to: to, value: 0, data: data)
-    let price = try await network.rpc.gasPrice()
+    let price: Decimal
+    if let maxFeePerGas { price = maxFeePerGas } else { price = try await network.rpc.gasPrice() }
     let balance = try await network.rpc.balance(address: address)
     guard gas > 0, gas <= Decimal(Int.max), balance >= gas * price else { throw RPCError.badResponse }
     let nonce = try await network.rpc.nonce(address: address)
     let input = try TransferSigner.contractCallInput(to: to, valueWei: "0", data: data,
-      fee: .legacy(AmountFormatting.plainString(price)), gasLimit: NSDecimalNumber(decimal: gas).intValue,
+      fee: fee ?? .legacy(AmountFormatting.plainString(price)), gasLimit: NSDecimalNumber(decimal: gas).intValue,
       nonce: nonce, chainId: network.chainID)
     let signed = try await TransferSigner.sign(input)
     guard try await network.rpc.chainID() == network.chainID,
           try WalletService.shared.ethereumAddress().lowercased() == address.lowercased() else { throw RPCError.badResponse }
     let hash = try await network.rpc.sendRawTransaction(signedHex: signed)
     pendingTransactionHash = hash
+    if !waitForReceipt { return hash }
+    try await waitForConfirmation(hash: hash, network: network)
+    return hash
+  }
+
+  func waitForUnstake(hash: String, address: String) async throws {
+    guard let network = TransferNetwork.broadcasting(chainId: Self.chainID) else { throw RPCError.badResponse }
+    try await waitForConfirmation(hash: hash, network: network)
+    await load(address: address)
+  }
+
+  private func waitForConfirmation(hash: String, network: TransferNetwork) async throws {
+    defer { pendingTransactionHash = nil }
     while !Task.isCancelled {
       if let receipt = try await network.rpc.transactionReceipt(hash: hash) {
-        pendingTransactionHash = nil
         guard receipt.status else { throw RPCError.badResponse }
         return
       }

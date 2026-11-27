@@ -185,6 +185,7 @@ struct SwapTokenList: View {
     .onChange(of: focused) { _, value in onFocusChange(value) }
     .sheet(isPresented: $showingNetworks) {
       NetworkSelector(selected: $store.selectedChain) { _ in showingNetworks = false }
+        .presentationBackground(.clear)
     }
     .task {
       async let networks: Void = store.loadNetworks()

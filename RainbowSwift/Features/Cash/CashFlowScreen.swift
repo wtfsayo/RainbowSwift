@@ -16,6 +16,9 @@ struct CashFlowScreen: View {
   @State private var membership = MembershipStore()
   @State private var screen: Screen
   @State private var keypad = false
+  @State private var keypadPresented = false
+  @State private var cashProcessing = false
+  @State private var orders = CashBuyOrderStore.shared
   @State private var dragOffset: CGFloat = 0
   @Environment(\.colorScheme) private var colorScheme
 
@@ -36,7 +39,7 @@ struct CashFlowScreen: View {
       ZStack(alignment: .bottom) {
         if isPanel || isFullScreenCash {
           Color.black.opacity(isFullScreenCash ? 1 : 0.7).ignoresSafeArea()
-            .onTapGesture { if !isFullScreenCash || isKeypadPanel { onClose() } }
+            .onTapGesture { if (!isFullScreenCash || isKeypadPanel) && !cashProcessing && !orderProcessing { onClose() } }
         }
         content(safeAreaInsets: geometry.safeAreaInsets)
           .fixedSize(horizontal: false, vertical: isPanel)
@@ -46,9 +49,9 @@ struct CashFlowScreen: View {
             if isPanel && screen != .paymentMethods {
               Capsule().fill(colorScheme == .dark ? Color(red: 245 / 255, green: 248 / 255, blue: 1).opacity(0.3) : Color(red: 59 / 255, green: 66 / 255, blue: 83 / 255).opacity(0.3)).frame(width: 36, height: 5)
                 .padding(.top, 14)
-                .gesture(DragGesture().onChanged { dragOffset = max(0, $0.translation.height) }
+                .gesture(DragGesture().onChanged { if !cashProcessing && !orderProcessing { dragOffset = max(0, $0.translation.height) } }
                   .onEnded { value in
-                    if value.translation.height > 100 { onClose() }
+                    if value.translation.height > 100 && !cashProcessing && !orderProcessing { onClose() }
                     else { dragOffset = 0 }
                   })
             }
@@ -86,8 +89,15 @@ struct CashFlowScreen: View {
       if case .setup = screen, setup.phoneVerified, setup.kycSubmitted { await setup.checkKYC() }
     }
   }
+  private var orderProcessing: Bool {
+    guard screen == .addCash else { return false }
+    switch orders.state {
+    case .submitting, .probing, .polling: return true
+    default: return false
+    }
+  }
   private var isKeypadPanel: Bool {
-    if case .addCash = screen { return keypad }
+    if case .addCash = screen { return keypadPresented }
     return false
   }
   private var isFullScreenCash: Bool {
@@ -105,7 +115,7 @@ struct CashFlowScreen: View {
   private var isPanel: Bool {
     switch screen {
     case .intro, .paymentMethods: return true
-    case .addCash: return !keypad
+    case .addCash: return !keypadPresented
     default: return false
     }
   }
@@ -118,9 +128,9 @@ struct CashFlowScreen: View {
       case .signIn:
         CashSignInScreen(onBack: { screen = .intro }, onSignedIn: { _, _ in screen = .addCash })
       case .setup:
-        CashDepositSetupScreen(reviewDelay: reviewDelay, onClose: onClose, onComplete: { screen = .addCash })
+        CashDepositSetupScreen(reviewDelay: reviewDelay, onClose: onClose, onComplete: { screen = .addCash }, onOtherMethods: { screen = .fiatOnRamp })
       case .addCash:
-        AddCashSheet(walletAddress: walletAddress, walletService: walletService, keypad: $keypad,
+        AddCashSheet(walletAddress: walletAddress, walletService: walletService, keypad: $keypad, processing: $cashProcessing, keypadPresented: $keypadPresented,
                      safeAreaInsets: safeAreaInsets,
                      addCashRate: membership.tier.level == "STAKING_TIER_LEVEL_BLACK" ? 1 : Decimal(string: "0.97")!,
                      onAddCard: { CashSetupSession.shared.step = .cardDetails; screen = .setup },
@@ -129,7 +139,7 @@ struct CashFlowScreen: View {
       case .paymentMethods:
         CashPaymentMethodsSheet(onClose: { screen = .addCash })
       case .fiatOnRamp:
-        FiatOnRampSheet(walletAddress: walletAddress, onClose: onClose)
+        FiatOnRampSheet(walletAddress: walletAddress, onClose: onClose, safeAreaTop: safeAreaInsets.top)
       }
     }
   }

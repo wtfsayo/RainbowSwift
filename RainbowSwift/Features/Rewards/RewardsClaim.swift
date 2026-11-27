@@ -2,7 +2,13 @@
 import Foundation
 
 enum RewardsClaim {
-  static func submit(address: String, currency: String) async throws {
+  struct Prepared {
+    let address: String
+    let intentID: String
+    let signature: String
+  }
+
+  static func prepare(address: String) async throws -> Prepared {
     let client = PlatformClient()
     let intentResponse: RewardsResponse<ClaimIntent> = try await client.get("/rewards/GetClaimIntent", query: [
       URLQueryItem(name: "walletAddress", value: address), URLQueryItem(name: "chainId", value: "8453"),
@@ -19,21 +25,33 @@ enum RewardsClaim {
     guard let jsonString = String(data: json, encoding: .utf8) else { throw URLError(.cannotDecodeContentData) }
     let signature = try await WalletService.shared.signTypedData(jsonString)
     guard try WalletService.shared.ethereumAddress().lowercased() == address.lowercased() else { throw WalletError.invalidAddress }
+    return Prepared(address: address, intentID: intent.intentId, signature: signature)
+  }
+
+  static func submit(address: String, currency: String, toStaking: Bool = false) async throws {
+    try await submit(prepared: prepare(address: address), currency: currency, toStaking: toStaking)
+  }
+
+  static func submit(prepared: Prepared, currency: String, toStaking: Bool = false) async throws {
+    let client = PlatformClient()
+    let address = prepared.address
+    guard try WalletService.shared.ethereumAddress().lowercased() == address.lowercased() else { throw WalletError.invalidAddress }
     guard !client.apiKey.isEmpty else { throw PlatformAPIError.missingKey }
-    guard let url = URL(string: client.baseURL + "/v1/rewards/ClaimRewards") else { throw PlatformAPIError.badURL }
+    let endpoint = toStaking ? "/v1/staking/StakeRewards" : "/v1/rewards/ClaimRewards"
+    guard let url = URL(string: client.baseURL + endpoint) else { throw PlatformAPIError.badURL }
     var request = URLRequest(url: url)
     request.httpMethod = "POST"
     request.setValue("Bearer \(client.apiKey)", forHTTPHeaderField: "Authorization")
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.httpBody = try JSONSerialization.data(withJSONObject: ["chainId": "8453", "currency": currency,
-      "walletAddress": address, "intentId": intent.intentId, "intentSignature": signature])
+      "walletAddress": address, "intentId": prepared.intentID, "intentSignature": prepared.signature])
     let (data, response) = try await client.session.data(for: request)
     guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw URLError(.badServerResponse) }
     let claim = try JSONDecoder().decode(RewardsResponse<ClaimResult>.self, from: data).result
     guard !claim.claimId.isEmpty else { throw URLError(.badServerResponse) }
     let start = Date()
     while true {
-      let status: RewardsResponse<ClaimResult> = try await client.get("/rewards/GetClaimStatus", query: [
+      let status: RewardsResponse<ClaimResult> = try await client.get(toStaking ? "/staking/GetStakeStatus" : "/rewards/GetClaimStatus", query: [
         URLQueryItem(name: "claimId", value: claim.claimId), URLQueryItem(name: "walletAddress", value: address),
         URLQueryItem(name: "chainId", value: "8453"), URLQueryItem(name: "currency", value: currency),
       ])

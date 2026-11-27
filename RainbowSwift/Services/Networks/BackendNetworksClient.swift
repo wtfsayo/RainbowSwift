@@ -10,6 +10,7 @@ import Foundation
 // transformBackendNetworks.ts:52-53 excludes internal networks.
 struct BackendNetwork: Decodable, Hashable {
   struct Icons: Decodable, Hashable { let badgeURL: String? }
+  struct Colors: Decodable, Hashable { let light: String; let dark: String }
   struct Explorer: Decodable, Hashable {
     let url: String?
     let label: String?
@@ -42,6 +43,7 @@ struct BackendNetwork: Decodable, Hashable {
   struct EnabledServices: Decodable, Hashable {
     struct Sponsorship: Decodable, Hashable { let enabled: Bool }
     struct TokenSearch: Decodable, Hashable { let enabled: Bool }
+    struct Simulation: Decodable, Hashable { let enabled: Bool; let bulk: Bool }
     struct Swap: Decodable, Hashable {
       let swapExactOutput: Bool
       let bridgeExactOutput: Bool
@@ -49,6 +51,7 @@ struct BackendNetwork: Decodable, Hashable {
     let sponsorship: Sponsorship?
     let tokenSearch: TokenSearch?
     let swap: Swap?
+    let simulation: Simulation?
   }
 
   let id: Int
@@ -57,6 +60,7 @@ struct BackendNetwork: Decodable, Hashable {
   let testnet: Bool
   let isInternal: Bool
   let icons: Icons?
+  let colors: Colors?
   let defaultExplorer: Explorer?
   let nativeAsset: NativeAsset?
   let defaultRPC: RPC?
@@ -65,7 +69,7 @@ struct BackendNetwork: Decodable, Hashable {
   // backendNetworksStore.ts:399-408.
   var sponsorshipEligible: Bool { enabledServices?.sponsorship?.enabled ?? (id != 1) }
 
-  private enum CodingKeys: String, CodingKey { case id, name, label, testnet, icons, defaultExplorer, nativeAsset, defaultRPC, gasUnits, enabledServices; case isInternal = "internal" }
+  private enum CodingKeys: String, CodingKey { case id, name, label, testnet, icons, colors, defaultExplorer, nativeAsset, defaultRPC, gasUnits, enabledServices; case isInternal = "internal" }
   private init(id: Int, name: String) {
     self.id = id
     self.name = name
@@ -73,6 +77,7 @@ struct BackendNetwork: Decodable, Hashable {
     self.testnet = true
     self.isInternal = false
     self.icons = nil
+    self.colors = nil
     self.defaultExplorer = nil
     self.nativeAsset = nil
     self.defaultRPC = nil
@@ -92,6 +97,7 @@ struct BackendNetwork: Decodable, Hashable {
     testnet = try c.decodeIfPresent(Bool.self, forKey: .testnet) ?? false
     isInternal = try c.decodeIfPresent(Bool.self, forKey: .isInternal) ?? false
     icons = try c.decodeIfPresent(Icons.self, forKey: .icons)
+    colors = try c.decodeIfPresent(Colors.self, forKey: .colors)
     defaultExplorer = try c.decodeIfPresent(Explorer.self, forKey: .defaultExplorer)
     nativeAsset = try c.decodeIfPresent(NativeAsset.self, forKey: .nativeAsset)
     defaultRPC = try c.decodeIfPresent(RPC.self, forKey: .defaultRPC)
@@ -113,11 +119,12 @@ struct BackendNetworksClient {
       internal
       testnet
       icons { badgeURL }
+      colors { light dark }
       defaultExplorer { url label transactionURL tokenURL }
       nativeAsset { address name symbol decimals iconURL }
       defaultRPC { url }
       gasUnits { basic { approval swap swapPermit eoaTransfer tokenTransfer } wrapped { wrap unwrap } }
-      enabledServices { sponsorship { enabled } tokenSearch { enabled } swap { swapExactOutput bridgeExactOutput } }
+      enabledServices { sponsorship { enabled } tokenSearch { enabled } swap { swapExactOutput bridgeExactOutput } simulation { enabled bulk } }
     }
   }
   """

@@ -17,12 +17,18 @@ final class WalletConnectService {
     let value: WalletConnectSign.Request
     var id: String { "\(value.topic):\(value.id)" }
   }
+  enum Notice: Identifiable {
+    case connect, sign, signCanceled, transaction, transactionCanceled
+    case error(String)
+    var id: String { String(describing: self) }
+  }
   enum ServiceError: LocalizedError {
-    case missingProjectID, invalidAccount
+    case missingProjectID, invalidAccount, invalidNamespaces(String)
     var errorDescription: String? {
       switch self {
       case .missingProjectID: return "WalletConnect project ID is missing."
       case .invalidAccount: return "The selected account is not available."
+      case .invalidNamespaces(let message): return message
       }
     }
   }
@@ -33,6 +39,7 @@ final class WalletConnectService {
   let requestQueue = DappRequestQueue()
   private var processing = Set<String>()
   var errorMessage: String?
+  var notice: Notice?
   private var subscriptions = Set<AnyCancellable>()
   private var configured = false
 
@@ -80,10 +87,20 @@ final class WalletConnectService {
     let accounts = chains.compactMap { WalletConnectUtils.Account(blockchain: $0, address: address) }
     guard !accounts.isEmpty else { throw ServiceError.invalidAccount }
     let methods = ["eth_sign", "personal_sign", "eth_signTypedData", "eth_signTypedData_v1", "eth_signTypedData_v3", "eth_signTypedData_v4", "eth_sendTransaction", "wallet_switchEthereumChain"]
-    let namespaces = try AutoNamespaces.build(sessionProposal: proposal.value, chains: chains, methods: methods, events: ["chainChanged", "accountsChanged"], accounts: accounts)
+    let namespacesResult = Result { try AutoNamespaces.build(sessionProposal: proposal.value, chains: chains, methods: methods, events: ["chainChanged", "accountsChanged"], accounts: accounts) }
+    if case .failure(let error) = namespacesResult {
+      try await WalletKit.instance.rejectSession(proposalId: proposal.id, reason: .userRejected)
+      throw ServiceError.invalidNamespaces(error.localizedDescription)
+    }
+    let namespaces = try namespacesResult.get()
     _ = try await WalletKit.instance.approve(proposalId: proposal.id, namespaces: namespaces)
     proposals.removeAll { $0.id == proposal.id }
+    notice = .connect
   }
+  func finishInvalidProposal(_ proposal: Proposal) {
+    proposals.removeAll { $0.id == proposal.id }
+  }
+
 
   func reject(_ proposal: Proposal) async throws {
     try configure()
@@ -96,18 +113,78 @@ final class WalletConnectService {
       processing.insert(pending.id)
       Task {
         let response: RPCResult
+        var notice: Notice?
+        let method = pending.value.method
+        let isSigning = ["personal_sign", "eth_signTypedData", "eth_signTypedData_v1", "eth_signTypedData_v3", "eth_signTypedData_v4"].contains(method)
+        let isTransaction = method == "eth_sendTransaction"
         do {
           let request = pending.value
           guard let session = WalletKit.instance.getSessions().first(where: { $0.topic == request.topic }),
                 let namespace = session.namespaces[request.chainId.namespace],
-                namespace.methods.contains(request.method),
-                let account = namespace.accounts.first(where: { $0.blockchain == request.chainId }),
                 let chainID = Int(request.chainId.reference),
                 let origin = URL(string: session.peer.url), origin.host != nil else {
             throw JSONRPCError(code: 4100, message: "The requested account is not authorized.")
           }
-          guard request.method != "eth_sign" else { throw JSONRPCError(code: 4200, message: "Unsupported method.") }
-          let params = try JSONSerialization.jsonObject(with: request.params.getDataRepresentation(), options: .fragmentsAllowed)
+          guard request.method != "eth_sign" else {
+            notice = .error("eth_sign")
+            throw JSONRPCError(code: 4200, message: "Unsupported method.")
+          }
+          guard isSigning || isTransaction || request.method == "wallet_switchEthereumChain" else {
+            notice = .error("request_unsupported_methods")
+            throw JSONRPCError(code: 4200, message: "Unsupported method.")
+          }
+          guard namespace.methods.contains(request.method) else {
+            throw JSONRPCError(code: 4100, message: "The requested account is not authorized.")
+          }
+          let params: Any
+          do {
+            params = try JSONSerialization.jsonObject(with: request.params.getDataRepresentation(), options: .fragmentsAllowed)
+          } catch {
+            if isSigning { notice = .error("request_invalid") }
+            throw JSONRPCError(code: -32602, message: "Invalid RPC params.")
+          }
+          let args = params as? [Any] ?? []
+          let requestedAddress: String?
+          if isSigning, args.count >= 2 {
+            let first = args[0] as? String
+            requestedAddress = first.map(AddressValidation.looksLikeAddress) == true ? first : args[1] as? String
+          } else if isTransaction {
+            requestedAddress = (args.first as? [String: Any])?["from"] as? String
+          } else {
+            requestedAddress = nil
+          }
+          if isSigning || isTransaction {
+            guard let requestedAddress, AddressValidation.looksLikeAddress(requestedAddress) else {
+              if isSigning { notice = .error("request_invalid") }
+              throw JSONRPCError(code: -32602, message: "Invalid RPC params.")
+            }
+          }
+          if isSigning {
+            guard args.count >= 2 else {
+              notice = .error("request_invalid")
+              throw JSONRPCError(code: -32602, message: "Invalid RPC params.")
+            }
+            let firstIsAddress = (args[0] as? String).map(AddressValidation.looksLikeAddress) ?? false
+            let message = args[firstIsAddress ? 1 : 0]
+            if message is NSNull || (message as? String)?.isEmpty == true {
+              notice = .error("request_invalid")
+              throw JSONRPCError(code: -32602, message: "Invalid RPC params.")
+            }
+          }
+          guard let account = namespace.accounts.first(where: { candidate in
+            candidate.blockchain == request.chainId && (requestedAddress.map { $0.caseInsensitiveCompare(candidate.address) == .orderedSame } ?? true)
+          }) else {
+            throw JSONRPCError(code: 4100, message: "The requested account is not authorized.")
+          }
+          if isSigning {
+            let selected = DappProvider.shared.account
+            let stored = UserDefaults.standard.data(forKey: "wallets").flatMap { try? JSONDecoder().decode([Account].self, from: $0) } ?? []
+            let wallet = selected?.address.caseInsensitiveCompare(account.address) == .orderedSame ? selected : stored.first { $0.address.caseInsensitiveCompare(account.address) == .orderedSame }
+            if wallet == nil || wallet?.isReadOnly == true {
+              notice = .error(wallet?.isReadOnly == true ? "read_only_wallet_on_signing_method" : "generic_error")
+              throw JSONRPCError(code: 4100, message: "Wallet is read-only.")
+            }
+          }
           let result: Any
           if request.method == "wallet_switchEthereumChain" {
             guard let args = params as? [[String: String]], let chain = args.first?["chainId"],
@@ -128,14 +205,21 @@ final class WalletConnectService {
           }
           if result is NSNull { response = .response(AnyCodable(Optional<String>.none)) }
           else { response = .response(AnyCodable(any: result)) }
+          if isSigning { notice = .sign }
+          if isTransaction { notice = .transaction }
         } catch let error as JSONRPCError {
           response = .error(error)
         } catch let error as DappProvider.ProviderError {
           response = .error(JSONRPCError(code: error.code, message: error.message))
+          if error.code == 4001 { notice = isSigning ? .signCanceled : isTransaction ? .transactionCanceled : nil }
+          else if error.code == -32602 && isSigning { notice = .error("request_invalid") }
         } catch {
           response = .error(JSONRPCError(code: -32603, message: error.localizedDescription))
         }
-        do { try await respond(pending, result: response) }
+        do {
+          try await respond(pending, result: response)
+          if let notice { self.notice = notice }
+        }
         catch { errorMessage = error.localizedDescription }
         processing.remove(pending.id)
       }

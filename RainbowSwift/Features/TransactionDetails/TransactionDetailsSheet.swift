@@ -549,19 +549,19 @@ private struct PlatformReplacementLoader: View {
         guard let tx = try JSONDecoder().decode(Response.self, from: data).result,
               tx.hash.caseInsensitiveCompare(pending.hash) == .orderedSame,
               tx.from.caseInsensitiveCompare(pending.from) == .orderedSame, tx.blockHash == nil,
-              let to = tx.to, let nonce = Int(tx.nonce.dropFirst(2), radix: 16),
+              (kind == .cancel || tx.to != nil), let nonce = Int(tx.nonce.dropFirst(2), radix: 16),
               let gas = Int(tx.gas.dropFirst(2), radix: 16),
               let value = Decimal(hexQuantity: tx.value), tx.input.hasPrefix("0x"),
               let input = tx.input == "0x" ? Data() : Data(hexString: String(tx.input.dropFirst(2))) else { throw RPCError.badResponse }
         let maxFee = tx.maxFeePerGas.flatMap(Decimal.init(hexQuantity:)).map(AmountFormatting.plainString)
         let priority = tx.maxPriorityFeePerGas.flatMap(Decimal.init(hexQuantity:)).map(AmountFormatting.plainString)
         let legacy = tx.gasPrice.flatMap(Decimal.init(hexQuantity:)).map(AmountFormatting.plainString)
-        loaded = PendingSend(hash: pending.hash, from: pending.from, to: to, contract: nil,
+        loaded = PendingSend(hash: pending.hash, from: pending.from, to: tx.to ?? pending.to, contract: nil,
           amountUnits: AmountFormatting.plainString(value), gasLimit: gas, nonce: nonce, chainID: pending.chainID,
           symbol: pending.symbol, assetName: pending.assetName, iconURL: pending.iconURL, decimals: pending.decimals,
           createdAt: pending.createdAt, action: pending.action, maxFee: maxFee, priorityFee: priority,
           gasPricingType: maxFee == nil ? "legacy" : "eip1559", legacyGasPrice: legacy,
-          call: PendingSend.Call(to: to, value: AmountFormatting.plainString(value), data: input),
+          call: tx.to.map { PendingSend.Call(to: $0, value: AmountFormatting.plainString(value), data: input) },
           isDelegation: pending.isDelegation)
       } catch {
         self.error = error.localizedDescription

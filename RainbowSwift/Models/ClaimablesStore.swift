@@ -27,14 +27,23 @@ struct AddysClaimable: Codable, Identifiable {
     enum CodingKeys: String, CodingKey { case name, url, iconURL = "icon_url", colors }
   }
   struct Asset: Codable {
+    struct Network: Codable {
+      let address: String
+      let decimals: Int?
+    }
     let assetCode: String
     let decimals: Int
     let iconURL: String?
     let name: String
     let symbol: String
     let colors: Colors?
+    let network: String?
+    let chainID: Int?
+    let networks: [String: Network]?
+    let type: String?
     enum CodingKeys: String, CodingKey {
-      case assetCode = "asset_code", decimals, iconURL = "icon_url", name, symbol, colors
+      case assetCode = "asset_code", decimals, iconURL = "icon_url", name, symbol, colors, network, networks, type
+      case chainID = "chain_id"
     }
   }
   struct AssetAmount: Codable {
@@ -60,6 +69,7 @@ struct AddysClaimable: Codable, Identifiable {
   let type: String
   let network: Int
   let dapp: Dapp
+  let asset: Asset?
   let assets: [AssetAmount]
   let actionType: String?
   let actions: [Action]?
@@ -67,7 +77,7 @@ struct AddysClaimable: Codable, Identifiable {
   var totalValue: Decimal { assets.reduce(0) { $0 + $1.usdValue } }
 
   enum CodingKeys: String, CodingKey {
-    case name, uniqueID = "unique_id", type, network, dapp, assets
+    case name, uniqueID = "unique_id", type, network, dapp, asset, assets
     case actionType = "claim_action_type", actions = "claim_action", creatorAddress = "creator_address"
   }
 }

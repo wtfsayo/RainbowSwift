@@ -6,10 +6,13 @@ import SafariServices
 struct FiatOnRampSheet: View {
   let walletAddress: String
   let onClose: () -> Void
+  let safeAreaTop: CGFloat
   @State private var providers: [FiatOnRampClient.Provider]?
   @State private var browser: BrowserURL?
   @State private var failed = false
   @State private var loadingProvider = false
+  @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
+  @Environment(\.colorScheme) private var colorScheme
   private let client = FiatOnRampClient()
 
   var body: some View {
@@ -31,8 +34,19 @@ struct FiatOnRampSheet: View {
           }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
             .overlay(RoundedRectangle(cornerRadius: 20).stroke(RColor.separator, lineWidth: 1))
         }.padding(.top, 44)
-      }.padding(.horizontal, 20).padding(.top, 52).padding(.bottom, 20)
+      }.padding(.horizontal, 20).padding(.top, safeAreaTop + 52).padding(.bottom, 20)
     }.background(RColor.surfaceSecondary.ignoresSafeArea())
+      .overlay(alignment: .top) {
+        VStack(spacing: 0) {
+          VStack {
+            Spacer()
+            Capsule().fill(colorScheme == .dark ? Color(red: 245 / 255, green: 248 / 255, blue: 1).opacity(0.3) : Color(red: 59 / 255, green: 66 / 255, blue: 83 / 255).opacity(0.3))
+              .frame(width: 36, height: 5)
+          }.frame(height: safeAreaTop + 12).frame(maxWidth: .infinity).background(RColor.surfaceSecondary)
+          LinearGradient(colors: [RColor.surfaceSecondary, RColor.surfaceSecondary.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 32)
+        }.allowsHitTesting(false)
+      }
+      .ignoresSafeArea(edges: .top)
       .task {
         do {
           async let data = client.providers()
@@ -59,7 +73,7 @@ struct FiatOnRampSheet: View {
           ForEach(Array(provider.content.callouts.enumerated()), id: \.offset) { _, callout in
             VStack(alignment: .leading, spacing: 12) {
               RText(calloutTitle(callout), .caption13, weight: .semibold, token: .labelTertiary)
-              RText(calloutContent(callout), .sub15, weight: .bold)
+              calloutContent(callout, accentColor: accent(provider.metadata.accentColor))
             }
           }
         }
@@ -75,18 +89,54 @@ struct FiatOnRampSheet: View {
     switch callout.type {
     case "rate": return L.t("wallet.add_cash_v2.fees_title")
     case "instant_available": return L.t("wallet.add_cash_v2.instant_title")
-    case "payment_methods": return L.t((callout.methods?.count ?? 0) > 1 ? "wallet.add_cash_v2.methods_title" : "wallet.add_cash_v2.method_title")
+    case "payment_methods": return L.t(paymentMethods(callout).count > 1 ? "wallet.add_cash_v2.methods_title" : "wallet.add_cash_v2.method_title")
     case "networks": return L.t((callout.networks?.count ?? 0) > 1 ? "wallet.add_cash_v2.networks_title" : "wallet.add_cash_v2.network_title")
     default: return ""
     }
   }
-  private func calloutContent(_ callout: FiatOnRampClient.Provider.Callout) -> String {
+  private func paymentMethods(_ callout: FiatOnRampClient.Provider.Callout) -> [(name: String, icon: String)] {
+    let types = Set((callout.methods ?? []).map(\.type))
+    let card = types.contains("debit_card") || types.contains("credit_card")
+    var methods: [(String, String)] = []
+    if card { methods.append(("Card", "􀍯")) }
+    if types.contains("bank") { methods.append(("Bank", "􀤨")) }
+    if !card {
+      if types.contains("apple_pay") { methods.append(("Apple Pay", "􀣺")) }
+      if types.contains("google_pay") { methods.append(("Google Pay", "􀍯")) }
+    }
+    return methods
+  }
+  @ViewBuilder private func calloutContent(_ callout: FiatOnRampClient.Provider.Callout, accentColor: Color) -> some View {
     switch callout.type {
-    case "rate": return callout.value ?? ""
-    case "instant_available": return callout.value ?? "Yes"
-    case "payment_methods": return (callout.methods ?? []).map { $0.type.replacingOccurrences(of: "_", with: " ").capitalized }.joined(separator: ", ")
-    case "networks": return (callout.networks ?? []).map { $0.capitalized }.joined(separator: ", ")
-    default: return ""
+    case "rate":
+      RText(callout.value ?? "", .sub15, weight: .bold)
+    case "instant_available":
+      HStack(spacing: 2) {
+        RText("􀋦", RainbowType(size: 12, lineHeight: 12, tracking: 0, weight: .bold), color: accentColor)
+        RText(callout.value ?? "Yes", .sub15, weight: .bold)
+      }
+    case "payment_methods":
+      let methods = paymentMethods(callout)
+      HStack(spacing: 4) {
+        ForEach(Array(methods.enumerated()), id: \.offset) { _, method in
+          HStack(spacing: 4) {
+            RText(method.icon, .caption13, weight: .bold, color: accentColor)
+            if methods.count == 1 { RText(method.name, .sub15, weight: .bold) }
+          }
+        }
+      }
+    case "networks":
+      let ids = ["ethereum": 1, "arbitrum": 42161, "optimism": 10, "polygon": 137, "base": 8453, "bsc": 56]
+      let urls = (callout.networks ?? []).compactMap { ids[$0] }.compactMap { id in
+        networks.first(where: { $0.id == id })?.icons?.badgeURL.flatMap(URL.init(string:))
+      }
+      HStack(spacing: -6) {
+        ForEach(Array(urls.enumerated()), id: \.offset) { _, url in
+          AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+            .frame(width: 20, height: 20)
+        }
+      }
+    default: EmptyView()
     }
   }
   private func open(_ provider: FiatOnRampClient.Provider) async {

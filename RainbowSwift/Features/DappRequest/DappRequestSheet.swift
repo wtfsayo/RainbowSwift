@@ -141,7 +141,9 @@ struct DappRequestSheet: View {
     }
     .sheet(isPresented: $showingFiatOnRamp, onDismiss: { Task { await refreshBalance() } }) {
       if let signingAddress {
-        FiatOnRampSheet(walletAddress: signingAddress) { showingFiatOnRamp = false }
+        GeometryReader { geo in
+          FiatOnRampSheet(walletAddress: signingAddress, onClose: { showingFiatOnRamp = false }, safeAreaTop: geo.safeAreaInsets.top)
+        }
       }
     }
     .interactiveDismissDisabled()
@@ -625,18 +627,7 @@ struct DappRequestSheet: View {
       if case .sendTransaction(let transaction) = request.kind {
         simulationNonce = try? await TransferNetwork.broadcasting(chainId: chainID)?.rpc.nonce(address: transaction.from)
       }
-      guard let url = URL(string: Env.metadataGraphQLURL) else { throw RPCError.badResponse }
-      var urlRequest = URLRequest(url: url)
-      urlRequest.httpMethod = "POST"
-      urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-      urlRequest.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
-      urlRequest.httpBody = try JSONSerialization.data(withJSONObject: [
-        "query": query,
-        "operationName": operation,
-        "variables": variables
-      ])
-      let (data, response) = try await URLSession.shared.data(for: urlRequest)
-      guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw RPCError.badResponse }
+      let data = try await TransactionSimulationClient.request(query: query, operation: operation, variables: variables)
       let payload = try JSONDecoder().decode(DappSimulationEnvelope.self, from: data).data
       guard let result = operation == "simulateMessage" ? payload?.simulateMessage : payload?.simulateTransactions?.first ?? nil else {
         throw RPCError.badResponse

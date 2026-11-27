@@ -13,6 +13,7 @@ import UserNotifications
 struct NotificationPermissionScreen: View {
   var onDone: () -> Void
   var safeAreaBottom: CGFloat
+  @Environment(AppModel.self) private var app
   @State private var requesting = false
 
   private let rows: [(String, String)] = [
@@ -69,7 +70,11 @@ struct NotificationPermissionScreen: View {
               guard !requesting else { return }
               requesting = true
               Task {
-                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+                let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+                if granted {
+                  UIApplication.shared.registerForRemoteNotifications()
+                  try? await NotificationSubscriptions.republish(wallets: app.wallets)
+                }
                 onDone()
               }
             } label: {

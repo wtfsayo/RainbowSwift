@@ -19,12 +19,12 @@ struct ConnectedAppsSheet: View {
         .padding(.top, 18)
         .padding(.bottom, 16)
       RColor.Legacy.rowDividerExtraLight.frame(height: 1).padding(.horizontal, 19)
-      if walletConnect.sessions.isEmpty {
-        RText(L.t("walletconnect.no_connected_apps"), .caption13Semibold, token: .labelSecondary, align: .center)
-          .padding(.top, 10)
-      } else {
-        ScrollView {
-          VStack(spacing: 0) {
+      ScrollView {
+        VStack(spacing: 0) {
+          if walletConnect.sessions.isEmpty {
+            RText(L.t("walletconnect.no_connected_apps"), .caption13Semibold, token: .labelSecondary, align: .center)
+              .padding(.top, 6)
+          }
             ForEach(walletConnect.sessions, id: \.topic) { session in
               HStack(spacing: 12) {
                 AsyncImage(url: session.peer.icons.first.flatMap(URL.init(string:))) { image in
@@ -35,7 +35,7 @@ struct ConnectedAppsSheet: View {
                 }
                 .frame(width: 50, height: 50).background(RColor.fill).clipShape(RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 5) {
-                  RText(session.peer.name, .sub15, weight: .heavy, numberOfLines: 1)
+                  RText(session.peer.name.isEmpty ? "Unknown Dapp" : session.peer.name, .sub15, weight: .heavy, numberOfLines: 1)
                   if let address = session.namespaces["eip155"]?.accounts.first?.address,
                      let account = app.wallets.first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame }) {
                     HStack(spacing: 5) {
@@ -82,12 +82,14 @@ struct ConnectedAppsSheet: View {
               }
               .accessibilityIdentifier("wallet_connect_v2_list_item")
             }
-          }
         }
+        .padding(.top, 4)
+        .safeAreaPadding(.bottom)
       }
-      Spacer(minLength: 0)
+      .frame(height: CGFloat(80 * min(walletConnect.sessions.count, 7) + (walletConnect.sessions.isEmpty ? 60 : 20)))
     }
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    .frame(maxWidth: .infinity, alignment: .top)
+    .presentationDetents([.height(CGFloat(57 + 80 * min(walletConnect.sessions.count, 7) + (walletConnect.sessions.isEmpty ? 60 : 20)))])
     .background(RColor.surfacePrimary.ignoresSafeArea())
     .overlay(alignment: .top) {
       Capsule().fill(RColor.Legacy.blueGreyDark30).frame(width: 36, height: 5)

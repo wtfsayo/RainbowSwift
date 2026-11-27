@@ -9,6 +9,9 @@
 import SwiftUI
 import UIKit
 
+// Shared amount-entry controller for fixed-source deposits as well as Polymarket.
+typealias DepositFlow = PolymarketDepositFlow
+
 @MainActor @Observable
 final class PolymarketDepositFlow {
   enum Field { case asset, native }
@@ -17,12 +20,23 @@ final class PolymarketDepositFlow {
     case idle
     case loading
     case ready(PolymarketDepositPlan)
+    case readyDirect(DirectQuote)
     case insufficientBalance
     case failed
   }
 
   /// DepositQuoteStatus mapped for the receive row and submit button.
   enum Status { case zeroAmount, pending, error, insufficientBalance, success }
+
+  struct DirectQuote {
+    let gasLimit: Int
+    let nativeBalance: Decimal
+    let sponsored: Bool
+    var sponsoredReview: SponsoredCallsReview? = nil
+  }
+
+  typealias DirectQuoteProvider = @MainActor (String, Decimal) async throws -> DirectQuote
+  typealias DirectExecutor = @MainActor (String, Decimal) async throws -> Void
 
   struct AlertContent: Identifiable {
     let id = UUID()
@@ -51,6 +65,7 @@ final class PolymarketDepositFlow {
   /// Full balance used for the quote when the slider is at Max (amountFromSliderProgress `trueBalance`).
   private var exactAmount: Decimal?
   private var hasConfiguredAsset = false
+  private var fixedSourceBalance: Decimal?
 
   private static let posix = Locale(identifier: "en_US_POSIX")
   private static let sliderMax = 100.0
@@ -72,7 +87,7 @@ final class PolymarketDepositFlow {
   /// computeMaxSwappableAmount: native assets reserve the max gas fee.
   var maxSwappable: Decimal {
     guard let asset else { return 0 }
-    guard asset.isNativeAsset, sponsoredReview == nil, let fee = maxGasFeeWei else { return asset.amount }
+    guard asset.isNativeAsset, sponsoredReview == nil, let fee = maxGasFeeWei else { return fixedSourceBalance ?? asset.amount }
     let result = asset.amount - fee / pow(Decimal(10), asset.decimals)
     return result > 0 ? result : 0
   }
@@ -88,7 +103,7 @@ final class PolymarketDepositFlow {
     if amount == 0 { return .zeroAmount }
     switch quote {
     case .idle, .loading: return .pending
-    case .ready: return .success
+    case .ready, .readyDirect: return .success
     case .insufficientBalance: return .insufficientBalance
     case .failed: return .error
     }
@@ -97,6 +112,20 @@ final class PolymarketDepositFlow {
   var plan: PolymarketDepositPlan? {
     if case .ready(let plan) = quote { return plan }
     return nil
+  }
+
+  var directQuote: DirectQuote? {
+    if case .readyDirect(let quote) = quote { return quote }
+    return nil
+  }
+
+  var insufficientDirectGas: Bool {
+    guard let quote = directQuote, !quote.sponsored, let fee = maxGasFeeWei else { return false }
+    return quote.nativeBalance < fee
+  }
+
+  var canSubmitDirect: Bool {
+    !isSubmitting && inputError == nil && directQuote != nil && gasSuggestions != nil && !insufficientDirectGas
   }
 
   /// createAmountToReceiveStore: `~12.34 USDC`.
@@ -135,9 +164,19 @@ final class PolymarketDepositFlow {
     applySlider(PolymarketDepositConfig.initialSliderProgress * Self.sliderMax)
   }
 
+  func configureFixedSource(_ source: WalletAsset, balance: Decimal) {
+    let shouldInitialize = !hasConfiguredAsset
+    asset = source
+    fixedSourceBalance = max(0, balance)
+    hasConfiguredAsset = true
+    if shouldInitialize && price <= 0 { field = .asset }
+    if shouldInitialize || lastInteractionWasSlider { applySlider(shouldInitialize ? Self.sliderMax : sliderProgress) }
+  }
+
   /// useDepositController `useListen(useWalletsStore.accountAddress)`: the source asset is resolved again for the new account.
   func resetForAccountChange() {
     asset = nil
+    fixedSourceBalance = nil
     hasConfiguredAsset = false
     amountText = "0"
     nativeText = "0"
@@ -157,6 +196,7 @@ final class PolymarketDepositFlow {
     let estimated = currentMax > 0 ? NSDecimalNumber(decimal: previous / currentMax * 100).doubleValue : 0
     let previousInteraction = lastInteractionWasSlider
     asset = newAsset
+    fixedSourceBalance = nil
     gasLimit = nil
     gasSuggestions = nil
     nativePrice = nil
@@ -362,6 +402,58 @@ final class PolymarketDepositFlow {
       }
     } catch {
       return
+    }
+  }
+
+  // DepositScreen direct-transfer path: quote the exact input and refresh it while visible.
+  func refreshDirectQuote(owner: String?, minimum: Decimal, quoteProvider: @escaping DirectQuoteProvider) async {
+    guard let owner, asset != nil else { quote = .idle; return }
+    let value = amount
+    guard value > 0 else { quote = .idle; return }
+    guard value <= maxSwappable else { quote = .insufficientBalance; return }
+    guard value >= minimum, AmountFormatting.decimalPlaces(value) <= decimals else { quote = .idle; return }
+    quote = .loading
+    quoteUpdatedAt = nil
+    do {
+      try await Task.sleep(for: .milliseconds(200))
+      while !Task.isCancelled {
+        do {
+          let result = try await quoteProvider(owner, value)
+          guard !Task.isCancelled, !isSubmitting, amount == value else { return }
+          gasLimit = result.gasLimit
+          quote = .readyDirect(result)
+          quoteUpdatedAt = Date()
+        } catch {
+          guard !Task.isCancelled else { return }
+          quote = .failed
+        }
+        try await Task.sleep(for: .seconds(15))
+      }
+    } catch { return }
+  }
+
+  func submitDirect(app: AppModel, minimum: Decimal, errorTitle: String, insufficientGas: String,
+                    quoteProvider: DirectQuoteProvider, execute: DirectExecutor) async -> Bool {
+    guard !isSubmitting, let owner = app.account?.address, canSubmitDirect, amount >= minimum else { return false }
+    let value = amount
+    isSubmitting = true
+    defer { isSubmitting = false }
+    do {
+      let current = try await quoteProvider(owner, value)
+      guard app.account?.address == owner, amount == value, value <= maxSwappable,
+            let gasSuggestions, current.sponsored ||
+              current.nativeBalance >= Decimal(current.gasLimit) * gasSuggestions.maxFeePerGas(gasSpeed) else {
+        alert = AlertContent(title: errorTitle, message: insufficientGas)
+        return false
+      }
+      gasLimit = current.gasLimit
+      quote = .readyDirect(current)
+      quoteUpdatedAt = Date()
+      try await execute(owner, value)
+      return true
+    } catch {
+      alert = AlertContent(title: errorTitle, message: error.localizedDescription)
+      return false
     }
   }
 

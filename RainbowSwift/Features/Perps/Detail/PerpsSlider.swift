@@ -6,11 +6,12 @@ struct PerpsSlider: View {
   @Binding var value: Double
   var enabled = true
   var onSettle: ((Double) -> Void)? = nil
+  var snapPoints: [Double] = [0, 0.25, 0.5, 0.75, 1]
+  var accessibilityTitle: String? = nil
   @Environment(\.colorScheme) private var colorScheme
   @State private var startValue: Double?
   @State private var active = false
   @State private var overshoot: CGFloat = 0
-  private let snapPoints: [Double] = [0, 0.25, 0.5, 0.75, 1]
 
   var body: some View {
     GeometryReader { geometry in
@@ -69,10 +70,15 @@ struct PerpsSlider: View {
             withAnimation(.interpolatingSpring(mass: 1.25, stiffness: 450, damping: 40)) { active = false; overshoot = 0 }
           default: break
           }
+        } onTap: { location in
+          guard enabled else { UINotificationFeedbackGenerator().notificationOccurred(.error); return }
+          let target = min(1, max(0, Double(location / width)))
+          withAnimation(.interpolatingSpring(mass: 0.8, stiffness: 800, damping: 42)) { value = target }
+          onSettle?(target)
         }.frame(height: 80)
       }
       .accessibilityElement()
-      .accessibilityLabel(L.t("perps.inputs.amount"))
+      .accessibilityLabel(accessibilityTitle ?? L.t("perps.inputs.amount"))
       .accessibilityValue("\(Int((progress * 100).rounded()))%")
       .accessibilityAdjustableAction { direction in
         guard enabled else { return }
@@ -90,8 +96,9 @@ struct PerpsSlider: View {
 
 private struct PerpsSliderGesture: UIViewRepresentable {
   let action: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
+  let onTap: (CGFloat) -> Void
 
-  func makeCoordinator() -> Coordinator { Coordinator(action: action) }
+  func makeCoordinator() -> Coordinator { Coordinator(action: action, onTap: onTap) }
 
   func makeUIView(context: Context) -> UIView {
     let view = UIView()
@@ -104,18 +111,19 @@ private struct PerpsSliderGesture: UIViewRepresentable {
     return view
   }
 
-  func updateUIView(_ view: UIView, context: Context) { context.coordinator.action = action }
+  func updateUIView(_ view: UIView, context: Context) { context.coordinator.action = action; context.coordinator.onTap = onTap }
 
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
     var action: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
-    init(action: @escaping (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void) { self.action = action }
+    var onTap: (CGFloat) -> Void
+    init(action: @escaping (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void, onTap: @escaping (CGFloat) -> Void) { self.action = action; self.onTap = onTap }
 
     @objc func handlePan(_ pan: UIPanGestureRecognizer) {
       action(pan.state, pan.translation(in: pan.view).x, pan.velocity(in: pan.view).x)
     }
 
     @objc func handleTap(_ tap: UITapGestureRecognizer) {
-      if tap.state == .ended { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
+      if tap.state == .ended { UIImpactFeedbackGenerator(style: .soft).impactOccurred(); onTap(tap.location(in: tap.view).x) }
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool { true }

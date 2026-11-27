@@ -19,7 +19,7 @@ enum SwapSigner {
     7777777: "0x7de04c96be5159c3b5ceffc82aa176dc81281557", 666666666: "0x9c0df4b950ca19db6fec13ab79ad180a9c15a41e",
     33139: "0xc69dc28924930583024e067b2b3d773018f4eb52"]
 
-  struct Call {
+  struct Call: Codable {
     let to: String
     let value: String
     let data: Data
@@ -31,6 +31,118 @@ enum SwapSigner {
     let gasLimit: Int
     let fee: TransferSigner.Fee
     let call: Call
+  }
+
+  // Port of src/raps/claimClaimable.ts: claim, unlock, then swap.
+  struct SequentialState: Codable {
+    let calls: [Call]
+    var completed = 0
+    var pendingHash: String?
+    var pendingSigned: String?
+    var hashes: [String] = []
+  }
+
+  static func prepareSequential(claims: [Call], quote: SwapQuote, owner: String,
+                                network: TransferNetwork) async throws -> SequentialState {
+    guard !claims.isEmpty, network.chainID == quote.chainId,
+          owner.lowercased() == quote.from.lowercased(),
+          quote.swapType != "cross-chain" || quote.targets(owner) else { throw SwapExecutionError.invalidQuote }
+    let swap = try prepare(quote)
+    var calls = claims
+    if quote.sellTokenAddress.lowercased() != native && quote.swapType != "unwrap" {
+      guard let spender = quote.allowanceTarget, AddressValidation.looksLikeAddress(spender),
+            quote.swapType == "cross-chain" || spender.lowercased() == swap.to.lowercased() else {
+        throw SwapExecutionError.invalidQuote
+      }
+      let allowance = EthereumAbiFunction(name: "allowance")
+      _ = allowance.addParamAddress(val: try address(owner), isOutput: false)
+      _ = allowance.addParamAddress(val: try address(spender), isOutput: false)
+      let result = try await network.rpc.ethCall(to: quote.sellTokenAddress, data: "0x" + EthereumAbi.encode(fn: allowance).hexString)
+      guard let current = Data(hexString: result.hasPrefix("0x") ? String(result.dropFirst(2)) : result) else {
+        throw SwapExecutionError.invalidQuote
+      }
+      if unsignedLess(current, try uint(quote.sellAmount)) {
+        let approve = EthereumAbiFunction(name: "approve")
+        _ = approve.addParamAddress(val: try address(spender), isOutput: false)
+        _ = approve.addParamUInt256(val: try uint(quote.sellAmount), isOutput: false)
+        calls.append(Call(to: quote.sellTokenAddress, value: "0", data: EthereumAbi.encode(fn: approve)))
+      }
+    }
+    calls.append(swap)
+    return SequentialState(calls: calls)
+  }
+
+  static func executeSequential(_ state: inout SequentialState, owner: String, network: TransferNetwork,
+                                onHash: (Int, String, String) -> Void) async throws {
+    guard try await network.rpc.chainID() == network.chainID,
+          try WalletService.shared.ethereumAddress().lowercased() == owner.lowercased() else {
+      throw SwapExecutionError.unsupported
+    }
+    while state.completed < state.calls.count {
+      if state.pendingHash == nil {
+        let call = state.calls[state.completed]
+        guard let value = Decimal(string: call.value, locale: Locale(identifier: "en_US_POSIX")) else {
+          throw SwapExecutionError.invalidQuote
+        }
+        let gas = try await network.rpc.estimateGas(from: owner, to: call.to, value: value, data: call.data)
+        guard gas > 0, gas <= Decimal(Int.max / 2) else { throw SwapExecutionError.invalidQuote }
+        let gasLimit = NSDecimalNumber(decimal: gas).intValue * 12 / 10
+        let suggestions = try await SendGasSuggestions.fetch(network: network)
+        let maxFee = AmountFormatting.plainString(suggestions.maxFee(for: .fast))
+        let fee: TransferSigner.Fee = suggestions.isEIP1559
+          ? .eip1559(maxFee: maxFee, priorityFee: AmountFormatting.plainString(suggestions.priority(for: .fast)))
+          : .legacy(maxFee)
+        let nonce = try await network.rpc.nonce(address: owner)
+        let signingInput = try input(call, fee: fee, gasLimit: gasLimit, nonce: nonce, chainId: network.chainID)
+        let signed = try await TransferSigner.sign(signingInput)
+        guard try await network.rpc.chainID() == network.chainID,
+              try WalletService.shared.ethereumAddress().lowercased() == owner.lowercased(),
+              let bytes = Data(hexString: signed.hasPrefix("0x") ? String(signed.dropFirst(2)) : signed) else {
+          throw SwapExecutionError.unsupported
+        }
+        let hash = "0x" + Hash.keccak256(data: bytes).hexString
+        state.pendingHash = hash
+        state.pendingSigned = signed
+        onHash(state.completed, hash, signed)
+        do {
+          let returned = try await network.rpc.sendRawTransaction(signedHex: signed)
+          guard returned.lowercased() == hash.lowercased() else { throw RPCError.badResponse }
+        } catch RPCError.node(let message) {
+          if ["insufficient funds", "intrinsic gas too low", "invalid sender", "exceeds block gas limit"].contains(where: message.lowercased().contains) {
+            state.pendingHash = nil
+            state.pendingSigned = nil
+          }
+          throw RPCError.node(message)
+        }
+      } else if let hash = state.pendingHash, let signed = state.pendingSigned,
+                try await network.rpc.transactionReceipt(hash: hash) == nil {
+        guard let bytes = Data(hexString: signed.hasPrefix("0x") ? String(signed.dropFirst(2)) : signed),
+              ("0x" + Hash.keccak256(data: bytes).hexString).lowercased() == hash.lowercased() else {
+          throw SwapExecutionError.invalidQuote
+        }
+        do {
+          let returned = try await network.rpc.sendRawTransaction(signedHex: signed)
+          guard returned.lowercased() == hash.lowercased() else { throw RPCError.badResponse }
+        } catch RPCError.node(let message) {
+          let reason = message.lowercased()
+          guard reason.contains("already known") || reason.contains("known transaction") || reason.contains("nonce too low") else {
+            throw RPCError.node(message)
+          }
+        }
+      }
+      guard let hash = state.pendingHash else { throw RPCError.badResponse }
+      do {
+        try await waitForReceipt(hash, rpc: network.rpc)
+      } catch SwapExecutionError.reverted {
+        state.pendingHash = nil
+        state.pendingSigned = nil
+        throw SwapExecutionError.reverted
+      }
+      state.hashes.append(hash)
+      state.completed += 1
+      state.pendingHash = nil
+      state.pendingSigned = nil
+    }
   }
 
   // Port of @rainbow-me/swaps/src/quotes.ts:843-872.

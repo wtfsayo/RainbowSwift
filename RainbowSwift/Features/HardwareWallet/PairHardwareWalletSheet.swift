@@ -12,34 +12,54 @@ struct PairHardwareWalletSheet: View {
   @Environment(\.openURL) private var openURL
   @Environment(\.colorScheme) private var colorScheme
   @Environment(AppModel.self) private var app
+  @AppStorage("experimental.ENS Profiles") private var profilesEnabled = true
   @ObservedObject private var ledger = LedgerBluetooth.shared
   @State private var searching = false
   @State private var signingSetup = false
   @State private var busy = false
   @State private var errorMessage: String?
+  @State private var deviceError: Bool?
+  @State private var errorDeviceID: UUID?
+  @State private var profile: LedgerProfile?
+  @State private var pendingAvatar: (emoji: String, colorIndex: Int)?
+  @State private var completedImport = false
+  @State private var wasOnboarding = false
+  @State private var capturedContext = false
+
+  private struct LedgerProfile: Identifiable {
+    let id = UUID()
+    let address: String
+    let deviceID: UUID
+    let path: String
+    let name: String
+    let avatarURL: URL?
+  }
 
   var body: some View {
     GeometryReader { geometry in
+      let scale: CGFloat = UIScreen.main.bounds.height <= 667 ? 0.9 : 1
       ZStack {
-        if signingSetup {
-          signingInstructions
+        if let deviceError {
+          LedgerDeviceError(openApp: deviceError)
+        } else if signingSetup {
+          LedgerBlindSigningInstructions(label: "hardware_wallets.finish_importing", disabled: busy) { beginImport() }
         } else {
         RColor.surfaceSecondary.ignoresSafeArea()
         if searching {
           Image(colorScheme == .dark ? "dot-grid-dark" : "dot-grid-light")
-            .resizable().frame(width: geometry.size.width, height: geometry.size.width)
+            .resizable().frame(width: geometry.size.width * scale, height: geometry.size.width * scale)
             .opacity(colorScheme == .dark ? 0.5 : 1)
             .transition(.opacity)
         }
         LedgerCircles(connected: ledger.state == .ready)
-          .frame(width: geometry.size.width, height: geometry.size.width * 1.5)
+          .frame(width: geometry.size.width * scale, height: geometry.size.width * 1.5 * scale)
           .opacity(searching ? 1 : 0)
           .animation(.easeInOut(duration: 0.2), value: searching)
           .allowsHitTesting(false)
         Image("ledger-nano")
           .resizable()
           .scaledToFill()
-          .frame(width: 216, height: 292)
+          .frame(width: 216 * scale, height: 292 * scale)
           .clipped()
           .offset(y: (UIScreen.main.bounds.height - 100 - geometry.size.height) / 2)
         VStack {
@@ -82,7 +102,65 @@ struct PairHardwareWalletSheet: View {
       }
     }
     .rainbowBackgroundMode(.surfaceSecondary)
-    .onDisappear { ledger.disconnect() }
+    .onAppear {
+      if !capturedContext {
+        wasOnboarding = !app.onboardingComplete
+        capturedContext = true
+      }
+    }
+    .task(id: deviceError) {
+      guard deviceError != nil, let id = errorDeviceID else { return }
+      while !Task.isCancelled {
+        do {
+          try await Task.sleep(for: .seconds(3))
+          try await ledger.connect(deviceID: id)
+          _ = try await LedgerEthereum(path: "m/44'/60'/0'/0/0").address()
+          deviceError = nil
+          errorDeviceID = nil
+          return
+        } catch LedgerError.status(0x6511) {
+          deviceError = true
+        } catch LedgerError.status(0x6b0c) {
+          deviceError = false
+        } catch is CancellationError {
+          return
+        } catch {
+          if Task.isCancelled { return }
+        }
+      }
+    }
+    .fullScreenCover(item: $profile, onDismiss: {
+      if completedImport {
+        if wasOnboarding { app.completeOnboarding() }
+        dismiss()
+      }
+    }) { profile in
+      WalletProfileModal(address: profile.address, initialName: profile.name, initialAvatarURL: profile.avatarURL, additionalKeyboardPadding: true, onAvatarChange: { emoji, color in
+        pendingAvatar = (emoji, color)
+      }) { name in
+        do {
+          try app.importLedger(address: profile.address, deviceID: profile.deviceID, path: profile.path)
+          if !name.isEmpty { app.account?.label = name }
+          if let pendingAvatar {
+            app.account?.emoji = pendingAvatar.emoji
+            app.account?.colorIndex = pendingAvatar.colorIndex
+            app.account?.avatarURL = nil
+          } else {
+            app.account?.avatarURL = profilesEnabled ? profile.avatarURL : nil
+          }
+          completedImport = true
+          self.profile = nil
+        } catch {
+          self.profile = nil
+          errorMessage = error.localizedDescription
+        }
+      } onCancel: {
+        self.profile = nil
+        pendingAvatar = nil
+      }
+      .presentationBackground(.clear)
+    }
+    .onDisappear { if profile == nil { ledger.disconnect() } }
     .alert(L.t("hardware_wallets.pairing_error_alert.title"), isPresented: Binding(
       get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
     )) {
@@ -90,46 +168,30 @@ struct PairHardwareWalletSheet: View {
     } message: { Text(errorMessage ?? "") }
   }
 
-  private var signingInstructions: some View {
-    VStack(spacing: 20) {
-      RText(L.t("hardware_wallets.enable_blind_signing"), .heading26, weight: .bold, align: .center)
-      RText(L.t("hardware_wallets.blind_signing_description"), RainbowType(size: 15, lineHeight: 20.25, tracking: 0.44, weight: .semibold), token: .labelTertiary, align: .center)
-      Button {
-        if let url = URL(string: "https://www.ledger.com/academy/enable-blind-signing-why-when-and-how-to-stay-safe") { openURL(url) }
-      } label: {
-        RText(L.t("hardware_wallets.learn_more"), RainbowType(size: 15, lineHeight: 20.25, tracking: 0.44, weight: .semibold), color: RColor.blue)
+  private func beginImport() {
+    guard !busy, let deviceID = ledger.deviceID else { return }
+    busy = true
+    Task {
+      defer { busy = false }
+      do {
+        let path = "m/44'/60'/0'/0/0"
+        let address = try await LedgerEthereum(path: path).address()
+        let name = (try? await EnsResolver().name(forAddress: address)) ?? ""
+        var avatarURL: URL?
+        if profilesEnabled, !name.isEmpty, let record = try? await EnsResolver().text(forName: name, key: "avatar") {
+          avatarURL = try? await EnsResolver().imageURL(record: record)
+        }
+        profile = LedgerProfile(address: address, deviceID: deviceID, path: path, name: name, avatarURL: avatarURL)
+      } catch LedgerError.status(0x6511) {
+        errorDeviceID = deviceID
+        deviceError = true
+      } catch LedgerError.status(0x6b0c) {
+        errorDeviceID = deviceID
+        deviceError = false
+      } catch {
+        errorMessage = error.localizedDescription
       }
-      VStack(alignment: .leading, spacing: 32) {
-        ForEach(1...3, id: \.self) { index in
-          HStack(alignment: .top, spacing: 20) {
-            RText("\(index)", .body17, weight: .bold).frame(width: 28, height: 28)
-            VStack(alignment: .leading, spacing: 6) {
-              RText(L.t("hardware_wallets.blind_signing_instructions.step_\(index).title"), .body17, weight: .bold)
-              RText(L.t("hardware_wallets.blind_signing_instructions.step_\(index).description"), RainbowType(size: 15, lineHeight: 20.25, tracking: 0.44, weight: .semibold), token: .labelTertiary)
-            }
-          }
-        }
-      }.padding(.top, 44)
-      Spacer()
-      Button {
-        guard !busy, let deviceID = ledger.deviceID else { return }
-        busy = true
-        Task {
-          do {
-            let path = "m/44'/60'/0'/0/0"
-            let address = try await LedgerEthereum(path: path).address()
-            try app.importLedger(address: address, deviceID: deviceID, path: path)
-            app.completeOnboarding()
-            dismiss()
-          } catch { errorMessage = error.localizedDescription }
-          busy = false
-        }
-      } label: {
-        RText(L.t("hardware_wallets.finish_importing"), .title20, weight: .heavy, align: .center)
-          .frame(maxWidth: .infinity).frame(height: 56).rainbowBackground(.purple, in: Capsule())
-      }.disabled(busy).buttonStyle(.pressAnimation(scaleTo: 0.9))
     }
-    .padding(.horizontal, 36).padding(.top, 55).padding(.bottom, 40)
   }
 }
 

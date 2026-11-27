@@ -56,6 +56,7 @@ import Observation
   }
   private enum RequestError: Error { case unauthorized, forbidden, http(Int, Date?), badResponse }
   private(set) var state: State = .idle
+  private(set) var paymentSettled = false
   private var generation = 0
   private var probeInFlight = false
   private var testOrderStep = 0
@@ -137,6 +138,7 @@ import Observation
                     expiresAt: serverNow.addingTimeInterval(60), submittedAt: Date())
     generation += 1
     let run = generation
+    paymentSettled = false
     state = .submitting(spec); save(spec, polling: false)
     let token: String
     do { token = try await CashAuthentication.shared.accessToken() }
@@ -211,7 +213,11 @@ import Observation
       return
     }
     let run = generation
-    state = .probing(spec); save(spec, polling: false)
+    if case .polling = state {
+      save(spec, polling: true)
+    } else {
+      state = .probing(spec); save(spec, polling: false)
+    }
     do {
       guard let result = try await request(spec, token: token, create: false), generation == run, active(spec) else { return }
       switch result.order.status {
@@ -237,7 +243,9 @@ import Observation
         }
         state = .success; clear()
       case "ORDER_STATUS_FAILED": state = .failed(paymentRejected: result.order.failureReason == "ORDER_FAILURE_REASON_PAYMENT_REJECTED"); clear()
-      case "ORDER_STATUS_PENDING", "ORDER_STATUS_PROCESSING": state = .polling(spec); save(spec, polling: true)
+      case "ORDER_STATUS_PENDING", "ORDER_STATUS_PROCESSING":
+        paymentSettled = result.order.status == "ORDER_STATUS_PROCESSING"
+        state = .polling(spec); save(spec, polling: true)
       default: state = .paused(spec)
       }
     } catch RequestError.unauthorized { if generation == run && active(spec) { CashAccountStore.shared.clearToken(); state = .authRequired(spec) } }

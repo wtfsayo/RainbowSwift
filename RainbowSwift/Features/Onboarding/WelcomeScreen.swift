@@ -163,7 +163,16 @@ private struct WelcomeButton: View {
       .background(Capsule().fill(ringColor != nil && colorScheme != .dark ? RColor.Legacy.dark : RColor.Legacy.blueGreyDarkLight))
       .background {
         if let ringColor {
-          Capsule().fill(ringColor).frame(width: width + 6, height: height + 6)
+          ZStack {
+            Capsule()
+              .fill(colorScheme == .dark ? RColor.Legacy.dark : .white)
+              .shadow(color: RColor.Legacy.dark.opacity(colorScheme == .dark ? 0 : 1), radius: 30, x: 0, y: 10)
+              .opacity(0.2)
+            Capsule()
+              .fill(ringColor)
+              .shadow(color: ringColor.opacity(colorScheme == .dark ? 0 : 0.4), radius: 15, x: 0, y: 5)
+          }
+          .frame(width: width + 6, height: height + 6)
         }
       }
     }

@@ -53,6 +53,7 @@ struct PolymarketSellPositionSheet: View {
   @State private var processing = false
   @State private var pressing = false
   @State private var progress: CGFloat = 0
+  @State private var showSpinner = false
   @State private var alertTitle = ""
   @State private var alertMessage = ""
   @State private var showingAlert = false
@@ -93,15 +94,15 @@ struct PolymarketSellPositionSheet: View {
       }.padding(.horizontal, 12)
       outcomeCard
       VStack(spacing: 12) {
-        row("predictions.cash_out.spread", cents(quote?.spread ?? 0))
+        row("predictions.cash_out.spread", cents(quote?.spread ?? 0), color: RColor.labelSecondary)
         Divider()
-        row("predictions.cash_out.average_price", cents(quote?.average ?? 0))
+        row("predictions.cash_out.average_price", cents(quote?.average ?? 0), color: RColor.labelSecondary)
         Divider()
         let pnl = (quote?.payout ?? 0) - (position.entryCostUSDC.flatMap { Decimal(string: PolymarketNumber.jsString($0)) } ?? 0)
         row("predictions.cash_out.profit_loss", (pnl >= 0 ? "+" : "-") + dollars(pnl >= 0 ? pnl : -pnl),
             color: pnl >= 0 ? RForeground.green.resolve(mode: mode) : Color.red)
         Divider()
-        row("predictions.cash_out.receive", dollars(quote?.payout ?? 0))
+        row("predictions.cash_out.receive", dollars(quote?.payout ?? 0), heavy: true)
       }.padding(.horizontal, 16)
       if let quote, quote.noLiquidity || quote.insufficient {
         liquidityCard(noLiquidity: quote.noLiquidity)
@@ -153,12 +154,12 @@ struct PolymarketSellPositionSheet: View {
     .background(mode.isDark ? accent.opacity(0.08) : Color.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 26))
   }
 
-  private func row(_ key: String, _ value: String, color: Color? = nil) -> some View {
+  private func row(_ key: String, _ value: String, color: Color? = nil, heavy: Bool = false) -> some View {
     HStack {
       RText(L.t(key), .sub15, weight: .bold, token: .labelTertiary)
       Spacer()
-      if let color { RText(value, .body17, weight: .bold, color: color) }
-      else { RText(value, .body17, weight: .bold) }
+      if let color { RText(value, .body17, weight: heavy ? .heavy : .bold, color: color) }
+      else { RText(value, .body17, weight: heavy ? .heavy : .bold) }
     }.monospacedDigit()
   }
 
@@ -179,6 +180,10 @@ struct PolymarketSellPositionSheet: View {
       ZStack(alignment: .leading) {
         Capsule().fill(accent.opacity(canSubmit ? 0.6 : 0.02))
         Capsule().fill(Color.white.opacity(0.22)).frame(width: geometry.size.width * progress)
+        if showSpinner {
+          DelegationSpinner(color: .white, size: 25).padding(.leading, 18)
+            .transition(.opacity)
+        }
         RText(L.t(processing ? "predictions.manage_position.confirming_order" : "predictions.cash_out.cash_out"), .title20, weight: .heavy,
               color: Color.white.opacity(canSubmit ? 1 : 0.5), align: .center).frame(maxWidth: .infinity)
       }
@@ -191,7 +196,17 @@ struct PolymarketSellPositionSheet: View {
       }, perform: { if canSubmit && !processing { Task { await submit() } } })
       .accessibilityElement().accessibilityLabel(L.t("predictions.manage_position.hold_to_cash_out"))
       .accessibilityAddTraits(.isButton).accessibilityAction { if canSubmit && !processing { Task { await submit() } } }
-    }.frame(height: 48)
+    }
+    .task(id: processing) {
+      if processing {
+        try? await Task.sleep(for: .milliseconds(400))
+        guard !Task.isCancelled else { return }
+        withAnimation(.easeInOut(duration: 0.15)) { showSpinner = true }
+      } else {
+        withAnimation(.easeInOut(duration: 0.15)) { showSpinner = false }
+      }
+    }
+    .frame(height: 48)
   }
 
   private func cents(_ value: Decimal) -> String { "\((value * 100).formatted(.number.precision(.fractionLength(0...1))))¢" }

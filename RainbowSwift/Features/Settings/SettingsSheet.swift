@@ -17,6 +17,7 @@ import UIKit
 import UserNotifications
 import LocalAuthentication
 import StoreKit
+import Network
 
 import UniformTypeIdentifiers
 enum SettingsRoute {
@@ -120,6 +121,8 @@ struct SettingsSheet: View {
   @State private var notificationLoadingKey: String?
   @State private var notificationUpdating = false
   @State private var notificationError: String?
+  @State private var notificationNetworkMonitor: NWPathMonitor?
+  @State private var notificationOnline = false
   @AppStorage("notificationGroup.owner") private var ownerNotifications = true
   @AppStorage("notificationGroup.watcher") private var watcherNotifications = false
   @AppStorage("experimental.Notifications") private var notificationsEnabled = true
@@ -218,7 +221,19 @@ struct SettingsSheet: View {
     .alert(L.t("wallet.new.alert.oops"), isPresented: Binding(get: { showcaseError != nil }, set: { if !$0 { showcaseError = nil } })) {
       Button(L.t("button.ok"), role: .cancel) { showcaseError = nil }
     } message: { Text(showcaseError ?? "") }
-    .alert(L.t("wallet.new.alert.oops"), isPresented: Binding(get: { notificationError != nil }, set: { if !$0 { notificationError = nil } })) {
+    .onAppear {
+      let monitor = NWPathMonitor()
+      notificationNetworkMonitor = monitor
+      monitor.pathUpdateHandler = { path in
+        Task { @MainActor in notificationOnline = path.status == .satisfied }
+      }
+      monitor.start(queue: DispatchQueue(label: "notifications.network"))
+    }
+    .onDisappear {
+      notificationNetworkMonitor?.cancel()
+      notificationNetworkMonitor = nil
+    }
+    .alert(L.t("settings.notifications_section.error_alert_title"), isPresented: Binding(get: { notificationError != nil }, set: { if !$0 { notificationError = nil } })) {
       Button(L.t("button.ok"), role: .cancel) { notificationError = nil }
     } message: { Text(notificationError ?? "") }
     .sheet(isPresented: $showingCloudBackup, onDismiss: {
@@ -506,6 +521,10 @@ struct SettingsSheet: View {
 
   private func updateNotifications(_ updates: [String: Bool], group: (readOnly: Bool, enabled: Bool)? = nil, loadingKey: String) {
     guard !notificationUpdating else { return }
+    guard notificationOnline else {
+      notificationError = L.t("settings.notifications_section.offline_alert_content")
+      return
+    }
     notificationUpdating = true
     notificationPending = updates
     notificationPendingGroup = group
@@ -536,7 +555,7 @@ struct SettingsSheet: View {
           let enabled = wallets.filter { $0.isReadOnly == changed.isReadOnly }.contains { notificationValue($0, "enabled") }
           if changed.isReadOnly { watcherNotifications = enabled } else { ownerNotifications = enabled }
         }
-      } catch { notificationError = error.localizedDescription }
+      } catch { notificationError = L.t("settings.notifications_section.error_alert_content") }
     }
   }
 
@@ -565,7 +584,10 @@ struct SettingsSheet: View {
                   Task {
                     let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
                     await refreshNotificationAuthorization()
-                    if granted { UIApplication.shared.registerForRemoteNotifications() }
+                    if granted {
+                      UIApplication.shared.registerForRemoteNotifications()
+                      try? await NotificationSubscriptions.republish(wallets: app.wallets)
+                    }
                     if !granted, let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                   }
                 } else if let url = URL(string: UIApplication.openSettingsURLString) {

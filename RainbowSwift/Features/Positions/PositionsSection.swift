@@ -55,10 +55,16 @@ struct PositionsSection: View {
 private struct PositionCard: View {
   let position: DisplayPosition
   let onPress: () -> Void
+  @Environment(\.colorScheme) private var colorScheme
 
   private var color: Color {
-    let hex = (position.dapp?.colors?.primary ?? position.dapp?.colors?.fallback ?? "FFFFFF").trimmingCharacters(in: CharacterSet(charactersIn: "#"))
-    return UInt32(hex, radix: 16).map(Color.init(hex:)) ?? .white
+    let fallback: Color = colorScheme == .dark ? .white : .white10
+    guard let value = position.dapp?.colors?.primary, !value.isEmpty else {
+      let hex = (position.dapp?.colors?.fallback ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+      return UInt32(hex, radix: 16).map(Color.init(hex:)) ?? fallback
+    }
+    let hex = value.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+    return UInt32(hex, radix: 16).map(Color.init(hex:)) ?? fallback
   }
   private var tokens: [PlatformAsset] {
     var seen = Set<String>()
@@ -83,9 +89,14 @@ private struct PositionCard: View {
         }
         VStack(alignment: .leading, spacing: 12) {
           HStack(spacing: 4) {
-            RText(position.dappName.capitalized, .sub15, weight: .bold, color: color, numberOfLines: 1)
+            RText(position.dappName.replacingOccurrences(of: "-", with: " ").lowercased().prefix(1).uppercased() + position.dappName.replacingOccurrences(of: "-", with: " ").lowercased().dropFirst(), .sub15, weight: .bold, color: color, numberOfLines: 1)
             let count = position.deposits.count + position.pools.count + position.stakes.count + position.borrows.count + position.rewards.count
-            if count > 1 { RText(String(count), .sub15, weight: .semibold, color: color) }
+            if count > 1 {
+              RText(String(count), .sub15, weight: .semibold, color: color)
+                .padding(5.5)
+                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(color.opacity(0.05), lineWidth: 2))
+                .padding(.vertical, -11)
+            }
           }
           RText(position.totals.total.display, .body17, weight: .semibold, numberOfLines: 1)
         }

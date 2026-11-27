@@ -413,6 +413,14 @@ final class WalletService {
       } catch LedgerError.status(0x6b0c) {
         LedgerSigningState.shared.phase = .unlock
         try await Task.sleep(nanoseconds: 1_000_000_000)
+      } catch LedgerError.disconnected {
+        guard LedgerSigningState.shared.presented, selectedID == accountID else { throw LedgerError.disconnected }
+        LedgerSigningState.shared.phase = .connecting
+        try await Task.sleep(nanoseconds: 3_000_000_000)
+      } catch where LedgerBluetooth.shared.state == .failed {
+        guard LedgerSigningState.shared.presented, selectedID == accountID else { throw error }
+        LedgerSigningState.shared.phase = .connecting
+        try await Task.sleep(nanoseconds: 3_000_000_000)
       } catch {
         throw error
       }

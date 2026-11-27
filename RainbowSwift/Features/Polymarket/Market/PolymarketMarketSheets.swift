@@ -132,6 +132,7 @@ struct PolymarketMarketSheet: View {
   let market: PolymarketMarket
   let event: PolymarketEvent
   let metadata: PolymarketMarketMetadata?
+  @Environment(\.dismiss) private var dismiss
   @State private var selectedOutcome: Int?
   var body: some View {
     VStack(alignment: .leading, spacing: 20) {
@@ -163,7 +164,9 @@ struct PolymarketMarketSheet: View {
     .padding(.horizontal, 24).padding(.top, 33).padding(.bottom, 24)
     .background(RColor.surfacePrimary.ignoresSafeArea())
     .sheet(isPresented: Binding(get: { selectedOutcome != nil }, set: { if !$0 { selectedOutcome = nil } })) {
-      if let index = selectedOutcome { PolymarketTradeSheet(market: market, event: event, outcomeIndex: index, tokenID: metadata?.tokenIDs[index]) }
+      if let index = selectedOutcome {
+        PolymarketTradeSheet(market: market, event: event, outcomeIndex: index, tokenID: metadata?.tokenIDs[index], onSuccess: { dismiss() })
+      }
     }
   }
 }
@@ -194,6 +197,7 @@ struct PolymarketTradeSheet: View {
   let event: PolymarketEvent
   let outcomeIndex: Int
   let tokenID: String?
+  let onSuccess: (() -> Void)?
   @Environment(AppModel.self) private var app
   @Environment(\.colorMode) private var colorMode
   @Environment(\.colorScheme) private var colorScheme
@@ -204,11 +208,12 @@ struct PolymarketTradeSheet: View {
   @State private var balanceAttempt = 0
   @State private var showingDeposit = false
 
-  init(market: PolymarketMarket, event: PolymarketEvent, outcomeIndex: Int, tokenID: String?) {
+  init(market: PolymarketMarket, event: PolymarketEvent, outcomeIndex: Int, tokenID: String?, onSuccess: (() -> Void)? = nil) {
     self.market = market
     self.event = event
     self.outcomeIndex = outcomeIndex
     self.tokenID = tokenID
+    self.onSuccess = onSuccess
     // RN `routeDetails ?? fetchedDetails` (:90-92): details handed in by the route skip the fetch and the skeleton.
     _details = State(initialValue: tokenID.map { NewPositionLoad<String>.loaded($0) } ?? .loading)
   }
@@ -252,7 +257,7 @@ struct PolymarketTradeSheet: View {
         NewPositionForm(
           market: market, event: event, outcomeIndex: outcomeIndex, tokenID: resolvedTokenID,
           balance: available, mode: mode, accent: accent, cardColor: cardColor, buttonColor: buttonColor,
-          onDeposit: { showingDeposit = true }, refreshBalance: { await loadBalance() }
+          onDeposit: { showingDeposit = true }, refreshBalance: { await loadBalance() }, onSuccess: onSuccess
         )
         .id(resolvedTokenID)
       }
@@ -313,6 +318,7 @@ private struct NewPositionForm: View {
   let buttonColor: Color
   let onDeposit: () -> Void
   let refreshBalance: @MainActor () async -> Void
+  let onSuccess: (() -> Void)?
   @Environment(AppModel.self) private var app
   @Environment(\.dismiss) private var dismiss
   @State private var processing = false
@@ -320,6 +326,7 @@ private struct NewPositionForm: View {
   @State private var errorTitle = ""
   @State private var errorMessage = ""
   @State private var amount = ""
+  @State private var initializedAmount = false
   @State private var book: PolymarketOrderBook?
   @State private var feeInfo: PolymarketFeeInfo?
 
@@ -373,11 +380,22 @@ private struct NewPositionForm: View {
       }.buttonStyle(.pressAnimation(scaleTo: 0.96))
     }
     }
+    .onAppear {
+      guard !initializedAmount else { return }
+      var initial = min(balance, max(10, balance / 2))
+      var rounded = Decimal()
+      NSDecimalRound(&rounded, &initial, 2, .plain)
+      amount = NSDecimalNumber(decimal: rounded).stringValue
+      initializedAmount = true
+    }
     .task(id: tokenID) {
-      async let fetchedBook = PolymarketMarketAPI.book(tokenID: tokenID)
-      async let fetchedFee = PolymarketFeeInfoStore.shared.feeInfo(conditionID: market.conditionId)
-      book = try? await fetchedBook
-      feeInfo = try? await fetchedFee
+      feeInfo = try? await PolymarketFeeInfoStore.shared.feeInfo(conditionID: market.conditionId)
+    }
+    .task(id: tokenID) {
+      while !Task.isCancelled {
+        if let latest = try? await PolymarketMarketAPI.book(tokenID: tokenID), !Task.isCancelled { book = latest }
+        try? await Task.sleep(for: .seconds(1))
+      }
     }
     .alert(errorTitle, isPresented: $showingError) {
       Button(L.t("button.ok"), role: .cancel) { }
@@ -418,7 +436,7 @@ private struct NewPositionForm: View {
       if submission.isDelayed {
         showOrderAlert(title: "predictions.errors.order.unconfirmed.title", message: "predictions.errors.order.unconfirmed.message")
       } else {
-        dismiss()
+        if let onSuccess { onSuccess() } else { dismiss() }
       }
     } catch let error as PolymarketError {
       if error.isUnfilledOrder {
@@ -537,15 +555,27 @@ private struct NewPositionAmountCard: View {
   }
 
   /// AmountInputCardSubtitle.tsx:35-45: balance + "Available", "No Balance" at zero, red + "Max" above the balance.
-  @ViewBuilder private var subtitle: some View {
-    if hasBalance {
-      HStack(spacing: 4) {
-        RText((isBelowMin ? minimum : balance).formatted(.currency(code: "USD")), .sub15, weight: .heavy, token: isAboveMax || isBelowMin ? .red : .labelSecondary)
-        RText(L.t(isAboveMax ? "perps.inputs.max" : isBelowMin ? "perps.inputs.minimum" : "perps.inputs.available"), .sub15, weight: .bold, token: .labelQuaternary)
+  private var subtitle: some View {
+    let hasError = isAboveMax || isBelowMin
+    return HStack(spacing: 3) {
+      Image(systemName: "exclamationmark.circle.fill")
+        .font(.system(size: 12, weight: .black))
+        .foregroundStyle(RForeground.red.resolve(mode: mode))
+        .frame(width: 16, height: 8)
+        .opacity(hasError ? 1 : 0)
+        .scaleEffect(hasError ? 1 : 0.84)
+        .accessibilityHidden(true)
+      if hasBalance {
+        HStack(spacing: 4) {
+          RText((isBelowMin ? minimum : balance).formatted(.currency(code: "USD")), .sub15, weight: .heavy, color: hasError ? RForeground.red.resolve(mode: mode) : RColor.labelSecondary)
+          RText(L.t(isAboveMax ? "perps.inputs.max" : isBelowMin ? "perps.inputs.minimum" : "perps.inputs.available"), .sub15, weight: .bold, token: .labelQuaternary)
+        }
+      } else {
+        RText(L.t("perps.inputs.no_balance"), .sub15, weight: .heavy, color: hasError ? RForeground.red.resolve(mode: mode) : RColor.labelSecondary)
       }
-    } else {
-      RText(L.t("perps.inputs.no_balance"), .sub15, weight: .heavy, token: .labelSecondary)
     }
+    .offset(x: hasError ? 0 : -19)
+    .animation(.easeInOut(duration: 0.4), value: hasError)
   }
 
   private var displayedAmount: Binding<String> {
@@ -592,7 +622,7 @@ private struct NewPositionAmountSlider: View {
         let fraction = Decimal(min(1, max(0, Double(value.location.x / proxy.size.width))))
         var raw = balance * fraction
         var rounded = Decimal()
-        NSDecimalRound(&rounded, &raw, 2, .down)
+        NSDecimalRound(&rounded, &raw, 2, .plain)
         amount = rounded == 0 ? "" : "\(rounded)"
       })
     }
@@ -605,7 +635,7 @@ private struct NewPositionAmountSlider: View {
       let step: Decimal = direction == .increment ? 0.1 : -0.1
       var raw = min(balance, max(0, (Decimal(string: amount) ?? 0) + balance * step))
       var rounded = Decimal()
-      NSDecimalRound(&rounded, &raw, 2, .down)
+      NSDecimalRound(&rounded, &raw, 2, .plain)
       amount = rounded == 0 ? "" : "\(rounded)"
     }
   }
@@ -681,12 +711,17 @@ private struct NewPositionHoldButton: View {
   let action: () -> Void
   @State private var pressing = false
   @State private var progress: CGFloat = 0
+  @State private var showSpinner = false
 
   var body: some View {
     GeometryReader { geometry in
       ZStack(alignment: .leading) {
         Capsule().fill(color)
         Capsule().fill(Color.white.opacity(0.22)).frame(width: geometry.size.width * progress)
+        if showSpinner {
+          DelegationSpinner(color: .white, size: 25).padding(.leading, 18)
+            .transition(.opacity)
+        }
         RText(L.t(processing ? "predictions.new_position.placing_bet" : "predictions.new_position.hold_to_place_bet"),
               .title20, weight: .heavy, color: Color.white.opacity(disabled ? 0.5 : 1), align: .center)
           .frame(maxWidth: .infinity)
@@ -709,6 +744,15 @@ private struct NewPositionHoldButton: View {
       .accessibilityLabel(L.t("predictions.new_position.hold_to_place_bet"))
       .accessibilityAddTraits(.isButton)
       .accessibilityAction { if !disabled && !processing { action() } }
+    }
+    .task(id: processing) {
+      if processing {
+        try? await Task.sleep(for: .milliseconds(400))
+        guard !Task.isCancelled else { return }
+        withAnimation(.easeInOut(duration: 0.15)) { showSpinner = true }
+      } else {
+        withAnimation(.easeInOut(duration: 0.15)) { showSpinner = false }
+      }
     }
     .frame(height: 48)
   }

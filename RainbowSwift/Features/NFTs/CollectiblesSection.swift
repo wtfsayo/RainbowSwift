@@ -71,7 +71,7 @@ struct NFTFamilies: View {
           LazyVGrid(columns: [GridItem(.flexible(), spacing: 15), GridItem(.flexible(), spacing: 15)], spacing: 15) {
             ForEach(store.showcaseTokens, id: \.self) { id in
               if let token = store.tokens.values.lazy.flatMap({ $0 }).first(where: { $0.id == id }) {
-                NFTCard(token: token, onSelect: { selectedToken = $0 })
+                NFTCard(token: token, hidden: store.hiddenTokens.contains(token.id), onSelect: { selectedToken = $0 })
               }
             }
           }
@@ -99,7 +99,7 @@ struct NFTFamilies: View {
             if let tokens = store.tokens[key] {
               LazyVGrid(columns: [GridItem(.flexible(), spacing: 15), GridItem(.flexible(), spacing: 15)], spacing: 15) {
                 ForEach(tokens.filter { onSelect != nil || app.account?.isReadOnly != false || (!store.hiddenTokens.contains($0.id) && !store.showcaseTokens.contains($0.id)) }) { token in
-                  NFTCard(token: token, onSelect: { token in
+                  NFTCard(token: token, hidden: store.hiddenTokens.contains(token.id), onSelect: { token in
                     if let onSelect { onSelect(token) } else { selectedToken = token }
                   })
                 }
@@ -126,7 +126,7 @@ struct NFTFamilies: View {
           LazyVGrid(columns: [GridItem(.flexible(), spacing: 15), GridItem(.flexible(), spacing: 15)], spacing: 15) {
             ForEach(store.hiddenTokens, id: \.self) { id in
               if let token = store.tokens.values.lazy.flatMap({ $0 }).first(where: { $0.id == id }) {
-                NFTCard(token: token, onSelect: { selectedToken = $0 })
+                NFTCard(token: token, hidden: true, onSelect: { selectedToken = $0 })
               }
             }
           }
@@ -249,6 +249,8 @@ struct NFTFamilies: View {
 
 private struct NFTCard: View {
   let token: UniqueToken
+  var hidden = false
+  @Environment(\.colorScheme) private var colorScheme
   let onSelect: ((UniqueToken) -> Void)?
 
   private var title: String {
@@ -256,6 +258,11 @@ private struct NFTCard: View {
     if let collection = token.collectionName, !collection.isEmpty { return "\(collection) #\(token.tokenId)" }
     return "\(token.contractAddress ?? "")_\(token.tokenId)"
   }
+  private var background: Color {
+    token.backgroundColor.flatMap { UInt32($0.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) }
+      .map(Color.init(hex:)) ?? RColor.Legacy.lightestGrey
+  }
+
 
   private var imageURI: String? {
     token.images.lowResUrl ?? token.images.highResUrl ?? token.images.animatedUrl
@@ -276,16 +283,21 @@ private struct NFTCard: View {
   private var artwork: some View {
     GeometryReader { geometry in
       ZStack {
-        RColor.fill
+        background
         NFTArtworkImage(uri: imageURI) { image in
           image.resizable().scaledToFill().frame(width: geometry.size.width, height: geometry.size.width).clipped()
         } placeholder: { failed in
           if failed { RText(title, .sub15, align: .center).padding(12) }
         }
+        if hidden {
+          RainbowBlurView(style: colorScheme == .dark ? .dark : .light, intensity: 40)
+          RText(title, .sub15, align: .center).padding(12)
+        }
       }
       .frame(width: geometry.size.width, height: geometry.size.width)
       .clipShape(RoundedRectangle(cornerRadius: 20))
       .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Color.white.opacity(0.04), lineWidth: 0.5))
+      .shadow(color: RColor.Legacy.shadow.opacity(0.08), radius: 6, x: 0, y: 2)
     }
     .aspectRatio(1, contentMode: .fit)
   }

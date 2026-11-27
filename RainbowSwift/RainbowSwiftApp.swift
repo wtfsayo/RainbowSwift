@@ -68,6 +68,11 @@ struct RainbowSwiftApp: App {
           DappRequestPresenter(request: request, queue: walletConnect.requestQueue).environment(app)
             .id(request.id).interactiveDismissDisabled()
         }
+        .sheet(item: Binding(get: {
+          walletConnect.proposals.isEmpty && walletConnect.requestQueue.current == nil ? walletConnect.notice : nil
+        }, set: { walletConnect.notice = $0 })) { notice in
+          WalletConnectNoticeSheet(notice: notice)
+        }
         .alert("WalletConnect", isPresented: Binding(get: { walletConnect.errorMessage != nil }, set: { if !$0 { walletConnect.errorMessage = nil } })) {
           Button(L.t("button.ok")) { walletConnect.errorMessage = nil }
         } message: { Text(walletConnect.errorMessage ?? "") }
@@ -306,7 +311,9 @@ struct MainTabView: View {
         }
       case .fiatOnRamp:
         if let account = app.account {
-          FiatOnRampSheet(walletAddress: account.address, onClose: { router.sheet = nil })
+          GeometryReader { geo in
+            FiatOnRampSheet(walletAddress: account.address, onClose: { router.sheet = nil }, safeAreaTop: geo.safeAreaInsets.top)
+          }
         }
       case .connectedApps:
         ConnectedAppsSheet()

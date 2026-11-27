@@ -20,6 +20,7 @@ enum ExplainType: Identifiable {
   case feeOnTransfer(symbol: String, icon: URL?)
   case obtainL2Asset(network: ExplainNetwork, asset: String)
   case tokenPair(input: ExplainToken?, output: ExplainToken?, crossChain: Bool)
+  case walletConnectInvalidNamespaces(message: String)
 
 
   enum BaseFeeTrend { case stable, falling, rising, surging, none }
@@ -114,10 +115,34 @@ struct ExplainSheet: View {
     case .routeSwaps: return .init(emoji: "🔀", title: L.t("explain.swap_routing.title"), text: L.t("explain.swap_routing.text"), secondaryText: fragments("explain.swap_routing.still_curious", url: "https://learn.rainbow.me/swap-with-confidence-with-rainbow"))
     case .slippage: return .init(emoji: "🌊", title: L.t("explain.slippage.title"), text: L.t("explain.slippage.text"), extraHeight: 126, secondaryText: fragments("explain.slippage.still_curious", url: "https://academy.shrimpy.io/post/what-is-slippage-how-to-avoid-slippage-on-defi-exchanges"))
     case let .rainbowFee(percentage): return .init(emoji: "🌈", title: "Rainbow Fee", text: L.t("explain.rainbow_fee.text", ["feePercentage": percentage]), extraHeight: -100)
+    case let .walletConnectInvalidNamespaces(message): return .init(emoji: "", title: L.t("walletconnect.errors.generic_title"), text: L.t("walletconnect.errors.namespaces_invalid") + "\n\n" + message)
     }
   }
 
   var body: some View {
+    if case .walletConnectInvalidNamespaces = type {
+      VStack(spacing: 0) {
+        Text(content.title)
+          .font(.custom(RainbowWeight.heavy.rawValue, size: 22))
+          .foregroundStyle(RColor.label)
+          .multilineTextAlignment(.center)
+          .frame(height: 55)
+        ScrollView {
+          bodyText(content.text)
+        }
+        .frame(maxHeight: 187)
+        Button(L.t("walletconnect.errors.go_back")) { dismiss() }
+          .font(.custom(RainbowWeight.heavy.rawValue, size: 17))
+          .foregroundStyle(RColor.Legacy.appleBlue)
+          .frame(maxWidth: .infinity).frame(height: 52)
+          .background(RColor.Legacy.appleBlue.opacity(0.04), in: RoundedRectangle(cornerRadius: 18))
+          .padding(.top, 20)
+      }
+      .padding(.vertical, 44).padding(.horizontal, 32)
+      .background(RColor.surfacePrimaryElevated)
+      .presentationDetents([.height(400)])
+      .presentationDragIndicator(.visible)
+    } else {
     ScrollView {
       VStack(spacing: 15) {
         logo
@@ -159,6 +184,7 @@ struct ExplainSheet: View {
     .background(RColor.surfacePrimaryElevated)
     .presentationDetents([.height(max(250, 435 + content.extraHeight))])
     .presentationDragIndicator(.visible)
+    }
   }
 
   private var isUnverified: Bool { if case .unverified = type { return true }; return false }

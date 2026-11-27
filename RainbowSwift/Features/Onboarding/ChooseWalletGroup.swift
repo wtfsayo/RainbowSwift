@@ -127,6 +127,30 @@ struct ChooseWalletGroup: View {
         }
       }
     }
+    .overlay {
+      if isCreating {
+        GeometryReader { geometry in
+          ZStack {
+            Color.black.opacity(0.7).ignoresSafeArea()
+            HStack(spacing: 8) {
+              ProgressView()
+                .tint(RColor.Legacy.blueGreyDark)
+                .frame(width: 25, height: 25)
+              RText(L.t("loading.creating_wallet"), .title20, weight: .semibold, color: RColor.Legacy.blueGreyDark)
+            }
+            .padding(.top, 19)
+            .padding(.horizontal, 19)
+            .padding(.bottom, 22)
+            .background(.ultraThinMaterial)
+            .background(RColor.Legacy.blueGreyDark.opacity(0.15))
+            .clipShape(RoundedRectangle(cornerRadius: 20))
+            .offset(y: geometry.safeAreaInsets.top / 2)
+          }
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .zIndex(1)
+      }
+    }
     .sheet(isPresented: $showingBackup, onDismiss: {
       BackupsStore.recordPromptDismissal()
       router.sheetDidDismiss()
@@ -163,6 +187,7 @@ struct ChooseWalletGroup: View {
     guard !isCreating else { return }
     isCreating = true
     defer { isCreating = false }
+    try? await Task.sleep(for: .milliseconds(17))
     do {
       if creatingNew {
         let defaultName = L.t("wallet.action.create_wallet_group_placeholder", ["numWalletGroups": groups.count + 1])

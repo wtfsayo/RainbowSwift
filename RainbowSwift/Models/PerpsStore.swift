@@ -203,7 +203,7 @@ struct PerpsPortfolioPeriod: Decodable {
   }
 }
 
-struct PerpsDex: Decodable { let name: String }
+struct PerpsDex: Decodable { let name: String; let fullName: String? }
 
 struct HyperliquidInfoClient {
   var session: URLSession = .shared
@@ -226,6 +226,7 @@ struct HyperliquidInfoClient {
   static let shared = PerpsStore()
   private(set) var markets: [PerpsMarket] = []
   private(set) var accounts: [String: PerpsClearinghouse] = [:]
+  private(set) var dexNames: [String: String] = [:]
   private(set) var spot: PerpsSpotState?
   private(set) var abstraction: String?
   private(set) var openOrders: [PerpsOpenOrder] = []
@@ -297,6 +298,10 @@ struct HyperliquidInfoClient {
       catch { dexes = [] }
       var ids = dexes.compactMap { $0?.name }
       for defaultID in ["xyz", ""] where !ids.contains(defaultID) { ids.insert(defaultID, at: 0) }
+      dexNames = Dictionary(dexes.compactMap { dex in
+        guard let dex, let name = dex.fullName, !name.isEmpty else { return nil }
+        return (dex.name, name)
+      }, uniquingKeysWith: { first, _ in first })
       let snapshots = try await withThrowingTaskGroup(of: (String, PerpsMarketSnapshot).self) { group in
         for dex in ids {
           group.addTask { [client] in

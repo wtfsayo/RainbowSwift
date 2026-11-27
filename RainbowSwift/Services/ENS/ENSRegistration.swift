@@ -189,7 +189,7 @@ struct ENSRegistration {
     var gas = commitGas * Decimal(string: "1.1")! + 280_000
     if !records.isEmpty {
       let recordData = try Self.recordCall(name: label, records: records)
-      let recordGas = try await rpc.estimateGas(from: owner, to: Self.resolver, value: 0, data: recordData)
+      let recordGas = try await estimateCommitRecordsGas(recordData)
       gas += recordGas * Decimal(string: "1.1")!
     }
     if setReverseRecord {
@@ -205,6 +205,26 @@ struct ENSRegistration {
     return roundedGas * gasPrice
   }
 
+  private func estimateCommitRecordsGas(_ data: Data) async throws -> Decimal {
+    struct Response: Decodable {
+      struct NodeError: Decodable { let message: String }
+      let result: String?
+      let error: NodeError?
+    }
+    var request = URLRequest(url: network.rpc.endpoint)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try JSONSerialization.data(withJSONObject: [
+      "jsonrpc": "2.0", "id": 1, "method": "eth_estimateGas",
+      "params": [["to": Self.resolver, "data": "0x" + data.hexString]],
+    ])
+    let (data, _) = try await URLSession.shared.data(for: request)
+    let response = try JSONDecoder().decode(Response.self, from: data)
+    if let error = response.error { throw RPCError.node(error.message) }
+    guard let result = response.result, let gas = Decimal(hexQuantity: result) else { throw RPCError.badResponse }
+    return gas
+  }
+
   enum EstimateStep { case commit, register, records, primary }
 
   func estimateStep(_ step: EstimateStep, name: String, owner: String, duration: Int,
@@ -217,9 +237,14 @@ struct ENSRegistration {
       guard amount > 0, amount <= Int.max / 12 else { throw ENSRegistrationError.invalidResponse }
       return (amount * 11 + 9) / 10
     }
-    func recordsLimit() async throws -> Int {
+    func recordsLimit(senderless: Bool = false) async throws -> Int {
       guard !records.isEmpty else { return 0 }
-      return try await limit(Self.resolver, Self.recordCall(name: name, records: records))
+      let data = try Self.recordCall(name: name, records: records)
+      guard senderless else { return try await limit(Self.resolver, data) }
+      let gas = try await estimateCommitRecordsGas(data)
+      let amount = NSDecimalNumber(decimal: gas).intValue
+      guard amount > 0, amount <= Int.max / 12 else { throw ENSRegistrationError.invalidResponse }
+      return (amount * 11 + 9) / 10
     }
     func reverseLimit() async throws -> Int {
       let input = name.contains(".") ? name : name + ".eth"
@@ -237,7 +262,7 @@ struct ENSRegistration {
       ])
       guard hash.count == 32 else { throw ENSRegistrationError.invalidResponse }
       let current = try await limit(Self.controller, Self.encode("commit(bytes32)", [.word(hash)]))
-      let recordGas = try? await recordsLimit()
+      let recordGas = try? await recordsLimit(senderless: true)
       let reverseGas: Int?
       if reverse { reverseGas = try? await reverseLimit() } else { reverseGas = 0 }
       let total = recordGas.flatMap { records in reverseGas.map { current + 280_000 + records + $0 } }

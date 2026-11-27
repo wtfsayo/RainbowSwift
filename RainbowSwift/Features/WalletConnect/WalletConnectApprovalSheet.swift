@@ -10,6 +10,8 @@ struct WalletConnectApprovalSheet: View {
   @Environment(AppModel.self) private var app
   @State private var submitting = false
   @State private var error: String?
+  @State private var errorTitle = ""
+  @State private var explanation: ExplainType?
   @State private var approvalAccount: Account?
   @State private var showingWallets = false
   @State private var showingNetworks = false
@@ -19,20 +21,30 @@ struct WalletConnectApprovalSheet: View {
   @State private var dappStatus: String?
   private let networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
   private var dappURL: String { proposal?.value.proposer.url ?? request?.origin.absoluteString ?? "" }
-  private var displayName: String { proposal?.value.proposer.name ?? dappName ?? request?.origin.host ?? "" }
-  private var iconURL: String? { proposal?.value.proposer.icons.first ?? dappIcon }
+  private var displayName: String {
+    [dappName, proposal?.value.proposer.name, request?.dappName, request?.origin.host]
+      .compactMap { $0 }.first(where: { !$0.isEmpty }) ?? L.t("walletconnect.unknown_dapp")
+  }
+  private var iconURL: String? {
+    [dappIcon, proposal?.value.proposer.icons.first, request?.dappImageURL?.absoluteString]
+      .compactMap { $0 }.first(where: { !$0.isEmpty })
+  }
   private var isScam: Bool { proposal?.isScam == true || dappStatus?.lowercased() == "scam" }
   private var isConnect: Bool {
     guard let request else { return true }
     if case .connect = request.kind { return true }
     return false
   }
-  private var chainNames: [String] {
-    if let request { return ["eip155:\(request.chainID)"] }
+  private var chainIDs: [Int] {
+    if let request { return [request.chainID] }
     guard let proposal else { return [] }
-    let namespaces = Array(proposal.value.requiredNamespaces.values) + Array((proposal.value.optionalNamespaces ?? [:]).values)
-    let chains = namespaces.flatMap { $0.chains ?? [] }
-    return Array(Set(chains.map(\.absoluteString))).sorted()
+    let namespaces = [proposal.value.requiredNamespaces["eip155"], proposal.value.optionalNamespaces?["eip155"]]
+    let supported = Set(networks.map(\.id))
+    var seen = Set<Int>()
+    return namespaces.compactMap { $0 }.flatMap { $0.chains ?? [] }.compactMap { chain in
+      guard chain.namespace == "eip155", let id = Int(chain.reference), supported.contains(id), seen.insert(id).inserted else { return nil }
+      return id
+    }
   }
 
   var body: some View {
@@ -91,9 +103,24 @@ struct WalletConnectApprovalSheet: View {
         }
         Spacer()
         VStack(alignment: .trailing, spacing: 8) {
-          RText(L.t("walletconnect.approval_sheet_network"), .caption13, weight: .bold, token: .labelTertiary)
-          Button { showingNetworks = true } label: {
-            RText(request.flatMap { item in networks.first(where: { $0.id == (isConnect ? selectedNetwork ?? item.chainID : item.chainID) })?.label } ?? chainNames.joined(separator: ", "), .sub15, weight: .bold).lineLimit(1).frame(height: 38)
+          RText(chainIDs.count > 1 ? L.t("walletconnect.approval_sheet_networks", ["length": String(chainIDs.count)]) : L.t("walletconnect.approval_sheet_network"), .caption13, weight: .bold, token: .labelTertiary)
+          if chainIDs.isEmpty {
+            RText(L.t("walletconnect.none"), .sub15, weight: .bold).frame(height: 38)
+          } else {
+            Button { showingNetworks = true } label: {
+              HStack(spacing: chainIDs.count > 1 ? -6 : 6) {
+                ForEach(chainIDs.sorted { $0 == 1 && $1 != 1 }, id: \.self) { id in
+                  AsyncImage(url: networks.first(where: { $0.id == id })?.icons?.badgeURL.flatMap(URL.init(string:))) { image in
+                    image.resizable().scaledToFit()
+                  } placeholder: { Circle().fill(RColor.fill) }
+                  .frame(width: 20, height: 20).clipShape(Circle())
+                  .overlay(Circle().stroke(Color.white, lineWidth: chainIDs.count > 1 ? 2 : 0))
+                }
+                if chainIDs.count == 1, let id = chainIDs.first {
+                  RText(networks.first(where: { $0.id == id })?.label ?? String(id), .sub15, weight: .bold, numberOfLines: 1)
+                }
+              }.frame(height: 38)
+            }
           }
         }
       }.padding(.bottom, 21)
@@ -119,11 +146,14 @@ struct WalletConnectApprovalSheet: View {
     }
     .sheet(isPresented: $showingNetworks) {
       NetworkSelector(selected: $selectedNetwork, onSelect: { _ in },
-        allowedNetworks: request == nil ? chainNames.compactMap { Int($0.split(separator: ":").last ?? "") } : [],
-        selectorTitle: chainNames.count > 1 ? L.t("walletconnect.approval_sheet_networks", ["length": String(chainNames.count)]) : L.t("walletconnect.approval_sheet_network"))
+        allowedNetworks: chainIDs,
+        selectorTitle: chainIDs.count > 1 ? L.t("walletconnect.approval_sheet_networks", ["length": String(chainIDs.count)]) : L.t("walletconnect.approval_sheet_network"))
     }
-    .alert("Oops!", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-      Button(L.t("button.ok")) { error = nil }
+    .sheet(item: $explanation, onDismiss: {
+      if let proposal { WalletConnectService.shared.finishInvalidProposal(proposal) }
+    }) { ExplainSheet(type: $0) }
+    .alert(errorTitle, isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+      Button(L.t("walletconnect.go_back")) { error = nil }
     } message: { Text(error ?? "") }
   }
 
@@ -147,7 +177,15 @@ struct WalletConnectApprovalSheet: View {
         } else { try await WalletConnectService.shared.reject(proposal) }
       }
     } catch {
-      self.error = error.localizedDescription
+      if let serviceError = error as? WalletConnectService.ServiceError, case .invalidNamespaces(let message) = serviceError {
+        explanation = .walletConnectInvalidNamespaces(message: message)
+      } else if proposal != nil {
+        errorTitle = L.t("walletconnect.connection_failed")
+        self.error = L.t("walletconnect.failed_to_connect_to", ["appName": displayName])
+      } else {
+        errorTitle = L.t("walletconnect.connection_failed")
+        self.error = error.localizedDescription
+      }
       if let queue, request != nil { queue.finishCurrent() }
     }
   }

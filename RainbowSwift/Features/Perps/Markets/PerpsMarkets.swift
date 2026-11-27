@@ -216,32 +216,62 @@ struct PerpsNewPositionScreen: View {
               }
               Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
               VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 20) {
                   HStack {
-                    RText(L.t("perps.inputs.amount"), .sub15, weight: .bold, token: .labelSecondary)
-                    Spacer()
-                    if let balance = store.availableBalance {
-                      let value = Decimal(string: amount) ?? 0
-                      let maximum = min(balance, HyperliquidOrderBuilder.maxMargin(market: market, leverage: Int(leverage)) ?? balance)
-                      if balance == 0 {
-                        RText(L.t("perps.inputs.no_balance"), .sub15, weight: .bold, token: .labelTertiary)
-                      } else if value < minimumMargin {
-                        RText(AmountFormatting.nativeDisplay(minimumMargin) + " " + L.t("perps.inputs.minimum"), .sub15, weight: .bold, color: RColor.negative)
-                      } else if value > maximum {
-                        RText(AmountFormatting.nativeDisplay(maximum) + " " + L.t("perps.inputs.max"), .sub15, weight: .bold, color: RColor.negative)
-                      } else {
-                        Button { amount = AmountFormatting.plainString(maximum) } label: {
-                          RText(AmountFormatting.nativeDisplay(balance) + " " + L.t("perps.inputs.available"), .sub15, weight: .bold, token: .labelTertiary)
+                    VStack(alignment: .leading, spacing: 12) {
+                      RText(L.t("perps.inputs.amount"), .title20, weight: .heavy, color: accent)
+                      if let balance = store.availableBalance {
+                        let value = Decimal(string: amount) ?? 0
+                        let maximum = min(balance, HyperliquidOrderBuilder.maxMargin(market: market, leverage: Int(leverage)) ?? balance)
+                        if balance == 0 {
+                          RText(L.t("perps.inputs.no_balance"), .sub15, weight: .bold, token: .labelTertiary)
+                        } else if value < minimumMargin {
+                          RText(AmountFormatting.nativeDisplay(minimumMargin) + " " + L.t("perps.inputs.minimum"), .sub15, weight: .bold, color: RColor.negative)
+                        } else if value > maximum {
+                          RText(AmountFormatting.nativeDisplay(maximum) + " " + L.t("perps.inputs.max"), .sub15, weight: .bold, color: RColor.negative)
+                        } else {
+                          Button { amount = AmountFormatting.plainString(maximum) } label: {
+                            RText(AmountFormatting.nativeDisplay(balance) + " " + L.t("perps.inputs.available"), .sub15, weight: .bold, token: .labelTertiary)
+                          }
                         }
                       }
                     }
+                    Spacer()
+                    TextField("$0", text: $amount).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                      .font(.custom(RainbowWeight.heavy.rawValue, size: 30)).foregroundStyle(accent)
                   }
-                  TextField("$0", text: $amount).keyboardType(.decimalPad).font(.custom(RainbowWeight.heavy.rawValue, size: 30)).foregroundStyle(RColor.label)
-                }.padding(16).frame(height: 106).background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 24))
-                VStack(alignment: .leading, spacing: 12) {
-                  HStack { RText(L.t("perps.leverage"), .sub15, weight: .bold, token: .labelSecondary); Spacer(); RText("\(Int(leverage))x", .body17, weight: .heavy) }
-                  if market.asset.maxLeverage > 1 { Slider(value: $leverage, in: 1...Double(market.asset.maxLeverage), step: 1).tint(accent) }
-                }.padding(16).frame(height: 106).background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 24))
+                  let balance = store.availableBalance ?? 0
+                  PerpsSlider(value: Binding(
+                    get: { balance > 0 ? min(1, max(0, NSDecimalNumber(decimal: (Decimal(string: amount) ?? 0) / balance).doubleValue)) : 0 },
+                    set: { fraction in
+                      var raw = balance * Decimal(fraction), rounded = Decimal()
+                      NSDecimalRound(&rounded, &raw, 2, .plain)
+                      amount = AmountFormatting.plainString(rounded)
+                    }
+                  ), enabled: balance > 0)
+                }.padding(20).frame(height: 106).background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 28))
+                VStack(alignment: .leading, spacing: 20) {
+                  HStack {
+                    VStack(alignment: .leading, spacing: 12) {
+                      RText(L.t("perps.leverage"), .title20, weight: .heavy, color: accent)
+                      HStack(spacing: 3) {
+                        RText(L.t("perps.up_to"), .sub15, weight: .bold, token: .labelQuaternary)
+                        RText("\(market.asset.maxLeverage)x", .sub15, weight: .heavy, token: .labelSecondary)
+                      }
+                    }
+                    Spacer()
+                    RText("\(Int(leverage))x", RainbowType(size: 30, lineHeight: 36, tracking: 0, weight: .heavy), weight: .heavy, color: accent)
+                  }
+                  let maximum = max(1, market.asset.maxLeverage)
+                  PerpsSlider(value: Binding(
+                    get: { maximum > 1 ? (leverage - 1) / Double(maximum - 1) : 0 },
+                    set: { progress in
+                      let next = (1 + progress * Double(maximum - 1)).rounded()
+                      if next != leverage && progress > 0.005 && progress < 0.995 { UISelectionFeedbackGenerator().selectionChanged() }
+                      leverage = next
+                    }
+                  ), enabled: maximum > 1, snapPoints: leverageSnapPoints(maximum), accessibilityTitle: L.t("perps.leverage"))
+                }.padding(20).frame(height: 106).background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 28))
               }
               VStack(alignment: .leading, spacing: 16) {
                 if let liquidation = liquidationPrice(market), let current = Double(market.price), current > 0 {
@@ -269,8 +299,10 @@ struct PerpsNewPositionScreen: View {
               Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
               VStack(alignment: .leading, spacing: 20) {
                 RText(L.t("perps.new_position.details"), .title20, weight: .bold, token: .labelSecondary)
-                HStack { RText(L.t("perps.new_position.funding_rate"), .body17, token: .labelSecondary); Spacer(); RText(String(format: "%.6f%%", numeric(market.context.funding) * 100), .body17, weight: .semibold, token: .labelSecondary) }.frame(height: 36)
-                HStack { RText(L.t("perps.new_position.max_slippage"), .body17, token: .labelSecondary); Spacer(); RText("5%", .body17, weight: .semibold, token: .labelSecondary) }.frame(height: 36)
+                VStack(spacing: 4) {
+                  detailsRow("􁎢", L.t("perps.new_position.funding_rate"), String(format: "%.6f%%", numeric(market.context.funding) * 100), highlighted: true)
+                  detailsRow("􀘾", L.t("perps.new_position.max_slippage"), "5%")
+                }
               }
             }.padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 110)
           }
@@ -288,11 +320,50 @@ struct PerpsNewPositionScreen: View {
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .sheet(item: $editingTrigger) { kind in triggerSheet(kind, market: market) }
+        .task(id: symbol) {
+          initializeAmount()
+          leverage = Double(max(1, market.asset.maxLeverage))
+          guard let address = app.account?.address else { return }
+          struct AssetData: Decodable {
+            struct Leverage: Decodable { let value: Int }
+            let leverage: Leverage?
+          }
+          if let data: AssetData = try? await HyperliquidInfoClient().request(["type": "activeAssetData", "coin": symbol, "user": address]), !Task.isCancelled {
+            leverage = Double(min(max(1, data.leverage?.value ?? 1), max(1, market.asset.maxLeverage)))
+          }
+        }
+        .onChange(of: store.availableBalance) { _, _ in initializeAmount() }
       } else { ProgressView() }
     }.frame(maxWidth: .infinity, maxHeight: .infinity).background(colorScheme == .dark ? Color(hex: 0x15171A) : Color(hex: 0xFAFAFA)).navigationTitle(L.t("perps.actions.new_position")).navigationBarTitleDisplayMode(.inline)
       .alert(L.t("perps.common.error_submitting_order"), isPresented: Binding(get: { submissionError != nil }, set: { if !$0 { submissionError = nil } })) {
         Button("OK", role: .cancel) { submissionError = nil }
       } message: { Text(submissionError ?? "") }
+  }
+
+  private func initializeAmount() {
+    guard amount.isEmpty, let balance = store.availableBalance else { return }
+    var raw = min(balance, max(10, balance / 2)), rounded = Decimal()
+    NSDecimalRound(&rounded, &raw, 2, .plain)
+    amount = AmountFormatting.plainString(rounded)
+  }
+
+  private func leverageSnapPoints(_ maximum: Int) -> [Double] {
+    guard maximum > 1 else { return [0] }
+    if maximum < 10 { return (1...maximum).map { Double($0 - 1) / Double(maximum - 1) } }
+    let minimum = Int(ceil(Double(maximum - 1) / 7))
+    let interval = [2, 5, 10, 20].first(where: { $0 >= minimum }) ?? minimum
+    return [0] + stride(from: interval, to: maximum, by: interval).map { Double($0 - 1) / Double(maximum - 1) } + [1]
+  }
+
+  private func detailsRow(_ icon: String, _ title: String, _ value: String, highlighted: Bool = false) -> some View {
+    HStack(spacing: 12) {
+      RText(icon, .sub15, weight: .medium, token: .labelSecondary).frame(width: 20)
+      RText(title, .body17, weight: .medium, token: .labelSecondary)
+      Spacer()
+      RText(value, .body17, weight: .semibold, token: .labelSecondary)
+    }.padding(.leading, 10).padding(.trailing, 12).frame(height: 36)
+      .background(highlighted ? RColor.label.opacity(0.025) : .clear, in: RoundedRectangle(cornerRadius: 14))
+      .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(highlighted ? RColor.separatorSecondary.opacity(0.01) : .clear, lineWidth: 5 / 3))
   }
 
   private func footer(_ market: PerpsMarket) -> some View {

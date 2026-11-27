@@ -9,12 +9,18 @@ struct PositionSheet: View {
   @Environment(AppModel.self) private var model
   @Environment(\.openURL) private var openURL
   @Environment(AppRouter.self) private var router
+  @Environment(\.colorScheme) private var colorScheme
   @State private var selectedAsset: WalletAsset?
   @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
 
   private var color: Color {
-    let hex = (position.dapp?.colors?.primary ?? position.dapp?.colors?.fallback ?? "FFFFFF").trimmingCharacters(in: CharacterSet(charactersIn: "#"))
-    return UInt32(hex, radix: 16).map(Color.init(hex:)) ?? .white
+    let fallback: Color = colorScheme == .dark ? .white : .white10
+    guard let value = position.dapp?.colors?.primary, !value.isEmpty else {
+      let hex = (position.dapp?.colors?.fallback ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+      return UInt32(hex, radix: 16).map(Color.init(hex:)) ?? fallback
+    }
+    let hex = value.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+    return UInt32(hex, radix: 16).map(Color.init(hex:)) ?? fallback
   }
 
   var body: some View {
@@ -26,19 +32,19 @@ struct PositionSheet: View {
           } placeholder: { color }
           .frame(width: 48, height: 48).clipShape(RoundedRectangle(cornerRadius: 14))
           VStack(alignment: .leading, spacing: 10) {
-            RText(position.dappName.capitalized, .sub15, weight: .heavy, color: color, numberOfLines: 1)
+            RText(position.dappName.replacingOccurrences(of: "-", with: " ").lowercased().prefix(1).uppercased() + position.dappName.replacingOccurrences(of: "-", with: " ").lowercased().dropFirst(), .sub15, weight: .heavy, color: color, numberOfLines: 1)
             RText(position.totals.total.display, .heading26, weight: .heavy, numberOfLines: 1)
           }
           Spacer(minLength: 0)
           if let string = position.dapp?.url, let url = URL(string: string), !string.isEmpty {
             Button { openURL(url) } label: {
-              RText(L.t("positions.open_dapp") + " 􀮶", .body17, weight: .heavy, color: color)
+              RText(L.t("positions.open_dapp"), .body17, weight: .heavy, color: color)
                 .padding(.horizontal, 12).frame(height: 40)
                 .background(color.opacity(0.08), in: RoundedRectangle(cornerRadius: 20))
             }.buttonStyle(.pressAnimation())
           }
         }
-        Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
+        Rectangle().fill(RColor.separatorTertiary).frame(height: 1)
         VStack(alignment: .leading, spacing: 20) {
           section(L.t("positions.deposits"), items: position.deposits, showTokenVersion: true)
           section(L.t("positions.pools"), items: position.pools)
@@ -93,7 +99,11 @@ struct PositionSheet: View {
 
   private func tokenRow(_ item: PositionItem, asset: PlatformAsset, showVersion: Bool) -> some View {
     HStack(spacing: 10) {
-      RainbowCoinIcon(icon: asset.iconUrl.flatMap(URL.init(string:)), symbol: asset.symbol)
+      RainbowCoinIcon(
+        icon: asset.iconUrl.flatMap(URL.init(string:)), symbol: asset.symbol,
+        color: (asset.colors?.primary ?? asset.colors?.fallback).flatMap { UInt32($0.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) }.map(Color.init(hex:)),
+        chainBadge: asset.chainId.value == 1 ? nil : networks.first(where: { $0.id == asset.chainId.value })?.icons?.badgeURL.flatMap(URL.init(string:))
+      )
       VStack(alignment: .leading, spacing: 10) {
         HStack {
           RText(item.name.map { "\(asset.symbol) for \($0)" } ?? asset.name, .body17, weight: .semibold, numberOfLines: 1)

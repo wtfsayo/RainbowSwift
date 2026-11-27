@@ -129,7 +129,12 @@ enum RColor {
       themed(0xF0F2F5, 0xF0F2F5, lightAlpha: 0.5, darkAlpha: 0.05),
       themed(0xFFFFFF, 0xFFFFFF, lightAlpha: 0.5, darkAlpha: 0.01),
     ]
+    /// rnbw-rewards AirdropSummaryCard gradient stops.
+    static let rnbwAirdropSummary: [Color] = [Color(hex: 0x3887F2), Color(hex: 0x40F5CC), Color(hex: 0xFF9129), Color(hex: 0xFFE636)]
   }
+
+  /// Ethereum brand color used by the rewards ETH card.
+  static let ethereumBrand = Color(hex: 0x627EEA)
 
   /// palettes.ts globalColors grey60 / grey80 (light-only literals, used by FeatureHintTooltip).
   static let grey60 = Color(rnRed: 26, green: 28, blue: 31, opacity: 0.36)
@@ -183,6 +188,8 @@ enum RColor {
     static let yellow = Color(hex: 0xFFD657)
     /// colors.ts:104 (light) / :24 (dark) brightRed.
     static let brightRed = themed(0xFF7171, 0xFF5252)
+    /// colors.ts:119 (light) / :34 (dark) lightestGrey.
+    static let lightestGrey = themed(0xE9EBEF, 0xFFFFFF)
     static let blueGreyDark = themed(0x3C4252, 0xE0E8FF)
     static let blueGreyDarkLight = themed(0xF3F4F5, 0x1E2027)
     static let skeleton = themed(0xF6F7F8, 0x191B21)

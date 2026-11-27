@@ -6,6 +6,8 @@ struct AddCashSheet: View {
   let walletAddress: String
   let walletService: WalletService
   @Binding var keypad: Bool
+  @Binding var processing: Bool
+  @Binding var keypadPresented: Bool
   let safeAreaInsets: EdgeInsets
   let addCashRate: Decimal
   let onAddCard: () -> Void
@@ -25,17 +27,53 @@ struct AddCashSheet: View {
   @State private var errorTitle = ""
   @State private var errorMessage = ""
   @State private var showError = false
+  @State private var authError = false
+  @State private var recoveredSubmission: Date?
+  @State private var showPending = false
+  @State private var holdProgress = false
 
   private let presets = [10, 25, 50, 100, 1000]
+  private var activeSpec: CashBuyOrderStore.Spec? {
+    switch orders.state {
+    case .submitting(let spec), .probing(let spec), .polling(let spec), .paused(let spec), .authRequired(let spec): return spec
+    default: return nil
+    }
+  }
+  private var isProcessing: Bool {
+    if loading { return true }
+    switch orders.state {
+    case .submitting, .probing, .polling: return true
+    default: return false
+    }
+  }
+  private var resumeOrder: Bool { activeSpec != nil }
+  private var showsKeypad: Bool {
+    guard keypad, authenticated, !(showPending && isProcessing) else { return false }
+    if case .paused = orders.state { return false }
+    return true
+  }
+  private var orderPhase: String {
+    switch orders.state {
+    case .authRequired: return "auth"
+    case .notPlaced: return "notPlaced"
+    case .success: return "success"
+    case .failed: return "failed"
+    default: return "other"
+    }
+  }
   var body: some View {
     VStack(spacing: 0) {
-      if keypad {
-        Capsule().fill(colorScheme == .dark ? Color(red: 245 / 255, green: 248 / 255, blue: 1).opacity(0.3) : Color(red: 59 / 255, green: 66 / 255, blue: 83 / 255).opacity(0.3))
-          .frame(width: 36, height: 5).padding(.top, safeAreaInsets.top + 8).padding(.bottom, 8)
-      }
       if !authenticated {
         authentication
+      } else if case .paused = orders.state {
+        pausedContent
+      } else if showPending && isProcessing {
+        pendingContent
       } else {
+        if keypad {
+          Capsule().fill(colorScheme == .dark ? Color(red: 245 / 255, green: 248 / 255, blue: 1).opacity(0.3) : Color(red: 59 / 255, green: 66 / 255, blue: 83 / 255).opacity(0.3))
+            .frame(width: 36, height: 5).padding(.top, safeAreaInsets.top + 8).padding(.bottom, 8)
+        }
         HStack {
           accountAvatar
           Spacer()
@@ -44,27 +82,48 @@ struct AddCashSheet: View {
           Color.clear.frame(width: 36, height: 36)
         }.padding(.horizontal, 24).padding(.top, keypad ? 8 : 28)
         if keypad { keypadContent } else { presetContent }
-        orderContent
       }
     }
-    .frame(maxWidth: .infinity, maxHeight: keypad ? .infinity : nil, alignment: .top)
+    .frame(maxWidth: .infinity, maxHeight: showsKeypad ? .infinity : nil, alignment: .top)
+    .onChange(of: showsKeypad, initial: true) { _, value in keypadPresented = value }
+    .onChange(of: loading) { _, value in processing = value }
+    .onChange(of: orderPhase) { _, phase in
+      switch phase {
+      case "auth": authenticated = false
+      case "notPlaced":
+        presentError("cash.add_cash_screen.not_placed_title", "cash.add_cash_screen.not_placed_description")
+        if accounts.selectedCard == nil {
+          Task {
+            do {
+              let token = try await CashAuthentication.shared.accessToken()
+              accounts.setCards(try await CashRampClient().cards(token: token))
+            } catch { authenticated = false; authError = true }
+          }
+        }
+      case "success": onClose()
+      default: break
+      }
+    }
     .alert(errorTitle, isPresented: $showError) { Button("OK", role: .cancel) {} } message: { Text(errorMessage) }
     .alert(L.t("cash.add_wallet.title"), isPresented: $showLinkWallet) {
       Button(L.t("cash.add_wallet.cancel"), role: .cancel) {}
       Button(L.t("cash.add_wallet.confirm")) { Task { await linkWalletAndSubmit() } }
     } message: { Text(L.t("cash.add_wallet.description", ["address": walletAddress])) }
     .task {
+      recoveredSubmission = activeSpec?.submittedAt
       if accounts.cachedAccessToken != nil { await authenticate() }
+      var nextPoll = Date.distantPast
       while !Task.isCancelled {
-        if case .polling(let spec) = orders.state {
+        let delay = (RemoteConfigStore.shared.value("cash_pending_view_delay_ms") as? NSNumber)?.doubleValue ?? 30000
+        showPending = activeSpec.map { Date().timeIntervalSince($0.submittedAt) * 1000 >= delay } ?? false
+        if authenticated, case .polling(let spec) = orders.state, Date() >= nextPoll {
           await orders.resume(activity: activity)
-          if case .success = orders.state { onClose(); return }
           if case .failed(let rejected) = orders.state {
             presentError("cash.add_cash_screen.buy_error_title", rejected ? "cash.add_cash_screen.payment_rejected" : "cash.add_cash_screen.buy_error_generic")
           }
-          let interval: Duration = Date().timeIntervalSince(spec.submittedAt) < 300 ? .seconds(2) : .seconds(15)
-          try? await Task.sleep(for: interval)
-        } else { try? await Task.sleep(for: .seconds(1)) }
+          nextPoll = Date().addingTimeInterval(Date().timeIntervalSince(spec.submittedAt) < 300 ? 2 : 15)
+        }
+        try? await Task.sleep(for: .seconds(1))
       }
     }
   }
@@ -73,13 +132,13 @@ struct AddCashSheet: View {
       VStack(alignment: .leading, spacing: 48) {
         RText("􀟖", .heading44, weight: .heavy, token: .blue).frame(height: 64)
         VStack(alignment: .leading, spacing: 24) {
-          RText(L.t("cash.add_cash_screen.reauth_title"), .heading26, weight: .heavy)
-          RText(L.t("cash.add_cash_screen.reauth_description"), .body17, weight: .bold, token: .labelQuaternary)
+          RText(L.t(authError ? "cash.add_cash_screen.reauth_error_title" : resumeOrder ? "cash.add_cash_screen.reauth_order_title" : "cash.add_cash_screen.reauth_title"), .heading26, weight: .heavy)
+          RText(L.t(authError ? (resumeOrder ? "cash.add_cash_screen.reauth_order_error_description" : "cash.add_cash_screen.reauth_error_description") : resumeOrder ? "cash.add_cash_screen.reauth_order_description" : "cash.add_cash_screen.reauth_description"), .body17, weight: .bold, token: .labelQuaternary)
         }
       }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 32).padding(.top, 52)
       VStack(spacing: 12) {
         Button { Task { await authenticate() } } label: {
-          RText(L.t("cash.add_cash_screen.reauth_continue"), .heading22, weight: .heavy, token: .white)
+          RText(L.t(authError ? "cash.add_cash_screen.reauth_try_again" : "cash.add_cash_screen.reauth_continue"), .heading22, weight: .heavy, token: .white)
             .frame(maxWidth: .infinity).frame(height: 48).background(RColor.blue, in: Capsule())
         }.disabled(loading).opacity(loading ? 0.5 : 1).accessibilityIdentifier("cash-reauth-continue")
         Button(action: onRecover) {
@@ -96,12 +155,15 @@ struct AddCashSheet: View {
     do {
       let token = try await CashAuthentication.shared.accessToken()
       switch orders.state {
-      case .paused, .probing, .submitting, .polling, .authRequired: await orders.resume(activity: activity)
+      case .paused, .probing, .submitting, .polling, .authRequired:
+        await orders.resume(activity: activity)
+        if case .notPlaced = orders.state { accounts.setCards(try await CashRampClient().cards(token: token)) }
       default: accounts.setCards(try await CashRampClient().cards(token: token))
       }
-      authenticated = true
+      if case .authRequired = orders.state { authError = true; authenticated = false }
+      else { authError = false; authenticated = true }
     } catch {
-      presentError("cash.add_cash_screen.reauth_error_title", "cash.add_cash_screen.reauth_error_description")
+      authError = true
     }
   }
   private var presetContent: some View {
@@ -120,7 +182,7 @@ struct AddCashSheet: View {
             .frame(maxWidth: .infinity).frame(height: 56)
             .background(RColor.cashAmountChip, in: RoundedRectangle(cornerRadius: 20))
         }.accessibilityIdentifier("cash-deposit-add-cash-amount-more")
-      }.padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 12)
+      }.disabled(isProcessing).padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 12)
       fundingRow
       action.padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 28)
     }
@@ -146,7 +208,7 @@ struct AddCashSheet: View {
         case .decimal: input(".")
         case .backspace: input("backspace")
         }
-      }.padding(.top, 24).padding(.bottom, 8)
+      }.disabled(isProcessing).padding(.top, 24).padding(.bottom, 8)
       action.padding(.horizontal, min(34, max(24, screenCornerRadius - 32)))
       HStack(spacing: 4) {
         RText(L.t("cash.add_cash_screen.money_is_added_in"), .caption13, weight: .semibold, token: .labelQuaternary)
@@ -171,7 +233,7 @@ struct AddCashSheet: View {
                 RText("􀆏", .caption13, weight: .semibold, token: .labelQuaternary, align: .center).frame(width: 14).padding(.leading, 4)
               }
             }
-          }.accessibilityIdentifier("cash-deposit-add-cash-add-from")
+          }.disabled(isProcessing).accessibilityIdentifier("cash-deposit-add-cash-add-from")
           Spacer()
           if let number = Decimal(string: amount), number >= 5 {
             HStack(spacing: 4) {
@@ -198,13 +260,22 @@ struct AddCashSheet: View {
       if accounts.selectedCard == nil {
         Button(action: onAddCard) {
           RText(L.t("cash.add_cash_screen.add_debit_card"), .heading22, weight: .heavy).frame(maxWidth: .infinity).frame(height: 48).background(RColor.blue, in: Capsule())
-        }.accessibilityIdentifier("cash-deposit-add-cash-add-card")
+        }.disabled(isProcessing).accessibilityIdentifier("cash-deposit-add-cash-add-card")
       } else {
-        HStack(spacing: 8) {
-          RText(L.t(validAmount ? "cash.add_cash_screen.hold_to_add" : "cash.add_cash_screen.enter_amount"), .heading22, weight: .heavy, token: validAmount ? .label : .labelTertiary)
+        ZStack {
+          GeometryReader { geometry in
+            Capsule().fill((accent?.color ?? RColor.blue).opacity(0.3))
+              .frame(width: holdProgress ? geometry.size.width : 0, alignment: .leading)
+              .frame(maxWidth: .infinity, alignment: .leading)
+          }.clipShape(Capsule())
+          RText(isProcessing ? L.t("cash.add_cash_screen.adding_cash") : validAmount ? "􀎽  " + L.t("cash.add_cash_screen.hold_to_add") : L.t("cash.add_cash_screen.enter_amount"), .heading22, weight: .heavy, token: validAmount ? .label : .labelTertiary)
         }
         .frame(maxWidth: .infinity).frame(height: 48).background(validAmount ? (accent?.color ?? RColor.blue) : (accent?.color ?? RColor.blue).opacity(0.1), in: Capsule())
-        .contentShape(Capsule()).onLongPressGesture(minimumDuration: 0.5) { if validAmount && !loading { Task { await prepareOrder() } } }
+        .contentShape(Capsule())
+        .onLongPressGesture(minimumDuration: 0.5, pressing: { pressing in
+          withAnimation(pressing ? .linear(duration: 0.5) : .easeOut(duration: 0.15)) { holdProgress = pressing && validAmount && !isProcessing }
+        }, perform: { if validAmount && !isProcessing { Task { await prepareOrder() } } })
+        .allowsHitTesting(validAmount && !isProcessing)
         .accessibilityAddTraits(.isButton).accessibilityIdentifier("cash-deposit-add-cash-hold-to-add")
       }
     }
@@ -264,23 +335,53 @@ struct AddCashSheet: View {
     await orders.submit(cardID: card.id, amount: amount, address: walletAddress, activity: activity)
     if case .failed = orders.state { presentError("cash.add_cash_screen.buy_error_title", "cash.add_cash_screen.buy_error_generic") }
   }
-  private var orderContent: some View {
-    Group {
-      switch orders.state {
-      case .submitting, .probing, .polling:
-        VStack(spacing: 16) { ProgressView(); Text(L.t("cash.add_cash_screen.pending_title")); Text(L.t("cash.add_cash_screen.pending_description")) }.padding(24)
-      case .paused:
-        VStack(spacing: 16) {
-          Text(L.t("cash.add_cash_screen.paused_title")); Text(L.t("cash.add_cash_screen.paused_description"))
-          Button(L.t("cash.add_cash_screen.check_again")) { Task { await orders.resume(activity: activity) } }
-        }.padding(24)
-      case .authRequired:
-        Button(L.t("cash.add_cash_screen.reauth_continue")) { authenticated = false }.padding(24)
-      case .notPlaced:
-        Text(L.t("cash.add_cash_screen.not_placed_description")).padding(24)
-      default: EmptyView()
-      }
+  private var pendingContent: some View {
+    let probing: Bool = {
+      if case .probing = orders.state { return true }
+      if case .submitting = orders.state { return activeSpec?.submittedAt == recoveredSubmission }
+      return false
+    }()
+    let placed = recoveredSubmission != nil && activeSpec?.submittedAt == recoveredSubmission && orders.paymentSettled
+    return VStack(spacing: 0) {
+      accountAvatar.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.top, 28)
+      VStack(spacing: 23) {
+        ZStack {
+          ProgressView().tint(RColor.blue).scaleEffect(2)
+          RText("$", .heading26, weight: .black, token: .white).frame(width: 52, height: 52).background(RColor.blue, in: Circle()).rotationEffect(.degrees(-4.7))
+        }.frame(width: 64, height: 64)
+        if !probing {
+          VStack(spacing: 20) {
+            RText(L.t(placed ? "cash.add_cash_screen.placed_title" : "cash.add_cash_screen.pending_title"), .heading26, weight: .heavy, align: .center)
+            RText(L.t(placed ? "cash.add_cash_screen.placed_description" : "cash.add_cash_screen.pending_description"), .body17, weight: .bold, token: .labelQuaternary, align: .center)
+          }
+        }
+      }.padding(.horizontal, 40).padding(.top, 44)
+      supportButton.padding(.vertical, 44)
     }
+  }
+  private var pausedContent: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      accountAvatar.padding(.horizontal, 24).padding(.top, 28)
+      VStack(alignment: .leading, spacing: 24) {
+        RText("􀇾", .heading44, weight: .heavy, color: RColor.Legacy.orange)
+        RText(L.t("cash.add_cash_screen.paused_title"), .heading26, weight: .heavy)
+        RText(L.t("cash.add_cash_screen.paused_description"), .body17, weight: .bold, token: .labelQuaternary)
+      }.padding(.horizontal, 32).padding(.top, 44)
+      VStack(spacing: 24) {
+        Button { authenticated = false; Task { await authenticate() } } label: {
+          RText(L.t("cash.add_cash_screen.check_again"), .heading22, weight: .heavy, token: .white)
+            .frame(maxWidth: .infinity).frame(height: 48).background(RColor.blue, in: Capsule())
+        }.accessibilityIdentifier("cash-deposit-add-cash-check-again")
+        supportButton
+      }.padding(.horizontal, 20).padding(.top, 44).padding(.bottom, 16)
+    }
+  }
+  private var supportButton: some View {
+    Button {
+      if let url = URL(string: "https://rainbow.me/support") { UIApplication.shared.open(url) }
+    } label: {
+      RText(L.t("cash.add_cash_screen.contact_support"), .body17, weight: .heavy, token: .blue).frame(maxWidth: .infinity)
+    }.accessibilityIdentifier("cash-deposit-add-cash-contact-support")
   }
   private func presentError(_ title: String, _ message: String) {
     errorTitle = L.t(title); errorMessage = L.t(message); showError = true
