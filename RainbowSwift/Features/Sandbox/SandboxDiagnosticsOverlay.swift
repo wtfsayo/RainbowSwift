@@ -6,7 +6,6 @@ import WebKit
 
 struct SandboxDiagnosticsOverlay: View {
   @State private var store = SandboxDiagnosticsStore.shared
-  @State private var rowsHeight: CGFloat = 0
 
   static var isAvailable: Bool {
     if AppEnvironment.isTest { return true }
@@ -20,27 +19,18 @@ struct SandboxDiagnosticsOverlay: View {
 
   var body: some View {
     if store.isOpen {
-      GeometryReader { geometry in
+      GeometryReader { _ in
         ZStack {
           Color.black.opacity(0.4).ignoresSafeArea()
           VStack(alignment: .leading, spacing: 0) {
             RText("Sandbox diagnostics", .title20, weight: .bold)
-            ScrollView {
-              VStack(spacing: 0) {
-                ForEach(SandboxCaseID.allCases) { id in
-                  SandboxCaseRow(id: id, store: store)
-                  if id != SandboxCaseID.allCases.last { RColor.separatorTertiary.frame(height: 1) }
-                }
-              }
-              .fixedSize(horizontal: false, vertical: true)
-              .background {
-                GeometryReader { proxy in
-                  Color.clear.preference(key: SandboxRowsHeightKey.self, value: proxy.size.height)
-                }
+            VStack(spacing: 0) {
+              ForEach(SandboxCaseID.allCases) { id in
+                SandboxCaseRow(id: id, store: store)
+                if id != SandboxCaseID.allCases.last { RColor.separatorTertiary.frame(height: 1) }
               }
             }
-            .frame(height: min(rowsHeight, max(0, geometry.size.height * 0.8 - 130)))
-            .onPreferenceChange(SandboxRowsHeightKey.self) { rowsHeight = $0 }
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.top, 12)
             HStack(spacing: 12) {
               Button { store.runAll() } label: {
@@ -56,31 +46,25 @@ struct SandboxDiagnosticsOverlay: View {
             }.buttonStyle(.plain).padding(.top, 16)
           }
           .padding(20)
-          .frame(maxHeight: geometry.size.height * 0.8)
+          .fixedSize(horizontal: false, vertical: true)
           .rainbowBackground(.surfacePrimary, in: RoundedRectangle(cornerRadius: 16))
           .padding(.horizontal, 20)
-          VStack {
-            Spacer()
-            HStack(spacing: 0) {
-              ForEach([SandboxCaseID.webviewAllowed, .webviewBlocked]) { id in
-                if let item = store.cases[id], item.status == .running {
-                  SandboxWebViewProbe(id: id, run: item.run, store: store)
-                    .id(item.run)
-                    .frame(maxWidth: .infinity)
-                }
+          HStack(spacing: 0) {
+            ForEach([SandboxCaseID.webviewAllowed, .webviewBlocked]) { id in
+              if let item = store.cases[id], item.status == .running {
+                SandboxWebViewProbe(id: id, run: item.run, store: store)
+                  .id(item.run)
+                  .frame(width: 1, height: 1)
               }
-            }.frame(height: 100).allowsHitTesting(false).accessibilityHidden(true)
-          }
+            }
+          }.clipped().opacity(0.01).allowsHitTesting(false).accessibilityHidden(true)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
       }.ignoresSafeArea()
     }
   }
 }
 
-private struct SandboxRowsHeightKey: PreferenceKey {
-  static var defaultValue: CGFloat = 0
-  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
 
 private struct SandboxCaseRow: View {
   let id: SandboxCaseID
@@ -98,13 +82,14 @@ private struct SandboxCaseRow: View {
   var body: some View {
     if let item = store.cases[id] {
       Button { store.runCase(id) } label: {
-        HStack {
+        HStack(spacing: 0) {
           VStack(alignment: .leading, spacing: 2) {
             RText(label, .sub15, weight: .medium)
             if let detail = item.detail { RText(detail, .mini11, weight: .regular, token: .labelQuaternary) }
-          }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 12)
+          }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 12).layoutPriority(1)
           RText(item.status.rawValue.uppercased(), .caption13, weight: .bold,
                 token: item.status == .pass ? .green : item.status == .fail ? .red : .labelTertiary)
+            .fixedSize()
         }.padding(.vertical, 12).contentShape(Rectangle())
       }.buttonStyle(.plain).accessibilityIdentifier("sandbox-case-\(id.rawValue)-\(item.status.rawValue)")
     }
@@ -119,6 +104,9 @@ private struct SandboxWebViewProbe: UIViewRepresentable {
   func makeCoordinator() -> Coordinator { Coordinator(id: id, run: run, store: store) }
   func makeUIView(context: Context) -> WKWebView {
     let webView = WKWebView()
+    webView.isOpaque = false
+    webView.backgroundColor = .clear
+    webView.scrollView.backgroundColor = .clear
     webView.navigationDelegate = context.coordinator
     webView.load(URLRequest(url: id == .webviewAllowed ? SandboxHosts.allowed : SandboxHosts.blocked))
     context.coordinator.startTimeout()
