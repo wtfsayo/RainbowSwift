@@ -157,8 +157,11 @@ private struct PlatformTransactionDetailsSheet: View {
       tile(address: rightAddress, change: ["swap", "bridge"].contains(row.type) ? incoming : nil, approval: row.type == "approve")
     }
     .overlay {
-      Image(systemName: "chevron.right.2").font(.system(size: 14, weight: .semibold)).rainbowForeground(.secondary60)
-        .frame(width: 32, height: 32).rainbowBackground(.body, in: Circle())
+      HStack(spacing: -6) {
+        RText("􀯻", .deprecated16, weight: .semibold, token: .secondary60)
+        RText("􀯻", .deprecated16, weight: .semibold, token: .secondary40)
+      }
+      .frame(width: 32, height: 32).rainbowBackground(.body, in: Circle())
     }
   }
 
@@ -220,7 +223,7 @@ private struct PlatformTransactionDetailsSheet: View {
         // View Details uses lightShadows [0,10,30,shadow,0.15] + [0,5,15, dark ? shadow : appleBlue, 0.3].
           Button { copy(url.absoluteString, message: L.t("transaction_details.link_copied")) } label: {
             RText("􀐅 " + L.t("transaction_details.copy_link"), RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), color: RColor.Legacy.appleBlue).frame(maxWidth: .infinity).frame(height: 46)
-              .background(RColor.Legacy.appleBlue.opacity(0.1), in: Capsule())
+              .background(RColor.Legacy.appleBlue.opacity(0.19), in: Capsule())
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))
           Button { openURL(url) } label: {
             RText(L.t("transaction_details.view_details"), RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), color: .white).frame(maxWidth: .infinity).frame(height: 46)
@@ -278,7 +281,7 @@ private struct TransactionIdentityTile: View {
       if let asset {
         RainbowCoinIcon(icon: asset.iconUrl.flatMap(URL.init(string:)), symbol: asset.symbol ?? "", color: assetColor, size: 40, chainBadge: chainBadge)
       } else if let url = imageURL ?? account?.avatarURL ?? ensImage {
-        AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { avatar }
+        AccountAvatarImage(url: url) { avatar }
           .frame(width: 40, height: 40).clipShape(Circle())
       } else {
         avatar

@@ -52,7 +52,24 @@ struct CashDepositSetupScreen: View {
       Button(L.t("cash.deposit_setup.cancel_sheet.continue"), role: .cancel) {}
       Button(L.t("cash.deposit_setup.cancel_sheet.confirm"), role: .destructive) { setup.reset(); onClose() }
     } message: { Text(L.t("cash.deposit_setup.cancel_sheet.description")) }
-    .sheet(item: noticeBinding) { notice in statusSheet(notice) }
+    .overlay {
+      if let notice = noticeBinding.wrappedValue {
+        ZStack(alignment: .bottom) {
+          Color.black.opacity(0.44).ignoresSafeArea()
+          statusSheet(notice)
+            .background(RColor.listPanelBackground, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
+            .overlay(alignment: .top) {
+              Capsule().fill(Color.white.opacity(0.3)).frame(width: 36, height: 5).padding(.top, 8)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 42, style: .continuous))
+            .padding(.horizontal, 8)
+        }.accessibilityElement(children: .contain)
+          .accessibilityIdentifier(statusContainerID(notice) + "-overlay")
+      }
+    }
+    .onChange(of: setup.notice) { _, notice in
+      if notice != nil { focusedField = nil; UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+    }
     .alert(L.t("cash.deposit_setup.card_details.error_title"), isPresented: $cardError) {
       Button(L.t("cash.deposit_setup.card_details.edit_details"), role: .cancel) {}
     } message: { Text(L.t("cash.deposit_setup.card_details.error_description")) }
@@ -81,7 +98,9 @@ struct CashDepositSetupScreen: View {
         }.frame(width: 96, height: 8)
       }
       Spacer()
-      Button { showCancel = true } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .heavy)).frame(width: 36, height: 36).background(RColor.fillTertiary, in: Circle()) }
+      Button { showCancel = true } label: {
+        RText(L.t("button.cancel"), .body17, weight: .bold).padding(.horizontal, 12).frame(height: 36).background(RColor.fillTertiary, in: Capsule())
+      }
         .disabled(setup.busy || cardBusy).accessibilityIdentifier("cash-setup-cancel")
     }.foregroundStyle(RColor.label).frame(height: 36)
   }
@@ -125,7 +144,9 @@ struct CashDepositSetupScreen: View {
     case .phone:
       HStack(spacing: 12) {
         RText("+1", .body17, weight: .bold).padding(.horizontal, 16).frame(height: 45).background(RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 20))
-        field("cash.deposit_setup.phone.placeholder", text: phoneBinding, keyboard: .phonePad, id: "cash-setup-phone-input")
+        CashPhoneInput(digits: $setup.phone, placeholder: L.t("cash.deposit_setup.phone.placeholder")) { setup.notice = nil }
+          .padding(.horizontal, 16).frame(height: 45)
+          .background(RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 20))
       }
       if setup.notice == .alreadyRegistered { RText(L.t("cash.deposit_setup.phone.already_registered"), .body17, weight: .semibold, token: .red) }
       if setup.notice == .error { RText(L.t("cash.deposit_setup.phone.error"), .body17, weight: .semibold, token: .red) }
@@ -153,9 +174,14 @@ struct CashDepositSetupScreen: View {
       }.padding(.horizontal, 14).frame(height: 45).background(RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 20))
       RText(L.t("cash.deposit_setup.ssn.helper"), .caption13, weight: .semibold, token: .labelQuaternary)
     case .review:
-      reviewRow("name", "\(setup.firstName) \(setup.lastName)", edit: .identity)
-      reviewRow("date_of_birth", setup.birthDate?.formatted(.dateTime.month(.twoDigits).day(.twoDigits).year()) ?? "", edit: .identity)
-      reviewRow("ssn", "*** ** \(setup.ssn)", edit: .ssn)
+      VStack(spacing: 0) {
+        reviewRow("name", "\(setup.firstName) \(setup.lastName)", edit: .identity)
+        RColor.separatorTertiary.frame(height: 1)
+        reviewRow("date_of_birth", setup.birthDate?.formatted(.dateTime.month(.twoDigits).day(.twoDigits).year()) ?? "", edit: .identity)
+        RColor.separatorTertiary.frame(height: 1)
+        reviewRow("ssn", "*** ** \(setup.ssn)", edit: .ssn)
+      }.padding(.horizontal, 16).padding(.vertical, 4)
+        .background(RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 20))
     case .passkey:
       Image(systemName: "key.fill").font(.system(size: 54, weight: .heavy)).foregroundStyle(RColor.blue).frame(maxWidth: .infinity, minHeight: 160)
     case .cardDetails:
@@ -184,27 +210,19 @@ struct CashDepositSetupScreen: View {
       }
       .background(RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 20)).accessibilityIdentifier(id)
   }
-  private var phoneBinding: Binding<String> {
-    Binding(get: {
-      let digits = setup.phone
-      guard !digits.isEmpty else { return "" }
-      if digits.count <= 3 { return "(" + digits }
-      if digits.count <= 6 { return "(" + String(digits.prefix(3)) + ") " + String(digits.dropFirst(3)) }
-      return "(" + String(digits.prefix(3)) + ") " + String(digits.dropFirst(3).prefix(3)) + "-" + String(digits.dropFirst(6))
-    }, set: { value in
-      let digits = String(value.filter(\.isNumber).prefix(10))
-      if digits != setup.phone { setup.phone = digits; setup.notice = nil }
-    })
-  }
   private func reviewRow(_ key: String, _ value: String, edit: CashSetupSession.Step) -> some View {
     HStack {
-      VStack(alignment: .leading, spacing: 4) {
-        RText(L.t("cash.deposit_setup.review." + key), .sub15, weight: .semibold, token: .labelTertiary)
+      VStack(alignment: .leading, spacing: 10) {
+        RText(L.t("cash.deposit_setup.review." + key), .caption13, weight: .semibold, token: .labelSecondary)
         RText(value, .body17, weight: .bold)
       }
       Spacer()
-      Button(L.t("cash.deposit_setup.review.edit")) { editingReview = true; setup.step = edit }
-    }
+      Button { editingReview = true; setup.step = edit } label: {
+        RText(L.t("cash.deposit_setup.review.edit"), .caption13, weight: .bold)
+          .padding(.horizontal, 12).frame(height: 28).background(RColor.fillTertiary, in: Capsule())
+      }.disabled(setup.busy || setup.kycSubmitted)
+        .accessibilityIdentifier(key == "name" ? "cash-setup-review-edit-identity" : key == "date_of_birth" ? "cash-setup-review-edit-dob" : "cash-setup-review-edit-ssn")
+    }.padding(.vertical, 12)
   }
   private var canGoBack: Bool { [.confirmPhone, .ssn, .review, .cardDetails].contains(setup.step) }
   private func back() {
@@ -277,11 +295,13 @@ struct CashDepositSetupScreen: View {
     }, set: { setup.notice = $0 })
   }
   private func statusSheet(_ notice: CashSetupSession.Notice) -> some View {
-    VStack(alignment: .leading, spacing: 24) {
-      Image(systemName: "exclamationmark.circle.fill").font(.system(size: 46)).foregroundStyle(RColor.blue)
-      RText(statusTitle(notice), .heading26, weight: .heavy)
-      RText(statusDescription(notice), .body17, weight: .bold, token: .labelQuaternary)
-      Button(statusAction(notice)) {
+    VStack(alignment: .leading, spacing: 0) {
+      Image(systemName: statusIcon(notice)).font(.system(size: 46, weight: .heavy))
+        .foregroundStyle(notice == .approved ? RColor.positive : RColor.blue).frame(height: 64)
+      RText(statusTitle(notice), .heading26, weight: .heavy).padding(.top, 32)
+        .accessibilityIdentifier(statusContainerID(notice))
+      RText(statusDescription(notice), .body17, weight: .bold, token: .labelQuaternary).padding(.top, 24)
+      Button {
         setup.notice = nil
         switch notice {
         case .approved: setup.step = .passkey
@@ -295,8 +315,11 @@ struct CashDepositSetupScreen: View {
         case .identityMismatch: setup.step = .identity
         default: break
         }
-      }.frame(maxWidth: .infinity).frame(height: 48).background(RColor.blue.opacity(0.12), in: Capsule())
-        .accessibilityIdentifier(statusID(notice))
+      } label: {
+        RText(statusAction(notice), .heading22, weight: .heavy, token: notice == .approved ? .white : .blue)
+          .frame(maxWidth: .infinity).frame(height: 48)
+          .background(notice == .approved ? RColor.blue : RColor.blue.opacity(0.12), in: Capsule())
+      }.padding(.top, 32).accessibilityIdentifier(statusID(notice))
       if notice == .existingAccount {
         Button(L.t("cash.deposit_setup.phone.existing_account.recover")) {
           setup.notice = nil
@@ -304,7 +327,23 @@ struct CashDepositSetupScreen: View {
         }.frame(maxWidth: .infinity).frame(height: 48)
           .accessibilityIdentifier("cash-setup-existing-account-recover")
       }
-    }.padding(32).presentationDetents([.medium])
+    }.padding(.horizontal, 32).padding(.top, 52).padding(.bottom, 20)
+  }
+  private func statusIcon(_ notice: CashSetupSession.Notice) -> String {
+    switch notice {
+    case .approved: return "person.badge.key.fill"
+    case .reviewing: return "clock.fill"
+    default: return "xmark.circle.fill"
+    }
+  }
+  private func statusContainerID(_ notice: CashSetupSession.Notice) -> String {
+    switch notice {
+    case .approved: return "cash-setup-kyc-success"
+    case .reviewing: return "cash-setup-kyc-reviewing"
+    case .existingAccount: return "cash-setup-existing-account"
+    case .passkeyError: return "cash-setup-passkey-error"
+    default: return "cash-setup-status"
+    }
   }
   private func statusTitle(_ notice: CashSetupSession.Notice) -> String {
     switch notice {

@@ -122,7 +122,9 @@ struct DiscoverToken: Codable, Identifiable {
   private var requestGeneration = 0
   let favoritesStore = FavoritesStore.shared
   var favorites: [DiscoverToken] { Array(favoritesStore.tokens.values) }
-  var networks: [Int: BackendNetwork] = [:]
+  var networks: [Int: BackendNetwork] = Dictionary(
+    uniqueKeysWithValues: ((try? BackendNetworksClient.bundledNetworks()) ?? []).map { ($0.id, $0) }
+  )
   var selectedChain: Int?
 
   func loadNetworks() async {
@@ -135,7 +137,7 @@ struct DiscoverToken: Codable, Identifiable {
 
   func relevance(_ token: DiscoverToken, query: String) -> Double {
     let name = token.name.lowercased()
-    if name.hasPrefix(query) || token.symbol.lowercased() == query { return token.iconURL == nil ? 5 : 5.1 }
+    if name.hasPrefix(query) || token.symbol.lowercased() == query { return (token.iconURL?.isEmpty == false) ? 5.1 : 5 }
     let words = name.split(separator: " ")
     if words.dropFirst().contains(where: { $0.hasPrefix(query) }) { return 4 }
     if words.contains(where: { $0.contains(query) }) { return 3 }
@@ -161,6 +163,7 @@ struct DiscoverToken: Codable, Identifiable {
       let response: Response = try await decodeSuccessfulResponse(request)
       var seenAddresses = Set<String>()
       var results = response.data.compactMap { token -> DiscoverToken? in
+        guard networks[token.chainId]?.enabledServices?.tokenSearch?.enabled == true else { return nil }
         let chain = token.networks?["1"] != nil ? 1 : (token.networks?.keys.compactMap(Int.init).min() ?? token.chainId)
         let result = token.onNetwork(chain) ?? token
         return seenAddresses.insert(result.address.lowercased()).inserted ? result : nil
@@ -172,11 +175,10 @@ struct DiscoverToken: Codable, Identifiable {
       guard generation == requestGeneration else { return }
       let normalized = query.lowercased()
       let filtered = results.filter { token in
-        (networks.isEmpty || networks[token.chainId] != nil) &&
-        (query.count > 2 || token.iconURL != nil || token.address.lowercased() == normalized || token.symbol.lowercased() == normalized)
+        query.count > 2 || token.iconURL?.isEmpty == false || token.address.lowercased() == normalized || token.symbol.lowercased() == normalized
       }
       if query.isEmpty {
-        tokens = filtered.filter { $0.highLiquidity && $0.isRainbowCurated && $0.iconURL != nil }
+        tokens = filtered.filter { $0.highLiquidity && $0.isRainbowCurated && $0.iconURL?.isEmpty == false }
           .sorted { ($0.market?.market_cap?.value ?? 0) > ($1.market?.market_cap?.value ?? 0) }
       } else {
         tokens = filtered.enumerated().sorted {

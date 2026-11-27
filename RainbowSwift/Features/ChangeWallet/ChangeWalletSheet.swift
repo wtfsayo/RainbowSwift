@@ -186,7 +186,7 @@ struct ChangeWalletSheet: View {
       }
       Group {
         if let url = wallet.avatarURL {
-          AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { RColor.Legacy.skeleton }
+          AccountAvatarImage(url: url) { RColor.Legacy.skeleton }
             .clipShape(Circle())
         } else {
           Text(wallet.emoji).font(.system(size: 17, weight: .heavy))

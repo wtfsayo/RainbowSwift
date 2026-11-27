@@ -278,8 +278,20 @@ struct ActivitySection: Identifiable {
       pollCashNext = false
       let purchase = cash[cashPendingIndex % cash.count]
       cashPendingIndex = (cashPendingIndex + 1) % cash.count
-      guard let network = TransferNetwork.broadcasting(chainId: purchase.chainID) else { return false }
       let requestGeneration = generation
+      // transaction.ts:58-61 + mockCashTransactionByHash.ts:30,81-84: under IS_TEST a `mock-tx-` hash (rampClient.ts:478
+      // test orders) resolves as a confirmed purchase after 5 s, without touching the RPC.
+      if AppEnvironment.isTest && purchase.hash.hasPrefix("mock-tx-") {
+        try? await Task.sleep(for: .seconds(5))
+        guard !Task.isCancelled, generation == requestGeneration,
+              var current = PendingCashPurchaseStore.find(id: purchase.id), current.resolution == nil else { return false }
+        current.resolution = "confirmed"
+        current.resolvedAt = Date()
+        PendingCashPurchaseStore.save(current)
+        mergePending(platform: platformTransactions)
+        return true
+      }
+      guard let network = TransferNetwork.broadcasting(chainId: purchase.chainID) else { return false }
       do {
         guard let receipt = try await network.rpc.transactionReceipt(hash: purchase.hash),
               !Task.isCancelled, generation == requestGeneration,

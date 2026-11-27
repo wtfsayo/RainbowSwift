@@ -254,7 +254,7 @@ struct DappControlPanel: View {
   private func avatar(_ account: Account, size: CGFloat) -> some View {
     Group {
       if let url = account.avatarURL {
-        AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { RColor.fillTertiary }
+        AccountAvatarImage(url: url) { RColor.fillTertiary }
       } else {
         Text(account.emoji).font(.system(size: 18, weight: .heavy))
           .frame(width: size, height: size).background(account.accentColor)

@@ -5,16 +5,18 @@ import SwiftUI
 struct AddCashSheet: View {
   let walletAddress: String
   let walletService: WalletService
+  @Binding var keypad: Bool
   let addCashRate: Decimal
   let onAddCard: () -> Void
   let onRecover: () -> Void
   let onPaymentMethods: () -> Void
   let onClose: () -> Void
   @Environment(ActivityStore.self) private var activity
+  @Environment(AppModel.self) private var app
+  @Environment(\.rainbowAccentColor) private var accent
   @State private var accounts = CashAccountStore.shared
   @State private var orders = CashBuyOrderStore.shared
   @State private var amount = "50"
-  @State private var keypad = false
   @State private var authenticated = false
   @State private var loading = false
   @State private var showLinkWallet = false
@@ -25,27 +27,32 @@ struct AddCashSheet: View {
   private let presets = [10, 25, 50, 100, 1000]
   var body: some View {
     VStack(spacing: 0) {
+      if keypad {
+        Capsule().fill(Color.white.opacity(0.3)).frame(width: 36, height: 5).padding(.top, 14)
+      }
       if !authenticated {
         authentication
       } else {
         HStack {
-          Image(systemName: "person.crop.circle.fill").font(.system(size: 30)).foregroundStyle(RColor.blue).frame(width: 36)
+          accountAvatar
           Spacer()
           RText(L.t("cash.add_cash"), .heading22, weight: .heavy)
           Spacer()
           Color.clear.frame(width: 36, height: 36)
-        }.padding(.horizontal, 24).padding(.top, 28)
+        }.padding(.horizontal, 24).padding(.top, keypad ? 8 : 28)
         if keypad { keypadContent } else { presetContent }
         orderContent
       }
     }
-    .background(RColor.surfacePrimaryElevated)
+    .frame(maxWidth: .infinity, maxHeight: keypad ? .infinity : nil, alignment: .top)
+    .background(keypad ? RColor.listPanelBackground : .clear)
     .alert(errorTitle, isPresented: $showError) { Button("OK", role: .cancel) {} } message: { Text(errorMessage) }
     .alert(L.t("cash.add_wallet.title"), isPresented: $showLinkWallet) {
       Button(L.t("cash.add_wallet.cancel"), role: .cancel) {}
       Button(L.t("cash.add_wallet.confirm")) { Task { await linkWalletAndSubmit() } }
     } message: { Text(L.t("cash.add_wallet.description", ["address": walletAddress])) }
     .task {
+      if accounts.cachedAccessToken != nil { await authenticate() }
       while !Task.isCancelled {
         if case .polling(let spec) = orders.state {
           await orders.resume(activity: activity)
@@ -89,56 +96,92 @@ struct AddCashSheet: View {
   }
   private var presetContent: some View {
     VStack(spacing: 0) {
-      LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
+      LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 12) {
         ForEach(presets, id: \.self) { preset in
-          Button(preset == 1000 ? "$1k" : "$\(preset)") { amount = String(preset) }
-            .font(.custom(RainbowWeight.heavy.rawValue, size: 22)).frame(maxWidth: .infinity).frame(height: 56)
-            .background(amount == String(preset) ? RColor.blue.opacity(0.15) : RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 20))
-            .accessibilityIdentifier("cash-deposit-add-cash-amount-\(preset)")
+          Button { amount = String(preset) } label: {
+            RText(preset == 1000 ? "$1k" : "$\(preset)", .heading22, weight: .heavy)
+              .frame(maxWidth: .infinity).frame(height: 56)
+              .background(RColor.cashAmountChip, in: RoundedRectangle(cornerRadius: 20))
+              .overlay(RoundedRectangle(cornerRadius: 20).stroke(amount == String(preset) ? (accent?.color ?? RColor.blue) : .clear, lineWidth: 11 / 3))
+          }.accessibilityIdentifier("cash-deposit-add-cash-amount-\(preset)")
         }
-        Button("•••") { amount = "0"; keypad = true }
-          .font(.custom(RainbowWeight.heavy.rawValue, size: 22)).frame(maxWidth: .infinity).frame(height: 56)
-          .background(RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 20))
-          .accessibilityIdentifier("cash-deposit-add-cash-amount-more")
+        Button { amount = "0"; keypad = true } label: {
+          RText("􀍠", .heading22, weight: .heavy)
+            .frame(maxWidth: .infinity).frame(height: 56)
+            .background(RColor.cashAmountChip, in: RoundedRectangle(cornerRadius: 20))
+        }.accessibilityIdentifier("cash-deposit-add-cash-amount-more")
       }.padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 12)
       fundingRow
-      action.padding(20)
+      action.padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 28)
     }
   }
   private var keypadContent: some View {
-    VStack(spacing: 24) {
-      RText("$" + amount, .heading54, weight: .heavy, align: .center)
-        .accessibilityIdentifier("cash-deposit-add-cash-amount-display")
-        .frame(maxWidth: .infinity).accessibilityIdentifier("cash-deposit-add-cash-amount-display-container")
-      fundingRow
-      LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 8) {
+    VStack(spacing: 0) {
+      Spacer(minLength: 24)
+      VStack {
+        Text("$" + amount).font(.custom(RainbowWeight.heavy.rawValue, size: 76)).foregroundStyle(RColor.label)
+          .accessibilityIdentifier("cash-deposit-add-cash-amount-display")
+      }.frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("cash-deposit-add-cash-amount-display-container")
+      Spacer(minLength: 24)
+      fundingRow.padding(.bottom, 24)
+      LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
         ForEach(["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "backspace"], id: \.self) { key in
           Button { input(key) } label: {
-            if key == "backspace" { Image(systemName: "delete.left") }
-            else { Text(key) }
-          }.font(.custom(RainbowWeight.bold.rawValue, size: 26)).frame(maxWidth: .infinity).frame(height: 48)
-            .accessibilityIdentifier("number-pad-key-\(key)")
+            Group {
+              if key == "backspace" { Image(systemName: "delete.left") }
+              else { Text(key) }
+            }.font(.custom(RainbowWeight.bold.rawValue, size: 26)).foregroundStyle(RColor.label)
+              .frame(maxWidth: .infinity).frame(height: 48)
+              .background(key == "." || key == "backspace" ? Color.clear : RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 8))
+          }.accessibilityIdentifier("number-pad-key-\(key)")
         }
-      }.padding(.horizontal, 24)
-      action.padding(.horizontal, 20).padding(.bottom, 20)
+      }.padding(.horizontal, 6)
+      action.padding(.horizontal, 30).padding(.top, 24)
+      HStack(spacing: 4) {
+        RText(L.t("cash.add_cash_screen.money_is_added_in"), .caption13, weight: .semibold, token: .labelQuaternary)
+        RainbowCoinIcon(icon: URL(string: "https://rainbowme-res.cloudinary.com/image/upload/v1668633498/assets/ethereum/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.png"), symbol: "USDC", size: 12)
+        RText(L.t("cash.add_cash_screen.usdc"), .caption13, weight: .semibold, token: .labelTertiary)
+      }.padding(.top, 24).padding(.bottom, 16)
     }.padding(.top, 28)
   }
   private var fundingRow: some View {
     Group {
       if let card = accounts.selectedCard {
-        Button(action: onPaymentMethods) {
+        VStack(spacing: 0) {
+          RColor.separatorTertiary.frame(height: 1).padding(.top, 12)
           HStack {
-            RText(L.t("cash.payment_methods.title"), .sub15, weight: .bold, token: .labelTertiary)
-            Spacer()
-            RText("\(card.brand) •••• \(card.lastFourDigits)", .body17, weight: .bold)
-            Image(systemName: "chevron.down")
-          }.padding(.horizontal, 28).frame(height: 52)
-        }.accessibilityIdentifier("cash-deposit-add-cash-add-from")
-        if let number = Decimal(string: amount), number >= 5 {
-          RText("\(L.t("cash.add_cash_screen.receive")) ~" + NSDecimalNumber(decimal: number * addCashRate).stringValue + " USDC", .sub15, weight: .semibold, token: .labelTertiary)
+          Button(action: onPaymentMethods) {
+            HStack(spacing: 8) {
+              Image("VisaBadge").resizable().scaledToFit().frame(width: 21, height: 7)
+                .frame(width: 32, height: 22).background(RColor.cashVisaBadge, in: RoundedRectangle(cornerRadius: 7))
+              HStack(spacing: 2) {
+                RText("Visa", .sub15, weight: .bold)
+                RText("*" + card.lastFourDigits, .sub15, weight: .semibold, token: .labelQuaternary)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(RColor.labelQuaternary)
+              }
+            }
+          }.accessibilityIdentifier("cash-deposit-add-cash-add-from")
+          Spacer()
+          if let number = Decimal(string: amount), number >= 5 {
+            HStack(spacing: 4) {
+              RText(L.t("cash.add_cash_screen.receive"), .sub15, weight: .semibold, token: .labelQuaternary)
+              RText("~" + formattedUSD(number * addCashRate), .sub15, weight: .bold, token: .labelTertiary)
+            }
+          } else if keypad {
+            RText("\(L.t("cash.add_cash_screen.minimum")) $5", .sub15, weight: .semibold, token: .labelQuaternary).opacity(0.7)
+          }
+          }.padding(.horizontal, 28).padding(.top, 20)
         }
       } else {
-        RText(L.t("cash.add_cash_screen.add_a_card_to_continue"), .sub15, weight: .bold, token: .labelQuaternary).padding(.top, 16)
+        HStack(spacing: 3) {
+          Image(systemName: "creditcard.fill").font(.system(size: 12, weight: .heavy))
+            .foregroundStyle(RColor.labelQuaternary).frame(width: 24)
+          RText(L.t("cash.add_cash_screen.add_a_card_to_continue"), .sub15, weight: .bold, token: .labelQuaternary)
+        }.padding(.leading, 10).padding(.trailing, 14).frame(height: 36)
+          .overlay(Capsule().stroke(RColor.separator, lineWidth: 1))
+          .padding(.top, 16).padding(.bottom, 4)
       }
     }
   }
@@ -149,12 +192,34 @@ struct AddCashSheet: View {
           RText(L.t("cash.add_cash_screen.add_debit_card"), .heading22, weight: .heavy).frame(maxWidth: .infinity).frame(height: 48).background(RColor.blue, in: Capsule())
         }.accessibilityIdentifier("cash-deposit-add-cash-add-card")
       } else {
-        RText(L.t(validAmount ? "cash.add_cash_screen.hold_to_add" : "cash.add_cash_screen.enter_amount"), .heading22, weight: .heavy)
-          .frame(maxWidth: .infinity).frame(height: 48).background(validAmount ? RColor.blue : RColor.fillTertiary, in: Capsule())
-          .contentShape(Capsule()).onLongPressGesture(minimumDuration: 0.5) { if validAmount && !loading { Task { await prepareOrder() } } }
-          .accessibilityAddTraits(.isButton).accessibilityIdentifier("cash-deposit-add-cash-hold-to-add")
+        HStack(spacing: 8) {
+          if validAmount { Image(systemName: "faceid").font(.system(size: 20, weight: .bold)) }
+          RText(L.t(validAmount ? "cash.add_cash_screen.hold_to_add" : "cash.add_cash_screen.enter_amount"), .heading22, weight: .heavy, token: validAmount ? .label : .labelTertiary)
+        }
+        .frame(maxWidth: .infinity).frame(height: 48).background(validAmount ? (accent?.color ?? RColor.blue) : (accent?.color ?? RColor.blue).opacity(0.1), in: Capsule())
+        .contentShape(Capsule()).onLongPressGesture(minimumDuration: 0.5) { if validAmount && !loading { Task { await prepareOrder() } } }
+        .accessibilityAddTraits(.isButton).accessibilityIdentifier("cash-deposit-add-cash-hold-to-add")
       }
     }
+  }
+  private var accountAvatar: some View {
+    Group {
+      if let account = app.account {
+        if let url = account.avatarURL {
+          AccountAvatarImage(url: url) { RColor.Legacy.skeleton }.clipShape(Circle())
+        } else {
+          Text(account.emoji).font(.system(size: 16, weight: .heavy))
+            .frame(width: 36, height: 36).background(account.accentColor, in: Circle())
+        }
+      }
+    }.frame(width: 36, height: 36)
+  }
+  private func formattedUSD(_ value: Decimal) -> String {
+    let formatter = NumberFormatter()
+    formatter.numberStyle = .currency
+    formatter.currencyCode = "USD"
+    formatter.locale = Locale(identifier: "en_US")
+    return formatter.string(from: NSDecimalNumber(decimal: value)) ?? ""
   }
   private var validAmount: Bool { guard let value = Decimal(string: amount) else { return false }; return value >= 5 && value <= Decimal(string: "9999.99")! }
   private func input(_ key: String) {

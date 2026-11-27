@@ -84,6 +84,10 @@ enum AssetColor {
   }
 
   private static func dominantColor(url: URL) async -> RGB? {
+    if url.isFileURL {
+      guard let data = try? Data(contentsOf: url) else { return nil }
+      return dominantRGB(imageData: data)
+    }
     guard let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
     return dominantRGB(imageData: data)
   }

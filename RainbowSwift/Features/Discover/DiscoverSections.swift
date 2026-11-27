@@ -8,6 +8,8 @@ struct DiscoverSections: View {
   @Environment(AppRouter.self) private var router
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @State private var selectedEvent: PolymarketEvent?
+  @AppStorage("hasSeenPerpsExplainSheet") private var hasSeenPerpsExplainSheet = false
+  @State private var showingPerpsExplain = false
   let tab: String
   let onSelect: (DiscoverMarketToken) -> Void
   let onTapSearch: () -> Void
@@ -121,6 +123,13 @@ struct DiscoverSections: View {
     .sheet(item: $selectedEvent) { event in
       NavigationStack { PolymarketEventScreen(eventId: event.id) }
     }
+    .sheet(isPresented: $showingPerpsExplain, onDismiss: {
+      hasSeenPerpsExplainSheet = true
+      router.present(.perps)
+    }) {
+      PerpsExplainSheet()
+        .presentationDetents([.large])
+    }
   }
 
   private func title(_ section: DiscoverSurfaceNode, root: String, loaded: Bool) -> some View {
@@ -130,7 +139,7 @@ struct DiscoverSections: View {
       switch root {
       case "tokens": onTapSearch()
       case "predictions": router.present(.polymarket)
-      default: router.present(.perps)
+      default: navigateToPerps()
       }
     } label: {
       HStack(spacing: 4) {
@@ -143,6 +152,14 @@ struct DiscoverSections: View {
     .buttonStyle(.pressAnimation(scaleTo: 0.9))
     .disabled(!canNavigate)
     .padding(.leading, 24)
+  }
+
+  private func navigateToPerps() {
+    if hasSeenPerpsExplainSheet {
+      router.present(.perps)
+    } else {
+      showingPerpsExplain = true
+    }
   }
 }
 
@@ -498,7 +515,8 @@ struct DiscoverSearchResults: View {
   @ViewBuilder private func section(_ title: String, id: String, tokens: [DiscoverToken]) -> some View {
     if !tokens.isEmpty {
       let label = RText(title, .sub15, weight: .heavy,
-                        color: id == "favorites" ? RColor.Legacy.yellowFavorite : RColor.Legacy.blueGreyDark50)
+                        color: id == "favorites" ? RColor.Legacy.yellowFavorite : Color(hex: 0x9DA0A8))
+        .frame(maxWidth: .infinity, alignment: .leading)
       Group {
         if id == "verified" {
           label.overlay {
@@ -522,7 +540,7 @@ struct DiscoverSearchResults: View {
                 chainBadge: token.chainId == 1 ? nil : store.networks[token.chainId]?.icons?.badgeURL.flatMap(URL.init(string:)))
               VStack(alignment: .leading, spacing: 8) {
                 RText(token.name, .deprecated16, token: .primary, numberOfLines: 1)
-                RText(token.symbol, .deprecated14, color: RColor.Legacy.blueGreyDark50, numberOfLines: 1)
+                RText(token.symbol, .deprecated14, weight: .medium, color: RColor.Legacy.blueGreyDark50, numberOfLines: 1)
               }
               Spacer(minLength: 0)
             }

@@ -150,7 +150,6 @@ struct SwapTokenList: View {
       NetworkSelector(selected: $store.selectedChain) { _ in showingNetworks = false }
     }
     .task {
-      if side == .buy { store.selectedChain = inputAsset?.chainId ?? (preferredNetwork == 0 ? 1 : preferredNetwork) }
       async let networks: Void = store.loadNetworks()
       await store.favoritesStore.loadDefaults()
       favoritesLoaded = true
@@ -162,7 +161,10 @@ struct SwapTokenList: View {
       await store.search(searched)
       if !Task.isCancelled { completedQuery = searched }
     }
-    .task(id: inputAsset?.id) { await loadInputMetadata() }
+    .task(id: inputAsset?.id) {
+      if side == .buy { store.selectedChain = inputAsset?.chainId ?? (preferredNetwork == 0 ? 1 : preferredNetwork) }
+      await loadInputMetadata()
+    }
   }
 
   private func loadInputMetadata() async {

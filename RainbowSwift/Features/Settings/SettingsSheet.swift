@@ -142,6 +142,12 @@ struct SettingsSheet: View {
           case .supportCategories: supportCategories.navigationTitle(L.t("settings.support.entry.contact_support"))
           }
           }
+          .toolbar(isBackupPage(page) ? .hidden : .visible, for: .navigationBar)
+          .safeAreaInset(edge: .top, spacing: 0) {
+            if isBackupPage(page) {
+              backupHeader(page)
+            }
+          }
           .navigationBarBackButtonHidden()
           .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -214,6 +220,37 @@ struct SettingsSheet: View {
       Button(L.t("send_feedback.copy_email")) { UIPasteboard.general.string = "support@rainbow.me" }
       Button(L.t("button.cancel"), role: .cancel) {}
     }
+  }
+
+  private func isBackupPage(_ page: Page) -> Bool {
+    switch page {
+    case .backup, .walletBackup, .manualBackup, .warning, .secret: true
+    default: false
+    }
+  }
+
+  private func backupHeader(_ page: Page) -> some View {
+    ZStack {
+      RText(page == .backup ? L.t("settings.backup") : (backupAccount?.displayName ?? L.t("wallet.wallet_title")), itemType, weight: .heavy)
+      HStack {
+        Button { path.removeLast() } label: {
+          Image(systemName: "chevron.left")
+            .font(.system(size: 20, weight: .medium))
+            .foregroundStyle(RColor.Legacy.appleBlue)
+            .frame(width: 44, height: 44, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Back"))
+        Spacer()
+        Button { dismissSettings() } label: {
+          RText(L.t("settings.done"), itemType, weight: .semibold, color: RColor.Legacy.appleBlue)
+            .frame(minWidth: 44, minHeight: 44)
+        }
+        .buttonStyle(.plain)
+      }.padding(.horizontal, 19)
+    }
+    .frame(height: 60)
+    .background(RColor.surfacePrimary)
   }
 
   private func dismissSettings() {
@@ -516,7 +553,6 @@ struct SettingsSheet: View {
               hasPhrase = account.groupID != nil
               path.append(.walletBackup)
             } label: {
-              VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 0) {
                   RText(isBackedUp(account) ? "􀢶" : "􀡝", RainbowType(size: 18, lineHeight: 24, tracking: 0, weight: .bold), color: isBackedUp(account) ? RColor.secondary60 : .red50)
                     .frame(width: 34, alignment: .leading)
@@ -535,7 +571,8 @@ struct SettingsSheet: View {
                   }
                   Spacer()
                   Image(systemName: "chevron.right").foregroundStyle(RColor.secondary60)
-                }.padding(.horizontal, 16).frame(height: 60)
+                }.padding(.horizontal, 16).frame(height: 60).contentShape(Rectangle())
+            }.buttonStyle(.pressAnimation(scaleTo: 0.96))
                 HStack(spacing: 8) {
                   ForEach(accounts) { item in
                     HStack(spacing: 6) {
@@ -545,8 +582,6 @@ struct SettingsSheet: View {
                       .background(RColor.fillSecondary, in: Capsule())
                   }
                 }.padding(.horizontal, 16).padding(.vertical, 12)
-              }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-            }.buttonStyle(.pressAnimation(scaleTo: 0.96))
           }
           }
         }
@@ -600,15 +635,15 @@ struct SettingsSheet: View {
           let backupType = app.wallets.first(where: { $0.id == account.id })?.backupType
           let kind = L.t(hasPhrase ? "back_up.secret.secret_phrase_title" : "back_up.secret.private_key_title")
           group {
-            VStack(spacing: 16) {
+            VStack(spacing: 0) {
               if backedUp {
                 Image(backupType == BackupProvider.cloud.rawValue ? "WalletsAndBackup" : "ManuallyBackedUp").resizable().frame(width: 72, height: 72)
               } else {
-                Image("BackupWarning").resizable().frame(width: 72, height: 72)
+                Image("BackupWarning").resizable().scaledToFill().frame(width: 72, height: 72).clipped()
               }
               RText(L.t(backedUp ? (backupType == BackupProvider.cloud.rawValue ? "wallet.back_ups.backed_up" : "wallet.back_ups.backed_up_manually") : "wallet.back_ups.not_backed_up"), itemType, weight: .heavy, align: .center)
               RText(L.t(backedUp ? (backupType == BackupProvider.cloud.rawValue ? "wallet.back_ups.backed_up_to_cloud_message" : "wallet.back_ups.backed_up_message") : (BackupsStore.backupProvider == .cloud ? "wallet.back_ups.not_backed_up_to_cloud_message" : "wallet.back_ups.not_backed_up_message"), ["backupType": kind, "cloudPlatform": "iCloud"]),
-                    .caption14, token: .secondary60, align: .center)
+                    .caption14, token: .secondary60, align: .center).padding(.top, 16)
             }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 24)
           }.padding(.horizontal, 19).padding(.top, 12)
         }
@@ -796,6 +831,13 @@ struct SettingsSheet: View {
           row(L.t("developer_settings.reset_experimental_config"), emoji: "🤷", height: 52) {
             for flag in ExperimentalFlags.Flag.allCases { UserDefaults.standard.removeObject(forKey: flag.key) }
             experimentalRevision += 1
+          }
+          if SandboxDiagnosticsOverlay.isAvailable {
+            separator
+            row("Sandbox diagnostics", emoji: "🏝️", height: 52) {
+              dismiss()
+              SandboxDiagnosticsStore.shared.open()
+            }.accessibilityIdentifier("sandbox-diagnostics-section")
           }
         }
         RText(L.t("developer_settings.headers.feature_flags"), .sub15Semibold, token: .labelSecondary).padding(.horizontal, 16)
@@ -1044,7 +1086,7 @@ struct SettingsSheet: View {
     Button(action: action) {
       HStack(spacing: 0) {
         RText(icon, RainbowType(size: 18, lineHeight: 24, tracking: 0, weight: .bold), color: muted ? RColor.secondary60 : RColor.Legacy.appleBlue)
-          .frame(width: 46, alignment: .leading).padding(.leading, 7)
+          .frame(width: 34, alignment: .center)
         RText(title, itemType, color: muted ? RColor.secondary60 : RColor.Legacy.appleBlue, numberOfLines: 1)
         Spacer(minLength: 0)
       }.padding(.horizontal, 16).frame(height: 52).contentShape(Rectangle())

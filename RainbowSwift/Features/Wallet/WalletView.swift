@@ -59,8 +59,8 @@ struct WalletView: View {
   @State private var selectedAsset: WalletAsset?
   @State private var sendAfterAssetDismissal = false
   @State private var assetSendPrefill: SendPrefill?
-  @State private var showAvatarMenu = false
   @State private var showAvatarBuilder = false
+  @State private var showAvatarPicker = false
   @State private var showProfile = false
   @State private var showRegistration = false
   @State private var showWalletError = false
@@ -78,6 +78,7 @@ struct WalletView: View {
   @State private var paymentError: String?
   @Environment(\.openURL) private var openURL
   @AppStorage("nativeCurrency") private var currencyCode = NativeCurrency.usd.code
+  @AppStorage("experimental.ENS Profiles") private var profilesEnabled = true
   @AppStorage("experimental.RNBW Rewards") private var rewardsEnabled = false
   @AppStorage("experimental.RNBW Membership") private var membershipEnabled = false
   @AppStorage("dismissed-rnbw-feature-card") private var dismissedRnbwCard = false
@@ -104,6 +105,7 @@ struct WalletView: View {
         .refreshable {
           await app.refreshUserAssets()
           await ethCard.load()
+          if let address = app.account?.address { await nftStore.load(address: address, staleTime: 5) }
         }
 
         NavbarOverlay(
@@ -177,17 +179,10 @@ struct WalletView: View {
     .sheet(isPresented: $showBackupPrompt, onDismiss: { BackupsStore.recordPromptDismissal() }) {
       BackupPrompt(variant: .cloud) { showBackupPrompt = false }
     }
-    .confirmationDialog("", isPresented: $showAvatarMenu, titleVisibility: .hidden) {
-      if ownsENS {
-        if canEditProfile { Button(L.t("profiles.profile_avatar.edit_profile")) { showRegistration = true } }
-        Button(L.t("profiles.profile_avatar.view_profile")) { showProfile = true }
-      } else if canEditProfile {
-        Button(L.t("profiles.profile_avatar.create_profile")) { showRegistration = true }
-      }
-      Button(L.t("profiles.profile_avatar.pick_emoji")) {
-        avatarEmoji = app.account?.emoji ?? ""
-        avatarColor = app.account?.colorIndex ?? 0
-        showAvatarBuilder = true
+    .sheet(isPresented: $showAvatarPicker) {
+      ENSImagePicker { picked in
+        if let picked { app.account?.avatarURL = picked.url }
+        showAvatarPicker = false
       }
     }
     .task(id: "\(app.account?.address ?? "")|\(app.account?.ens ?? "")") {
@@ -239,7 +234,11 @@ struct WalletView: View {
     }
     .task(id: app.account?.address ?? "") {
       guard let address = app.account?.address else { return }
-      await nftStore.load(address: address)
+      while !Task.isCancelled, app.account?.address == address {
+        let fetch = Task { await nftStore.load(address: address) }
+        await fetch.value
+        do { try await Task.sleep(for: .seconds(600)) } catch { return }
+      }
     }
     .task(id: "\(app.account?.address ?? "")|\(currencyCode)|\(ownedAssets.map(\.id).joined(separator: ","))") {
       while !Task.isCancelled {
@@ -276,17 +275,19 @@ struct WalletView: View {
     let collapse = min(max((scrollY - 1) / (navbarHeight + safeTop - 1), 0), 1)
     VStack(spacing: 0) {
       Color.clear.frame(height: 24)
-      Button {
-        if hasENSAvatar && app.account?.ens != nil { showProfile = true }
-        else { showAvatarMenu = true }
-      } label: {
-        ProfileAvatarRow(accent: accent, emoji: app.account?.emoji ?? "", imageURL: app.account?.avatarURL)
+      Group {
+        if profilesEnabled && hasENSAvatar && app.account?.ens != nil {
+          Button { showProfile = true } label: { avatar }
+            .contextMenu { avatarMenuItems }
+        } else {
+          Menu { avatarMenuItems } label: { avatar }
+        }
       }
-        .buttonStyle(.pressAnimation())
-        .opacity(1 - collapse)
-        .scaleEffect(1 - 0.5 * collapse)
-        .offset(y: 12 * collapse)
-        .frame(height: 80)
+      .buttonStyle(.pressAnimation())
+      .opacity(1 - collapse)
+      .scaleEffect(1 - 0.5 * collapse)
+      .offset(y: 12 * collapse)
+      .frame(height: 80)
       Color.clear.frame(height: 15)
       ProfileNameRow(name: app.account?.displayName ?? "", onPress: { router.present(.changeWallet) }, onLongPress: copyAddress)
         .frame(height: 16)
@@ -305,6 +306,32 @@ struct WalletView: View {
       )
       .frame(height: 80)
       Color.clear.frame(height: hasTokens ? 24 : 32)
+    }
+  }
+
+  private var avatar: some View {
+    ProfileAvatarRow(accent: accent, emoji: app.account?.emoji ?? "", imageURL: app.account?.avatarURL)
+  }
+
+  @ViewBuilder
+  private var avatarMenuItems: some View {
+    if profilesEnabled && ownsENS {
+      if canEditProfile {
+        Button(L.t("profiles.profile_avatar.edit_profile"), systemImage: "pencil.circle") { showRegistration = true }
+      }
+      Button(L.t("profiles.profile_avatar.view_profile"), systemImage: "person.crop.circle") { showProfile = true }
+    } else if canEditProfile {
+      Button(L.t("profiles.profile_avatar.create_profile"), systemImage: "person.crop.circle") { showRegistration = true }
+    }
+    Button(L.t("profiles.profile_avatar.choose_from_library"), systemImage: "photo.on.rectangle.angled") { showAvatarPicker = true }
+    if app.account?.avatarURL != nil {
+      Button(L.t("profiles.profile_avatar.remove_photo")) { app.account?.avatarURL = nil }
+    } else {
+      Button(L.t("profiles.profile_avatar.pick_emoji"), systemImage: "face.smiling") {
+        avatarEmoji = app.account?.emoji ?? ""
+        avatarColor = app.account?.colorIndex ?? 0
+        showAvatarBuilder = true
+      }
     }
   }
 
@@ -632,7 +659,9 @@ struct WalletView: View {
 
   private var canEditProfile: Bool {
     guard let account = app.account, !account.isReadOnly else { return false }
-    return ownedAssets.contains { $0.chainId == 1 && $0.isNativeAsset && $0.amount > 0 }
+    // useOnAvatarPress passes bare ETH_ADDRESS ("eth") to getLegacyUserAsset,
+    // whose keys are unique IDs such as "eth_1".
+    return (ownedAssets.first { $0.id == "eth" }?.amount ?? 0) != 0
   }
 
   private var isDamagedWallet: Bool {
@@ -789,11 +818,7 @@ struct ProfileAvatarRow: View {
   var body: some View {
     ZStack {
       if let imageURL {
-        AsyncImage(url: imageURL) { image in
-          image.resizable().scaledToFill()
-        } placeholder: {
-          RColor.Legacy.skeleton
-        }
+        AccountAvatarImage(url: imageURL) { RColor.Legacy.skeleton }
         .clipShape(Circle())
       } else {
         Circle().fill(accent)
@@ -808,6 +833,26 @@ struct ProfileAvatarRow: View {
       ShadowLayer(x: 0, y: 8, blur: 24, color: .black, opacity: 0.3),
     ])
     .accessibilityIdentifier("avatar-button")
+  }
+}
+
+struct AccountAvatarImage<Placeholder: View>: View {
+  let url: URL
+  @ViewBuilder var placeholder: () -> Placeholder
+  @State private var localImage: UIImage?
+
+  var body: some View {
+    Group {
+      if url.isFileURL {
+        if let localImage { Image(uiImage: localImage).resizable().scaledToFill() }
+        else { placeholder() }
+      } else {
+        AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { placeholder() }
+      }
+    }
+    .task(id: url) {
+      localImage = url.isFileURL ? UIImage(contentsOfFile: url.path) : nil
+    }
   }
 }
 

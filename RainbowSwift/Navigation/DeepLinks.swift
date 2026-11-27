@@ -33,6 +33,8 @@ enum DeepLinks {
       } else {
         CashAccountStore.shared.setCards([])
       }
+    case "sandbox-test":
+      SandboxDiagnosticsStore.shared.open()
     default: break
     }
   }

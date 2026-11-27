@@ -14,7 +14,11 @@ struct CashDepositIntroPanel: View {
     Group {
       if signupEnabled { intro } else { signupPaused }
     }
-    .background(RColor.surfacePrimaryElevated)
+    .background {
+      if signupEnabled {
+        LinearGradient(colors: [RColor.cashIntroGradient, .clear], startPoint: .top, endPoint: .bottom)
+      }
+    }
     .alert(L.t("cash.add_wallet.unsupported_title"), isPresented: $showUnsupported) {
       Button(L.t("cash.add_wallet.cancel"), role: .cancel) {}
     } message: { Text(L.t("cash.add_wallet.hardware_description")) }
@@ -33,8 +37,8 @@ struct CashDepositIntroPanel: View {
         RText(L.t("cash.deposit_intro.title"), .heading44, weight: .heavy, align: .center)
       }.frame(maxWidth: .infinity).padding(.top, 32)
       VStack(alignment: .leading, spacing: 32) {
-        feature("lock.shield", L.t("cash.deposit_intro.encrypted_feature"))
-        feature("bolt", L.t("cash.deposit_intro.instant_feature"))
+        feature("person.crop.circle", L.t("cash.deposit_intro.encrypted_feature"))
+        feature("bolt.fill", L.t("cash.deposit_intro.instant_feature"))
       }.padding(.horizontal, 28).padding(.top, 44)
       VStack(spacing: 24) {
         VStack(spacing: 16) {
@@ -54,9 +58,9 @@ struct CashDepositIntroPanel: View {
     }
   }
   private func feature(_ icon: String, _ text: String) -> some View {
-    HStack(spacing: 20) {
+    HStack(spacing: 16) {
       Image(systemName: icon).font(.system(size: 30, weight: .medium)).foregroundStyle(RColor.blue).frame(width: 40)
-      RText(text, .body17, weight: .bold)
+      RText(text, .body17, weight: .semibold)
     }.frame(maxWidth: .infinity, alignment: .leading)
   }
   private var signupPaused: some View {

@@ -190,7 +190,7 @@ struct SwapScreen: View {
         Button { showingWallets = true } label: {
           ZStack {
             if let url = app.account?.avatarURL {
-              AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { RColor.Legacy.skeleton }
+              AccountAvatarImage(url: url) { RColor.Legacy.skeleton }
                 .clipShape(Circle())
             } else {
               Circle().fill(app.account?.accentColor ?? RColor.label)
@@ -1071,8 +1071,7 @@ struct SwapScreen: View {
   }
 
   private func execute(_ quote: SwapQuote) async {
-    guard !executing, hasEnoughBalance, let updated = quoteUpdatedAt,
-          Date().timeIntervalSince(updated) < 12,
+    guard !executing, hasEnoughBalance, quoteRequestID == quoteInputsID,
           self.quote?.sellAmount == quote.sellAmount, self.quote?.buyAmount == quote.buyAmount,
           let account = app.account, !account.isReadOnly, let sell, let buy else { return }
     executing = true

@@ -314,7 +314,7 @@ struct SendSheet: View {
     .panModalSheet(item: $confirmation, onDismiss: {
       if dismissAfterSend { dismissAfterSend = false; dismiss() }
     }, longFormHeight: .content, backdropOpacity: 0.7,
-                   background: RColor.surfacePrimary) { quote in
+                   background: RColor.surfacePrimary, handleStyle: .sheet) { quote in
       SendConfirmation(asset: quote.asset, amount: quote.amount, recipient: quote.recipient, recipientAddress: quote.recipientAddress,
                        from: quote.ownerName, fromAddress: quote.owner, isOwnWallet: quote.isOwnWallet,
                        fee: AmountFormatting.plainString((quote.gasPrice * Decimal(quote.gasLimit) + quote.l1Fee) / pow(10, 18)),

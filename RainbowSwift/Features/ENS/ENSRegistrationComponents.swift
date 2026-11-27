@@ -904,7 +904,7 @@ struct ENSPickedImage {
 
 /// `launchImageLibraryAsync({ allowsEditing: true, quality: 1, mediaTypes: 'images' })` on iOS: the system library picker
 /// with its crop editor, the cropped image written at full quality (PNG for PNG/WEBP/BMP sources, a re-encoded GIF for GIF, else JPEG).
-private struct ENSImagePicker: UIViewControllerRepresentable {
+struct ENSImagePicker: UIViewControllerRepresentable {
   let onFinish: (ENSPickedImage?) -> Void
 
   func makeCoordinator() -> Coordinator { Coordinator(onFinish: onFinish) }

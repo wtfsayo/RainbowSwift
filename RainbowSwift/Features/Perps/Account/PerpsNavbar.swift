@@ -63,11 +63,7 @@ struct PerpsNavbar: View {
     let accent = app.account?.accentColor ?? RColor.label
     return ZStack {
       if let url = app.account?.avatarURL {
-        AsyncImage(url: url) { image in
-          image.resizable().scaledToFill()
-        } placeholder: {
-          RColor.Legacy.skeleton
-        }
+        AccountAvatarImage(url: url) { RColor.Legacy.skeleton }
         .clipShape(Circle())
       } else {
         Circle().fill(accent)

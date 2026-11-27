@@ -21,7 +21,7 @@ struct MembershipScreen: View {
             Button { router.present(.changeWallet) } label: {
               ZStack {
                 if let url = account.avatarURL {
-                  AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { RColor.surfacePrimary }
+                  AccountAvatarImage(url: url) { RColor.surfacePrimary }
                     .clipShape(Circle())
                 } else {
                   Circle().fill(account.accentColor)
@@ -91,7 +91,12 @@ struct MembershipScreen: View {
                 router.presentSwap(SwapPrefill(inputAsset: nil, outputAsset: asset))
               }
             } label: {
-              RText(L.t(canStake ? (hasPosition ? "button.add" : "rnbw_membership.staking_card.enable_staking") : "rnbw_membership.staking_card.buy"), .heading22, weight: .heavy, color: RColor.RnbwButton.text[0])
+              let label = L.t(canStake ? (hasPosition ? "button.add" : "rnbw_membership.staking_card.enable_staking") : "rnbw_membership.staking_card.buy")
+              RText(label, .heading22, weight: .heavy, color: .clear)
+                .overlay {
+                  LinearGradient(colors: RColor.RnbwButton.text, startPoint: .top, endPoint: .bottom)
+                    .mask(RText(label, .heading22, weight: .heavy))
+                }
                 .frame(maxWidth: .infinity).frame(height: 44)
                 .background {
                   Capsule().fill(LinearGradient(colors: [Color(hex: 0xFFE380), Color(hex: 0xE3A700)], startPoint: .top, endPoint: .bottom))

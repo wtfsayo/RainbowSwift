@@ -26,7 +26,9 @@ struct BackendNetwork: Decodable, Hashable {
   struct RPC: Decodable, Hashable { let url: String }
   struct EnabledServices: Decodable, Hashable {
     struct Sponsorship: Decodable, Hashable { let enabled: Bool }
+    struct TokenSearch: Decodable, Hashable { let enabled: Bool }
     let sponsorship: Sponsorship?
+    let tokenSearch: TokenSearch?
   }
 
   let id: Int
@@ -91,7 +93,7 @@ struct BackendNetworksClient {
       defaultExplorer { url label transactionURL tokenURL }
       nativeAsset { address name symbol decimals iconURL }
       defaultRPC { url }
-      enabledServices { sponsorship { enabled } }
+      enabledServices { sponsorship { enabled } tokenSearch { enabled } }
     }
   }
   """

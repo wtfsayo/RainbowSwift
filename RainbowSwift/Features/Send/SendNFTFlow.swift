@@ -135,7 +135,7 @@ struct SendNFTFlow: View {
     .panModalSheet(item: $quote, onDismiss: {
       if dismissAfterSend { dismissAfterSend = false; dismiss() }
     }, longFormHeight: .content, backdropOpacity: 0.7,
-                   background: RColor.surfacePrimary) { quote in
+                   background: RColor.surfacePrimary, handleStyle: .sheet) { quote in
       SendConfirmation(nft: token, chainId: quote.network.chainID, badgeURL: network?.icons?.badgeURL.flatMap(URL.init(string:)),
                        recipient: recipientLabel.isEmpty ? quote.recipient : recipientLabel, recipientAddress: quote.recipient,
                        from: app.account?.displayName ?? "", fromAddress: quote.owner,

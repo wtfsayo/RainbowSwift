@@ -139,11 +139,7 @@ struct DappBrowserScreen: View {
         Button { showingControlPanel = true } label: {
           ZStack {
             if let url = account.avatarURL {
-              AsyncImage(url: url) { image in
-                image.resizable().scaledToFill()
-              } placeholder: {
-                browserBackground
-              }
+              AccountAvatarImage(url: url) { browserBackground }
             } else {
               Circle().fill(account.accentColor)
               Text(account.emoji).font(.system(size: 22))
@@ -220,9 +216,8 @@ struct DappBrowserScreen: View {
           showingTabs = true
         }
       } label: {
-        Image(systemName: addressFocused ? "chevron.down" : "square.on.square")
-          .font(.system(size: 19, weight: .bold))
-          .foregroundStyle(RColor.label)
+        RText(addressFocused ? "􀆈" : "􀐅", RainbowType(size: 17, lineHeight: 20, tracking: 0, weight: .heavy),
+              weight: .heavy, token: addressFocused ? .labelSecondary : .label, align: .center)
           .frame(width: 44, height: 44)
           .background {
             Circle()

@@ -100,6 +100,12 @@ enum RColor {
   static let fill = themed(0x10151F, 0xF5F8FF, lightAlpha: 0.1, darkAlpha: 0.16)
   static let fillSecondary = themed(0x09111F, 0xF5F8FF, lightAlpha: 0.05, darkAlpha: 0.12)
   static let fillTertiary = themed(0x09111F, 0xF5F8FF, lightAlpha: 0.05, darkAlpha: 0.08)
+  /// AddCashSheet.tsx:125 amount chips: globalColors white100 light, blueGrey100 dark (palettes.ts:112).
+  static let cashAmountChip = themed(0xFFFFFF, 0x242529)
+  /// VisaBadge.tsx:23-25 badge background (same in both modes).
+  static let cashVisaBadge = themed(0x1B33C3, 0x1B33C3)
+  /// CashDepositIntroPanel.tsx:24,33-36, blue hero gradient.
+  static let cashIntroGradient = themed(0x0086FF, 0x0086FF, lightAlpha: 0.16, darkAlpha: 0.2)
 
   static let positive = themed(0x1DB847, 0x1DB847)
   static let negative = themed(0xFA423C, 0xFA423C)

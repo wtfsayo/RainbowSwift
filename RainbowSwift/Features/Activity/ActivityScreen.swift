@@ -132,7 +132,7 @@ struct ActivityScreen: View {
     .fullScreenCover(isPresented: $showChangeWallet) { ChangeWalletSheet().presentationBackground(.clear) }
     .panModalSheet(item: $selectedTransaction, onDismiss: {
       if let address = app.account?.address { Task { await store.refresh(address: address) } }
-    }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7, background: RColor.surfacePrimaryElevated) { row in
+    }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7, background: RColor.surfacePrimaryElevated, handleStyle: .slackBlur) { row in
       TransactionDetailsSheet(row: store.rows.first(where: { $0.id == row.id }) ?? row)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("transaction-details-sheet")
@@ -157,11 +157,7 @@ struct ActivityScreen: View {
           } label: {
             ZStack {
               if let url = account.avatarURL {
-                AsyncImage(url: url) { image in
-                  image.resizable().scaledToFill()
-                } placeholder: {
-                  RColor.surfacePrimary
-                }
+                AccountAvatarImage(url: url) { RColor.surfacePrimary }
                 .clipShape(Circle())
               } else {
                 Circle().fill(account.accentColor)

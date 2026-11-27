@@ -461,7 +461,7 @@ struct ExpandedAssetSheet: View {
             VStack(spacing: 9) {
               RText(entry.duration, .sub15, weight: .heavy, resolvedColor: { [self] mode, contextAccent in selectedMarketTimeframe == entry.duration ? RForeground.label.resolve(mode: mode, accent: contextAccent) : RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) })
               RText(String(format: "%.2f%%", entry.stats?.priceChangePct?.value ?? 0), .mini11, weight: .heavy,
-                    resolvedColor: { [self] mode, contextAccent in (entry.stats?.priceChangePct?.value ?? 0) > 0 ? RColor.positive : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
+                    resolvedColor: { [self] mode, contextAccent in (entry.stats?.priceChangePct?.value ?? 0) > 0 ? RForeground.green.resolve(mode: mode, accent: contextAccent) : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
             }
             .frame(maxWidth: .infinity).frame(height: 42)
             .background(selectedMarketTimeframe == entry.duration ? accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 10))

@@ -156,22 +156,32 @@ final class NFTStore {
   private var address = ""
   private var client = NFTClient()
   private var lastPageFetchedAt: Date?
+  private var lastInitialFetchedAt: Date?
+  private var loadID = 0
 
-  func load(address: String) async {
-    self.address = address
-    collections = []
-    tokens = [:]
-    nextPageKey = nil
-    lastPageFetchedAt = nil
+  func load(address: String, staleTime: TimeInterval = 600) async {
+    if self.address.caseInsensitiveCompare(address) == .orderedSame,
+       let fetchedAt = lastInitialFetchedAt, Date().timeIntervalSince(fetchedAt) < staleTime { return }
+    loadID += 1
+    let currentLoad = loadID
+    if self.address.caseInsensitiveCompare(address) != .orderedSame {
+      self.address = address
+      collections = []
+      tokens = [:]
+      nextPageKey = nil
+      lastPageFetchedAt = nil
+      lastInitialFetchedAt = nil
+    }
     error = nil
-    await fetchPage(address: address, pageKey: nil)
+    await fetchPage(address: address, loadID: currentLoad)
   }
 
   func loadNextPage() async {
     guard let pageKey = nextPageKey, !isLoading, !address.isEmpty else { return }
     let requestedAddress = address
+    let currentLoad = loadID
     isLoading = true
-    defer { isLoading = false }
+    defer { if loadID == currentLoad { isLoading = false } }
     do {
       let page: NFTCollectionsPage
       var replacesCollections = false
@@ -187,13 +197,13 @@ final class NFTStore {
         page = try await client.collections(address: requestedAddress, pageKey: nil)
         replacesCollections = true
       }
-      guard address == requestedAddress, !Task.isCancelled else { return }
+      guard loadID == currentLoad, address == requestedAddress, !Task.isCancelled else { return }
       if replacesCollections {
         var refreshed = page.data
         var next = page.nextPageKey
         if let cursor = next, !cursor.isEmpty {
           let secondPage = try await client.collections(address: requestedAddress, pageKey: cursor)
-          guard address == requestedAddress, !Task.isCancelled else { return }
+          guard loadID == currentLoad, address == requestedAddress, !Task.isCancelled else { return }
           var known = Set(refreshed.map { $0.id.lowercased() })
           refreshed += secondPage.data.filter { known.insert($0.id.lowercased()).inserted }
           next = secondPage.nextPageKey
@@ -208,25 +218,28 @@ final class NFTStore {
       lastPageFetchedAt = Date()
       error = nil
     } catch {
-      guard address == requestedAddress, !Task.isCancelled else { return }
+      guard loadID == currentLoad, address == requestedAddress, !Task.isCancelled else { return }
       self.error = error.localizedDescription
     }
   }
 
-  private func fetchPage(address: String, pageKey: String?) async {
+  private func fetchPage(address: String, loadID: Int) async {
     guard !address.isEmpty else { return }
     isLoading = true
-    defer { isLoading = false }
+    defer { if self.loadID == loadID { isLoading = false } }
     do {
-      let page = try await client.collections(address: address, pageKey: pageKey)
-      guard self.address == address else { return }
-      var known = Set(collections.map { $0.id.lowercased() })
-      collections += page.data.filter { known.insert($0.id.lowercased()).inserted }
+      let page = try await client.collections(address: address, pageKey: nil)
+      guard self.loadID == loadID, self.address.caseInsensitiveCompare(address) == .orderedSame, !Task.isCancelled else { return }
+      collections = page.data
       nextPageKey = page.nextPageKey?.isEmpty == false ? page.nextPageKey : nil
       lastPageFetchedAt = Date()
+      lastInitialFetchedAt = Date()
       error = nil
     } catch {
-      guard self.address == address else { return }
+      guard self.loadID == loadID, self.address.caseInsensitiveCompare(address) == .orderedSame, !Task.isCancelled else { return }
+      collections = []
+      nextPageKey = nil
+      lastInitialFetchedAt = Date()
       self.error = error.localizedDescription
     }
   }

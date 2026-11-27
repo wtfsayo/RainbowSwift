@@ -35,6 +35,9 @@ struct RainbowSwiftApp: App {
         .environment(router)
         .environment(activity)
         .environment(remoteConfig)
+        .overlay {
+          if SandboxDiagnosticsOverlay.isAvailable { SandboxDiagnosticsOverlay() }
+        }
         .modifier(RainbowToastMount(activity: activity, config: remoteConfig, theme: theme))
         .background(LedgerSigningWindowInstaller(theme: theme).frame(width: 0, height: 0))
         .onOpenURL { url in
@@ -286,7 +289,7 @@ struct MainTabView: View {
                          isHardwareWallet: account.ledgerDeviceID != nil,
                          reviewDelay: ((remoteConfig.value("cash_kyc_review_delay_ms") as? NSNumber)?.doubleValue ?? 60000) / 1000,
                          onClose: { router.sheet = nil })
-            .presentationDetents([.large])
+            .presentationBackground(.clear)
         }
       case .fiatOnRamp:
         if let account = app.account {

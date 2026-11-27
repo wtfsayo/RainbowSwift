@@ -45,7 +45,7 @@ struct AddWalletNavigator: View {
     .rainbowBackgroundMode(.surfaceSecondary)
     .overlay(alignment: .top) {
         Capsule()
-          .fill(RColor.Legacy.blueGreyDark30.opacity(path.isEmpty || path.last == .create ? 0.7 : 1))
+          .fill(RColor.Legacy.blueGreyDark30.opacity(pairingHardware || (!path.isEmpty && path.last != .create) ? 1 : 0.7))
           .frame(width: 36, height: 5)
           .padding(.top, 6)
           .allowsHitTesting(false)

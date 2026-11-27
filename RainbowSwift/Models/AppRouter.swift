@@ -53,12 +53,13 @@ final class AppRouter {
       }
     }
 
-    /// Native-stack screens in the source (pushed full screen) vs. sheets/panels. The wallet switcher is a floating
-    /// panel over a dimmed backdrop (change-wallet ListPanel), drawn by ChangeWalletSheet itself on a clear cover.
+    /// Native-stack screens in the source (pushed full screen) vs. sheets/panels. The wallet switcher and the cash
+    /// panels are floating panels over a dimmed backdrop (change-wallet ListPanel, cash PanelSheet), drawn by the screen
+    /// itself on a clear cover.
     var isFullScreen: Bool {
       switch self {
-      case .swap, .perps, .polymarket, .rewards, .membership, .staking, .rnbwAirdrop, .changeWallet, .fiatOnRamp: true
-      case .send, .receive, .settings, .airdrops, .activity, .connectedApps, .importWallet, .cash: false
+      case .swap, .perps, .polymarket, .rewards, .membership, .staking, .rnbwAirdrop, .changeWallet, .fiatOnRamp, .cash: true
+      case .send, .receive, .settings, .airdrops, .activity, .connectedApps, .importWallet: false
       }
     }
   }

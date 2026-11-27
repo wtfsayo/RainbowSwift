@@ -76,11 +76,7 @@ struct ImportOrWatchWalletSheet: View {
       .accessibilityIdentifier("import-sheet-input")
       .overlay {
         if input.isEmpty {
-          Text(placeholder)
-            .font(.custom(RainbowWeight.semibold.rawValue, size: 17))
-            .tracking(RainbowType.body17Semibold.tracking)
-            .foregroundStyle(RColor.labelTertiary)
-            .multilineTextAlignment(.center)
+          RText(placeholder, RainbowType(size: 17, lineHeight: 22.95, tracking: RainbowType.body17Semibold.tracking, weight: .semibold), token: .labelTertiary, align: .center)
             .fixedSize(horizontal: false, vertical: true)
             .allowsHitTesting(false)
             .accessibilityHidden(true)

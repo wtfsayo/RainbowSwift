@@ -28,7 +28,6 @@ struct NotificationPermissionScreen: View {
           .scaledToFill()
           .frame(width: geometry.size.width, height: geometry.size.height)
           .clipped()
-          .ignoresSafeArea()
         VStack(spacing: 0) {
           Image("mockNotificationsIOS")
             .resizable()

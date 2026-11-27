@@ -6,6 +6,10 @@ enum PanModalHeight: Equatable {
   case full, content
 }
 
+enum PanModalHandleStyle {
+  case standard, sheet, slackBlur
+}
+
 private struct PanModalHandlers {
   var changed: (CGFloat) -> Void = { _ in }
   var ended: (CGFloat, CGFloat, Bool) -> Void = { _, _, _ in }
@@ -69,13 +73,13 @@ extension View {
     item: Binding<Item?>, onDismiss: (() -> Void)? = nil,
     longFormHeight: PanModalHeight = .full, topOffset: CGFloat? = nil,
     cornerRadius: CGFloat = 39, backdropOpacity: Double = 0.7,
-    background: Color = RColor.surfacePrimaryElevated, showsHandle: Bool = true,
+    background: Color = RColor.surfacePrimaryElevated, showsHandle: Bool = true, handleStyle: PanModalHandleStyle = .standard,
     transitionDuration: Double = 0.35, springDamping: CGFloat = 0.8,
     @ViewBuilder content: @escaping (Item) -> Sheet
   ) -> some View {
     fullScreenCover(item: item, onDismiss: onDismiss) { item in
       PanModalPresentation(longFormHeight: longFormHeight, topOffset: topOffset, cornerRadius: cornerRadius,
-                           backdropOpacity: backdropOpacity, background: background, showsHandle: showsHandle,
+                           backdropOpacity: backdropOpacity, background: background, showsHandle: showsHandle, handleStyle: handleStyle,
                            transitionDuration: transitionDuration, springDamping: springDamping) { content(item) }
         .transaction { $0.disablesAnimations = false }
         .presentationBackground(.clear)
@@ -87,13 +91,13 @@ extension View {
     isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil,
     longFormHeight: PanModalHeight = .full, topOffset: CGFloat? = nil,
     cornerRadius: CGFloat = 39, backdropOpacity: Double = 0.7,
-    background: Color = RColor.surfacePrimaryElevated, showsHandle: Bool = true,
+    background: Color = RColor.surfacePrimaryElevated, showsHandle: Bool = true, handleStyle: PanModalHandleStyle = .standard,
     transitionDuration: Double = 0.35, springDamping: CGFloat = 0.8,
     @ViewBuilder content: @escaping () -> Sheet
   ) -> some View {
     fullScreenCover(isPresented: isPresented, onDismiss: onDismiss) {
       PanModalPresentation(longFormHeight: longFormHeight, topOffset: topOffset, cornerRadius: cornerRadius,
-                           backdropOpacity: backdropOpacity, background: background, showsHandle: showsHandle,
+                           backdropOpacity: backdropOpacity, background: background, showsHandle: showsHandle, handleStyle: handleStyle,
                            transitionDuration: transitionDuration, springDamping: springDamping, content: content)
         .transaction { $0.disablesAnimations = false }
         .presentationBackground(.clear)
@@ -111,6 +115,7 @@ private struct PanModalPresentation<Content: View>: View {
   let backdropOpacity: Double
   let background: Color
   let showsHandle: Bool
+  let handleStyle: PanModalHandleStyle
   let transitionDuration: Double
   let springDamping: CGFloat
   @ViewBuilder let content: () -> Content
@@ -155,7 +160,7 @@ private struct PanModalPresentation<Content: View>: View {
             VStack(spacing: 0) {
               ZStack(alignment: .bottom) {
                 if showsHandle {
-                  Capsule().fill(colorScheme == .dark ? Color.white.opacity(0.3) : Color.black.opacity(0.3))
+                  Capsule().fill(handleColor)
                     .frame(width: 36, height: 5)
                     .padding(.bottom, topOffset == 0 && longFormHeight == .full ? 0 : 6)
                 }
@@ -200,6 +205,14 @@ private struct PanModalPresentation<Content: View>: View {
       close()
     } else {
       withAnimation(animation) { dragOffset = 0 }
+    }
+  }
+
+  private var handleColor: Color {
+    switch handleStyle {
+    case .standard: colorScheme == .dark ? Color.white.opacity(0.3) : Color.black.opacity(0.3)
+    case .sheet: RColor.Legacy.blueGreyDark30
+    case .slackBlur: RColor.Legacy.blueGreyDark30.opacity(0.7)
     }
   }
 

@@ -46,17 +46,13 @@ struct WalletProfileModal: View {
   var body: some View {
     GeometryReader { geometry in
       ZStack {
-        Color.black.opacity(0.5).ignoresSafeArea().onTapGesture(perform: onCancel)
+        Color.black.opacity(0.7).ignoresSafeArea().onTapGesture(perform: onCancel)
         VStack(spacing: 0) {
           VStack(spacing: 0) {
             if showsAvatar {
             Button { nameFocused = false; showAvatarBuilder = true } label: {
               if let avatarURL {
-                AsyncImage(url: avatarURL) { image in
-                  image.resizable().scaledToFill()
-                } placeholder: {
-                  RColor.fillSecondary
-                }
+                AccountAvatarImage(url: avatarURL) { RColor.fillSecondary }
                 .frame(width: 60, height: 60)
                 .clipShape(Circle())
               } else {
