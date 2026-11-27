@@ -26,6 +26,7 @@ struct WalletProfileModal: View {
 
   @State private var name: String
   @State private var nameFocused = false
+  private let keyboard = KeyboardFrameTracker.shared
 
   init(address: String, initialName: String, submitTitle: String = L.t("wallet.new.import_wallet"), placeholder: String = L.t("wallet.new.name_wallet"), showsAvatar: Bool = true, initialEmoji: String? = nil, initialColorIndex: Int? = nil, initialAvatarURL: URL? = nil, additionalKeyboardPadding: Bool = false, onAvatarChange: @escaping (String, Int) -> Void = { _, _ in }, onSubmit: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
     self.address = address
@@ -45,8 +46,13 @@ struct WalletProfileModal: View {
 
   var body: some View {
     GeometryReader { geometry in
-      ZStack {
-        Color.black.opacity(0.7).ignoresSafeArea().onTapGesture(perform: onCancel)
+      // KeyboardFixedOpenLayout.tsx:17-40: a screen-height box (minus `additionalPadding`, 80pt on iOS for the import flow)
+      // whose KeyboardAvoidingView (behavior height) ends at the keyboard's top edge — including a keyboard already open
+      // when the modal appears — with the panel centered between paddingTop insets.top and paddingBottom 10.
+      let boxHeight = geometry.size.height - (additionalKeyboardPadding ? 80 : 0)
+      let avoidingHeight = min(boxHeight, keyboard.top)
+      ZStack(alignment: .top) {
+        Color.black.opacity(0.7).onTapGesture(perform: onCancel)
         VStack(spacing: 0) {
           VStack(spacing: 0) {
             if showsAvatar {
@@ -108,8 +114,10 @@ struct WalletProfileModal: View {
         .frame(maxWidth: max(0, geometry.size.width - 110))
         .background(RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .rainbowShadow(RShadow.s18)
-        .padding(.top, geometry.safeAreaInsets.bottom)
-        .padding(.bottom, 10 + (additionalKeyboardPadding ? 80 : 0))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.top, geometry.safeAreaInsets.top)
+        .padding(.bottom, 10)
+        .frame(height: max(0, avoidingHeight))
         if showAvatarBuilder {
           AvatarBuilder(emoji: $emoji, colorIndex: $colorIndex, onChange: { emoji, color in
             avatarURL = nil
@@ -118,10 +126,15 @@ struct WalletProfileModal: View {
             showAvatarBuilder = false
             nameFocused = true
           }
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .padding(.top, geometry.safeAreaInsets.top)
+          .padding(.bottom, geometry.safeAreaInsets.bottom)
         }
       }
     }
+    .ignoresSafeArea()
     .onAppear { nameFocused = true }
+    .animation(.easeInOut(duration: keyboard.animationDuration), value: keyboard.top)
   }
 }
 

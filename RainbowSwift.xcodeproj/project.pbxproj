@@ -326,6 +326,7 @@
 		D1798DD682963A26AE0FA8E4 /* PerpsDetailScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29A2AED46D93461E72EC5186 /* PerpsDetailScreen.swift */; };
 		D18AA223A793F7AA80A00B9C /* PerpsMarkets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A12E99F8240C4D92EE31F8F /* PerpsMarkets.swift */; };
 		D2AF42F5D094EB4869F4503E /* UITestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB4DAFCB8A17DCA83D531BF9 /* UITestSupport.swift */; };
+		D3D8F121E29869739402D112 /* KeyboardFrameTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13DDB05124E3F97BBBE73CBC /* KeyboardFrameTracker.swift */; };
 		D42B964A63D5920104BA6FB2 /* id_ID.json in Resources */ = {isa = PBXBuildFile; fileRef = 2ABF4134BB6F326CF8F20C6B /* id_ID.json */; };
 		D4B648C46595344462213E70 /* ExperimentalFlags.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05D7C318E4FD8BAC018FECFC /* ExperimentalFlags.swift */; };
 		D522A4110B733DBA2CEBC032 /* AssetLineChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF676AFC8A97A32BE8615444 /* AssetLineChart.swift */; };
@@ -457,6 +458,7 @@
 		135CC72783C3755CB534CE83 /* LearnWebViewScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearnWebViewScreen.swift; sourceTree = "<group>"; };
 		136E0B046D005DA5D4253E56 /* zorb@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "zorb@2x.png"; sourceTree = "<group>"; };
 		1381984F39073843556C99F3 /* PolymarketBuyQuote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolymarketBuyQuote.swift; sourceTree = "<group>"; };
+		13DDB05124E3F97BBBE73CBC /* KeyboardFrameTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardFrameTracker.swift; sourceTree = "<group>"; };
 		1421A108C903273FDD4D565D /* ConnectedAppsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectedAppsSheet.swift; sourceTree = "<group>"; };
 		142543E9E1126741E7DE872A /* SpotPnlSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotPnlSheet.swift; sourceTree = "<group>"; };
 		14394077A121274FBF15A023 /* LogSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogSheet.swift; sourceTree = "<group>"; };
@@ -1515,6 +1517,7 @@
 				8FFA8C21FD3DB89C23198AF3 /* Cards.swift */,
 				33B12B49E5979E7304FF9FB7 /* Colors.swift */,
 				BF5AED55C8E1433E1AABF331 /* DevButton.swift */,
+				13DDB05124E3F97BBBE73CBC /* KeyboardFrameTracker.swift */,
 				41B40249708E2E5179277A83 /* PanModalSheet.swift */,
 				54BF322E4ED7D14146CF01E2 /* RainbowCoinIcon.swift */,
 				25300E42093FAC28DF031B6B /* RText.swift */,
@@ -2424,6 +2427,7 @@
 				F8B18F39BE66BB0D6FA2AF39 /* FiatOnRampSheet.swift in Sources */,
 				D547240B7BC66E3613CE3F75 /* FirestoreClient.swift in Sources */,
 				C9D3FB62A35DBA9F43FEC3AC /* ImportOrWatchWalletSheet.swift in Sources */,
+				D3D8F121E29869739402D112 /* KeyboardFrameTracker.swift in Sources */,
 				B8D928267A967577E5C3ED85 /* L.swift in Sources */,
 				6C96827D05B2E1B14566C76F /* LearnCard.swift in Sources */,
 				8479B4AB3D8EF54BB79ABACD /* LearnWebViewScreen.swift in Sources */,

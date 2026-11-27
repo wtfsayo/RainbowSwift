@@ -11,6 +11,7 @@ struct RainbowSwiftApp: App {
   @AppStorage("theme") private var theme = "system"
 
   init() {
+    KeyboardFrameTracker.shared.start()
     let model = AppModel()
     // UI tests: `-UITestFreshInstall YES` starts from a clean install (RN e2e reinstalls the app per test);
     // `-UITestWatchAddress 0x…` then lands in the wallet watching that address.
