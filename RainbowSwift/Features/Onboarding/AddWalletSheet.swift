@@ -87,7 +87,9 @@ struct AddWalletSheet: View {
           Image(image).resizable().frame(width: 64, height: 64)
             .padding(-12)
           RText(title, .title20, weight: .heavy)
+            .fixedSize(horizontal: false, vertical: true)
           RText(description, .sub15, weight: .semibold, token: descriptionToken)
+            .fixedSize(horizontal: false, vertical: true)
         }
         .frame(width: UIScreen.main.bounds.width - 78, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
