@@ -60,12 +60,15 @@ struct RainbowToast: Identifiable {
 }
 
 struct RainbowToastDisplay: View {
+  @Environment(AppModel.self) private var app
   @Environment(ActivityStore.self) private var activity
+  @Environment(AppRouter.self) private var router
   @Environment(RemoteConfigStore.self) private var config
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @AppStorage("experimental.Rainbow Toasts") private var experimental = false
   @State private var store = RainbowToastStore.shared
   @State private var selected: PendingSend?
+  @State private var retrySwapAfterDismiss = false
 
   var body: some View {
     Group {
@@ -77,16 +80,25 @@ struct RainbowToastDisplay: View {
     .onChange(of: selected?.id) { _, id in store.showingDetails = id != nil }
     .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85), value: store.toasts.map(\.id))
     .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85), value: store.expanded)
-    .sheet(item: $selected) { transaction in
+    .sheet(item: $selected, onDismiss: {
+      if retrySwapAfterDismiss {
+        retrySwapAfterDismiss = false
+        if router.sheet != nil { router.presentAfterDismiss(.swap) }
+        else { router.selectedTab = .wallet; router.presentSwap(nil) }
+      }
+    }) { transaction in
       let row = ActivityRowModel(source: .pending(transaction))
-      TransactionDetailsSheet(row: activity.rows.first(where: { $0.id == row.id }) ?? row)
+      TransactionDetailsSheet(row: activity.rows.first(where: { $0.id == row.id }) ?? row) {
+        retrySwapAfterDismiss = true
+        selected = nil
+      }
     }
   }
 
   private var stack: some View {
     ZStack(alignment: .top) {
       ForEach(Array(store.toasts.prefix(3).enumerated()), id: \.element.id) { index, toast in
-        ToastCapsule(toast: toast, index: index, dismiss: { store.remove(toast.id) }, expand: { store.expanded = true })
+        ToastCapsule(toast: toast, row: platformRow(for: toast), index: index, dismiss: { store.remove(toast.id) }, expand: { store.expanded = true })
           .scaleEffect(AppEnvironment.isTest ? 1 : 1 - CGFloat(index) * 0.025)
           .offset(y: CGFloat(index) * (index > 1 ? 3.5 : 4) + (AppEnvironment.isTest ? CGFloat(index) * 52 : 0))
           .zIndex(Double(3 - index))
@@ -106,7 +118,7 @@ struct RainbowToastDisplay: View {
             store.closeExpanded()
             selected = toast.transaction
           } label: {
-            ToastExpandedRow(toast: toast)
+            ToastExpandedRow(toast: toast, row: platformRow(for: toast), assets: app.userAssets)
           }
           .buttonStyle(.plain)
           .accessibilityElement(children: .contain)
@@ -123,10 +135,20 @@ struct RainbowToastDisplay: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
   }
+
+  private func platformRow(for toast: RainbowToast) -> PlatformActivityRowModel? {
+    activity.rows.compactMap { row in
+      if case .platform(let platform) = row.source,
+         platform.transaction.chainId.value == toast.transaction.chainID,
+         platform.transaction.hash.caseInsensitiveCompare(toast.transaction.hash) == .orderedSame { return platform }
+      return nil
+    }.first
+  }
 }
 
 private struct ToastCapsule: View {
   let toast: RainbowToast
+  let row: PlatformActivityRowModel?
   let index: Int
   let dismiss: () -> Void
   let expand: () -> Void
@@ -134,6 +156,7 @@ private struct ToastCapsule: View {
   @Environment(\.colorScheme) private var colorScheme
   @State private var drag: CGFloat = 0
   @State private var shimmer = false
+  @GestureState private var pressed = false
 
   var body: some View {
     GeometryReader { geometry in
@@ -142,14 +165,14 @@ private struct ToastCapsule: View {
         VStack(alignment: .leading, spacing: 4) {
           RText(toast.title, RainbowType(size: 15, lineHeight: 20, tracking: 0.44, weight: .heavy),
                 color: colorScheme == .dark ? .white : Color(hex: 0x25292E), numberOfLines: 1)
-          RText(toast.subtitle, RainbowType(size: 13, lineHeight: 18, tracking: 0.51, weight: .bold),
+          RText(toast.transaction.action == "send" || toast.transaction.action == "swap" ? toast.subtitle : (row?.transaction.meta?.contractName ?? (row?.type == "contract_interaction" ? row?.tag : row?.description) ?? toast.subtitle), RainbowType(size: 13, lineHeight: 18, tracking: 0.51, weight: .bold),
                 color: toast.transaction.resolution == "failed" ? RColor.Legacy.red : (colorScheme == .dark ? Color.white : Color(hex: 0x25292E)).opacity(0.5),
                 numberOfLines: 1)
         }
         .frame(maxWidth: 200, alignment: .leading)
         .fixedSize(horizontal: true, vertical: false)
       }
-      .opacity(0.9)
+      .opacity((pressed ? 0.6 : 0.9) * (1 - 0.1 * Double(min(index, 2))))
       .padding(.leading, 16).padding(.trailing, 20)
       .frame(height: 52)
       .background {
@@ -185,7 +208,7 @@ private struct ToastCapsule: View {
           .onAppear { withAnimation(.linear(duration: 2.5).repeatForever(autoreverses: false)) { shimmer = true } }
         }
       }
-      .overlay(Capsule().strokeBorder(RColor.separatorSecondary, lineWidth: 1))
+      .overlay(Capsule().strokeBorder(colorScheme == .dark ? RColor.separatorSecondary : .white.opacity(0.72), lineWidth: 1))
       .shadow(color: .black.opacity(0.45 - 0.125 * Double(min(index, 2))),
               radius: 8 - 3 * CGFloat(min(index, 2)), x: 0, y: 4 - 1.5 * CGFloat(min(index, 2)))
       .contentShape(Capsule())
@@ -201,6 +224,7 @@ private struct ToastCapsule: View {
           withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85)) { drag = 0 }
         }
       })
+      .simultaneousGesture(DragGesture(minimumDistance: 0).updating($pressed) { _, state, _ in state = true })
       .accessibilityElement(children: .contain)
       .accessibilityAddTraits(.isButton)
       .accessibilityAction(named: Text("Dismiss")) { dismiss() }
@@ -242,7 +266,11 @@ private struct ToastIcon: View {
 
 private struct ToastExpandedRow: View {
   let toast: RainbowToast
+  let row: PlatformActivityRowModel?
+  let assets: [WalletAsset]?
   var body: some View {
+    let values = row?.values ?? toast.transaction.activityValues(assets: assets)
+    let bottomValue = values.1.split(separator: " ").filter { part in !part.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation }) }.joined(separator: " ")
     HStack(spacing: 12) {
       ToastIcon(transaction: toast.transaction, size: 34)
       VStack(alignment: .leading, spacing: 2) {
@@ -251,11 +279,15 @@ private struct ToastExpandedRow: View {
             ProgressView().controlSize(.mini).tint(RColor.Legacy.appleBlue).frame(width: 11, height: 11)
           }
           RText(toast.title, RainbowType(size: 13, lineHeight: 17, tracking: 0, weight: .semibold), color: toast.transaction.resolution == nil ? RColor.Legacy.appleBlue : RColor.labelTertiary, numberOfLines: 1)
+          Spacer(minLength: 8)
+          RText(values.0, RainbowType(size: 13, lineHeight: 17, tracking: 0, weight: .medium), token: .labelTertiary, numberOfLines: 1)
         }
-        RText(toast.transaction.swapOutput.map { "\(toast.transaction.symbol) → \($0.symbol)" } ?? toast.transaction.symbol, .body17, weight: .medium, token: .label, numberOfLines: 1)
+        HStack {
+          RText(toast.transaction.swapOutput.map { "\(toast.transaction.symbol) 􀄫 \($0.symbol)" } ?? (toast.transaction.action == "send" ? toast.transaction.symbol : row?.transaction.meta?.contractName ?? (row?.type == "contract_interaction" ? row?.tag : row?.description) ?? toast.subtitle), .body17, weight: .medium, token: .label, numberOfLines: 1)
+          Spacer(minLength: 8)
+          RText(bottomValue, RainbowType(size: 15, lineHeight: 20, tracking: 0, weight: .medium), token: .labelSecondary, numberOfLines: 1)
+        }
       }
-      Spacer(minLength: 8)
-      RText(toast.subtitle, RainbowType(size: 15, lineHeight: 20, tracking: 0, weight: .medium), token: .labelSecondary, numberOfLines: 1)
     }
     .padding(.horizontal, 12)
     .frame(height: 66)
@@ -275,6 +307,7 @@ private extension RainbowToast {
        selector.elementsEqual([0x42, 0x84, 0x2e, 0x0e]) || selector.elementsEqual([0xf2, 0x42, 0x43, 0x2a]) {
       return transaction.assetName
     }
+    if transaction.action != "send" { return transaction.assetName }
     return AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: transaction.amountUnits, decimals: transaction.decimals), decimals: transaction.decimals, symbol: transaction.symbol)
   }
 }

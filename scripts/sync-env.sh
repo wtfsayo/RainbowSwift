@@ -33,6 +33,7 @@ KEYS=(
   firebaseProjectID:FIREBASE_PROJECT_ID
   firebaseAppID:FIREBASE_APP_ID
   firebaseSenderID:FIREBASE_SENDER_ID
+  notificationsAPIKey:NOTIFICATIONS_API_KEY
   walletConnectProjectID:WC_PROJECT_ID
   bivoEnvironment:BIVO_ENV
   bivoVaultID:BIVO_VAULT_ID

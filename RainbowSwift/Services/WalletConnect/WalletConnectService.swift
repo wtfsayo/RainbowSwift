@@ -9,6 +9,8 @@ final class WalletConnectService {
   static let shared = WalletConnectService()
   struct Proposal: Identifiable {
     let value: WalletConnectSign.Session.Proposal
+    var isScam = false
+    var verifiedOrigin: String?
     var id: String { value.id }
   }
   struct PendingRequest: Identifiable {
@@ -43,11 +45,13 @@ final class WalletConnectService {
     let client = WalletKit.instance
     configured = true
     sessions = client.getSessions()
-    proposals = client.getPendingProposals().map { Proposal(value: $0.proposal) }
+    proposals = client.getPendingProposals().map {
+      Proposal(value: $0.proposal, isScam: $0.context?.validation == .scam, verifiedOrigin: $0.context?.origin)
+    }
     requests = client.getPendingRequests().map { PendingRequest(value: $0.request) }
     client.sessionProposalPublisher.receive(on: DispatchQueue.main).sink { [weak self] event in
       guard let self, !self.proposals.contains(where: { $0.id == event.proposal.id }) else { return }
-      self.proposals.append(Proposal(value: event.proposal))
+      self.proposals.append(Proposal(value: event.proposal, isScam: event.context?.validation == .scam, verifiedOrigin: event.context?.origin))
     }.store(in: &subscriptions)
     client.sessionRequestPublisher.receive(on: DispatchQueue.main).sink { [weak self] event in
       guard let self else { return }
@@ -139,7 +143,7 @@ final class WalletConnectService {
   }
   private func requestChainSwitch(topic: String, origin: URL, address: String, chain: WalletConnectUtils.Blockchain, chainID: Int, expiry: UInt64?) async throws -> Any {
     try await withCheckedThrowingContinuation { continuation in
-      requestQueue.enqueue(DappRequest(origin: origin, kind: .connect, chainID: chainID, approve: { _ in
+      requestQueue.enqueue(DappRequest(origin: origin, kind: .switchNetwork(address: address), chainID: chainID, isBrowser: false, approve: { _ in
         do {
           guard expiry.map({ $0 > UInt64(Date().timeIntervalSince1970) }) ?? true,
                 DappProvider.shared.account?.address.caseInsensitiveCompare(address) == .orderedSame,
@@ -171,6 +175,27 @@ final class WalletConnectService {
   func disconnect(_ session: WalletConnectSign.Session) async throws {
     try configure()
     try await WalletKit.instance.disconnect(topic: session.topic)
+  }
+
+  func changeAccount(_ session: WalletConnectSign.Session, address: String) async throws {
+    try configure()
+    var namespaces = session.namespaces
+    for (key, var namespace) in namespaces {
+      let chains = namespace.chains ?? namespace.accounts.map(\.blockchain)
+      for chain in chains where chain.namespace == "eip155" {
+        guard let account = WalletConnectUtils.Account(blockchain: chain, address: address) else { throw ServiceError.invalidAccount }
+        namespace.accounts.removeAll { $0 == account }
+        namespace.accounts.insert(account, at: 0)
+      }
+      namespaces[key] = namespace
+    }
+    try await WalletKit.instance.update(topic: session.topic, namespaces: namespaces)
+    for namespace in namespaces.values where namespace.events.contains("accountsChanged") {
+      for chain in namespace.chains ?? namespace.accounts.map(\.blockchain) where chain.namespace == "eip155" {
+        try await WalletKit.instance.emit(topic: session.topic, event: WalletConnectSign.Session.Event(name: "accountsChanged", data: AnyCodable([address])), chainId: chain)
+      }
+    }
+    sessions = WalletKit.instance.getSessions()
   }
 }
 

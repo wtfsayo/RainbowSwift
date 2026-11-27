@@ -18,6 +18,9 @@ packages:
   Reown:
     url: https://github.com/reown-com/reown-swift.git
     exactVersion: 2.4.0
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk.git
+    from: 11.0.0
 
 targets:
   RainbowSwift:
@@ -28,6 +31,7 @@ targets:
     entitlements:
       path: RainbowSwift/RainbowSwift.entitlements
       properties:
+        aps-environment: development
         com.apple.developer.icloud-container-identifiers:
           - iCloud.me.rainbowswift.app
         com.apple.developer.ubiquity-container-identifiers:
@@ -105,6 +109,8 @@ targets:
     dependencies:
       - package: Reown
         product: ReownWalletKit
+      - package: Firebase
+        product: FirebaseMessaging
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: me.rainbowswift.app

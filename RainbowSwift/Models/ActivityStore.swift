@@ -69,7 +69,12 @@ struct PlatformActivityRowModel: Identifiable {
       }
       return (AmountFormatting.balanceDisplay(sum("out"), decimals: outAsset.decimals ?? 18, symbol: outAsset.symbol ?? ""), "+" + AmountFormatting.balanceDisplay(sum("in"), decimals: inAsset.decimals ?? 18, symbol: inAsset.symbol ?? ""))
     }
-    if type == "send" && transaction.status == "pending" { return ("", "") }
+    if type == "send" && transaction.status == "pending" {
+      guard let pending = PendingSendStore.find(hash: transaction.hash, chainID: transaction.chainId.value),
+            let asset, asset.type != "nft", let price = asset.price?.value?.value else { return ("", "") }
+      let amount = AmountFormatting.decimalAmount(raw: pending.amountUnits, decimals: pending.decimals)
+      return ("\(AmountFormatting.plainString(amount)) \(pending.symbol)", "- " + AmountFormatting.nativeDisplay(amount * Decimal(price)))
+    }
     let outTypes = ["burn", "send", "deposit", "repay", "stake", "sale", "bridge", "bid", "speed_up", "revoke", "deployment", "contract_interaction"]
     let direction = transaction.direction ?? (outTypes.contains(type) ? "out" : "in")
     guard let change = changes.first(where: { $0.direction == direction && $0.asset?.type != "nft" }), let asset = change.asset else { return ("", "") }
@@ -116,6 +121,24 @@ struct ActivityRowModel: Identifiable {
     case .platform(let row): return row.transaction.status == "pending"
     case .pending(let pending): return pending.resolution == nil
     }
+  }
+}
+
+extension PendingSend {
+  func activityValues(assets: [WalletAsset]?) -> (String, String) {
+    if action == "swap", let output = swapOutput {
+      let outgoing = AmountFormatting.decimalAmount(raw: amountUnits, decimals: decimals)
+      let incoming = AmountFormatting.decimalAmount(raw: output.amountUnits, decimals: output.decimals)
+      return (AmountFormatting.balanceDisplay(outgoing, decimals: decimals, symbol: symbol),
+              "+" + AmountFormatting.balanceDisplay(incoming, decimals: output.decimals, symbol: output.symbol))
+    }
+    if let selector = call?.data.prefix(4),
+       selector.elementsEqual([0x42, 0x84, 0x2e, 0x0e]) || selector.elementsEqual([0xf2, 0x42, 0x43, 0x2a]) { return ("", "") }
+    guard action == "send", resolution == nil,
+          let asset = assets?.first(where: { $0.chainId == chainID && $0.address.caseInsensitiveCompare(contract ?? "eth") == .orderedSame }),
+          let price = asset.priceUSD else { return ("", "") }
+    let amount = AmountFormatting.decimalAmount(raw: amountUnits, decimals: decimals)
+    return ("\(AmountFormatting.plainString(amount)) \(symbol)", "- " + AmountFormatting.nativeDisplay(amount * Decimal(price)))
   }
 }
 

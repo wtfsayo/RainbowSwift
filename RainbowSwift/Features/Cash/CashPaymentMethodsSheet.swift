@@ -15,7 +15,9 @@ struct CashPaymentMethodsSheet: View {
       RColor.separator.frame(height: 1)
       if let card = accounts.selectedCard {
         HStack(spacing: 16) {
-          RText("VISA", .title20, weight: .heavy, token: .blue).frame(width: 48, height: 36)
+          Image("VisaBadgeLarge").resizable().frame(width: 25, height: 8)
+            .frame(width: 36, height: 26)
+            .background(Color(red: 27 / 255, green: 51 / 255, blue: 195 / 255), in: RoundedRectangle(cornerRadius: 8))
           VStack(alignment: .leading, spacing: 10) {
             RText(card.brand, .body17, weight: .bold)
             RText("*\(card.lastFourDigits)", .caption13, weight: .bold, token: .labelQuaternary)
@@ -29,11 +31,20 @@ struct CashPaymentMethodsSheet: View {
       }
     }.padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 24)
       .accessibilityIdentifier("cash-payment-methods-sheet")
-      .confirmationDialog(L.t("cash.payment_methods.remove_title"), isPresented: $confirming, titleVisibility: .visible) {
-        Button(L.t("cash.payment_methods.keep_card"), role: .cancel) {}.accessibilityIdentifier("cash-remove-card-keep")
-        Button(L.t("cash.payment_methods.remove_card"), role: .destructive) { Task { await remove() } }
-          .accessibilityIdentifier("cash-remove-card-confirm")
-      } message: { Text(L.t("cash.payment_methods.remove_description", ["card": accounts.selectedCard?.brand ?? ""])) }
+      .fullScreenCover(isPresented: $confirming) {
+        CashStatusOverlay(
+          icon: "􀇾", iconColor: .red,
+          title: L.t("cash.payment_methods.remove_title"),
+          description: L.t("cash.payment_methods.remove_description", ["card": accounts.selectedCard?.brand ?? ""]),
+          primaryLabel: L.t("cash.payment_methods.keep_card"), primaryID: "cash-remove-card-keep",
+          primaryAction: { confirming = false }, primaryDisabled: removing,
+          secondaryLabel: L.t("cash.payment_methods.remove_card"), secondaryID: "cash-remove-card-confirm",
+          secondaryAction: { Task { await remove() } }, secondaryLoading: removing,
+          identifier: "cash-remove-card-sheet"
+        )
+        .presentationBackground(.clear)
+        .interactiveDismissDisabled()
+      }
       .alert(L.t("cash.payment_methods.remove_error_title"), isPresented: $showError) {
         Button("OK", role: .cancel) {}
       } message: { Text(L.t("cash.payment_methods.remove_error_description")) }
@@ -48,6 +59,10 @@ struct CashPaymentMethodsSheet: View {
       try await CashRampClient().deleteCard(token: token, cardID: card.id)
       accounts.removeCard(id: card.id)
       if accounts.selectedCard == nil { onClose() }
-    } catch { showError = true }
+      confirming = false
+    } catch {
+      confirming = false
+      showError = true
+    }
   }
 }

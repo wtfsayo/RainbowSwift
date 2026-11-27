@@ -1,6 +1,6 @@
 // Port of src/screens/RestoreSheet.tsx
 // RestoreSheet.tsx:27-40: surfaceSecondary sheet, navigation stack.
-// ChooseBackupStep.tsx:47-53,77-143: inset 19/top 12, 72pt image, title, 52pt menu rows with 18pt corners and
+// ChooseBackupStep.tsx:47-143: inset 19/top 12, 72pt image, title, menu rows with 18pt corners and
 // 44pt between menus. RestoreCloudStep.tsx: password step, decrypt, restore, then onboarding / wallet screen.
 import SwiftUI
 
@@ -58,12 +58,9 @@ struct RestoreSheet: View {
           .font(.custom(RainbowWeight.semibold.rawValue, size: 18))
           .foregroundStyle(RColor.Legacy.blueGreyDark)
       }.frame(maxWidth: .infinity).padding(.top, 40)
-    case .failed(let message):
+    case .failed:
       VStack(alignment: .leading, spacing: 44) {
-        VStack(alignment: .leading, spacing: 8) {
-          menuRow(L.t("back_up.cloud.failed_to_fetch_backups"))
-          caption(message)
-        }
+        menuRow(L.t("back_up.cloud.failed_to_fetch_backups"), height: 60)
         refreshRow(L.t("back_up.cloud.retry"))
       }
     case .loaded(let files) where files.isEmpty:
@@ -116,12 +113,12 @@ struct RestoreSheet: View {
     }.buttonStyle(.pressAnimation(scaleTo: 0.96))
   }
 
-  private func menuRow(_ title: String) -> some View {
+  private func menuRow(_ title: String, height: CGFloat = 52) -> some View {
     HStack {
       RText(title, RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .semibold), token: .secondary60)
       Spacer()
     }
-    .padding(.horizontal, 16).frame(height: 52)
+    .padding(.horizontal, 16).frame(height: height)
     .background(RColor.surfaceSecondaryElevated, in: RoundedRectangle(cornerRadius: 18))
     .rainbowShadow(RShadow.s12)
     .contentShape(Rectangle())

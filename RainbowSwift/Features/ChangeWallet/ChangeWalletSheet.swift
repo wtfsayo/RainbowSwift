@@ -7,6 +7,15 @@ import SwiftUI
 import UIKit
 
 struct ChangeWalletSheet: View {
+  var currentAccountAddress: String? = nil
+  var onChangeWallet: ((Account) -> Void)? = nil
+  var watchOnly = false
+  var hideReadOnlyWallets = false
+  private var visibleWallets: [Account] { app.wallets.filter { !hideReadOnlyWallets || !$0.isReadOnly } }
+  private func isSelected(_ wallet: Account) -> Bool {
+    if let currentAccountAddress { return wallet.address.caseInsensitiveCompare(currentAccountAddress) == .orderedSame }
+    return wallet.id == app.selectedAccountID
+  }
   @Environment(AppModel.self) private var app
   @Environment(\.dismiss) private var dismiss
   @State private var editMode = false
@@ -24,7 +33,7 @@ struct ChangeWalletSheet: View {
 
   var body: some View {
     GeometryReader { geo in
-      let panelHeight = min(690, geo.size.height - 100, 58 + 20 + CGFloat(app.wallets.count) * 64 + 67)
+      let panelHeight = min(690, geo.size.height - 100, 58 + 20 + CGFloat(visibleWallets.count) * 64 + 67)
       ZStack(alignment: .bottom) {
         Color.black.opacity(0.7)
           .ignoresSafeArea()
@@ -47,7 +56,7 @@ struct ChangeWalletSheet: View {
           ScrollView {
             VStack(spacing: 0) {
               Color.clear.frame(height: 20)
-              ForEach(app.wallets) { wallet in row(wallet) }
+              ForEach(visibleWallets) { wallet in row(wallet) }
             }
             .padding(.bottom, 67)
           }
@@ -169,8 +178,8 @@ struct ChangeWalletSheet: View {
       } else {
         NativeContextMenu(title: walletMenuTitle(wallet), actions: { walletMenuActions(wallet) }) {
           Button {
-            guard wallet.id != app.selectedAccountID else { return }
-            app.select(wallet)
+            if let onChangeWallet { onChangeWallet(wallet) }
+            else if !isSelected(wallet) && !watchOnly { app.select(wallet) }
             dismiss()
           } label: {
             rowContent(wallet)
@@ -207,7 +216,7 @@ struct ChangeWalletSheet: View {
       .rainbowShadow(RShadow.s12)
       VStack(alignment: .leading, spacing: 10) {
         RText(wallet.label?.isEmpty == false ? wallet.label! : AccountProfile.abbreviateAddress(wallet.address, truncationLength: 4, firstSectionLength: 6), .body17,
-              resolvedColor: { [self] mode, contextAccent in wallet.id == app.selectedAccountID ? .blue50 : RForeground.label.resolve(mode: mode, accent: contextAccent) }, numberOfLines: 1)
+              resolvedColor: { [self] mode, contextAccent in isSelected(wallet) ? .blue50 : RForeground.label.resolve(mode: mode, accent: contextAccent) }, numberOfLines: 1)
           .accessibilityIdentifier("change-wallet-address-row-label-\(wallet.label?.isEmpty == false ? wallet.label! : AccountProfile.abbreviateAddress(wallet.address, truncationLength: 4, firstSectionLength: 6))")
         if let balance = balances[wallet.id] {
           RText(balance, .caption13, token: .labelSecondary, numberOfLines: 1)
@@ -230,7 +239,7 @@ struct ChangeWalletSheet: View {
         }
         if editMode {
           menu(wallet)
-        } else if wallet.id == app.selectedAccountID {
+        } else if isSelected(wallet) {
           RText("􀆅", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .bold), color: RForeground.label.resolve(mode: .dark), align: .center)
             .frame(width: 22, height: 22)
             .background(Color.blue50, in: Circle()).rainbowShadow(RShadow.s12)

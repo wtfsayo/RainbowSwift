@@ -344,6 +344,39 @@ enum PolymarketOrderReconciler {
     }
   }
 
+  static func reconcileSell(
+    accepted: PolymarketAcceptedOrder, quote: PolymarketOrderQuote, client: PolymarketClobClient,
+    wallet: PolymarketWalletDescriptor, signer: PolymarketSigner
+  ) async -> PolymarketOrderSettlement {
+    var fill: PolymarketOrderFill?
+    if let pending = accepted.pendingFill {
+      do {
+        fill = try await pending.value
+      } catch {
+        Log.error("[polymarket] Could not confirm delayed order: \(error.localizedDescription)")
+        return .unconfirmed(error.localizedDescription)
+      }
+    }
+
+    var acceptedAmounts: PolymarketOrderAmounts?
+    if accepted.response.status?.lowercased() == "matched",
+       let tokens = PolymarketNumber.decimal(accepted.response.makingAmount),
+       let usd = PolymarketNumber.decimal(accepted.response.takingAmount) {
+      let amounts = PolymarketOrderAmounts(tokens: tokens, usd: usd)
+      if areUsable(amounts) { acceptedAmounts = amounts }
+    }
+    let match = await resolveOrderMatch(client: client, response: accepted.response, acceptedAmounts: fill?.amounts ?? acceptedAmounts, fill: fill)
+    switch match {
+    case .failed: return .failed
+    case .unresolved: return .unresolved
+    case .matched(let amounts):
+      let collected = await collectTradeFee(
+        matched: amounts, orderID: accepted.response.orderID, quotedFeeUsd: quote.quotedRainbowFeeUsd, wallet: wallet, signer: signer
+      )
+      return .matched(amounts: amounts, feeCollectedUsd: collected)
+    }
+  }
+
   // MARK: Amounts
 
   private static func areUsable(_ amounts: PolymarketOrderAmounts) -> Bool { amounts.tokens > 0 && amounts.usd > 0 }

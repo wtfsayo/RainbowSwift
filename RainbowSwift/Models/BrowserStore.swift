@@ -55,6 +55,7 @@ final class BrowserStore {
   var searchableApps: [BrowserSite] = []
   var featured: BrowserFeaturedResult?
   let requestQueue = DappProvider.shared.queue
+  var requestedURL: URL?
 
   init() {
     let tab = BrowserTab()

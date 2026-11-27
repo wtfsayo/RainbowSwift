@@ -4,8 +4,13 @@ import SwiftUI
 import ReownWalletKit
 
 struct ConnectedAppsSheet: View {
+  @Environment(\.dismiss) private var dismiss
+  @Environment(AppModel.self) private var app
+  @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
   @State private var walletConnect = WalletConnectService.shared
   @State private var error: String?
+  @State private var changingTopic: String?
+  @State private var hasFocusDelayElapsed = false
   var body: some View {
     VStack(spacing: 0) {
       RText(L.t("walletconnect.connected_apps"),
@@ -31,13 +36,38 @@ struct ConnectedAppsSheet: View {
                 .frame(width: 50, height: 50).background(RColor.fill).clipShape(RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 5) {
                   RText(session.peer.name, .sub15, weight: .heavy, numberOfLines: 1)
-                  RText(session.accounts.first?.address ?? "", .caption13, weight: .bold, token: .labelTertiary, numberOfLines: 1)
+                  if let address = session.namespaces["eip155"]?.accounts.first?.address,
+                     let account = app.wallets.first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame }) {
+                    HStack(spacing: 5) {
+                      Group {
+                        if let url = account.avatarURL {
+                          AccountAvatarImage(url: url) { RColor.fillTertiary }
+                        } else {
+                          Text(account.emoji).font(.system(size: 12)).frame(width: 22, height: 22).background(account.accentColor)
+                        }
+                      }.frame(width: 22, height: 22).clipShape(Circle())
+                      RText(account.displayName, .caption13, weight: .bold, token: .labelTertiary, numberOfLines: 1)
+                    }
+                  }
                 }
                 Spacer()
+                HStack(spacing: -4) {
+                  ForEach(networks.filter { network in
+                    session.namespaces["eip155"]?.chains?.contains { $0.reference == String(network.id) } == true
+                  }.sorted { $0.id == 1 && $1.id != 1 }, id: \.id) { network in
+                    AsyncImage(url: network.icons?.badgeURL.flatMap(URL.init(string:))) { image in
+                      image.resizable().scaledToFit()
+                    } placeholder: { Color.clear }
+                      .frame(width: 20, height: 20)
+                  }
+                }
               }
               .padding(.horizontal, 15).frame(height: 80)
               .contentShape(Rectangle())
               .contextMenu {
+                Button(L.t("walletconnect.menu_options.switch_wallet")) {
+                  changingTopic = session.topic
+                }
                 Button(L.t("walletconnect.menu_options.disconnect"), role: .destructive) {
                   Task {
                     do { try await walletConnect.disconnect(session) }
@@ -57,6 +87,32 @@ struct ConnectedAppsSheet: View {
     .overlay(alignment: .top) {
       Capsule().fill(RColor.Legacy.blueGreyDark30).frame(width: 36, height: 5)
         .padding(.top, 6).allowsHitTesting(false).accessibilityHidden(true)
+    }
+    .fullScreenCover(isPresented: Binding(get: { changingTopic != nil }, set: { if !$0 { changingTopic = nil } })) {
+      ChangeWalletSheet(
+        currentAccountAddress: walletConnect.sessions.first(where: { $0.topic == changingTopic })?.namespaces["eip155"]?.accounts.first?.address,
+        onChangeWallet: { account in
+          guard let topic = changingTopic,
+                let session = walletConnect.sessions.first(where: { $0.topic == topic }) else { return }
+          Task {
+            do { try await walletConnect.changeAccount(session, address: account.address) }
+            catch { self.error = error.localizedDescription }
+          }
+        },
+        watchOnly: true
+      ).presentationBackground(.clear)
+    }
+    .task {
+      if let updated = try? await BackendNetworksClient().fetchNetworks() { networks = updated }
+    }
+    .task {
+      try? await Task.sleep(for: .seconds(2))
+      guard !Task.isCancelled else { return }
+      hasFocusDelayElapsed = true
+      if walletConnect.sessions.isEmpty { dismiss() }
+    }
+    .onChange(of: walletConnect.sessions.count) { _, count in
+      if count == 0 && hasFocusDelayElapsed { dismiss() }
     }
     .alert("WalletConnect", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
       Button(L.t("button.ok")) { error = nil }

@@ -6,6 +6,7 @@ import Observation
 struct DappRequest: Identifiable {
   enum Kind {
     case connect
+    case switchNetwork(address: String)
     case personalSign(message: Data, address: String)
     case signTypedData(json: String, address: String)
     case sendTransaction(DappTransaction)
@@ -15,6 +16,7 @@ struct DappRequest: Identifiable {
   let origin: URL
   let kind: Kind
   var chainID: Int = 1
+  var isBrowser = true
   /// Performs the approved action (sign / broadcast / connect) and returns the JSON-RPC result value sent back to the page.
   /// For `.sendTransaction`, `fee` is the gas the user chose in the sheet (nil = provider's own estimate); ignored otherwise.
   let approve: (_ fee: TransferSigner.Fee?) async throws -> Any

@@ -13,6 +13,8 @@ struct DiscoverScreen: View {
   @State private var store = DiscoverStore()
   @State private var surface = DiscoverSurfaceStore()
   @State private var activeTab = "for_you"
+  @State private var scrollToTop = 0
+  @State private var scrollOffset: CGFloat = 0
   @State private var searching = false
   @State private var query = ""
   @State private var selectedAsset: WalletAsset?
@@ -31,7 +33,7 @@ struct DiscoverScreen: View {
           }
           .task(id: query) { await store.search(query) }
         } else {
-          DiscoverSections(surface: surface, tab: activeTab, onSelect: { token in
+          DiscoverSections(surface: surface, tab: activeTab, scrollToTop: scrollToTop, scrollOffset: $scrollOffset, onSelect: { token in
             selectedAsset = app.userAssets?.first { $0.chainId == token.chainId && $0.address.lowercased() == token.address.lowercased() }
               ?? token.walletAsset(networks: store.networks)
           }, onTapSearch: {
@@ -43,6 +45,15 @@ struct DiscoverScreen: View {
       // DiscoverScreenContent.tsx:27-28: the sections pager keeps its own testID inside discover-home.
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier(searching ? "" : "discover-sections-pager")
+      .overlay(alignment: .top) {
+        if !searching {
+          LinearGradient(colors: [dark ? .black : .white, .clear], startPoint: .top, endPoint: .bottom)
+            .frame(height: 32)
+            .opacity(min(max(scrollOffset / 8, 0), 1))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+      }
     }
     // DiscoverScreenContent.tsx:21: discover-home wraps both search and the pager.
     .accessibilityElement(children: .contain)
@@ -77,7 +88,10 @@ struct DiscoverScreen: View {
         ScrollView(.horizontal) {
           HStack(spacing: 16) {
             ForEach(surface.tabs) { tab in
-              Button { activeTab = tab.id } label: {
+              Button {
+                if activeTab == tab.id { scrollToTop += 1 }
+                else { activeTab = tab.id; scrollOffset = 0 }
+              } label: {
                 RText(tabTitle(tab), .heading22, weight: .heavy,
                   resolvedColor: { [self] mode, contextAccent in activeTab == tab.id ? RForeground.label.resolve(mode: mode, accent: contextAccent) : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
               }

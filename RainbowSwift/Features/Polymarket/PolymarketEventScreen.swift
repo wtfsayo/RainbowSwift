@@ -12,6 +12,9 @@ struct PolymarketEventScreen: View {
   var game: SportsGame? = nil
   var competition: SportsScope? = nil
   var initialOutcome: SportsOutcome? = nil
+  @Environment(AppModel.self) private var app
+  @State private var positions = PolymarketBrowseStore()
+  @State private var selectedPosition: PolymarketPosition?
   @State private var store = PolymarketStore()
   @State private var metadata: [PolymarketMarketMetadata] = []
   @State private var selectedMarket: PolymarketMarket?
@@ -40,6 +43,16 @@ struct PolymarketEventScreen: View {
               PolymarketHistoryChart(tokenIDs: chartTokenIDs(event))
             }
             markets(event)
+            let eventPositions = positions.positions.filter { $0.eventId == eventId }
+            if !eventPositions.isEmpty {
+              VStack(alignment: .leading, spacing: 20) {
+                RText(L.t("predictions.event.open_positions"), .title20, weight: .heavy)
+                ForEach(eventPositions) { position in
+                  PolymarketPositionRow(position: position, onAction: { selectedPosition = position })
+                }
+              }
+              Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
+            }
             Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
             if let description = event.description, !description.isEmpty {
               RText(L.t("predictions.event.about"), .title20, weight: .heavy)
@@ -68,6 +81,14 @@ struct PolymarketEventScreen: View {
       }
       .background((colorScheme == .dark ? Color(hex: 0x0C060D) : RColor.surfaceSecondary).ignoresSafeArea())
       .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(L.t("perps.common.close")) { dismiss() } } }
+      .task(id: app.account?.address) {
+        guard let owner = app.account?.address else {
+          await positions.loadPositions(address: nil)
+          return
+        }
+        await store.loadWallet(owner: owner)
+        await positions.loadPositions(address: store.walletAddress)
+      }
       .task {
         async let extra = try? PolymarketMarketAPI.metadata(eventID: eventId)
         await store.load(eventId: eventId)
@@ -94,12 +115,37 @@ struct PolymarketEventScreen: View {
           }
         }
       }
+      .sheet(item: $selectedPosition, onDismiss: {
+        Task { await positions.loadPositions(address: store.walletAddress) }
+      }) { position in
+        if position.redeemable {
+          PolymarketRedeemPositionSheet(position: position)
+        } else {
+          PolymarketSellPositionSheet(position: position)
+        }
+      }
+      .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PolymarketSellPositionsChanged"))) { notification in
+        refreshPositionChange(notification)
+      }
+      .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PolymarketRedeemPositionsChanged"))) { notification in
+        refreshPositionChange(notification)
+      }
       .sheet(isPresented: $showRules) {
         if let description = store.event?.description { PolymarketMarketDescriptionSheet(description: description) }
       }
       .alert(L.t("sports.entry_error"), isPresented: $entryError) {
         Button(L.t("button.ok"), role: .cancel) {}
       }
+    }
+  }
+
+  private func refreshPositionChange(_ notification: Notification) {
+    guard let proxy = notification.object as? String,
+          store.walletAddress?.caseInsensitiveCompare(proxy) == .orderedSame else { return }
+    Task {
+      async let refreshedPositions: Void = positions.loadPositions(address: proxy)
+      async let balance: Void = store.refreshWithdrawalBalance(proxyAddress: proxy)
+      _ = await (refreshedPositions, balance)
     }
   }
 

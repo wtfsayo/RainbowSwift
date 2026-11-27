@@ -65,6 +65,20 @@ final class AppRouter {
   }
 
   var sheet: Sheet?
+  private(set) var pendingAfterDismiss: Sheet?
+
+  func presentAfterDismiss(_ next: Sheet) {
+    pendingAfterDismiss = next
+    sheet = nil
+  }
+
+  func sheetDidDismiss() {
+    if let next = pendingAfterDismiss {
+      pendingAfterDismiss = nil
+      selectedTab = .wallet
+      present(next)
+    }
+  }
   var isReadOnlyWallet = false
   var watchingAlertPresented = false
   var watchingAlertInSheet = false

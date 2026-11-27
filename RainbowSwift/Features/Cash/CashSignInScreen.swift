@@ -10,6 +10,11 @@ struct CashSignInScreen: View {
   @State private var busy = false
   @State private var error = false
   @State private var passkeys = CashPasskeys()
+  @State private var refusal: Refusal?
+  private enum Refusal: Identifiable {
+    case networkPolicy, unavailable
+    var id: Self { self }
+  }
   @FocusState private var focused: Bool
 
   var body: some View {
@@ -53,6 +58,23 @@ struct CashSignInScreen: View {
     .padding(.horizontal, 24).padding(.top, 24)
     .background(RColor.surfacePrimaryElevated.ignoresSafeArea())
     .onAppear { focused = true }
+    .fullScreenCover(item: $refusal) { reason in
+      let networkPolicy = reason == .networkPolicy
+      let prefix = networkPolicy ? "cash.network_policy." : "cash.access_unavailable."
+      CashStatusOverlay(
+        icon: networkPolicy ? "􀖀" : "􀆪",
+        iconColor: networkPolicy ? .blue : .labelQuaternary,
+        title: L.t(prefix + "title"),
+        description: L.t(prefix + "description"),
+        primaryLabel: L.t(prefix + (networkPolicy ? "continue" : "got_it")),
+        primaryID: networkPolicy ? "cash-network-policy-continue" : "cash-access-unavailable-dismiss",
+        primaryAction: { refusal = nil },
+        solidPrimary: networkPolicy,
+        identifier: networkPolicy ? "cash-network-policy-warning" : "cash-access-unavailable"
+      )
+      .presentationBackground(.clear)
+      .interactiveDismissDisabled()
+    }
   }
   private var digits: String { String(phone.filter(\.isNumber)) }
   private func signIn() {
@@ -72,6 +94,14 @@ struct CashSignInScreen: View {
         onSignedIn(login.userId, credential)
       } catch let authorizationError as ASAuthorizationError where authorizationError.code == .canceled {
         self.error = false
+      } catch CashUserClient.ServiceError.networkPolicy {
+        focused = false
+        self.error = false
+        refusal = .networkPolicy
+      } catch CashUserClient.ServiceError.accessBlocked {
+        focused = false
+        self.error = false
+        refusal = .unavailable
       } catch {
         self.error = true
       }

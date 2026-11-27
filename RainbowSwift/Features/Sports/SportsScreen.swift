@@ -8,6 +8,7 @@ import SwiftUI
 struct SportsScreen: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorScheme) private var colorScheme
   @State private var store = SportsStore()
   @State private var expanded: Set<String> = []
@@ -18,6 +19,8 @@ struct SportsScreen: View {
   @State private var searching = false
   @State private var query = ""
   @FocusState private var searchFocused: Bool
+  @State private var retrying = false
+  @State private var livePulse = false
   @State private var searchTask: Task<Void, Never>?
 
   private var currentScope: SportsScope? { store.catalog?.scope(store.destination) }
@@ -34,85 +37,11 @@ struct SportsScreen: View {
   }
 
   var body: some View {
-    let isDark = colorScheme == .dark
     VStack(spacing: 0) {
       if searching { searchBar } else { header }
-      ScrollViewReader { proxy in
-      ScrollView {
-        LazyVStack(alignment: .leading, spacing: 12) {
-          Color.clear.frame(height: 0).id("sports-top")
-          if searching { directoryRows }
-          ForEach(sections, id: \.name) { section in
-            VStack(alignment: .leading, spacing: 12) {
-              HStack(spacing: 8) {
-                RText(section.name, .heading22, weight: .heavy)
-                RText(String(section.games.count), .mini11, weight: .bold, token: .labelSecondary)
-              }.padding(.horizontal, 20).padding(.top, 16)
-              if !searching && store.destination == "live" {
-                GeometryReader { geometry in
-                  ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                      ForEach(section.games) { game in
-                        gameButton(game)
-                          .frame(width: geometry.size.width - (section.games.count == 1 ? 24 : 30))
-                      }
-                    }.padding(.horizontal, 12).scrollTargetLayout()
-                  }.scrollTargetBehavior(.viewAligned)
-                }.frame(height: section.games.contains(where: { $0.moneyline?.kind == "MONEYLINE_KIND_THREE_WAY" }) ? 195 : 166)
-              } else {
-                ForEach(Array(searching || expanded.contains(section.name) ? section.games : Array(section.games.prefix(2)))) { game in
-                  gameButton(game).padding(.horizontal, 12)
-                }
-              }
-              if !searching && store.destination != "live" && section.games.count > 2 {
-                Button(expanded.contains(section.name) ? L.t("sports.show_less") : L.t("sports.show_more", ["count": section.games.count - 2])) {
-                  if expanded.contains(section.name) { expanded.remove(section.name) } else { expanded.insert(section.name) }
-                }
-                .font(.custom(RainbowWeight.bold.rawValue, size: 15))
-                .foregroundStyle(RColor.labelSecondary)
-                .frame(maxWidth: .infinity).frame(height: 44)
-                .buttonStyle(.pressAnimation(scaleTo: 0.98))
-              }
-            }
-          }
-          if !searching && !directory.isEmpty {
-            if currentScope?.browseTarget == "SPORT_BROWSE_TARGET_COMPETITIONS", !sections.isEmpty {
-              RText(L.t("sports.competitions"), .heading22, weight: .heavy).padding(.horizontal, 24).padding(.top, 24)
-            }
-            directoryRows
-          }
-          if searching, store.nextPageToken != nil, !store.isLoading {
-            Button(L.t("sports.load_more")) { Task { await store.search(query, more: true) } }
-              .frame(maxWidth: .infinity).frame(height: 44)
-          }
-          if store.isLoading && store.games.isEmpty {
-            sportsSkeleton
-          } else if store.isLoading && searching {
-            ProgressView().frame(maxWidth: .infinity).padding(16)
-          } else if store.error != nil {
-            VStack(spacing: 12) {
-              RText(L.t("sports.error"), .sub15, token: .labelSecondary, align: .center)
-              Button(L.t("sports.retry")) { Task { if searching { await store.search(query) } else { await store.load(store.destination) } } }
-            }.frame(maxWidth: .infinity).padding(24)
-          } else if sections.isEmpty && directory.isEmpty && (!searching || !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
-            RText(L.t(searching ? "sports.search_empty" : "sports.empty"), .sub15, token: .labelSecondary)
-              .frame(maxWidth: .infinity).padding(.top, 36)
-          }
-        }.padding(.bottom, TabBarMetrics.height + 80) // contentContainerStyle paddingBottom: bottomInset + 80
-      }
-      .refreshable { if searching { await store.search(query) } else { await store.load(store.destination) } }
-      // SportsCategoryBar bottom = useTabBarOffset() + 20, measured from the screen bottom (above the floating tab bar).
-      .overlay(alignment: .bottom) {
-        if !searching { categories.padding(.bottom, TabBarMetrics.height + 20).ignoresSafeArea(.container, edges: .bottom) }
-      }
-      .onChange(of: router.reselections[.sports]) { _, _ in
-        withAnimation { proxy.scrollTo("sports-top", anchor: .top) }
-      }
-      .onChange(of: store.destination) { _, _ in proxy.scrollTo("sports-top", anchor: .top) }
-      .onChange(of: store.searchQuery) { _, _ in proxy.scrollTo("sports-top", anchor: .top) }
-      }
+      sportsContent
     }
-    .background((isDark ? Color(hex: 0x0B0B0B) : Color(hex: 0xFEFFFF)).ignoresSafeArea())
+    .background((colorScheme == .dark ? Color(hex: 0x0B0B0B) : Color(hex: 0xFEFFFF)).ignoresSafeArea())
     .sheet(item: $selectedGame, onDismiss: { selectedOutcome = nil }) { game in
       PolymarketEventScreen(eventId: selectedOutcome?.eventId ?? game.id, game: game, competition: game.competitionIds.first.flatMap { store.catalog?.scope($0) }, initialOutcome: selectedOutcome)
     }
@@ -124,6 +53,154 @@ struct SportsScreen: View {
         if searching { await store.search(query) } else { await store.load(store.destination) }
       }
     }
+  }
+
+  private var sportsContent: some View {
+    ScrollViewReader { proxy in
+      GeometryReader { geometry in
+        ScrollView {
+          sportsList(height: geometry.size.height)
+        }
+        .refreshable { if searching { await store.search(query) } else { await store.load(store.destination) } }
+        .overlay(alignment: .bottom) {
+          if !searching { categories.padding(.bottom, TabBarMetrics.height + 20).ignoresSafeArea(.container, edges: .bottom) }
+        }
+        .onChange(of: router.reselections[.sports]) { _, _ in
+          withAnimation { proxy.scrollTo("sports-top", anchor: .top) }
+        }
+        .onChange(of: store.destination) { _, _ in proxy.scrollTo("sports-top", anchor: .top) }
+        .onChange(of: store.searchQuery) { _, _ in proxy.scrollTo("sports-top", anchor: .top) }
+      }
+    }
+  }
+
+  private func sportsList(height: CGFloat) -> some View {
+    LazyVStack(alignment: .leading, spacing: 12) {
+      Color.clear.frame(height: 0).id("sports-top")
+      if searching { directoryRows }
+      ForEach(sections, id: \.name) { section in
+        sectionView(name: section.name, games: section.games)
+      }
+      if !searching && !directory.isEmpty {
+        if currentScope?.browseTarget == "SPORT_BROWSE_TARGET_COMPETITIONS", !sections.isEmpty {
+          RText(L.t("sports.competitions"), .heading22, weight: .heavy).padding(.horizontal, 24).padding(.top, 24)
+        }
+        directoryRows
+      }
+      if searching, store.nextPageToken != nil, !store.isLoading {
+        Button(L.t("sports.load_more")) { Task { await store.search(query, more: true) } }
+          .frame(maxWidth: .infinity).frame(height: 44)
+      }
+      readStatus(height: height)
+    }
+    .frame(minHeight: max(0, height - TabBarMetrics.height - 80), alignment: .top)
+    .padding(.bottom, TabBarMetrics.height + 80)
+  }
+
+  private func sectionView(name: String, games: [SportsGame]) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      sectionHeading(name: name, count: games.count)
+      if !searching && store.destination == "live" {
+        GeometryReader { geometry in
+          ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: 8) {
+              ForEach(games) { game in
+                gameButton(game)
+                  .frame(width: geometry.size.width - (games.count == 1 ? 24 : 30))
+              }
+            }.padding(.horizontal, 12).scrollTargetLayout()
+          }.scrollTargetBehavior(.viewAligned)
+        }.frame(height: games.contains(where: { $0.moneyline?.kind == "MONEYLINE_KIND_THREE_WAY" }) ? 195 : 166)
+      } else {
+        ForEach(Array(searching || expanded.contains(name) ? games : Array(games.prefix(2)))) { game in
+          gameButton(game).padding(.horizontal, 12).padding(.bottom, 8)
+        }
+      }
+      if !searching && store.destination != "live" && games.count > 2 {
+        Button(expanded.contains(name) ? L.t("sports.show_less") : L.t("sports.show_more", ["count": games.count - 2])) {
+          if expanded.contains(name) { expanded.remove(name) } else { expanded.insert(name) }
+        }
+        .font(.custom(RainbowWeight.bold.rawValue, size: 17))
+        .foregroundStyle(RColor.labelTertiary)
+        .frame(maxWidth: .infinity).frame(height: 44)
+        .buttonStyle(.pressAnimation(scaleTo: 0.98))
+      }
+    }
+  }
+
+  private func sectionHeading(name: String, count: Int) -> some View {
+    HStack(spacing: 6) {
+      if !searching && store.destination != "live" && name == L.t("sports.live") {
+        liveIndicator
+      }
+      RText(name, .heading22, weight: .heavy)
+      sectionCount(count)
+    }.padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 20)
+  }
+
+  private var liveIndicator: some View {
+    ZStack {
+      Circle().stroke(RColor.Legacy.red.opacity(0.3), lineWidth: 6).frame(width: 22, height: 22)
+        .scaleEffect(livePulse && !reduceMotion ? 1.10825 : 1)
+        .opacity(livePulse && !reduceMotion ? 0.56 : 1)
+        .onAppear {
+          guard !reduceMotion else { return }
+          withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) { livePulse = true }
+        }
+      Circle().fill(RColor.Legacy.red).frame(width: 8, height: 8)
+    }.frame(width: 16, height: 28).padding(.trailing, 10).accessibilityHidden(true)
+  }
+
+  private func sectionCount(_ count: Int) -> some View {
+    let isDark = colorScheme == .dark
+    return RText(String(count), .caption13, weight: .heavy, token: .labelSecondary)
+      .padding(.horizontal, 6).frame(minWidth: 24).frame(height: 24)
+      .background {
+        RoundedRectangle(cornerRadius: 9, style: .continuous)
+          .fill(isDark ? AnyShapeStyle(Color.white.opacity(0.03)) : AnyShapeStyle(LinearGradient(colors: [.white.opacity(0.54), .white.opacity(0.81)], startPoint: .top, endPoint: .bottom)))
+      }
+      .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.white.opacity(isDark ? 0.06 : 1), lineWidth: 2))
+      .shadow(color: .black.opacity(isDark ? 0 : 0.06), radius: 8, y: 2)
+  }
+
+  @ViewBuilder private func readStatus(height: CGFloat) -> some View {
+    if store.isLoading && store.games.isEmpty && !retrying {
+      sportsSkeleton
+    } else if store.isLoading && searching && !retrying {
+      ProgressView().frame(maxWidth: .infinity).padding(16)
+    } else if store.error != nil || retrying {
+      errorStatus(height: height)
+    } else if sections.isEmpty && directory.isEmpty && (!searching || !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+      RText(L.t(searching ? "sports.search_empty" : "sports.empty"), .body17, weight: .bold, token: .labelTertiary, align: .center)
+        .frame(maxWidth: .infinity)
+        .frame(minHeight: max(0, height - TabBarMetrics.height - 136)).padding(28)
+    }
+  }
+
+  private func errorStatus(height: CGFloat) -> some View {
+    VStack(spacing: 24) {
+      RText("􀇿", RainbowType(size: 34, lineHeight: 40, tracking: 0, weight: .regular), token: .labelQuaternary)
+        .frame(width: 40, height: 40)
+      RText(L.t("sports.error"), .title20, weight: .bold, token: .labelSecondary, align: .center)
+      Button {
+        retrying = true
+        Task {
+          if searching { await store.search(query) } else { await store.load(store.destination) }
+          retrying = false
+        }
+      } label: {
+        HStack(spacing: 8) {
+          RText("􀅈", RainbowType(size: 15, lineHeight: 20, tracking: 0, weight: .bold), token: .accent)
+            .frame(width: 20, height: 20)
+          RText(L.t("sports.retry"), .body17, weight: .bold, token: .accent)
+        }.padding(.horizontal, 20).frame(height: 44).background(RColor.fillTertiary, in: Capsule())
+      }
+      .disabled(retrying).opacity(retrying ? 0.5 : 1)
+      .buttonStyle(.pressAnimation(scaleTo: 0.96))
+    }
+    .frame(maxWidth: .infinity)
+    .frame(minHeight: sections.isEmpty && directory.isEmpty ? max(0, height - TabBarMetrics.height - 136) : nil)
+    .padding(28)
   }
 
   private var searchBar: some View {
@@ -185,16 +262,20 @@ struct SportsScreen: View {
   private var directoryRows: some View {
     ForEach(directory) { scope in
       let competition = !searching && currentScope?.browseTarget == "SPORT_BROWSE_TARGET_COMPETITIONS"
-      Button { open(scope.id) } label: {
-        HStack(spacing: competition ? 10 : 14) {
-          SportsBadge(scope: scope, size: competition ? 28 : 40)
-          RText(scope.name, competition ? .body17 : .title20, weight: .heavy, numberOfLines: 1)
-          Spacer()
-          RText("􀯻", RainbowType(size: 15, lineHeight: 20, tracking: 0, weight: .heavy),
-                color: (colorScheme == .dark ? Color.white : Color.black).opacity(0.3))
-            .frame(width: 16, height: 16)
-        }.padding(.horizontal, 20).frame(minHeight: competition ? 56 : 66).contentShape(Rectangle())
-      }.buttonStyle(.pressAnimation(scaleTo: 0.98))
+      VStack(spacing: 0) {
+        Button { open(scope.id) } label: {
+          HStack(spacing: competition ? 10 : 14) {
+            SportsBadge(scope: scope, size: competition ? 28 : 40)
+            RText(scope.name, competition ? .body17 : .title20, weight: .heavy, numberOfLines: 1)
+            Spacer()
+            RText("􀯻", RainbowType(size: 15, lineHeight: 20, tracking: 0, weight: .heavy),
+                  color: (colorScheme == .dark ? Color.white : Color.black).opacity(0.3))
+              .frame(width: 16, height: 16)
+          }.frame(minHeight: competition ? 56 : 64).contentShape(Rectangle())
+        }.buttonStyle(.pressAnimation(scaleTo: 0.98))
+        (colorScheme == .dark ? Color.white : Color.black).opacity(0.04)
+          .frame(height: 2).padding(.leading, competition ? 38 : 54)
+      }.padding(.horizontal, 20)
     }
   }
 
@@ -259,7 +340,10 @@ struct SportsScreen: View {
   }
 
   private func gameButton(_ game: SportsGame) -> some View {
-    SportsGameCard(game: game, competition: game.competitionIds.first.flatMap { store.catalog?.scope($0) }) { outcome in
+    SportsGameCard(game: game, competition: game.competitionIds.first.flatMap { store.catalog?.scope($0) },
+                   sportId: game.competitionIds.lazy.compactMap { id in
+                     store.catalog?.parent(id)?.id ?? store.catalog?.sports.first(where: { $0.id == id })?.id
+                   }.first) { outcome in
       selectedOutcome = outcome
       selectedGame = game
     }

@@ -15,19 +15,123 @@ struct PolymarketPosition: Codable, Identifiable {
   let currentValue: Double
   let unrealizedPnl: Double
   let redeemable: Bool
+  let proxyWallet: String?
+  let conditionId: String?
+  let entryCostUSDC: Double?
+  let currentPrice: Double?
+  let eventSlug: String?
+  let outcomeIndex: Int?
+  let negativeRisk: Bool?
+  var market: PolymarketMarket?
+  var event: PolymarketEvent?
+  var teams: [PolymarketTeam]? = nil
   var id: String { tokenId }
 
   enum CodingKeys: String, CodingKey {
     case tokenId = "token_id", eventId = "event_id", slug, icon, outcome
     case currentSize = "current_size", currentValue = "current_value"
     case unrealizedPnl = "unrealized_pnl", redeemable
+    case proxyWallet = "proxy_wallet", conditionId = "condition_id", entryCostUSDC = "entry_cost_usdc"
+    case currentPrice = "current_price", eventSlug = "event_slug", outcomeIndex = "outcome_index", negativeRisk = "negative_risk"
+    case market, event
+  }
+}
+
+@MainActor @Observable final class PolymarketPositionUpdates {
+  static let shared = PolymarketPositionUpdates()
+
+  private struct Redemption {
+    let position: PolymarketPosition
+    let credit: Decimal
+    var settled = false
+    var positionPending = true
+    var balancePending = true
+  }
+
+  private var redemptions: [UUID: Redemption] = [:]
+  private var latest: [String: [String: PolymarketPosition]] = [:]
+
+  private func key(_ address: String) -> String { address.lowercased() }
+
+  func position(tokenID: String, proxy: String) -> PolymarketPosition? {
+    guard !isRemoved(tokenID: tokenID, proxy: proxy) else { return nil }
+    return latest[key(proxy)]?[tokenID]
+  }
+
+  func beginRedemption(position: PolymarketPosition) -> UUID {
+    let id = UUID()
+    let claim = position.currentSize == position.currentValue
+    redemptions[id] = Redemption(position: position, credit: claim ? Decimal(position.currentValue) : 0)
+    return id
+  }
+
+  func finishRedemption(_ id: UUID, succeeded: Bool) {
+    if succeeded {
+      redemptions[id]?.settled = true
+    } else {
+      redemptions.removeValue(forKey: id)
+    }
+  }
+
+  func beginSale(position: PolymarketPosition, credit: Decimal) -> UUID {
+    let id = UUID()
+    redemptions[id] = Redemption(position: position, credit: credit)
+    return id
+  }
+
+  func finishSale(_ id: UUID, succeeded: Bool) {
+    finishRedemption(id, succeeded: succeeded)
+  }
+
+  func isRemoved(tokenID: String, proxy: String) -> Bool {
+    redemptions.values.contains {
+      $0.positionPending && $0.position.tokenId == tokenID && $0.position.proxyWallet?.caseInsensitiveCompare(proxy) == .orderedSame
+    }
+  }
+
+  func balanceCredit(proxy: String) -> Decimal {
+    redemptions.values.reduce(0) { total, update in
+      total + (update.balancePending && update.position.proxyWallet?.caseInsensitiveCompare(proxy) == .orderedSame ? update.credit : 0)
+    }
+  }
+
+  func publish(_ positions: [PolymarketPosition], proxy: String) {
+    let address = key(proxy)
+    latest[address] = Dictionary(positions.map { ($0.tokenId, $0) }, uniquingKeysWith: { _, last in last })
+    let tokens = Set(positions.map(\.tokenId))
+    for id in redemptions.keys {
+      guard var update = redemptions[id], update.settled,
+            update.position.proxyWallet?.caseInsensitiveCompare(proxy) == .orderedSame,
+            !tokens.contains(update.position.tokenId) else { continue }
+      update.positionPending = false
+      if update.balancePending { redemptions[id] = update } else { redemptions.removeValue(forKey: id) }
+    }
+  }
+
+  func settledBalanceOperations(proxy: String) -> Set<UUID> {
+    Set(redemptions.compactMap { id, update in
+      update.settled && update.position.proxyWallet?.caseInsensitiveCompare(proxy) == .orderedSame ? id : nil
+    })
+  }
+
+  func reconcileBalance(proxy: String, operations: Set<UUID>) {
+    for id in operations {
+      guard var update = redemptions[id], update.settled,
+            update.position.proxyWallet?.caseInsensitiveCompare(proxy) == .orderedSame else { continue }
+      update.balancePending = false
+      if update.positionPending { redemptions[id] = update } else { redemptions.removeValue(forKey: id) }
+    }
   }
 }
 
 @MainActor @Observable final class PolymarketBrowseStore {
   private(set) var events: [PolymarketEvent] = []
   private(set) var searchEvents: [PolymarketEvent] = []
-  private(set) var positions: [PolymarketPosition] = []
+  private var fetchedPositions: [PolymarketPosition] = []
+  var positions: [PolymarketPosition] {
+    guard let positionsAddress else { return [] }
+    return fetchedPositions.filter { !PolymarketPositionUpdates.shared.isRemoved(tokenID: $0.tokenId, proxy: positionsAddress) }
+  }
   private(set) var loading = false
   private(set) var searchLoading = false
   private(set) var positionsLoading = false
@@ -64,7 +168,8 @@ struct PolymarketPosition: Codable, Identifiable {
     positionRequest = UUID()
     positionsAddress = normalized
     positionsLoading = false
-    positions = address.flatMap { WalletDataCache.load([PolymarketPosition].self, name: "polymarket-positions", address: $0, version: 3) } ?? []
+    fetchedPositions = address.flatMap { WalletDataCache.load([PolymarketPosition].self, name: "polymarket-positions", address: $0, version: 3) } ?? []
+    if let address { PolymarketPositionUpdates.shared.publish(fetchedPositions, proxy: address) }
   }
   private func restoreEvents(category: String) {
     let cached = WalletDataCache.load(CachedEvents.self, name: "polymarket-events", address: category, version: 3)
@@ -149,9 +254,32 @@ struct PolymarketPosition: Codable, Identifiable {
     positionsLoading = true
     do {
       let page: PositionResponse = try await fetch(host: "data-api.polymarket.com", path: "/v2/positions", params: [URLQueryItem(name: "user", value: address), URLQueryItem(name: "filter_amount", value: "1")])
+      var enriched = page.data
+      if !enriched.isEmpty {
+        let slugs = Set(enriched.map(\.slug))
+        let params = [URLQueryItem(name: "closed", value: "any"), URLQueryItem(name: "limit", value: String(slugs.count)),
+                      URLQueryItem(name: "version", value: "v1"), URLQueryItem(name: "version", value: "v2")]
+          + slugs.sorted().map { URLQueryItem(name: "slug", value: $0) }
+        let markets: [PositionMarket] = try await fetch(host: "gamma-api.polymarket.com", path: "/markets", params: params)
+        let marketsBySlug = Dictionary(markets.compactMap { item in item.market.slug.map { ($0, item) } }, uniquingKeysWith: { first, _ in first })
+        var teamsByEvent: [String: [PolymarketTeam]] = [:]
+        for item in markets {
+          guard let event = item.events?.first, event.hasGame, teamsByEvent[event.id] == nil else { continue }
+          if let teams = await PolymarketTeamsAPI.fetchTeams(for: event) { teamsByEvent[event.id] = teams }
+        }
+        enriched = enriched.compactMap { position in
+          guard let item = marketsBySlug[position.slug] else { return nil }
+          var position = position
+          position.event = item.events?.first
+          position.market = item.market
+          position.teams = item.events?.first.flatMap { teamsByEvent[$0.id] }
+          return position
+        }
+      }
       guard request == positionRequest else { return }
-      positions = page.data
-      WalletDataCache.save(page.data, name: "polymarket-positions", address: address, version: 3)
+      fetchedPositions = enriched
+      PolymarketPositionUpdates.shared.publish(enriched, proxy: address)
+      WalletDataCache.save(enriched, name: "polymarket-positions", address: address, version: 3)
       positionsLoading = false
     } catch {
       guard request == positionRequest else { return }
@@ -166,6 +294,17 @@ struct PolymarketPosition: Codable, Identifiable {
     let pagination: Pagination?
   }
   private struct PositionResponse: Decodable { let data: [PolymarketPosition] }
+  private struct PositionMarket: Decodable {
+    let market: PolymarketMarket
+    let events: [PolymarketEvent]?
+
+    private enum CodingKeys: String, CodingKey { case events }
+
+    init(from decoder: Decoder) throws {
+      market = try PolymarketMarket(from: decoder)
+      events = try decoder.container(keyedBy: CodingKeys.self).decodeIfPresent([PolymarketEvent].self, forKey: .events)
+    }
+  }
 
   private func fetch<T: Decodable>(host: String, path: String, params: [URLQueryItem]) async throws -> T {
     var components = URLComponents()

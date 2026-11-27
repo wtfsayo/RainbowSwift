@@ -67,6 +67,7 @@ struct DappRequestSheet: View {
     case .personalSign(_, let address), .signTypedData(_, let address): return address
     case .sendTransaction(let transaction): return transaction.from
     case .connect: return app.account?.address
+    case .switchNetwork(let address): return address
     }
   }
   private var signingAccount: Account? {

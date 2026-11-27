@@ -11,6 +11,7 @@ struct MembershipScreen: View {
   @State private var store = MembershipStore()
   @State private var showTiers = false
   @State private var showUnstake = false
+  @State private var showRewardsClaim = false
   @State private var badgeWidth: CGFloat = 0
 
   var body: some View {
@@ -34,12 +35,26 @@ struct MembershipScreen: View {
         }.frame(height: 60)
         VStack(spacing: 16) {
           if store.isLoading && store.position == nil {
-            ProgressView().frame(maxWidth: .infinity, minHeight: 319)
+            ForEach([CGFloat(319), 195, 183], id: \.self) { height in
+              BlockSkeleton().frame(height: height)
+                .membershipCard(horizontal: 0, vertical: 0)
+            }
           } else {
             stakingCard(store.position)
             earningsCard(store.position)
             Button { showTiers = true } label: { tierCard }
               .buttonStyle(.pressAnimation(scaleTo: 0.96))
+          }
+          if let rewards = store.rewards, rewards.claimableRnbw != "0" {
+            claimCard(title: L.t("rnbw_membership.claim_card.rewards"),
+                      amount: RewardsBalance(claimableRnbw: rewards.claimableRnbw, claimableValueInCurrency: rewards.claimableValueInCurrency, decimals: rewards.decimals, hasPendingClaim: rewards.hasPendingClaim).tokenAmount,
+                      value: rewards.claimableValueInCurrency) { showRewardsClaim = true }
+          }
+          if let airdrop = store.airdrop, airdrop.available.amountInDecimal != "0" {
+            claimCard(title: L.t("rnbw_membership.claim_card.airdrop"),
+                      amount: airdropAmount(airdrop.available.amountInDecimal), value: airdrop.available.value) {
+              router.present(.rnbwAirdrop)
+            }
           }
         }
       }
@@ -51,10 +66,51 @@ struct MembershipScreen: View {
     .refreshable { await refresh() }
     .sheet(isPresented: $showTiers) { MembershipTiersSheet(store: store) }
     .sheet(isPresented: $showUnstake) { RnbwUnstakeSheet() }
+    .sheet(isPresented: $showRewardsClaim, onDismiss: { Task { await refresh() } }) {
+      if let rewards = store.rewards {
+        RewardsClaimSheet(balance: RewardsBalance(claimableRnbw: rewards.claimableRnbw,
+          claimableValueInCurrency: rewards.claimableValueInCurrency, decimals: rewards.decimals,
+          hasPendingClaim: rewards.hasPendingClaim))
+      }
+    }
   }
 
   private func refresh() async {
     if let address = app.account?.address { await store.load(address: address, currency: NativeCurrency.selected.code.lowercased()) }
+  }
+
+  private func claimCard(title: String, amount: String, value: String, action: @escaping () -> Void) -> some View {
+    VStack(alignment: .leading, spacing: 20) {
+      RText(title, .heading22, weight: .heavy)
+      HStack(spacing: 10) {
+        Image("RnbwCoin").resizable().frame(width: 48, height: 48)
+        VStack(alignment: .leading, spacing: 10) {
+          RText(AmountFormatting.nativeDisplay(Decimal(string: value) ?? 0), .heading22, weight: .heavy)
+          RText("\(amount) RNBW", .body17, weight: .bold, token: .labelTertiary)
+        }
+        Spacer()
+        Button(action: action) {
+          let label = L.t("button.claim")
+          RText(label, .heading22, weight: .heavy, color: .clear)
+            .overlay {
+              LinearGradient(colors: RColor.RnbwButton.text, startPoint: .top, endPoint: .bottom)
+                .mask(RText(label, .heading22, weight: .heavy))
+            }
+            .padding(.horizontal, 16).frame(height: 44)
+            .background(Capsule().fill(LinearGradient(colors: [Color(hex: 0xFFE380), Color(hex: 0xE3A700)], startPoint: .top, endPoint: .bottom)))
+        }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+      }
+    }.membershipCard(horizontal: 20, vertical: 20)
+  }
+
+  private func airdropAmount(_ value: String) -> String {
+    guard var amount = Decimal(string: value) else { return value }
+    if amount == 0 { return "0" }
+    if amount < Decimal(string: "0.01")! { return "<0.01" }
+    var truncated = Decimal()
+    NSDecimalRound(&truncated, &amount, 1, .down)
+    if truncated == 0 { return "<0.01" }
+    return AmountFormatting.grouped(truncated, fractionDigits: AmountFormatting.decimalPlaces(truncated))
   }
 
   private var availableRnbw: Decimal {

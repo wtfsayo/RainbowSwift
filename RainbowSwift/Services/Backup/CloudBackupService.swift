@@ -3,6 +3,7 @@ import Foundation
 struct CloudBackupFile: Identifiable {
   let name: String
   let date: Date
+  let lastModified: Date?
   var id: String { name }
 }
 
@@ -39,16 +40,16 @@ enum CloudBackupService {
     let directory = try Self.directory()
     do {
       return try coordinate(directory, .read(.immediatelyAvailableMetadataOnly)) { directory in
-        let entries = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey])
+        let entries = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey])
         var files = [String: CloudBackupFile]()
         for entry in entries {
           var name = entry.lastPathComponent
           if name.hasPrefix("."), name.hasSuffix(".icloud") {
             name = String(name.dropFirst().dropLast(".icloud".count))
           }
-          guard let milliseconds = timestamp(in: name),
-                try entry.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { continue }
-          files[name] = CloudBackupFile(name: name, date: Date(timeIntervalSince1970: Double(milliseconds) / 1000))
+          let values = try entry.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey])
+          guard let milliseconds = timestamp(in: name), values.isRegularFile == true else { continue }
+          files[name] = CloudBackupFile(name: name, date: Date(timeIntervalSince1970: Double(milliseconds) / 1000), lastModified: values.contentModificationDate)
         }
         return files.values.sorted { $0.date > $1.date }
       }

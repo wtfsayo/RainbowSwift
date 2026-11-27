@@ -6,10 +6,26 @@ struct PerpsMarketMeta: Decodable {
     let name: String
     let szDecimals: Int
     let maxLeverage: Int
+    let marginTableId: Int?
     let isDelisted: Bool?
+  }
+  struct MarginTier: Decodable {
+    let lowerBound: String
+    let maxLeverage: Int
+  }
+  struct MarginTable: Decodable {
+    struct Value: Decodable { let marginTiers: [MarginTier] }
+    let id: Int
+    let value: Value
+    init(from decoder: Decoder) throws {
+      var values = try decoder.unkeyedContainer()
+      id = try values.decode(Int.self)
+      value = try values.decode(Value.self)
+    }
   }
   let universe: [Asset]
   let collateralToken: Int?
+  let marginTables: [MarginTable]?
 }
 
 struct PerpsMarketContext: Decodable {
@@ -58,6 +74,7 @@ struct PerpsMarket: Identifiable {
   let asset: PerpsMarketMeta.Asset
   let context: PerpsMarketContext
   let metadata: PerpsTokenMetadata?
+  var marginTiers: [PerpsMarketMeta.MarginTier] = []
   var id: String { dex + ":" + asset.name }
   var symbol: String { dex.isEmpty || asset.name.contains(":") ? asset.name : dex + ":" + asset.name }
   var price: String { context.midPx ?? context.markPx }
@@ -305,7 +322,7 @@ struct HyperliquidInfoClient {
       let unadorned = ids.flatMap { dex in
         guard let snapshot = byID[dex], snapshot.meta.collateralToken == 0 else { return [PerpsMarket]() }
         return zip(snapshot.meta.universe, snapshot.contexts).compactMap { asset, context in
-          asset.isDelisted == true ? nil : PerpsMarket(dex: dex, asset: asset, context: context, metadata: nil)
+          asset.isDelisted == true ? nil : PerpsMarket(dex: dex, asset: asset, context: context, metadata: nil, marginTiers: snapshot.meta.marginTables?.first(where: { $0.id == asset.marginTableId })?.value.marginTiers ?? [])
         }
       }
       let tokenIDs = unadorned.map { $0.symbol.lowercased() + ":1337" }.joined(separator: ",")
@@ -315,7 +332,7 @@ struct HyperliquidInfoClient {
       guard loadedAddress?.lowercased() == address.lowercased() else { return }
       markets = unadorned.map { market in
         PerpsMarket(dex: market.dex, asset: market.asset, context: market.context,
-                    metadata: tokens.result[market.symbol.lowercased() + ":1337"])
+                    metadata: tokens.result[market.symbol.lowercased() + ":1337"], marginTiers: market.marginTiers)
       }
       accounts = byDex
       spot = newSpot

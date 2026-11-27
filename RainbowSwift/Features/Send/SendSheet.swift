@@ -47,6 +47,48 @@ struct SendSheet: View {
   private enum AmountField: Hashable { case token, usd }
   @State private var focusedField: AmountField?
   @State private var keyboardVisible = false
+  @State private var smallBalancesOpen = false
+  @State private var confirmationGas = false
+  @State private var confirmationFeeID = ""
+  @State private var confirmationGasChecking = false
+  private let coinPreferences = CoinListPreferences.shared
+
+  private var groupedSendAssets: (above: [WalletAsset], below: [WalletAsset]) {
+    let assets = (app.userAssets ?? []).filter { !coinPreferences.hidden.contains($0.id) }
+    let pinned = assets.filter { coinPreferences.pinned.contains($0.id) }
+    let threshold: Decimal
+    switch NativeCurrency.selected.code {
+    case "ETH": threshold = Decimal(string: "0.003")!
+    case "CNY": threshold = 5
+    case "KRW": threshold = 1000
+    case "RUB", "INR": threshold = 75
+    case "JPY": threshold = 100
+    case "TRY": threshold = 8
+    case "NZD": threshold = Decimal(string: "1.5")!
+    case "ZAR": threshold = 15
+    default: threshold = 1
+    }
+    let standard = assets.filter { !coinPreferences.pinned.contains($0.id) && $0.nativeValue > threshold }
+    let small = assets.filter { !coinPreferences.pinned.contains($0.id) && $0.nativeValue <= threshold }
+    let regular = pinned + standard
+    guard !regular.isEmpty else { return (Array(small.prefix(5)), Array(small.dropFirst(5))) }
+    let divider = max(pinned.count, 5)
+    return (Array(regular.prefix(divider)), Array(regular.dropFirst(divider)) + small)
+  }
+
+  private var gasEstimateID: String {
+    "\(gasSpeed.rawValue)|\(customFee?.base.description ?? "")|\(customFee?.priority.description ?? "")|\(gasSuggestions?.data.baseFeeSuggestion ?? "")|\(gasSuggestions?.data.maxPriorityFeeSuggestions.normal ?? "")|\(gasSuggestions?.data.maxPriorityFeeSuggestions.fast ?? "")|\(gasSuggestions?.data.maxPriorityFeeSuggestions.urgent ?? "")"
+  }
+
+  private func currentGasPrice(_ quote: SendQuote) -> Decimal {
+    guard let gasSuggestions else { return quote.gasPrice }
+    return gasSpeed == .custom ? (customFee.map { $0.base + $0.priority } ?? gasSuggestions.maxFee(for: .normal)) : gasSuggestions.maxFee(for: gasSpeed)
+  }
+
+  private func currentGasPriority(_ quote: SendQuote) -> Decimal {
+    guard let gasSuggestions else { return quote.priority }
+    return gasSpeed == .custom ? (customFee?.priority ?? gasSuggestions.priority(for: .normal)) : gasSuggestions.priority(for: gasSpeed)
+  }
 
   private struct SendQuote: Identifiable {
     let id = UUID()
@@ -240,8 +282,32 @@ struct SendSheet: View {
       } else {
         ScrollView {
           LazyVStack(spacing: 0) {
-            ForEach(app.userAssets ?? []) { asset in
+            ForEach(groupedSendAssets.above) { asset in
               SendAssetRow(asset: asset) { selected = asset; amount = ""; usd = ""; gasLimit = nil; recipientFocused = false; focusedField = .token }
+                .accessibilityIdentifier("send-asset")
+            }
+            if !groupedSendAssets.below.isEmpty {
+              Button {
+                withAnimation { smallBalancesOpen.toggle() }
+              } label: {
+                HStack(spacing: 6) {
+                  Text(L.t(smallBalancesOpen ? "button.less" : "button.all"))
+                    .font(.custom(RainbowWeight.bold.rawValue, size: 15))
+                  Image("CoinDividerArrow").renderingMode(.template)
+                    .rotationEffect(.degrees(smallBalancesOpen ? -90 : 0))
+                }
+                .foregroundStyle(RColor.secondary60)
+                .padding(.horizontal, 10).frame(height: 30)
+                .background(RColor.Legacy.blueGreyDark.opacity(0.06), in: Capsule())
+                .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+              }
+              .buttonStyle(.pressAnimation(scaleTo: 0.9))
+              if smallBalancesOpen {
+                ForEach(groupedSendAssets.below) { asset in
+                  SendAssetRow(asset: asset) { selected = asset; amount = ""; usd = ""; gasLimit = nil; recipientFocused = false; focusedField = .token }
+                    .accessibilityIdentifier("send-shitcoin")
+                }
+              }
             }
             SendNFTPicker(store: nftStore) { token in selectedNFT = token }
           }.padding(.horizontal, 19).padding(.top, 8)
@@ -275,7 +341,7 @@ struct SendSheet: View {
           Text("👻").font(.system(size: 26))
           VStack(spacing: 12) {
             RText(L.t("exchange.no_results.nothing_to_send"), .body17, weight: .bold, token: .label)
-            RText(L.t("exchange.no_results.description_no_assets", ["action": L.t("button.send").lowercased()]),
+            RText(L.t("exchange.no_results.description_no_assets", ["action": "send"]),
                   .sub15, weight: .semibold, token: .labelSecondary, align: .center)
           }
         }
@@ -302,6 +368,7 @@ struct SendSheet: View {
       }
     }
     .task(id: app.account?.address) {
+      coinPreferences.load(address: app.account?.address ?? "")
       if let address = app.account?.address { await nftStore.load(address: address) }
     }
     .task(id: recipient) { await resolveRecipient() }
@@ -389,9 +456,22 @@ struct SendSheet: View {
                    background: RColor.surfacePrimary, handleStyle: .sheet) { quote in
       SendConfirmation(asset: quote.asset, amount: quote.amount, recipient: quote.recipient, recipientAddress: quote.recipientAddress,
                        from: quote.ownerName, fromAddress: quote.owner, isOwnWallet: quote.isOwnWallet,
-                       fee: AmountFormatting.plainString((quote.gasPrice * Decimal(quote.gasLimit) + quote.l1Fee) / pow(10, 18)),
-                       sending: sending, networkName: quote.asset.chainName ?? "Ethereum") {
+                       fee: AmountFormatting.plainString((currentGasPrice(quote) * Decimal(quote.gasLimit) + quote.l1Fee) / pow(10, 18)),
+                       sending: sending, networkName: quote.asset.chainName ?? "Ethereum",
+                       gasContent: AnyView(SendGasButton(suggestions: gasSuggestions, speed: $gasSpeed,
+                         gasLimit: quote.gasLimit, customFee: customFee, ethPrice: app.nativeAssetPrice(chainId: quote.asset.chainId),
+                         l1Fee: quote.l1Fee, chainId: quote.asset.chainId, networkName: quote.asset.chainName ?? "Ethereum") { confirmationGas = true }),
+                       gasEstimating: confirmationGasChecking || confirmationFeeID != gasEstimateID) {
         Task { await broadcast(quote) }
+      }
+      .task(id: gasEstimateID) { await validateConfirmationGas(quote) }
+      .panModalSheet(isPresented: $confirmationGas, longFormHeight: .content, backdropOpacity: 1,
+                     background: .clear, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
+        if let suggestions = gasSuggestions {
+          CustomGasSheet(suggestions: suggestions, gasLimit: quote.gasLimit, initial: customFee,
+                         ethPrice: app.nativeAssetPrice(chainId: quote.asset.chainId), l1Fee: quote.l1Fee,
+                         chainId: quote.asset.chainId, asset: quote.asset, speed: $gasSpeed) { customFee = $0 }
+        }
       }
     }
   }
@@ -560,6 +640,7 @@ struct SendSheet: View {
       focusedField = nil
       recipientFocused = false
       gasSuggestions = suggestions; gasLimit = l; l1Fee = fee
+      confirmationFeeID = ""
       confirmation = SendQuote(asset: asset, amount: amount, recipient: contacts.contact(for: to)?.nickname ?? app.wallets.first(where: { $0.address.caseInsensitiveCompare(to) == .orderedSame })?.displayName ?? recipient,
                                recipientAddress: to, owner: account.address, ownerName: account.displayName,
                                isOwnWallet: app.wallets.contains { $0.address.caseInsensitiveCompare(to) == .orderedSame && !$0.isReadOnly },
@@ -567,12 +648,35 @@ struct SendSheet: View {
     } catch { self.error = error.localizedDescription }
   }
 
+  @MainActor private func validateConfirmationGas(_ quote: SendQuote) async {
+    let id = gasEstimateID
+    confirmationGasChecking = true
+    do {
+      guard let network = TransferNetwork.broadcasting(chainId: quote.asset.chainId),
+            let amount = Decimal(string: Units.baseUnits(Decimal(string: quote.amount) ?? 0, decimals: quote.asset.decimals)) else { throw RPCError.badResponse }
+      let balance = try await network.rpc.balance(address: quote.owner)
+      guard !Task.isCancelled, id == gasEstimateID else { return }
+      let cost = currentGasPrice(quote) * Decimal(quote.gasLimit) + quote.l1Fee + (quote.asset.isNativeAsset ? amount : 0)
+      guard balance >= cost else {
+        confirmation = nil
+        error = "Insufficient ETH for the amount and network fee."
+        return
+      }
+      confirmationFeeID = id
+      confirmationGasChecking = false
+    } catch {
+      guard !Task.isCancelled, id == gasEstimateID else { return }
+      confirmation = nil
+      self.error = error.localizedDescription
+    }
+  }
+
   @MainActor private func broadcast(_ quote: SendQuote) async {
-    guard !sending, let account = app.account, !account.isReadOnly,
+    guard !sending, !confirmationGasChecking, confirmationFeeID == gasEstimateID, let account = app.account, !account.isReadOnly,
           account.address == quote.owner, selected?.id == quote.asset.id, resolved == quote.recipientAddress,
           amount == quote.amount, let value = Decimal(string: quote.amount), value > 0,
           let network = TransferNetwork.broadcasting(chainId: quote.asset.chainId) else { return }
-    let asset = quote.asset, to = quote.recipientAddress, price = quote.gasPrice, priority = quote.priority, limit = quote.gasLimit
+    let asset = quote.asset, to = quote.recipientAddress, price = currentGasPrice(quote), priority = currentGasPriority(quote), limit = quote.gasLimit
     sending = true
     defer { sending = false }
     do {

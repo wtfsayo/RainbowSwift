@@ -41,6 +41,8 @@ struct RegisterENSFlow: View {
   @State private var pending: [ENSCommitment] = []
   @State private var years = 1
   @State private var price: Decimal?
+  @State private var expirationDate: Date?
+  @State private var registrationDate: Date?
   @State private var confirmation: Confirmation = .details
   @State private var commitment: ENSCommitment?
   @State private var waitingSince: Date?
@@ -60,7 +62,7 @@ struct RegisterENSFlow: View {
   private var accent: Color { avatarAccent ?? defaultAccent }
 
   private enum Page { case intro, search, assign, confirm }
-  private enum SearchState { case idle, loading, available, taken, failed(String) }
+  private enum SearchState { case idle, loading, available, pending(ENSCommitment), taken, failed(String) }
   private enum Confirmation { case details, editing, committing, waiting, register, registering, records, settingRecords, primary, settingPrimary, complete }
 
   var body: some View {
@@ -196,6 +198,9 @@ struct RegisterENSFlow: View {
       case .available:
         action(L.t("profiles.search.continue"), color: RColor.Legacy.green) { page = .assign }
           .accessibilityIdentifier("ens-search-continue")
+      case .pending(let item):
+        action(L.t("profiles.search.finish"), color: accent) { Task { await resume(item) } }
+          .accessibilityIdentifier("ens-search-continue")
       case .taken:
         Button { query = "" } label: {
           RText(L.t("profiles.search.clear"), .title20, weight: .heavy, token: .secondary80)
@@ -242,11 +247,33 @@ struct RegisterENSFlow: View {
       HStack {
         RText(L.t("profiles.search.available"), .deprecated16, weight: .bold, color: RColor.Legacy.green)
         Spacer()
-        if let price { RText(L.t("profiles.search.price", ["content": "\(eth(price)) ETH"]), .deprecated16, weight: .bold, token: .secondary80) }
+        if let price, let nativePrice = app.nativeAssetPrice() {
+          RText(L.t("profiles.search.price", ["content": AmountFormatting.nativeDisplay(price / Decimal(string: "1000000000000000000")! * Decimal(nativePrice))]), .deprecated16, weight: .bold, token: .secondary80)
+            .accessibilityIdentifier("ens-registration-price")
+        }
       }.padding(.top, 30)
       Rectangle().fill(RColor.separatorSecondary).frame(height: 1).padding(.top, 19)
+      if let price, let estimatedFee, let nativePrice = app.nativeAssetPrice() {
+        RText(L.t("profiles.search.estimated_total_cost_1") + " " + AmountFormatting.nativeDisplay((price + estimatedFee) / Decimal(string: "1000000000000000000")! * Decimal(nativePrice)) + " " + L.t("profiles.search.estimated_total_cost_2"), .deprecated16, weight: .bold, token: .secondary60)
+          .accessibilityIdentifier("ens-registration-fees")
+          .padding(.top, 19)
+      } else {
+        RText(L.t("profiles.search.loading_fees"), .deprecated16, weight: .bold, token: .secondary60).padding(.top, 19)
+      }
+    case .pending:
+      RText(L.t("profiles.search.already_registering_name"), .deprecated16, weight: .bold, token: .secondary60).padding(.top, 30)
     case .taken:
-      RText(L.t("profiles.search.taken"), .deprecated16, weight: .bold, color: .orange50).padding(.top, 30)
+      HStack {
+        RText(L.t("profiles.search.taken"), .deprecated16, weight: .bold, color: .orange50)
+        Spacer()
+        if let expirationDate {
+          RText(L.t("profiles.search.expiration", ["content": expirationDate.formatted(.dateTime.month(.abbreviated).day().year())]), .deprecated16, weight: .bold, token: .secondary80)
+        }
+      }.padding(.top, 30)
+      if let registrationDate {
+        Rectangle().fill(RColor.separatorSecondary).frame(height: 1).padding(.top, 19)
+        RText(L.t("profiles.search.registered_on", ["content": registrationDate.formatted(.dateTime.month(.wide).day().year())]), .deprecated16, weight: .bold, token: .secondary60).padding(.top, 19)
+      }
     case .failed(let message):
       RText(message, .caption13, color: RColor.negative).padding(.top, 20)
     }
@@ -255,6 +282,9 @@ struct RegisterENSFlow: View {
   private func searchName() async {
     search = .idle
     price = nil
+    estimatedFee = nil
+    expirationDate = nil
+    registrationDate = nil
     let name = query.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ".eth", with: "")
     guard name.count >= 3 else { return }
     do {
@@ -265,7 +295,27 @@ struct RegisterENSFlow: View {
       let cost = available ? try await service.rentPrice(name, duration: yearSeconds) : nil
       try Task.checkCancellation()
       price = cost
-      search = available ? .available : .taken
+      if available, let item = pending.first(where: { $0.name.caseInsensitiveCompare(name + ".eth") == .orderedSame }) {
+        search = .pending(item)
+      } else {
+        search = available ? .available : .taken
+      }
+      if available, case .available = search, let owner = app.account?.address {
+        while !Task.isCancelled {
+          if let fee = try? await service.estimatedNetworkFee(name: name, owner: owner, records: [:], setReverseRecord: false) {
+            try Task.checkCancellation()
+            estimatedFee = fee
+          }
+          try await Task.sleep(for: .seconds(5))
+        }
+      } else if !available {
+        async let expiry = try? EnsResolver(rpc: TransferNetwork.mainnet.rpc).configuration(forName: name + ".eth")?.expiry
+        async let registered = try? ENSRegistrationMetadata.fetch(name: name)
+        let dates = await (expiry, registered)
+        try Task.checkCancellation()
+        expirationDate = dates.0
+        registrationDate = dates.1
+      }
     } catch is CancellationError { return }
     catch { if !Task.isCancelled { search = .failed(error.localizedDescription) } }
   }
@@ -572,9 +622,16 @@ struct RegisterENSFlow: View {
     do {
       price = try await service.rentPrice(fullName, duration: years * yearSeconds)
       if let owner = app.account?.address {
-        estimatedFee = try? await service.estimatedNetworkFee(name: fullName, owner: owner, records: records.filter { !$0.value.isEmpty }, setReverseRecord: setReverseRecord)
+        while !Task.isCancelled, page == .confirm, confirmation == .details {
+          if let fee = try? await service.estimatedNetworkFee(name: fullName, owner: owner, records: records.filter { !$0.value.isEmpty }, setReverseRecord: setReverseRecord) {
+            try Task.checkCancellation()
+            estimatedFee = fee
+          }
+          try await Task.sleep(for: .seconds(5))
+        }
       }
-    } catch { self.error = error.localizedDescription }
+    } catch is CancellationError { return }
+    catch { self.error = error.localizedDescription }
   }
 
   private func loadOwnedNames() async {

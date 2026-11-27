@@ -11,11 +11,17 @@ struct DiscoverSections: View {
   @AppStorage("hasSeenPerpsExplainSheet") private var hasSeenPerpsExplainSheet = false
   @State private var showingPerpsExplain = false
   let tab: String
+  let scrollToTop: Int
+  @Binding var scrollOffset: CGFloat
   let onSelect: (DiscoverMarketToken) -> Void
   let onTapSearch: () -> Void
 
   var body: some View {
+    ScrollViewReader { proxy in
     ScrollView {
+      GeometryReader { geometry in
+        Color.clear.preference(key: DiscoverScrollOffsetKey.self, value: -geometry.frame(in: .named("discover-scroll")).minY)
+      }.frame(height: 0).id("discover-top")
       if let sections = surface.tabs.first(where: { $0.id == tab })?.items {
         VStack(alignment: .leading, spacing: 32) {
           ForEach(sections) { section in
@@ -119,6 +125,12 @@ struct DiscoverSections: View {
         }.padding(.horizontal, 20).padding(.top, 20)
       }
     }
+    .coordinateSpace(name: "discover-scroll")
+    .onPreferenceChange(DiscoverScrollOffsetKey.self) { scrollOffset = $0 }
+    .onChange(of: scrollToTop) { _, _ in
+      withAnimation { proxy.scrollTo("discover-top", anchor: .top) }
+    }
+    .refreshable { await surface.load() }
     .scrollIndicators(.hidden)
     .sheet(item: $selectedEvent) { event in
       NavigationStack { PolymarketEventScreen(eventId: event.id) }
@@ -129,6 +141,7 @@ struct DiscoverSections: View {
     }) {
       PerpsExplainSheet()
         .presentationDetents([.large])
+    }
     }
   }
 
@@ -161,6 +174,11 @@ struct DiscoverSections: View {
       showingPerpsExplain = true
     }
   }
+}
+
+private struct DiscoverScrollOffsetKey: PreferenceKey {
+  static let defaultValue: CGFloat = 0
+  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 private struct DiscoverPerpCard: View {

@@ -1,0 +1,198 @@
+// Port of src/features/ens/data/stores/recordsStore.ts
+import Foundation
+import WalletCore
+
+enum ENSRecordKey: Hashable {
+  case text(String), coin(Int)
+}
+
+struct ENSRecords {
+  var text: [String: String] = [:]
+  var coins: [Int: String] = [:]
+  var contenthash: Data?
+}
+
+enum ENSRecordsService {
+  private static let registry = "0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e"
+  private static let profileTexts = ["name", "me.rainbow.displayName", "header", "content", "url", "email", "website", "avatar", "description", "notice", "keywords", "com.discord", "com.github", "com.reddit", "com.instagram", "com.snapchat", "com.twitter", "org.telegram", "eth.ens.delegate"]
+  private static let profileCoins = [60, 0, 2, 3]
+
+  private static func node(_ name: String) throws -> Data {
+    guard let hash = EnsResolver.namehash(name), let data = Data(hexString: String(hash.dropFirst(2))) else { throw ENSRegistrationError.invalidName }
+    return data
+  }
+
+  static func resolverAddress(name: String) async throws -> String {
+    let call = ENSRegistration.encode("resolver(bytes32)", [.word(try node(name))])
+    let result = try await read(to: registry, data: call)
+    guard result.count == 32, result.prefix(12).allSatisfy({ $0 == 0 }), result.suffix(20).contains(where: { $0 != 0 }) else { throw ENSRegistrationError.invalidResponse }
+    return AddressValidation.checksumAddress("0x" + result.suffix(20).hexString)
+  }
+
+  static func fetch(name: String) async throws -> ENSRecords {
+    guard let normalized = AddressValidation.normalizedASCIIName(name) else { throw ENSRegistrationError.invalidName }
+    let hash = try node(normalized)
+    let indexed = try await recordIndex(name: normalized)
+    let texts = Array(Set(profileTexts + indexed.texts)).sorted()
+    let coins = Array(Set(profileCoins + indexed.coins)).sorted()
+    var calls = texts.map { ENSRegistration.encode("text(bytes32,string)", [.word(hash), .dynamic(Data($0.utf8))]) }
+    calls += coins.map { coin in
+      coin == 60
+        ? ENSRegistration.encode("addr(bytes32)", [.word(hash)])
+        : ENSRegistration.encode("addr(bytes32,uint256)", [.word(hash), .word(ENSRegistration.uint(coin))])
+    }
+    calls.append(ENSRegistration.encode("contenthash(bytes32)", [.word(hash)]))
+    let values: [Data]
+    do {
+      values = try await ENSCallTransport.records(name: normalized, calls: calls)
+    } catch ENSCallTransport.ResolutionError.resolverNotFound {
+      return ENSRecords()
+    }
+    let unsupported = Hash.keccak256(data: Data("UnsupportedResolverProfile(bytes4)".utf8)).prefix(4)
+    func supported(_ data: Data) throws -> Bool {
+      if data.count.isMultiple(of: 32) { return true }
+      if data.prefix(4) == unsupported { return false }
+      throw ENSRegistrationError.invalidResponse
+    }
+    var records = ENSRecords()
+    for (index, key) in texts.enumerated() {
+      let result = values[index]
+      if try !supported(result) { continue }
+      let bytes = try decodeBytes(result)
+      guard let value = String(data: bytes, encoding: .utf8) else { throw ENSRegistrationError.invalidResponse }
+      if !value.isEmpty { records.text[key] = value }
+    }
+    for (index, coin) in coins.enumerated() {
+      let result = values[texts.count + index]
+      if try !supported(result) { continue }
+      let bytes: Data
+      if coin == 60 {
+        guard result.count == 32, result.prefix(12).allSatisfy({ $0 == 0 }) else { throw ENSRegistrationError.invalidResponse }
+        bytes = Data(result.suffix(20))
+        if bytes.allSatisfy({ $0 == 0 }) { continue }
+      } else {
+        bytes = try decodeBytes(result)
+        if bytes.isEmpty { continue }
+      }
+      records.coins[coin] = decodeCoin(coin, bytes)
+    }
+    let contentResult = values[texts.count + coins.count]
+    if try supported(contentResult) {
+      let content = try decodeBytes(contentResult)
+      if !content.isEmpty { records.contenthash = content }
+    }
+    return records
+  }
+
+  static func clearRecordsCalls(name: String, records: ENSRecords) throws -> [Data] {
+    let hash = try node(name)
+    var calls: [Data] = []
+    if records.contenthash != nil {
+      calls.append(ENSRegistration.encode("setContenthash(bytes32,bytes)", [.word(hash), .dynamic(Data())]))
+    }
+    for coin in records.coins.keys.sorted() {
+      calls.append(try setAddrCall(name: name, coinType: coin, address: ""))
+    }
+    for key in records.text.keys.sorted() {
+      calls.append(ENSRegistration.encode("setText(bytes32,string,string)", [.word(hash), .dynamic(Data(key.utf8)), .dynamic(Data())]))
+    }
+    return calls
+  }
+
+  static func setAddrCall(name: String, coinType: Int, address: String) throws -> Data {
+    guard coinType >= 0, coinType <= Int(UInt32.max) else { throw ENSRegistrationError.unsupportedRecord("coin type \(coinType)") }
+    let value: Data
+    if coinType == 60 || coinType & 0x80000000 != 0 {
+      value = try ENSCoinRecord.encode(key: "ETH", value: address)
+    } else if let key = coinKey(coinType) {
+      value = try ENSCoinRecord.encode(key: key, value: address)
+    } else if address.isEmpty {
+      value = Data()
+    } else {
+      throw ENSRegistrationError.unsupportedRecord("coin type \(coinType)")
+    }
+    return ENSRegistration.encode("setAddr(bytes32,uint256,bytes)", [.word(try node(name)), .word(ENSRegistration.uint(coinType)), .dynamic(value)])
+  }
+
+  private static func coinKey(_ coin: Int) -> String? {
+    switch coin { case 0: return "BTC"; case 2: return "LTC"; case 3: return "DOGE"; case 60: return "ETH"; default: return nil }
+  }
+
+  static func decodeCoin(_ coin: Int, _ data: Data) -> String {
+    if coin & 0x80000000 != 0, let value = ENSCoinRecord.decode(key: "ETH", data: data) { return value }
+    if let key = coinKey(coin), let value = ENSCoinRecord.decode(key: key, data: data) { return value }
+    let hex = "0x" + data.hexString
+    if let raw = UInt32(exactly: coin), let type = CoinType(rawValue: raw),
+       let address = AnyAddress(string: hex, coin: type), address.data == data {
+      return address.description
+    }
+    return hex
+  }
+
+  private static func read(to: String, data: Data) async throws -> Data {
+    let hex = try await EthereumRPC.mainnetReadOnly.ethCall(to: to, data: "0x" + data.hexString)
+    guard hex.hasPrefix("0x"), let bytes = Data(hexString: String(hex.dropFirst(2))) else { throw ENSRegistrationError.invalidResponse }
+    return bytes
+  }
+
+  private static func decodeBytes(_ data: Data) throws -> Data {
+    func integer(_ bytes: Data) -> Int? {
+      var value = 0
+      for byte in bytes {
+        let (product, overflow) = value.multipliedReportingOverflow(by: 256)
+        let (sum, added) = product.addingReportingOverflow(Int(byte))
+        if overflow || added { return nil }
+        value = sum
+      }
+      return value
+    }
+    guard data.count >= 64, let offset = integer(Data(data.prefix(32))), offset <= data.count - 32,
+          let length = integer(Data(data.dropFirst(offset).prefix(32))), length <= data.count - offset - 32 else { throw ENSRegistrationError.invalidResponse }
+    return Data(data.dropFirst(offset + 32).prefix(length))
+  }
+
+  private static func recordIndex(name: String) async throws -> (texts: [String], coins: [Int]) {
+    var request = URLRequest(url: URL(string: "https://api.thegraph.com/subgraphs/name/ensdomains/ens")!)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try JSONSerialization.data(withJSONObject: ["query": "query Records($name: String!) { domains(first: 1, where: { name: $name }) { resolver { texts coinTypes } } }", "variables": ["name": name]])
+    let (data, response) = try await URLSession.shared.data(for: request)
+    guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else { throw URLError(.badServerResponse) }
+    struct Envelope: Decodable {
+      struct Payload: Decodable {
+        struct Domain: Decodable {
+          struct Resolver: Decodable {
+            let texts: [String]?
+            let coinTypes: [Int]?
+
+            enum CodingKeys: String, CodingKey { case texts, coinTypes }
+            init(from decoder: Decoder) throws {
+              let container = try decoder.container(keyedBy: CodingKeys.self)
+              texts = try container.decodeIfPresent([String].self, forKey: .texts)
+              if let numbers = try? container.decodeIfPresent([Int].self, forKey: .coinTypes) {
+                coinTypes = numbers
+              } else if let strings = try container.decodeIfPresent([String].self, forKey: .coinTypes) {
+                coinTypes = try strings.map {
+                  guard let value = Int($0), value >= 0, value <= Int(UInt32.max) else { throw ENSRegistrationError.invalidResponse }
+                  return value
+                }
+              } else {
+                coinTypes = nil
+              }
+              guard coinTypes?.allSatisfy({ $0 >= 0 && $0 <= Int(UInt32.max) }) != false else { throw ENSRegistrationError.invalidResponse }
+            }
+          }
+          let resolver: Resolver?
+        }
+        let domains: [Domain]
+      }
+      let data: Payload?
+      let errors: [GraphError]?
+      struct GraphError: Decodable { let message: String }
+    }
+    let envelope = try JSONDecoder().decode(Envelope.self, from: data)
+    guard envelope.errors?.isEmpty != false, let payload = envelope.data else { throw ENSRegistrationError.invalidResponse }
+    let resolver = payload.domains.first?.resolver
+    return (resolver?.texts ?? [], resolver?.coinTypes ?? [])
+  }
+}

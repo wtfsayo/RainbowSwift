@@ -98,8 +98,10 @@ struct DappBrowserScreen: View {
     .onAppear {
       DappProvider.shared.updateAccount(app.account)
       restoreTabs()
+      openRequestedURL()
     }
     .onChange(of: app.account) { _, account in DappProvider.shared.updateAccount(account) }
+    .onChange(of: store.requestedURL) { _, _ in openRequestedURL() }
     .task {
       async let trending: Void = store.fetchTrending()
       async let apps: Void = store.fetchSearchableApps()
@@ -130,7 +132,7 @@ struct DappBrowserScreen: View {
         .presentationBackground(.clear)
     }
     .sheet(item: Binding(get: { store.requestQueue.current }, set: { _ in })) { request in
-      DappRequestSheet(request: request, queue: store.requestQueue)
+      DappRequestPresenter(request: request, queue: store.requestQueue)
         .id(request.id)
         .interactiveDismissDisabled()
     }
@@ -442,6 +444,24 @@ struct DappBrowserScreen: View {
         screenshotURL: screenshotURLs[$0.id]) },
       activeIndex: store.tabs.firstIndex(where: { $0.id == store.activeID }) ?? 0
     )
+  }
+
+  private func openRequestedURL() {
+    guard BrowserSession.restored, let requestedURL = store.requestedURL else { return }
+    store.requestedURL = nil
+    var components = URLComponents(url: requestedURL, resolvingAgainstBaseURL: false)
+    let referral: (String, String)?
+    switch requestedURL.host?.lowercased() {
+    case "polymarket.com", "www.polymarket.com": referral = ("r", "rnbw")
+    case "app.lighter.xyz", "lighter.xyz", "www.lighter.xyz": referral = ("referral", "7228476M")
+    default: referral = nil
+    }
+    if let referral, !(components?.queryItems ?? []).contains(where: { $0.name == referral.0 }) {
+      let queryItems = components?.queryItems ?? []
+      components?.queryItems = queryItems + [URLQueryItem(name: referral.0, value: referral.1)]
+    }
+    store.newTab()
+    store.open((components?.url ?? requestedURL).absoluteString)
   }
 
   private func restoreTabs() {

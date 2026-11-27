@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct RainbowSwiftApp: App {
+  @UIApplicationDelegateAdaptor(NotificationAppDelegate.self) private var notificationAppDelegate
   @State private var app: AppModel
   @State private var router = AppRouter()
   @State private var activity = ActivityStore()
@@ -39,7 +40,7 @@ struct RainbowSwiftApp: App {
         .overlay {
           if SandboxDiagnosticsOverlay.isAvailable { SandboxDiagnosticsOverlay() }
         }
-        .modifier(RainbowToastMount(activity: activity, config: remoteConfig, theme: theme))
+        .modifier(RainbowToastMount(app: app, router: router, activity: activity, config: remoteConfig, theme: theme))
         .background(LedgerSigningWindowInstaller(theme: theme).frame(width: 0, height: 0))
         .onOpenURL { url in
           Task { @MainActor in
@@ -64,7 +65,7 @@ struct RainbowSwiftApp: App {
           WalletConnectApprovalSheet(proposal: proposal).environment(app)
         }
         .sheet(item: Binding(get: { walletConnect.requestQueue.current }, set: { _ in })) { request in
-          DappRequestSheet(request: request, queue: walletConnect.requestQueue).environment(app)
+          DappRequestPresenter(request: request, queue: walletConnect.requestQueue).environment(app)
             .id(request.id).interactiveDismissDisabled()
         }
         .alert("WalletConnect", isPresented: Binding(get: { walletConnect.errorMessage != nil }, set: { if !$0 { walletConnect.errorMessage = nil } })) {
@@ -246,12 +247,15 @@ struct MainTabView: View {
       }
       .animation(.spring(response: 0.3, dampingFraction: 1), value: router.sheet == .activity)
     }
-    .onChange(of: router.sheet) { _, sheet in
+    .onChange(of: router.sheet) { old, sheet in
       if sheet == .activity { activityDragOffset = 0 }
+      // The activity overlay and the swap pan modal aren't `.sheet`s, so their dismissal runs the handoff here.
+      if sheet == nil, old == .activity || old == .swap { router.sheetDidDismiss() }
     }
     .background(router.selectedTab.backgroundColor(isDark: colorScheme == .dark).ignoresSafeArea())
-    .sheet(item: route(fullScreen: false), content: present)
-    .fullScreenCover(item: route(fullScreen: true), content: present)
+    // AppRouter.presentAfterDismiss: RN goBack → navigate handoffs present the next route once this one is gone.
+    .sheet(item: route(fullScreen: false), onDismiss: router.sheetDidDismiss, content: present)
+    .fullScreenCover(item: route(fullScreen: true), onDismiss: router.sheetDidDismiss, content: present)
     // navigation/config.tsx:252-263: swap uses a full-height PanModal, .3s and damping 1.
     .panModalSheet(isPresented: swapPresented, longFormHeight: .full, topOffset: 0, cornerRadius: 0,
                    backdropOpacity: 0.9, background: .clear, showsHandle: false,

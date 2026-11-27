@@ -261,7 +261,12 @@ enum PolymarketTeamsAPI {
   private(set) var error: String?
   private var requestID = UUID()
   private(set) var walletAddress: String?
-  private(set) var collateralBalance: Decimal?
+  private var fetchedCollateralBalance: Decimal?
+  var collateralBalance: Decimal? {
+    guard let fetchedCollateralBalance else { return nil }
+    guard let walletAddress else { return fetchedCollateralBalance }
+    return fetchedCollateralBalance + PolymarketPositionUpdates.shared.balanceCredit(proxy: walletAddress)
+  }
   private var walletRequestID = UUID()
   /// Teams of the loaded game event in away-then-home order; nil for non-game events, while loading, or when the lookup failed.
   private(set) var teams: [PolymarketTeam]?
@@ -280,7 +285,7 @@ enum PolymarketTeamsAPI {
     walletRequestID = UUID()
     walletOwner = owner
     walletAddress = WalletDataCache.load(String.self, name: "polymarket-wallet", address: owner, version: 1, maxAge: 7 * 24 * 60 * 60)
-    collateralBalance = walletAddress.flatMap { WalletDataCache.load(Decimal.self, name: "polymarket-balance", address: $0, version: 1) }
+    fetchedCollateralBalance = walletAddress.flatMap { WalletDataCache.load(Decimal.self, name: "polymarket-balance", address: $0, version: 1) }
   }
 
   func loadWallet(owner: String) async {
@@ -293,12 +298,14 @@ enum PolymarketTeamsAPI {
       guard walletRequestID == requestID else { return }
       if walletAddress?.caseInsensitiveCompare(address) != .orderedSame {
         walletAddress = address
-        collateralBalance = WalletDataCache.load(Decimal.self, name: "polymarket-balance", address: address, version: 1)
+        fetchedCollateralBalance = WalletDataCache.load(Decimal.self, name: "polymarket-balance", address: address, version: 1)
       }
       WalletDataCache.save(address, name: "polymarket-wallet", address: owner, version: 1)
+      let settledOperations = PolymarketPositionUpdates.shared.settledBalanceOperations(proxy: address)
       let balance = try await PolymarketWithdrawalBalance.available(of: address)
       guard walletRequestID == requestID else { return }
-      collateralBalance = balance
+      fetchedCollateralBalance = balance
+      PolymarketPositionUpdates.shared.reconcileBalance(proxy: address, operations: settledOperations)
       WalletDataCache.save(balance, name: "polymarket-balance", address: address, version: 1)
     } catch {
       guard walletRequestID == requestID else { return }
@@ -309,9 +316,11 @@ enum PolymarketTeamsAPI {
   // withdrawalConfig.ts:88–93,126–133: force a balance read for the submitting proxy after confirmation.
   func refreshWithdrawalBalance(proxyAddress: String) async {
     do {
+      let settledOperations = PolymarketPositionUpdates.shared.settledBalanceOperations(proxy: proxyAddress)
       let balance = try await PolymarketWithdrawalBalance.available(of: proxyAddress)
       guard walletAddress?.caseInsensitiveCompare(proxyAddress) == .orderedSame else { return }
-      collateralBalance = balance
+      fetchedCollateralBalance = balance
+      PolymarketPositionUpdates.shared.reconcileBalance(proxy: proxyAddress, operations: settledOperations)
       WalletDataCache.save(balance, name: "polymarket-balance", address: proxyAddress, version: 1)
     } catch {
       guard walletAddress?.caseInsensitiveCompare(proxyAddress) == .orderedSame else { return }

@@ -1,0 +1,121 @@
+// Port of src/features/perps/screens/perps-add-to-position-sheet/PerpsAddToPositionSheet.tsx
+import SwiftUI
+
+struct PerpsAddToPositionSheet: View {
+  let market: PerpsMarket
+  let position: PerpsClearinghouse.PositionEntry.Position
+  @Environment(AppModel.self) private var app
+  @Environment(PerpsStore.self) private var store
+  @Environment(\.panModalDismiss) private var dismiss
+  @Environment(\.panModalBottomInset) private var bottomInset
+  @Environment(\.colorScheme) private var colorScheme
+  @State private var amount = ""
+  @State private var processing = false
+  @State private var error: String?
+
+  private var value: Decimal? { Decimal(string: amount, locale: Locale(identifier: "en_US_POSIX")) }
+  private var valid: Bool {
+    guard !processing, app.account?.isReadOnly == false, let value, value > 0,
+          let balance = store.availableBalance, value <= balance, position.leverage.value > 0 else { return false }
+    if let maximum = HyperliquidOrderBuilder.maxMargin(market: market, leverage: position.leverage.value), value > maximum { return false }
+    var min = Decimal(string: "10.1")! / Decimal(position.leverage.value), rounded = Decimal()
+    NSDecimalRound(&rounded, &min, 2, .up)
+    return value >= rounded
+  }
+
+  private var liquidation: Decimal? {
+    guard let value, let marketPrice = Decimal(string: market.price), marketPrice > 0,
+          let entry = position.entryPx.flatMap({ Decimal(string: $0) }),
+          let oldSize = Decimal(string: position.szi), let margin = Decimal(string: position.marginUsed) else { return nil }
+    let addedNotional = value * Decimal(position.leverage.value)
+    let totalSize = abs(oldSize) + addedNotional / marketPrice
+    guard totalSize > 0 else { return nil }
+    let weightedEntry = (abs(oldSize) * entry + addedNotional) / totalSize
+    return HyperliquidOrderBuilder.liquidationPrice(market: market, margin: margin + value, entry: weightedEntry,
+      leverage: position.leverage.value, isLong: oldSize > 0)
+  }
+
+  var body: some View {
+    VStack(spacing: 0) {
+    VStack(spacing: 24) {
+      RText(L.t("perps.add_to_position.title") + " · " + market.symbol, .title20, weight: .heavy)
+      VStack(spacing: 20) {
+        HStack {
+          VStack(alignment: .leading, spacing: 12) {
+            RText(L.t("perps.inputs.amount"), .title20, weight: .heavy, color: perpsGreen)
+            if let balance = store.availableBalance { RText(AmountFormatting.nativeDisplay(balance) + " " + L.t("perps.inputs.available"), .sub15, weight: .bold, token: .labelSecondary) }
+          }
+          Spacer()
+          TextField("$0", text: $amount).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+            .font(.custom(RainbowWeight.heavy.rawValue, size: 30)).foregroundStyle(perpsGreen)
+        }
+        let balance = store.availableBalance ?? 0
+        PerpsSlider(value: Binding(
+          get: { balance > 0 ? min(1, max(0, NSDecimalNumber(decimal: (value ?? 0) / balance).doubleValue)) : 0 },
+          set: { fraction in
+            var raw = balance * Decimal(fraction), rounded = Decimal()
+            NSDecimalRound(&rounded, &raw, 2, .plain)
+            amount = AmountFormatting.plainString(rounded)
+          }
+        ), enabled: balance > 0)
+      }.padding(20).frame(height: 106).background(perpsGreen.opacity(0.08), in: RoundedRectangle(cornerRadius: 28))
+      if let value, value > 0, let balance = store.availableBalance {
+        let maximum = min(balance, HyperliquidOrderBuilder.maxMargin(market: market, leverage: position.leverage.value) ?? balance)
+        if value > maximum {
+          RText("\(L.t("perps.inputs.maximum_amount_is")) \(AmountFormatting.nativeDisplay(maximum))", .sub15, weight: .bold, color: RColor.negative)
+        } else if position.leverage.value > 0 {
+          let minimum = Decimal(string: "10.1")! / Decimal(position.leverage.value)
+          var raw = minimum, rounded = Decimal()
+          let _ = NSDecimalRound(&rounded, &raw, 2, .up)
+          if value < rounded {
+            RText("\(L.t("perps.inputs.minimum_amount_is")) \(AmountFormatting.nativeDisplay(rounded))", .sub15, weight: .bold, color: RColor.negative)
+          }
+        }
+      }
+      if position.leverage.value == 1 {
+        RText(L.t("perps.new_position.no_liquidation_risk"), .body17, token: .labelSecondary)
+      } else if let liquidation {
+        HStack {
+          RText(L.t("perps.new_position.liquidated_at"), .body17, token: .labelSecondary)
+          Spacer()
+          RText(AmountFormatting.nativeDisplay(liquidation), .body17, weight: .heavy)
+        }
+      }
+      HStack {
+        RText(L.t("perps.add_to_position.new_total"), .body17, token: .labelSecondary)
+        Spacer()
+        RText(AmountFormatting.nativeDisplay((Decimal(string: position.marginUsed) ?? 0) + (value ?? 0)), .body17, weight: .heavy)
+      }
+      HStack {
+        Button(L.t("button.cancel")) { dismiss() }.frame(maxWidth: .infinity)
+        Button(L.t("button.confirm")) { Task { await submit() } }.disabled(!valid).frame(maxWidth: .infinity)
+      }
+    }.padding(.horizontal, 24).padding(.top, 40).padding(.bottom, 20)
+      .background(colorScheme == .dark ? Color(uiColor: UIColor(rnHex: 0x191A1C)) : .white, in: RoundedRectangle(cornerRadius: 42))
+      .overlay(alignment: .top) { Capsule().fill(Color.primary.opacity(0.3)).frame(width: 36, height: 5).padding(.top, 14) }
+      .padding(.horizontal, 8)
+      Color.clear.frame(height: max(8, bottomInset))
+    }
+      .onAppear {
+        guard amount.isEmpty, let balance = store.availableBalance else { return }
+        var initial = min(balance, max(10, balance / 2)), rounded = Decimal()
+        NSDecimalRound(&rounded, &initial, 2, .plain)
+        amount = AmountFormatting.plainString(rounded)
+      }
+      .alert(L.t("perps.common.error_submitting_order"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+        Button("OK", role: .cancel) { error = nil }
+      } message: { Text(error ?? "") }
+  }
+
+  @MainActor private func submit() async {
+    guard valid, let account = app.account else { return }
+    processing = true
+    defer { processing = false }
+    do {
+      try await HyperliquidExchangeClient.shared.openPosition(market: market, isLong: (Decimal(string: position.szi) ?? 0) > 0,
+        margin: amount, leverage: position.leverage.value, address: account.address)
+      await store.refresh(address: account.address)
+      dismiss()
+    } catch { self.error = error.localizedDescription }
+  }
+}

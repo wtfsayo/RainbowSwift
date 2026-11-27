@@ -20,6 +20,8 @@ struct PolymarketNavigator: View {
   @State private var category = "trending"
   @State private var searchText = ""
   @State private var selectedEvent: EventLink?
+  @State private var selectedPosition: PolymarketPosition?
+  @State private var showLostPositions = false
 
   private enum Page { case browse, portfolio, search }
   private struct EventLink: Identifiable, Hashable { let id: String }
@@ -74,13 +76,31 @@ struct PolymarketNavigator: View {
     }
     .background(background.ignoresSafeArea())
     .task { await store.selectCategory(category) }
-    .task(id: app.account?.address) { await store.loadPositions(address: app.account?.address) }
+    .task(id: wallet.walletAddress) { await store.loadPositions(address: wallet.walletAddress) }
     .task(id: app.account?.address) { await refreshBalance() }
     .sheet(isPresented: $showingDeposit) {
       PolymarketDepositScreen(refreshBalance: { await refreshBalance() })
     }
     .sheet(isPresented: $showingWithdrawal) {
       PolymarketWithdrawalScreen(refreshBalance: { proxy in await wallet.refreshWithdrawalBalance(proxyAddress: proxy) })
+    }
+    .sheet(item: $selectedPosition, onDismiss: {
+      Task {
+        await store.loadPositions(address: wallet.walletAddress)
+        await refreshBalance()
+      }
+    }) { position in
+      if position.redeemable {
+        PolymarketRedeemPositionSheet(position: position)
+      } else {
+        PolymarketSellPositionSheet(position: position)
+      }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PolymarketSellPositionsChanged"))) { notification in
+      refreshPositionChange(notification)
+    }
+    .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PolymarketRedeemPositionsChanged"))) { notification in
+      refreshPositionChange(notification)
     }
     .task(id: searchText) {
       guard page == .search else { return }
@@ -202,33 +222,54 @@ struct PolymarketNavigator: View {
           }
           if store.positionsError != nil {
             RText(L.t("predictions.errors.failed_to_load"), .body17, weight: .bold, token: .labelSecondary)
-            Button(L.t("sports.retry")) { Task { await store.loadPositions(address: app.account?.address) } }.foregroundStyle(accent)
+            Button(L.t("sports.retry")) { Task { await store.loadPositions(address: wallet.walletAddress) } }.foregroundStyle(accent)
           } else if !store.positionsLoading && store.positions.isEmpty {
             VStack(spacing: 20) {
               RText("\u{100AF8}", RainbowType(size: 34, lineHeight: 34, tracking: 0, weight: .heavy), weight: .heavy, color: accent)
               RText(L.t("predictions.position.no_open_positions"), .title20, weight: .heavy, token: .labelSecondary)
             }.frame(maxWidth: .infinity).frame(height: 124)
           } else {
-            ForEach(store.positions) { position in
-              Button { selectedEvent = EventLink(id: position.eventId) } label: {
-                HStack(spacing: 12) {
-                  AsyncImage(url: position.icon.flatMap(URL.init(string:))) { image in image.resizable().scaledToFill() } placeholder: { RColor.fill }
-                    .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 9))
-                  VStack(alignment: .leading, spacing: 6) {
-                    RText(position.slug.replacingOccurrences(of: "-", with: " "), .sub15, weight: .bold, numberOfLines: 2)
-                    RText(position.outcome, .caption13, weight: .bold, token: .labelSecondary)
-                  }
-                  Spacer()
-                  RText(position.currentValue.formatted(.currency(code: "USD")), .body17, weight: .heavy)
-                }.padding(16).background(RColor.fill, in: RoundedRectangle(cornerRadius: 20))
-              }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+            let active = store.positions.filter { !$0.redeemable || $0.currentValue != 0 }
+              .sorted {
+                if $0.redeemable != $1.redeemable { return !$0.redeemable }
+                return $0.currentValue > $1.currentValue
+              }
+            let lost = store.positions.filter { $0.redeemable && $0.currentValue == 0 }
+            ForEach(active) { position in positionRow(position) }
+            if !lost.isEmpty {
+              Button {
+                showLostPositions.toggle()
+              } label: {
+                RText(L.t(showLostPositions ? "predictions.account.hide_lost_bets" : "predictions.account.show_lost_bets"), .body17, weight: .bold)
+                  .frame(maxWidth: .infinity).frame(height: 44)
+              }
+              if showLostPositions {
+                RText(L.t("predictions.account.lost_bets_dont_clear"), .sub15, weight: .semibold, token: .labelTertiary, align: .center)
+                ForEach(lost) { position in positionRow(position) }
+              }
             }
           }
         }.padding(.horizontal, 8)
       }.padding(.horizontal, 16).padding(.top, 8)
     }.refreshable {
-      async let positions: Void = store.loadPositions(address: app.account?.address)
+      async let positions: Void = store.loadPositions(address: wallet.walletAddress)
       async let balance: Void = refreshBalance()
+      _ = await (positions, balance)
+    }
+  }
+
+  private func positionRow(_ position: PolymarketPosition) -> some View {
+    PolymarketPositionRow(position: position,
+                          onOpen: { selectedEvent = EventLink(id: position.eventId) },
+                          onAction: { selectedPosition = position })
+  }
+
+  private func refreshPositionChange(_ notification: Notification) {
+    guard let proxy = notification.object as? String,
+          wallet.walletAddress?.caseInsensitiveCompare(proxy) == .orderedSame else { return }
+    Task {
+      async let positions: Void = store.loadPositions(address: proxy)
+      async let balance: Void = wallet.refreshWithdrawalBalance(proxyAddress: proxy)
       _ = await (positions, balance)
     }
   }
@@ -324,5 +365,53 @@ struct PolymarketNavigator: View {
         .foregroundStyle(selected ? RColor.label : RColor.labelSecondary)
         .frame(width: 106, height: 54).background(selected ? RColor.fill : Color.clear, in: Capsule())
     }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+  }
+}
+
+struct PolymarketPositionRow: View {
+  @Environment(\.colorScheme) private var colorScheme
+  let position: PolymarketPosition
+  var onOpen: (() -> Void)?
+  let onAction: () -> Void
+
+  private var action: String {
+    if !position.redeemable { return L.t("predictions.position.cash_out") }
+    return L.t(position.currentSize == position.currentValue ? "predictions.position.claim" : "predictions.position.clear")
+  }
+
+  private var accent: Color {
+    let eventColor = PolymarketTeamColors.colorBySeed(position.event?.id ?? position.eventId)
+    let marketColor = position.market.map { PolymarketTeamColors.marketColors(market: $0, eventColor: eventColor).color } ?? eventColor
+    return PolymarketTeamColors.positionColors(outcome: position.outcome, outcomeIndex: position.outcomeIndex ?? 0, teams: position.teams, marketColor: marketColor)
+      .color(isDark: colorScheme == .dark)
+  }
+
+  var body: some View {
+    VStack(spacing: 12) {
+      if let onOpen {
+        Button(action: onOpen) { positionDetails }
+          .buttonStyle(.pressAnimation(scaleTo: 0.975))
+      } else {
+        positionDetails
+      }
+      Button(action: onAction) {
+        RText(action, .body17, weight: .heavy, color: .white)
+          .frame(maxWidth: .infinity).frame(height: 40)
+          .background(colorScheme == .dark ? accent.opacity(0.42) : accent, in: Capsule())
+      }.buttonStyle(.pressAnimation(scaleTo: 0.975))
+    }.padding(12).background(RColor.fill, in: RoundedRectangle(cornerRadius: 20))
+  }
+
+  private var positionDetails: some View {
+    HStack(spacing: 12) {
+      AsyncImage(url: position.icon.flatMap(URL.init(string:))) { image in image.resizable().scaledToFill() } placeholder: { RColor.fill }
+        .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 9))
+      VStack(alignment: .leading, spacing: 6) {
+        RText(position.event?.title ?? position.market?.question ?? position.slug, .sub15, weight: .bold, numberOfLines: 2)
+        RText(position.outcome, .caption13, weight: .bold, token: .labelSecondary)
+      }
+      Spacer()
+      RText(position.currentValue.formatted(.currency(code: "USD")), .body17, weight: .heavy)
+    }.contentShape(Rectangle())
   }
 }

@@ -103,7 +103,7 @@ struct RewardsScreen: View {
     }
     .onAppear { floating = true }
     .task(id: app.account?.address) { await load() }
-    .sheet(isPresented: $showClaim) {
+    .sheet(isPresented: $showClaim, onDismiss: { Task { await load() } }) {
       if let balance = store.balance { RewardsClaimSheet(balance: balance) }
     }
   }
@@ -131,7 +131,10 @@ struct RewardsScreen: View {
 
 struct RewardsClaimSheet: View {
   let balance: RewardsBalance
-  @State private var showUnavailable = false
+  @Environment(AppModel.self) private var app
+  @Environment(\.dismiss) private var dismiss
+  @State private var isProcessing = false
+  @State private var showError = false
 
   var body: some View {
     VStack(spacing: 36) {
@@ -143,19 +146,44 @@ struct RewardsClaimSheet: View {
           RText("\(balance.tokenAmount) RNBW", .body17, weight: .bold, token: .labelTertiary, align: .center)
         }
       }
-      Button(L.t("button.hold_to_authorize.hold_to_claim")) { showUnavailable = true }
-        .font(RainbowType.body17Semibold.font)
-        .frame(maxWidth: .infinity, minHeight: 56)
-        .background(RColor.fill, in: Capsule())
-        .buttonStyle(.pressAnimation(scaleTo: 0.96))
+      DelegationHoldToActivateButton(backgroundColor: .clear, disabledBackgroundColor: .clear,
+        disabled: app.account?.isReadOnly != false, disableShimmerAnimation: true, isProcessing: isProcessing,
+        label: L.t("button.hold_to_authorize.hold_to_claim"),
+        processingLabel: L.t("button.hold_to_authorize.claiming"), showBiometryIcon: true,
+        isHardwareWallet: app.account?.ledgerDeviceID != nil, height: 48,
+        textColor: Color(hex: 0x6F4D0A), progressColor: Color(hex: 0xC49119)) {
+          Task { await claim() }
+        }
+        .background {
+          Capsule().fill(LinearGradient(colors: [Color(hex: 0xFFE380), Color(hex: 0xE3A700)],
+                                        startPoint: .top, endPoint: .bottom))
+            .overlay(Capsule().strokeBorder(Color(hex: 0xB5910D).opacity(0.15), lineWidth: 1))
+        }
     }
     .padding(.top, 36)
     .padding(.bottom, 20)
     .padding(.horizontal, 24)
-    .alert(L.t("rnbw_rewards.claim.claim_failed_title"), isPresented: $showUnavailable) {
+    .alert(L.t("rnbw_rewards.claim.claim_failed_title"), isPresented: $showError) {
       Button("OK", role: .cancel) { }
     } message: {
-      Text("Claiming on Base is unavailable.")
+      Text(L.t("rnbw_rewards.claim.claim_failed_message"))
+    }
+  }
+
+  @MainActor private func claim() async {
+    guard !isProcessing, let address = app.account?.address, app.account?.isReadOnly == false else { return }
+    isProcessing = true
+    do {
+      try await RewardsClaim.submit(address: address, currency: NativeCurrency.selected.code)
+      await app.refreshUserAssets()
+      Task {
+        try? await Task.sleep(for: .seconds(5))
+        await app.refreshUserAssets()
+      }
+      dismiss()
+    } catch {
+      isProcessing = false
+      showError = true
     }
   }
 }

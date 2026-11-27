@@ -44,7 +44,18 @@ struct ClaimablesSection: View {
         await store.load(address: address, currency: NativeCurrency.selected.code, chainIds: networks.map(\.id))
       } catch { }
     }
-    .sheet(item: $selected) { claimable in ClaimClaimablePanel(claimable: claimable, address: address) }
+    .sheet(item: $selected) { claimable in
+      ClaimClaimablePanel(claimable: claimable, address: address, onClaimed: {
+        store.markClaimed(claimable.uniqueID, address: address, currency: NativeCurrency.selected.code)
+      }, onSponsoredSettled: {
+        Task {
+          try? await Task.sleep(for: .seconds(20))
+          if let networks = try? await BackendNetworksClient().fetchNetworks() {
+            await store.load(address: address, currency: NativeCurrency.selected.code, chainIds: networks.map(\.id))
+          }
+        }
+      })
+    }
   }
 
   private func claimableRow(_ claimable: AddysClaimable) -> some View {

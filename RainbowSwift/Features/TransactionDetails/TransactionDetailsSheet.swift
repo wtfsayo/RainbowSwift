@@ -11,14 +11,15 @@ import WalletCore
 
 struct TransactionDetailsSheet: View {
   let row: ActivityRowModel
+  var onRetrySwap: () -> Void
 
   var body: some View {
     Group {
       switch row.source {
       case .platform(let platform):
-        PlatformTransactionDetailsSheet(row: platform)
+        PlatformTransactionDetailsSheet(row: platform, onRetrySwap: onRetrySwap)
       case .pending(let pending):
-        PendingTransactionDetailsSheet(pending: pending)
+        PendingTransactionDetailsSheet(pending: pending, onRetrySwap: onRetrySwap)
       }
     }
   }
@@ -26,6 +27,7 @@ struct TransactionDetailsSheet: View {
 
 private struct PlatformTransactionDetailsSheet: View {
   let row: PlatformActivityRowModel
+  let onRetrySwap: () -> Void
   @Environment(AppModel.self) private var app
   @Environment(\.openURL) private var openURL
   @Environment(\.colorScheme) private var colorScheme
@@ -217,6 +219,13 @@ private struct PlatformTransactionDetailsSheet: View {
           RText("\(transaction.hash.prefix(6))...\(transaction.hash.suffix(6))", .body17, weight: .medium, token: .labelTertiary, numberOfLines: 1)
         }.padding(.vertical, 12)
       }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+      if transaction.status == "failed", app.account?.isReadOnly == false,
+         PendingSendStore.hasSwapMetadata(hash: transaction.hash, chainID: transaction.chainId.value) {
+        Button(action: onRetrySwap) {
+          RText(L.t("transaction_details.try_again"), RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), color: RColor.Legacy.appleBlue)
+            .frame(maxWidth: .infinity).frame(height: 46)
+        }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+      }
       if let url = explorerURL {
         HStack(spacing: 8) {
         // SheetActionButton.tsx:52,83,113-127: default height 46, borderRadius 52; Copy Link is transparent (no shadow),
@@ -380,6 +389,11 @@ struct PendingSend: Codable, Identifiable {
 
 enum PendingSendStore {
   private static let key = "rainbow.pendingSends"
+  private static let swapMetadataKey = "rainbow.swapRetryHashes"
+
+  static func hasSwapMetadata(hash: String, chainID: Int) -> Bool {
+    (UserDefaults.standard.stringArray(forKey: swapMetadataKey) ?? []).contains("\(chainID)-\(hash.lowercased())")
+  }
 
   static func find(hash: String, chainID: Int) -> PendingSend? {
     records().first { $0.chainID == chainID && $0.hash.lowercased() == hash.lowercased() }
@@ -395,6 +409,11 @@ enum PendingSendStore {
   }
 
   static func save(_ transaction: PendingSend) {
+    if transaction.action == "swap", transaction.swapOutput != nil {
+      var hashes = Set(UserDefaults.standard.stringArray(forKey: swapMetadataKey) ?? [])
+      hashes.insert(transaction.id)
+      UserDefaults.standard.set(Array(hashes), forKey: swapMetadataKey)
+    }
     var all = records()
     all.removeAll { $0.hasSamePendingIdentity(as: transaction) }
     all.append(transaction)
@@ -543,6 +562,7 @@ struct ReplacementSheet: View {
 
 private struct PendingTransactionDetailsSheet: View {
   let pending: PendingSend
+  let onRetrySwap: () -> Void
   @Environment(AppModel.self) private var app
   @Environment(\.panModalDismiss) private var dismiss
   @Environment(\.openURL) private var openURL
@@ -591,6 +611,13 @@ private struct PendingTransactionDetailsSheet: View {
               copy(pending.hash, message: L.t("transaction_details.hash_copied"))
             }
           }.padding(.vertical, 20)
+        }
+        if pending.resolution == "failed", pending.action == "swap", pending.swapOutput != nil,
+           app.account?.isReadOnly == false {
+          Button(action: onRetrySwap) {
+            RText(L.t("transaction_details.try_again"), RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), color: RColor.Legacy.appleBlue)
+              .frame(maxWidth: .infinity).frame(height: 46)
+          }.buttonStyle(.pressAnimation(scaleTo: 0.96))
         }
         if let url = explorerURL {
           HStack(spacing: 8) {

@@ -2,7 +2,7 @@
 import Foundation
 
 // Prefixed so they don't shadow SwiftUI's PreferenceKey protocol.
-enum RainbowPreferenceKey: String { case hidden, showcase }
+enum RainbowPreferenceKey: String { case hidden, showcase, profile }
 enum RainbowPreferenceAction: String { case `init`, update, remove, wipe }
 
 actor RainbowPreferences {
@@ -27,6 +27,16 @@ actor RainbowPreferences {
     let message: String
     let signature: String
     let signature2: String
+  }
+  struct Profile: Encodable {
+    let accountColor: String
+    let accountSymbol: String?
+    enum CodingKeys: String, CodingKey { case accountColor, accountSymbol }
+    func encode(to encoder: Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(accountColor, forKey: .accountColor)
+      try container.encode(accountSymbol, forKey: .accountSymbol)
+    }
   }
   private enum Failure: Error { case http(Int), unsuccessful(String?), missingData, invalidEncoding }
 
@@ -64,16 +74,25 @@ actor RainbowPreferences {
   }
 
   func set(_ action: RainbowPreferenceAction, _ key: RainbowPreferenceKey, address: String, ids: [String]) async throws -> Bool {
+    await setValue(action, key, address: address, value: action == .wipe ? nil : ids)
+  }
+
+  func setProfile(_ action: RainbowPreferenceAction, address: String, profile: Profile?) async -> Bool {
+    await setValue(action, .profile, address: address, value: profile)
+  }
+
+  private func setValue<Value: Encodable>(_ action: RainbowPreferenceAction, _ key: RainbowPreferenceKey, address: String, value: Value?) async -> Bool {
     do {
       let signature = try await SigningWallet.shared.signature(for: address)
-      // JSON.stringify preserves this exact property order, including value on wipe/init.
+      // Keep JSON.stringify property order for the signed message.
       let encoder = JSONEncoder()
       encoder.outputFormatting = [.withoutEscapingSlashes]
       func json<T: Encodable>(_ value: T) throws -> String {
         guard let result = String(data: try encoder.encode(value), encoding: .utf8) else { throw Failure.invalidEncoding }
         return result
       }
-      let message = "{\"action\":\(try json(action.rawValue)),\"address\":\(try json(address)),\"key\":\(try json(key.rawValue)),\"value\":\(try json(ids))}"
+      let valueField = try value.map { ",\"value\":" + (try json($0)) } ?? ""
+      let message = "{\"action\":\(try json(action.rawValue)),\"address\":\(try json(address)),\"key\":\(try json(key.rawValue))\(valueField)}"
       let signature2 = try await SigningWallet.shared.sign(message)
       Log.debug("[preferences]: SENDING \(message)")
       var request = request(key)

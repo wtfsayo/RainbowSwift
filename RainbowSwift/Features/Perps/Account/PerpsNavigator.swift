@@ -1,26 +1,18 @@
 // Port of src/features/perps/screens/PerpsNavigator.tsx
-// Navigator: sheet handle + PerpsNavbar (account route: history button → PerpsTradeHistoryScreen,
-// Routes.PERPS_TRADE_HISTORY_SCREEN); account content padding horizontal 20/top 8/bottom 118,
-// balance card padding 12/icon 40/radius 110; stack gaps 20 and 24; positions
-// summary and cards; markets header and first 8 rows; footer button height 48.
+// Pager and footer: PerpsNavigator.tsx:37-65, PerpsNavigatorFooter.tsx:69-181.
 import SwiftUI
 
 struct PerpsNavigator: View {
   @Environment(AppModel.self) private var app
   @State private var store = PerpsStore()
-  @State private var showingHistory = false
 
   var body: some View {
     NavigationStack {
-      VStack(spacing: 0) {
-        PerpsNavbar { showingHistory = true }
-        PerpsAccountScreen()
-      }
+      PerpsPager()
       .background(perpsBackground.ignoresSafeArea())
       .toolbar(.hidden, for: .navigationBar)
     }
     .environment(store)
-    .sheet(isPresented: $showingHistory) { PerpsTradeHistoryScreen() }
     .task(id: app.account?.address) {
       if let address = app.account?.address { await store.refresh(address: address) }
     }
@@ -30,8 +22,18 @@ struct PerpsNavigator: View {
 struct PerpsAccountScreen: View {
   @Environment(PerpsStore.self) private var store
   @Environment(AppModel.self) private var app
+  @Environment(AppRouter.self) private var router
   @Environment(\.colorScheme) private var colorScheme
   @State private var sort = 0
+  @State private var showingExplain = false
+  @State private var showingDeposit = false
+  @State private var showingWithdrawal = false
+  var onSearch: (Bool) -> Void
+  @State private var closePosition: PerpsClearinghouse.PositionEntry.Position?
+
+  init(onSearch: @escaping (Bool) -> Void) {
+    self.onSearch = onSearch
+  }
   private let accent = perpsGreen
 
   private var positions: [PerpsClearinghouse.PositionEntry.Position] {
@@ -54,7 +56,7 @@ struct PerpsAccountScreen: View {
   private var pnl: Decimal { positions.reduce(.zero) { $0 + (Decimal(string: $1.unrealizedPnl) ?? 0) } }
 
   var body: some View {
-    VStack(spacing: 0) {
+    ZStack(alignment: .bottom) {
       ScrollView {
         VStack(spacing: 20) {
           balanceCard
@@ -64,16 +66,34 @@ struct PerpsAccountScreen: View {
             Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
             marketsSection
           }
-        }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 20)
+        }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 118)
       }
-      if let balance = store.availableBalance, balance > 0 {
-        NavigationLink {
-          PerpsSearchScreen(choosePosition: true)
-        } label: {
-          RText(L.t("perps.actions.new_position"), .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(maxWidth: .infinity).frame(height: 48).background(accent, in: Capsule())
-        }.buttonStyle(.pressAnimation()).padding(.horizontal, 20).padding(.bottom, 12)
+      Button {
+        if store.availableBalance == 0 {
+          if app.userAssets?.isEmpty == true { router.presentBuy() }
+          else if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showingDeposit = true }
+        } else { onSearch(true) }
+      } label: {
+        let label = app.userAssets?.isEmpty == true ? "perps.actions.fund_wallet" : store.availableBalance == 0 ? "perps.deposit.title" : "perps.actions.new_position"
+        RText(L.t(label), .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(maxWidth: .infinity).frame(height: 48).background(accent, in: Capsule())
+      }
+      .disabled(store.availableBalance == nil)
+      .buttonStyle(.pressAnimation())
+      .padding(.horizontal, 20)
+      .padding(.top, 18)
+      .padding(.bottom, 24)
+      .background(colorScheme == .dark ? Color(hex: 0x15171A) : Color.white)
+      .overlay(alignment: .top) {
+        if colorScheme == .dark { accent.opacity(0.1).frame(height: 2) }
       }
     }.background(colorScheme == .dark ? Color(hex: 0x15171A) : Color(hex: 0xFAFAFA))
+      .sheet(isPresented: $showingExplain) { PerpsExplainSheet() }
+      .panModalSheet(isPresented: Binding(get: { closePosition != nil }, set: { if !$0 { closePosition = nil } }), longFormHeight: .content, cornerRadius: 0, background: .clear, showsHandle: false) {
+        if let closePosition { PerpsClosePositionSheet(position: closePosition).panModalContent() }
+      }
+      .watchingModeAlert(inSheet: true)
+      .navigationDestination(isPresented: $showingDeposit) { PerpsDepositScreen() }
+      .navigationDestination(isPresented: $showingWithdrawal) { PerpsWithdrawalScreen() }
   }
 
   private var balanceCard: some View {
@@ -88,6 +108,25 @@ struct PerpsAccountScreen: View {
         }
       }
       Spacer()
+      if let balance = store.availableBalance {
+        if balance > 0 {
+          Button {
+            if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showingWithdrawal = true }
+          } label: {
+            RText("\u{10017D}", .title20, weight: .black, color: accent).frame(width: 48, height: 40).background(accent.opacity(0.1), in: Capsule())
+          }.buttonStyle(.pressAnimation()).accessibilityLabel(L.t("perps.withdraw.title"))
+        }
+        Button {
+          if balance == 0 && app.userAssets?.isEmpty == true { router.presentBuy() }
+          else if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showingDeposit = true }
+        } label: {
+          if balance > 0 {
+            RText("\u{10017C}", .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(width: 48, height: 40).background(accent, in: Capsule())
+          } else {
+            RText(L.t(app.userAssets?.isEmpty == true ? "perps.actions.fund_wallet" : "perps.deposit.title"), .body17, weight: .black, color: colorScheme == .dark ? .black : .white).padding(.horizontal, 16).frame(height: 40).background(accent, in: Capsule())
+          }
+        }.buttonStyle(.pressAnimation()).accessibilityLabel(L.t("perps.deposit.title"))
+      }
     }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
       .background(accent.opacity(0.08), in: Capsule())
       .overlay(Capsule().strokeBorder(accent.opacity(0.06), lineWidth: 2))
@@ -118,6 +157,12 @@ struct PerpsAccountScreen: View {
         VStack(spacing: 20) {
           Image("infinity").renderingMode(.template).foregroundStyle(accent)
           RText(L.t("perps.positions.no_open_positions"), .title20, weight: .heavy, token: .labelSecondary)
+          Button { showingExplain = true } label: {
+            HStack(spacing: 4) {
+              RText(L.t("perps.positions.learn_more_about_perps"), .sub15, weight: .bold, token: .labelTertiary)
+              RText("\u{10018A}", .mini11, weight: .heavy, token: .labelQuaternary)
+            }
+          }.buttonStyle(.pressAnimation())
         }.frame(height: 124).padding(.bottom, 24)
       } else {
         VStack(spacing: 20) {
@@ -135,6 +180,9 @@ struct PerpsAccountScreen: View {
                 }
               }.padding(16).background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 24))
             }.buttonStyle(.pressAnimation(scaleTo: 0.975))
+              .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+                if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { closePosition = position }
+              })
           }
         }
       }
@@ -144,11 +192,11 @@ struct PerpsAccountScreen: View {
   private var marketsSection: some View {
     VStack(spacing: 14) {
       HStack {
-        NavigationLink { PerpsSearchScreen() } label: {
+        Button { onSearch(false) } label: {
           HStack(spacing: 8) { RText(L.t("perps.markets.title"), .heading22, weight: .heavy); RText("\u{10018A}", .body17, weight: .bold, token: .labelQuaternary) }
         }.buttonStyle(.pressAnimation())
         Spacer()
-        NavigationLink { PerpsSearchScreen() } label: {
+        Button { onSearch(false) } label: {
           RText("\u{1002AB}", RainbowType(size: 12, lineHeight: 12, tracking: 0, weight: .heavy), weight: .heavy, token: .labelTertiary).frame(width: 28, height: 28).rainbowBackground(.fillTertiary, in: Circle())
         }.buttonStyle(.pressAnimation())
         Menu {
@@ -164,7 +212,7 @@ struct PerpsAccountScreen: View {
             PerpsMarketRow(market: market)
           }.buttonStyle(.pressAnimation(scaleTo: 0.975))
         }
-        NavigationLink { PerpsSearchScreen() } label: {
+        Button { onSearch(false) } label: {
           RText(L.t("perps.markets.view_all"), .body17, weight: .bold, color: accent).frame(maxWidth: .infinity).padding(12).background(accent.opacity(0.03), in: RoundedRectangle(cornerRadius: 18)).overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(accent.opacity(0.06), lineWidth: 1))
         }.buttonStyle(.pressAnimation()).padding(.top, 12)
       }.padding(.bottom, 20)

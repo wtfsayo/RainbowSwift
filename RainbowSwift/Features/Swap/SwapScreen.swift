@@ -247,6 +247,8 @@ struct SwapScreen: View {
         .flatMap(\.windows)
         .first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0) + 2)
       }
+      if searchingSell != nil || !searchFocused {
+      VStack(spacing: 0) {
       if searchingSell == true {
         tokenSearch(isSell: true)
       } else if !searchFocused {
@@ -280,7 +282,6 @@ struct SwapScreen: View {
           .overlay(Circle().stroke(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0xFFFFFF).opacity(colorScheme == .dark ? 0.03 : 0.5), lineWidth: 4.0 / 3.0))
       }.buttonStyle(.pressAnimation())
       .frame(height: 12)
-      .padding(.vertical, -12)
       .zIndex(1)
       .accessibilityElement(children: .ignore)
       .accessibilityLabel("Flip assets")
@@ -292,6 +293,8 @@ struct SwapScreen: View {
         assetPanel(buy, isSell: false)
           .matchedGeometryEffect(id: buy?.id ?? "buy", in: panelNamespace)
       }
+      }
+      }
       if searchFocused { Spacer(minLength: 0) }
       if searchingSell == nil && !showingSettings && !reviewing {
       HStack {
@@ -302,7 +305,7 @@ struct SwapScreen: View {
           let from = index == 1 || index == 3 ? buy : sell
           let to = index == 1 ? sell : buy
           let value = index == 0 || index == 1
-            ? AmountFormatting.balanceDisplay(inputPrice / outputPrice, decimals: to.decimals, symbol: to.symbol)
+            ? "\(exchangeRate(inputPrice / outputPrice, nativePrice: index == 0 ? outputPrice : inputPrice, assetType: to.walletAsset?.type)) \(to.symbol)"
             : AmountFormatting.nativeDisplay(index == 2 ? inputPrice : outputPrice)
           exchangeRateBubble(from: "1 \(from.symbol)", to: value, sameAssetAcrossChains: sameAssetAcrossChains)
         }
@@ -599,6 +602,26 @@ struct SwapScreen: View {
       .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0) - 12) : 0)
     .padding(.horizontal, 12)
     .transition(reduceMotion ? .identity : .opacity)
+  }
+
+  // ExchangeRateBubble.tsx:96-130; decimalFormatter.ts:35-92.
+  private func exchangeRate(_ amount: Decimal, nativePrice: Decimal, assetType: String?) -> String {
+    let number = NSDecimalNumber(decimal: amount).doubleValue
+    let order = Int(floor(log10(number)))
+    let price = NSDecimalNumber(decimal: nativePrice).doubleValue
+    let cents = Int(round(max(0, log10(price / 0.01))))
+    let fraction = AmountFormatting.plainString(amount).split(separator: ".", omittingEmptySubsequences: false).dropFirst().first ?? ""
+    let significant = fraction.firstIndex(where: { $0 != "0" }).map { fraction.distance(from: fraction.startIndex, to: $0) + 1 } ?? 0
+    let stableMinimum = assetType == "stablecoin" ? 2 : 0
+    let minimum = order < 1 ? max(stableMinimum, significant) : stableMinimum
+    let maximum = order < 1 ? max(2, cents, significant + 1) : max(order > 2 ? 0 : 2, cents - order)
+    let formatter = NumberFormatter()
+    formatter.locale = Locale(identifier: "en_US")
+    formatter.numberStyle = .decimal
+    formatter.roundingMode = .ceiling
+    formatter.minimumFractionDigits = min(20, minimum)
+    formatter.maximumFractionDigits = min(20, max(minimum, maximum - 1))
+    return formatter.string(from: NSDecimalNumber(decimal: amount)) ?? AmountFormatting.plainString(amount)
   }
 
   private func exchangeRateBubble(from: String, to: String, sameAssetAcrossChains: Bool) -> some View {

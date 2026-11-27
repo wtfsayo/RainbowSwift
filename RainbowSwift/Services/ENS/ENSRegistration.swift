@@ -141,7 +141,9 @@ struct ENSRegistration {
       let reverseGas = try await rpc.estimateGas(from: owner, to: Self.reverseRegistrar, value: 0, data: data)
       gas += reverseGas * Decimal(string: "1.1")!
     }
-    let gasPrice = try await rpc.gasPrice()
+    let suggestions = try await SendGasSuggestions.fetch(network: network)
+    guard let baseFee = Decimal(string: suggestions.data.currentBaseFee) else { throw ENSRegistrationError.invalidResponse }
+    let gasPrice = baseFee + suggestions.priority(for: .normal)
     var roundedGas = Decimal()
     NSDecimalRound(&roundedGas, &gas, 0, .up)
     return roundedGas * gasPrice
@@ -367,8 +369,8 @@ struct ENSRegistration {
     return Data(bytes)
   }
 
-  private enum ABIValue { case word(Data), dynamic(Data) }
-  private static func uint(_ value: Int) -> Data {
+  enum ABIValue { case word(Data), dynamic(Data) }
+  static func uint(_ value: Int) -> Data {
     let bytes = Data.bigEndianInt(value)
     return Data(repeating: 0, count: 32 - bytes.count) + bytes
   }
@@ -388,7 +390,7 @@ struct ENSRegistration {
   private static func padded(_ data: Data) -> Data {
     uint(data.count) + data + Data(repeating: 0, count: (32 - data.count % 32) % 32)
   }
-  private static func encode(_ signature: String, _ args: [ABIValue]) -> Data {
+  static func encode(_ signature: String, _ args: [ABIValue]) -> Data {
     var head = Data(), tail = Data()
     for arg in args {
       switch arg {

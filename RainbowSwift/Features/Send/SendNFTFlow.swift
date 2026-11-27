@@ -41,6 +41,7 @@ struct SendNFTPicker: View {
                   Spacer()
                 }.frame(height: 59).contentShape(Rectangle())
               }.buttonStyle(.pressAnimation(scaleTo: 0.98))
+              .accessibilityIdentifier("send-collectible")
             }
           }
         }
@@ -70,6 +71,15 @@ struct SendNFTFlow: View {
   @State private var speed: SendGasSpeed = .normal
   @State private var customFee: (base: Decimal, priority: Decimal)?
   @State private var editingGas = false
+  @AppStorage("experimental.ENS Profiles") private var profilesEnabled = true
+  @State private var ensRecords: ENSRecords?
+  @State private var ensAvailableOptions: Set<ENSTransferOption> = []
+  @State private var ensOptions: Set<ENSTransferOption> = []
+  @State private var estimatedENSOptions: Set<ENSTransferOption> = []
+  @State private var ensCalls: [ENSTransferCall] = []
+  @State private var ensEstimating = false
+  @State private var estimatedID = ""
+  @State private var confirmationGas = false
 
   private struct Quote: Identifiable {
     let id = UUID()
@@ -87,6 +97,21 @@ struct SendNFTFlow: View {
     networks.first { String($0.id) == token.network || $0.name.caseInsensitiveCompare(token.network ?? "") == .orderedSame || ($0.id == 1 && ["mainnet", "ethereum"].contains(token.network?.lowercased() ?? "")) }
   }
   private var title: String { token.name ?? "\(token.collectionName ?? "NFT") #\(token.tokenId)" }
+  private var ensName: String? { token.name?.split(whereSeparator: \.isWhitespace).first.map(String.init) }
+
+  private func maxFee(_ quote: Quote) -> Decimal {
+    guard let suggestions else { return quote.maxFee }
+    return speed == .custom ? (customFee.map { $0.base + $0.priority } ?? suggestions.maxFee(for: .normal)) : suggestions.maxFee(for: speed)
+  }
+
+  private func priorityFee(_ quote: Quote) -> Decimal {
+    guard let suggestions else { return quote.priority }
+    return speed == .custom ? (customFee?.priority ?? suggestions.priority(for: .normal)) : suggestions.priority(for: speed)
+  }
+
+  private var ensEstimateID: String {
+    ensOptions.map(\.rawValue).sorted().joined(separator: ",") + "|\(speed.rawValue)|\(customFee?.base.description ?? "")|\(customFee?.priority.description ?? "")|\(suggestions?.data.baseFeeSuggestion ?? "")|\(suggestions?.data.maxPriorityFeeSuggestions.normal ?? "")|\(suggestions?.data.maxPriorityFeeSuggestions.fast ?? "")|\(suggestions?.data.maxPriorityFeeSuggestions.urgent ?? "")"
+  }
 
   var body: some View {
     VStack(spacing: 15) {
@@ -141,9 +166,31 @@ struct SendNFTFlow: View {
                        recipient: recipientLabel.isEmpty ? quote.recipient : recipientLabel, recipientAddress: quote.recipient,
                        from: app.account?.displayName ?? "", fromAddress: quote.owner,
                        isOwnWallet: app.wallets.contains { $0.address.caseInsensitiveCompare(quote.recipient) == .orderedSame && !$0.isReadOnly },
-                       fee: AmountFormatting.plainString((quote.maxFee * Decimal(quote.gasLimit) + quote.l1Fee) / pow(10, 18)),
-                       sending: sending, networkName: network?.label ?? quote.network.name) {
+                       fee: AmountFormatting.plainString((maxFee(quote) * Decimal(quote.gasLimit + ensCalls.reduce(0) { $0 + $1.gasLimit }) + quote.l1Fee) / pow(10, 18)),
+                       sending: sending, networkName: network?.label ?? quote.network.name,
+                       ensAvailableOptions: ensAvailableOptions,
+                       ensOptions: Binding(get: { ensOptions }, set: { ensOptions = $0; ensEstimating = true }),
+                       ensEstimating: ensEstimating || estimatedENSOptions != ensOptions || estimatedID != ensEstimateID, isENS: ensRecords != nil,
+                       ensGasContent: AnyView(SendGasButton(suggestions: suggestions,
+                         speed: Binding(get: { speed }, set: { if speed != $0 { speed = $0; ensEstimating = true } }),
+                         gasLimit: quote.gasLimit + ensCalls.reduce(0) { $0 + $1.gasLimit }, customFee: customFee,
+                         ethPrice: app.nativeAssetPrice(chainId: quote.network.chainID), l1Fee: quote.l1Fee,
+                         chainId: quote.network.chainID, networkName: network?.label ?? quote.network.name) { confirmationGas = true })) {
         Task { await broadcast(quote) }
+      }
+      .task(id: ensEstimateID) { await estimateENSOptions(quote) }
+      .panModalSheet(isPresented: $confirmationGas, longFormHeight: .content, backdropOpacity: 1,
+                     background: .clear, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
+        if let suggestions {
+          CustomGasSheet(suggestions: suggestions, gasLimit: quote.gasLimit + ensCalls.reduce(0) { $0 + $1.gasLimit },
+                         initial: customFee, ethPrice: app.nativeAssetPrice(chainId: quote.network.chainID),
+                         l1Fee: quote.l1Fee, nft: token, speed: $speed) {
+            if customFee?.base != $0.base || customFee?.priority != $0.priority {
+              customFee = $0
+              ensEstimating = true
+            }
+          }
+        }
       }
     }
   }
@@ -157,6 +204,23 @@ struct SendNFTFlow: View {
           let network = TransferNetwork.broadcasting(chainId: chainId), let contract = token.contractAddress,
           token.isSendable == true else { error = "Enter a valid recipient and select a supported NFT."; return }
     do {
+      var records: ENSRecords?
+      var available: Set<ENSTransferOption> = []
+      if token.type == "ens" && profilesEnabled {
+        guard let name = ensName, network.chainID == 1 else { throw ENSRegistrationError.invalidName }
+        async let loadedRecords = ENSRecordsService.fetch(name: name)
+        async let loadedConfiguration = EnsResolver(rpc: network.rpc).configuration(forName: name)
+        let (profile, configuration) = try await (loadedRecords, loadedConfiguration)
+        records = profile
+        if configuration?.owner?.caseInsensitiveCompare(account.address) == .orderedSame {
+          if !profile.text.isEmpty || !profile.coins.isEmpty || profile.contenthash != nil { available.insert(.clearRecords) }
+          if profile.coins[60]?.caseInsensitiveCompare(recipient) != .orderedSame { available.insert(.setAddress) }
+        }
+        if configuration?.registrant?.caseInsensitiveCompare(account.address) == .orderedSame,
+           configuration?.owner?.caseInsensitiveCompare(recipient) != .orderedSame {
+          available.insert(.transferControl)
+        }
+      }
       let data = try SendNFTCalldata.transfer(token: token, from: account.address, to: recipient)
       let suggestions = try await SendGasSuggestions.fetch(network: network)
       async let estimate = network.rpc.estimateGas(from: account.address, to: contract, value: 0, data: data)
@@ -172,13 +236,54 @@ struct SendNFTFlow: View {
       guard funds >= fee * Decimal(limit) + l1Fee else { error = "Insufficient ETH for the network fee."; return }
       guard app.account?.address == account.address, self.recipient == recipient else { return }
       self.suggestions = suggestions
+      ensRecords = records
+      ensAvailableOptions = available
+      ensOptions = []
+      estimatedID = ""
+      estimatedENSOptions = []
+      ensCalls = []
+      ensEstimating = false
       quote = Quote(recipient: recipient, owner: account.address, network: network, gasLimit: limit, maxFee: fee, priority: priority, l1Fee: l1Fee, data: data)
     } catch { self.error = error.localizedDescription }
   }
 
+  @MainActor private func estimateENSOptions(_ quote: Quote) async {
+    let options = ensOptions
+    let estimateID = ensEstimateID
+    ensEstimating = true
+    do {
+      let estimated: [ENSTransferCall]
+      if let records = ensRecords, let name = ensName {
+        estimated = try await ENSTransfer.estimate(name: name, records: records, recipient: quote.recipient,
+                                                    owner: quote.owner, options: options, network: quote.network)
+      } else {
+        estimated = []
+      }
+      let funds = try await quote.network.rpc.balance(address: quote.owner)
+      guard !Task.isCancelled, estimateID == ensEstimateID else { return }
+      let totalGas = quote.gasLimit + estimated.reduce(0) { $0 + $1.gasLimit }
+      guard funds >= maxFee(quote) * Decimal(totalGas) + quote.l1Fee else {
+        self.quote = nil
+        error = "Insufficient ETH for the network fee."
+        return
+      }
+      ensCalls = estimated
+      estimatedENSOptions = options
+      estimatedID = estimateID
+      ensEstimating = false
+    } catch {
+      guard !Task.isCancelled, estimateID == ensEstimateID else { return }
+      self.quote = nil
+      self.error = error.localizedDescription
+    }
+  }
+
   @MainActor private func broadcast(_ quote: Quote) async {
-    guard !sending, let contract = token.contractAddress, recipient == quote.recipient,
+    guard !sending, !ensEstimating, estimatedENSOptions == ensOptions, estimatedID == ensEstimateID,
+          let contract = token.contractAddress, recipient == quote.recipient,
           app.account?.address == quote.owner, app.account?.isReadOnly == false else { return }
+    let selectedFee = maxFee(quote)
+    let selectedPriority = priorityFee(quote)
     sending = true
     defer { sending = false }
     do {
@@ -188,20 +293,37 @@ struct SendNFTFlow: View {
       let (n, c) = try await (nonce, chain)
       guard c == quote.network.chainID, TransferNetwork.broadcasting(chainId: c) != nil,
             try WalletService.shared.ethereumAddress().lowercased() == quote.owner.lowercased() else { throw WalletError.noWallet }
+      var nextNonce = n
+      for call in ensCalls {
+        let input = try TransferSigner.contractCallInput(to: call.to, valueWei: "0", data: call.data,
+          fee: .eip1559(maxFee: AmountFormatting.plainString(selectedFee), priorityFee: AmountFormatting.plainString(selectedPriority)),
+          gasLimit: call.gasLimit, nonce: nextNonce, chainId: c)
+        let signed = try await TransferSigner.sign(input)
+        guard app.account?.address == quote.owner, recipient == quote.recipient,
+              try await rpc.chainID() == c else { throw WalletError.noWallet }
+        let hash = try await rpc.sendRawTransaction(signedHex: signed)
+        PendingSendStore.save(PendingSend(hash: hash, from: quote.owner, to: call.to, contract: call.to,
+                                          amountUnits: "0", gasLimit: call.gasLimit, nonce: nextNonce, chainID: c,
+                                          symbol: "ETH", assetName: title, iconURL: nil, decimals: 18,
+                                          createdAt: Date(), action: "contract_interaction",
+                                          maxFee: AmountFormatting.plainString(selectedFee), priorityFee: AmountFormatting.plainString(selectedPriority),
+                                          call: PendingSend.Call(to: call.to, value: "0", data: call.data)))
+        nextNonce += 1
+      }
       let input = try TransferSigner.contractCallInput(to: contract, valueWei: "0", data: quote.data,
-        fee: .eip1559(maxFee: AmountFormatting.plainString(quote.maxFee), priorityFee: AmountFormatting.plainString(quote.priority)),
-        gasLimit: quote.gasLimit, nonce: n, chainId: c)
+        fee: .eip1559(maxFee: AmountFormatting.plainString(selectedFee), priorityFee: AmountFormatting.plainString(selectedPriority)),
+        gasLimit: quote.gasLimit, nonce: nextNonce, chainId: c)
       let signed = try await TransferSigner.sign(input)
       guard app.account?.address == quote.owner, recipient == quote.recipient,
             TransferNetwork.broadcasting(chainId: c) != nil,
             try await rpc.chainID() == c else { throw WalletError.noWallet }
       let hash = try await rpc.sendRawTransaction(signedHex: signed)
       PendingSendStore.save(PendingSend(hash: hash, from: quote.owner, to: quote.recipient, contract: contract,
-                                        amountUnits: "1", gasLimit: quote.gasLimit, nonce: n, chainID: c,
+                                        amountUnits: "1", gasLimit: quote.gasLimit, nonce: nextNonce, chainID: c,
                                         symbol: token.collectionName ?? "NFT", assetName: title,
                                         iconURL: (token.images.lowResUrl ?? token.images.highResUrl).flatMap(URL.init(string:)),
                                         decimals: 0, createdAt: Date(), action: "send",
-                                        maxFee: AmountFormatting.plainString(quote.maxFee), priorityFee: AmountFormatting.plainString(quote.priority),
+                                        maxFee: AmountFormatting.plainString(selectedFee), priorityFee: AmountFormatting.plainString(selectedPriority),
                                         call: PendingSend.Call(to: contract, value: "0", data: quote.data)))
       await refresh()
       dismissAfterSend = true

@@ -8,8 +8,11 @@ import SwiftUI
 
 struct SportsGameCard: View {
   let game: SportsGame
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var livePrices: [String: String] = [:]
   @Environment(\.colorScheme) private var colorScheme
   let competition: SportsScope?
+  var sportId: String? = nil
   var onOutcome: ((SportsOutcome) -> Void)? = nil
 
   var body: some View {
@@ -23,55 +26,106 @@ struct SportsGameCard: View {
       .padding(.leading, 12).padding(.trailing, 16).frame(height: 48)
       ForEach(Array(game.participants.prefix(2).enumerated()), id: \.offset) { index, participant in
         Divider().overlay((colorScheme == .dark ? Color.white : Color.black).opacity(0.05)).padding(.leading, 2).frame(height: 2)
-        HStack(spacing: 10) {
-          SportsImage(url: participant.imageUrl, size: 36, name: participant.name).frame(width: 42)
-          let name = sportsParticipantName(participant)
-          VStack(alignment: .leading, spacing: 8) {
-            if let prefix = name.prefix { RText(prefix, .caption13, weight: .bold, token: .labelTertiary, numberOfLines: 1) }
-            RText(name.display, .body17, weight: .bold, numberOfLines: name.prefix == nil ? 2 : 1)
-          }
-          Spacer(minLength: 0)
-          ForEach(Array(game.scoreColumns.enumerated()), id: \.offset) { _, score in
-            if let value = index == 0 ? score.first : score.second {
-              HStack(alignment: .top, spacing: 1) {
-                RText(String(value.value), .sub15, weight: .bold)
-                if let tieBreak = value.tieBreak { RText(String(tieBreak), .tiny10, weight: .bold) }
-              }
-            }
-          }
-          if let outcome = participant.moneylineOutcome, let onOutcome {
-            Button { onOutcome(outcome) } label: { SportsOdds(price: outcome.priceUsd) }
-              .buttonStyle(.pressAnimation(scaleTo: 0.96))
-          } else {
-            SportsOdds(price: participant.moneylineOutcome?.priceUsd)
-          }
-        }
-        .padding(.horizontal, 12).frame(height: 52)
+        participantRow(participant, index: index)
       }
       if game.moneyline?.kind == "MONEYLINE_KIND_THREE_WAY" {
-        Divider().overlay((colorScheme == .dark ? Color.white : Color.black).opacity(0.05)).frame(height: 2)
-        HStack(spacing: 4) {
-          HStack(spacing: 6) {
-            HStack(spacing: 4) {
-              RText(odds(game.moneyline?.draw?.priceUsd), .caption13, weight: .bold, token: .labelTertiary)
-              if let raw = game.moneyline?.draw?.priceUsd, let price = Double(raw), price > 0, price.isFinite {
-                RText(String(format: "%.1fx", 1 / price), .mini11, weight: .bold, token: .labelQuaternary)
-              }
-            }
-            .padding(.horizontal, 5).frame(minWidth: 19).frame(height: 19)
-            .background(colorScheme == .dark ? Color.white.opacity(0.07) : Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            RText(L.t("sports.chance_of_draw"), .caption13, weight: .bold, token: .labelQuaternary)
-          }
-          RText("􀆊", RainbowType(size: 10, lineHeight: 14, tracking: 0, weight: .bold), token: .labelQuaternary)
-            .frame(width: 10, height: 10)
-        }.frame(maxWidth: .infinity).padding(.horizontal, 12).frame(height: 39)
+        drawRow
       } else {
         Color.clear.frame(height: 6)
       }
     }
-    .background(colorScheme == .dark ? Color.black : Color.white)
+    .background {
+      RoundedRectangle(cornerRadius: 24, style: .continuous)
+        .fill(colorScheme == .dark
+              ? Color.black.shadow(.inner(color: .white.opacity(0.15), radius: 30, y: 8))
+              : Color.white.shadow(.inner(color: .clear, radius: 0)))
+    }
     .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.03 : 1), lineWidth: 2))
+    .shadow(color: .black.opacity(0.06), radius: 12, y: colorScheme == .dark ? 4 : 2)
+    .shadow(color: .black.opacity(colorScheme == .dark ? 0 : 0.02), radius: 3, y: 2)
+    .task(id: priceSubscriptionID) {
+      guard scenePhase == .active else { return }
+      let ids = tokenIDs
+      guard !ids.isEmpty, let url = URL(string: "https://clob.polymarket.com/midpoints") else { return }
+      while !Task.isCancelled {
+        do {
+          var request = URLRequest(url: url)
+          request.httpMethod = "POST"
+          request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+          request.httpBody = try JSONSerialization.data(withJSONObject: ids.map { ["token_id": $0] })
+          let (data, response) = try await URLSession.shared.data(for: request)
+          guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else { throw URLError(.badServerResponse) }
+          let prices = try JSONDecoder().decode([String: String].self, from: data)
+          guard !Task.isCancelled else { return }
+          livePrices.merge(prices) { _, new in new }
+        } catch {
+          if Task.isCancelled { return }
+          Log.warn("[sports] Failed to fetch live odds: \(error.localizedDescription)")
+        }
+        do { try await Task.sleep(for: .seconds(5)) } catch { return }
+      }
+    }
+  }
+
+  private func participantRow(_ participant: SportsParticipant, index: Int) -> some View {
+    HStack(spacing: 10) {
+      SportsImage(url: participant.imageUrl, size: sportId == "tennis" ? 24 : sportId == "esports" ? 32 : 36, name: participant.name,
+                  width: sportId == "tennis" ? 24 : sportId == "esports" ? 28 : 42)
+        .frame(width: sportId == "tennis" || sportId == "esports" ? 32 : 42, height: 28)
+      let name = sportsParticipantName(participant)
+      VStack(alignment: .leading, spacing: 8) {
+        if let prefix = name.prefix { RText(prefix, .caption13, weight: .bold, token: .labelTertiary, numberOfLines: 1) }
+        RText(name.display, .body17, weight: .bold, numberOfLines: name.prefix == nil ? 2 : 1)
+      }
+      Spacer(minLength: 0)
+      ForEach(Array(game.scoreColumns.enumerated()), id: \.offset) { _, score in
+        if let value = index == 0 ? score.first : score.second {
+          HStack(alignment: .top, spacing: 1) {
+            RText(String(value.value), .sub15, weight: .bold)
+            if let tieBreak = value.tieBreak { RText(String(tieBreak), .tiny10, weight: .bold) }
+          }
+        }
+      }
+      if let outcome = participant.moneylineOutcome, let onOutcome {
+        Button { onOutcome(outcome) } label: { SportsOdds(price: price(for: outcome)) }
+          .buttonStyle(.pressAnimation(scaleTo: 0.96))
+      } else {
+        SportsOdds(price: participant.moneylineOutcome.flatMap { price(for: $0) })
+      }
+    }
+    .padding(.horizontal, 12).frame(height: 52)
+  }
+
+  private var drawRow: some View {
+    VStack(spacing: 0) {
+      Divider().overlay((colorScheme == .dark ? Color.white : Color.black).opacity(0.05)).frame(height: 2)
+      HStack(spacing: 4) {
+        HStack(spacing: 6) {
+          HStack(spacing: 4) {
+            RText(odds(game.moneyline?.draw.flatMap { price(for: $0) }), .caption13, weight: .bold, token: .labelTertiary)
+            if let raw = game.moneyline?.draw.flatMap({ price(for: $0) }), let price = Double(raw), price > 0, price.isFinite {
+              RText(String(format: "%.1fx", 1 / price), .mini11, weight: .bold, token: .labelQuaternary)
+            }
+          }
+          .padding(.horizontal, 5).frame(minWidth: 19).frame(height: 19)
+          .background(colorScheme == .dark ? Color.white.opacity(0.07) : Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+          RText(L.t("sports.chance_of_draw"), .caption13, weight: .bold, token: .labelQuaternary)
+        }
+        RText("􀆊", RainbowType(size: 10, lineHeight: 14, tracking: 0, weight: .bold), token: .labelQuaternary)
+          .frame(width: 10, height: 10)
+      }.frame(maxWidth: .infinity).padding(.horizontal, 12).frame(height: 39)
+    }
+  }
+
+  private var tokenIDs: [String] {
+    Array(Set(game.participants.prefix(2).compactMap { $0.moneylineOutcome?.tokenId } + [game.moneyline?.draw?.tokenId].compactMap { $0 })).sorted()
+  }
+
+  private var priceSubscriptionID: String { "\(scenePhase)-" + tokenIDs.joined(separator: ",") }
+
+  private func price(for outcome: SportsOutcome) -> String? {
+    outcome.tokenId.flatMap { livePrices[$0] } ?? outcome.priceUsd
   }
 
   @ViewBuilder private var gameTime: some View {
@@ -164,19 +218,20 @@ struct SportsImage: View {
   let url: String?
   let size: CGFloat
   var name: String = ""
+  var width: CGFloat? = nil
   var body: some View {
     AsyncImage(url: url.flatMap(URL.init(string:))) { phase in
       if let image = phase.image {
         image.resizable().scaledToFit()
       } else if phase.error != nil || url == nil {
         RText(String(name.prefix(2)).uppercased(), .caption13, weight: .heavy, token: .labelSecondary)
-          .frame(width: size, height: size).background(RColor.fill, in: RoundedRectangle(cornerRadius: size == 24 ? 3 : 8))
+          .frame(width: min(width ?? size, size), height: min(width ?? size, size))
+          .background(RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 8))
       } else {
         Color.clear
       }
     }
-      .frame(width: size, height: size)
-      .accessibilityHidden(true)
+      .frame(width: width ?? size, height: size)
   }
 }
 

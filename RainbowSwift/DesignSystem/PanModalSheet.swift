@@ -74,13 +74,13 @@ extension View {
     longFormHeight: PanModalHeight = .full, topOffset: CGFloat? = nil,
     cornerRadius: CGFloat = 39, backdropOpacity: Double = 0.7,
     background: Color = RColor.surfacePrimaryElevated, showsHandle: Bool = true, handleStyle: PanModalHandleStyle = .standard,
-    transitionDuration: Double = 0.35, springDamping: CGFloat = 0.8,
+    transitionDuration: Double = 0.35, springDamping: CGFloat = 0.8, avoidsKeyboard: Bool = false,
     @ViewBuilder content: @escaping (Item) -> Sheet
   ) -> some View {
     fullScreenCover(item: item, onDismiss: onDismiss) { item in
       PanModalPresentation(longFormHeight: longFormHeight, topOffset: topOffset, cornerRadius: cornerRadius,
                            backdropOpacity: backdropOpacity, background: background, showsHandle: showsHandle, handleStyle: handleStyle,
-                           transitionDuration: transitionDuration, springDamping: springDamping) { content(item) }
+                           transitionDuration: transitionDuration, springDamping: springDamping, avoidsKeyboard: avoidsKeyboard) { content(item) }
         .transaction { $0.disablesAnimations = false }
         .presentationBackground(.clear)
     }
@@ -92,13 +92,13 @@ extension View {
     longFormHeight: PanModalHeight = .full, topOffset: CGFloat? = nil,
     cornerRadius: CGFloat = 39, backdropOpacity: Double = 0.7,
     background: Color = RColor.surfacePrimaryElevated, showsHandle: Bool = true, handleStyle: PanModalHandleStyle = .standard,
-    transitionDuration: Double = 0.35, springDamping: CGFloat = 0.8,
+    transitionDuration: Double = 0.35, springDamping: CGFloat = 0.8, avoidsKeyboard: Bool = false,
     @ViewBuilder content: @escaping () -> Sheet
   ) -> some View {
     fullScreenCover(isPresented: isPresented, onDismiss: onDismiss) {
       PanModalPresentation(longFormHeight: longFormHeight, topOffset: topOffset, cornerRadius: cornerRadius,
                            backdropOpacity: backdropOpacity, background: background, showsHandle: showsHandle, handleStyle: handleStyle,
-                           transitionDuration: transitionDuration, springDamping: springDamping, content: content)
+                           transitionDuration: transitionDuration, springDamping: springDamping, avoidsKeyboard: avoidsKeyboard, content: content)
         .transaction { $0.disablesAnimations = false }
         .presentationBackground(.clear)
     }
@@ -118,12 +118,14 @@ private struct PanModalPresentation<Content: View>: View {
   let handleStyle: PanModalHandleStyle
   let transitionDuration: Double
   let springDamping: CGFloat
+  let avoidsKeyboard: Bool
   @ViewBuilder let content: () -> Content
   @State private var dragOffset: CGFloat = 0
   @State private var contentHeight: CGFloat = 0
   @State private var rootHeight: CGFloat = 0
   @State private var visible = false
   @State private var closing = false
+  @State private var keyboard = KeyboardFrameTracker.shared
 
   var body: some View {
     GeometryReader { geometry in
@@ -178,7 +180,8 @@ private struct PanModalPresentation<Content: View>: View {
             }
           }
           .clipShape(UnevenRoundedRectangle(topLeadingRadius: cornerRadius, topTrailingRadius: cornerRadius))
-          .offset(y: dragOffset + (visible ? 0 : height))
+          .offset(y: dragOffset + (visible ? 0 : height) - (avoidsKeyboard ? max(0, UIScreen.main.bounds.maxY - keyboard.top) : 0))
+          .animation(.easeOut(duration: keyboard.animationDuration), value: avoidsKeyboard ? keyboard.top : 0)
           .onPreferenceChange(PanModalContentHeightKey.self) { contentHeight = $0 }
           .onPreferenceChange(PanModalRootHeightKey.self) { rootHeight = $0 }
       }

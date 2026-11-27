@@ -73,12 +73,18 @@ struct PerpsSearchScreen: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
   var choosePosition = false
+  var onPositionCreated: (() -> Void)?
+  var externalQuery: Binding<String>? = nil
+  var onBack: (() -> Void)? = nil
+  var onSelectMarket: ((String) -> Void)? = nil
+  var hideFooter = false
   @State private var query = ""
   @State private var sort: MarketSort = .volume
   private let accent = perpsGreen
 
   private var markets: [PerpsMarket] {
-    let filtered = store.markets.filter { query.isEmpty || $0.symbol.localizedCaseInsensitiveContains(query) || ($0.metadata?.name.localizedCaseInsensitiveContains(query) ?? false) }
+    let search = externalQuery?.wrappedValue ?? query
+    let filtered = store.markets.filter { search.isEmpty || $0.symbol.localizedCaseInsensitiveContains(search) || ($0.metadata?.name.localizedCaseInsensitiveContains(search) ?? false) }
     return filtered.sorted { a, b in
       switch sort {
       case .volume: return numeric(a.context.dayNtlVlm) > numeric(b.context.dayNtlVlm)
@@ -100,12 +106,18 @@ struct PerpsSearchScreen: View {
             }
             ForEach(markets) { market in
               let alreadyOpen = store.accounts.values.contains { $0.assetPositions.contains { $0.position.coin == market.symbol && numeric($0.position.szi) != 0 } }
-              NavigationLink {
-                if choosePosition { PerpsNewPositionScreen(symbol: market.symbol) }
-                else { PerpsDetailScreen(symbol: market.symbol) }
-              } label: {
-                PerpsMarketRowContent(market: market, alreadyOpen: alreadyOpen && choosePosition)
-              }.disabled(alreadyOpen && choosePosition).buttonStyle(.pressAnimation(scaleTo: 0.975))
+              if choosePosition, let onSelectMarket {
+                Button { onSelectMarket(market.symbol) } label: {
+                  PerpsMarketRowContent(market: market, alreadyOpen: alreadyOpen)
+                }.disabled(alreadyOpen).buttonStyle(.pressAnimation(scaleTo: 0.975))
+              } else {
+                NavigationLink {
+                  if choosePosition { PerpsNewPositionScreen(symbol: market.symbol, onSuccess: onPositionCreated) }
+                  else { PerpsDetailScreen(symbol: market.symbol) }
+                } label: {
+                  PerpsMarketRowContent(market: market, alreadyOpen: alreadyOpen && choosePosition)
+                }.disabled(alreadyOpen && choosePosition).buttonStyle(.pressAnimation(scaleTo: 0.975))
+              }
             }
           }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 80)
         }
@@ -119,14 +131,16 @@ struct PerpsSearchScreen: View {
           }.padding(.horizontal, 14).frame(height: 40).background(colorScheme == .dark ? Color(hex: 0x25292E) : Color(hex: 0xF0F1F1), in: Capsule())
         }.padding(.bottom, 24)
       }
-      HStack(spacing: 12) {
-        Button { dismiss() } label: { RText("\u{100BF6}", .title20, weight: .black, color: accent).frame(width: 48, height: 48).background(accent.opacity(0.12), in: Circle()) }
-          .buttonStyle(.pressAnimation())
-        HStack {
-          RText("\u{1002AB}", .body17, weight: .heavy, color: accent)
-          TextField(L.t("perps.search.search_markets"), text: $query).font(.custom(RainbowWeight.heavy.rawValue, size: 17)).foregroundStyle(accent).autocorrectionDisabled().textInputAutocapitalization(.never)
-        }.padding(.horizontal, 16).frame(height: 48).background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
-      }.padding(.horizontal, 20).padding(.bottom, 12)
+      if !hideFooter {
+        HStack(spacing: 12) {
+          Button { if let onBack { onBack() } else { dismiss() } } label: { RText("\u{100BF6}", .title20, weight: .black, color: accent).frame(width: 48, height: 48).background(accent.opacity(0.12), in: Circle()) }
+            .buttonStyle(.pressAnimation())
+          HStack {
+            RText("\u{1002AB}", .body17, weight: .heavy, color: accent)
+            TextField(L.t("perps.search.search_markets"), text: externalQuery ?? $query).font(.custom(RainbowWeight.heavy.rawValue, size: 17)).foregroundStyle(accent).autocorrectionDisabled().textInputAutocapitalization(.never)
+          }.padding(.horizontal, 16).frame(height: 48).background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
+        }.padding(.horizontal, 20).padding(.bottom, 12)
+      }
     }.background(colorScheme == .dark ? Color(hex: 0x15171A) : Color(hex: 0xFAFAFA)).navigationTitle(L.t("perps.common.title")).navigationBarTitleDisplayMode(.inline)
   }
 }
@@ -153,13 +167,29 @@ private struct PerpsMarketRowContent: View {
   }
 }
 
+private enum TriggerKind: String, Identifiable {
+  case takeProfit, stopLoss
+  var id: String { rawValue }
+  var isProfit: Bool { self == .takeProfit }
+}
+
 struct PerpsNewPositionScreen: View {
   let symbol: String
+  var onSuccess: (() -> Void)?
+  var onBack: (() -> Void)? = nil
   @Environment(PerpsStore.self) private var store
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(AppModel.self) private var app
+  @Environment(\.dismiss) private var dismiss
   @State private var isLong = true
   @State private var amount = ""
   @State private var leverage = 1.0
+  @State private var submitting = false
+  @State private var submissionError: String?
+  @State private var takeProfit: String?
+  @State private var stopLoss: String?
+  @State private var editingTrigger: TriggerKind?
+  @State private var keyboard = KeyboardFrameTracker.shared
   private let accent = perpsGreen
 
   var body: some View {
@@ -187,13 +217,54 @@ struct PerpsNewPositionScreen: View {
               Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
               VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 12) {
-                  HStack { RText(L.t("perps.inputs.amount"), .sub15, weight: .bold, token: .labelSecondary); Spacer(); if let balance = store.availableBalance { RText(AmountFormatting.nativeDisplay(balance) + " " + L.t("perps.inputs.available"), .sub15, weight: .bold, token: .labelTertiary) } }
+                  HStack {
+                    RText(L.t("perps.inputs.amount"), .sub15, weight: .bold, token: .labelSecondary)
+                    Spacer()
+                    if let balance = store.availableBalance {
+                      let value = Decimal(string: amount) ?? 0
+                      let maximum = min(balance, HyperliquidOrderBuilder.maxMargin(market: market, leverage: Int(leverage)) ?? balance)
+                      if balance == 0 {
+                        RText(L.t("perps.inputs.no_balance"), .sub15, weight: .bold, token: .labelTertiary)
+                      } else if value < minimumMargin {
+                        RText(AmountFormatting.nativeDisplay(minimumMargin) + " " + L.t("perps.inputs.minimum"), .sub15, weight: .bold, color: RColor.negative)
+                      } else if value > maximum {
+                        RText(AmountFormatting.nativeDisplay(maximum) + " " + L.t("perps.inputs.max"), .sub15, weight: .bold, color: RColor.negative)
+                      } else {
+                        Button { amount = AmountFormatting.plainString(maximum) } label: {
+                          RText(AmountFormatting.nativeDisplay(balance) + " " + L.t("perps.inputs.available"), .sub15, weight: .bold, token: .labelTertiary)
+                        }
+                      }
+                    }
+                  }
                   TextField("$0", text: $amount).keyboardType(.decimalPad).font(.custom(RainbowWeight.heavy.rawValue, size: 30)).foregroundStyle(RColor.label)
                 }.padding(16).frame(height: 106).background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 24))
                 VStack(alignment: .leading, spacing: 12) {
                   HStack { RText(L.t("perps.leverage"), .sub15, weight: .bold, token: .labelSecondary); Spacer(); RText("\(Int(leverage))x", .body17, weight: .heavy) }
                   if market.asset.maxLeverage > 1 { Slider(value: $leverage, in: 1...Double(market.asset.maxLeverage), step: 1).tint(accent) }
                 }.padding(16).frame(height: 106).background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 24))
+              }
+              VStack(alignment: .leading, spacing: 16) {
+                if let liquidation = liquidationPrice(market), let current = Double(market.price), current > 0 {
+                  HStack(spacing: 7) {
+                    RainbowCoinIcon(icon: market.metadata?.iconUrl.flatMap(URL.init(string:)), symbol: symbol, size: 16)
+                    RText(L.t("perps.new_position.liquidated_at"), .sub15, weight: .bold, token: .labelSecondary)
+                    RText(price(AmountFormatting.plainString(liquidation)), .sub15, weight: .heavy)
+                  }
+                  let distance = (NSDecimalNumber(decimal: liquidation).doubleValue / current - 1) * 100
+                  HStack(spacing: 4) {
+                    RText(String(format: "%+.2f%%", distance), .caption13, weight: .heavy, color: distance > 0 ? RColor.positive : RColor.negative)
+                    RText(L.t("perps.new_position.from_current_price"), .caption13, weight: .bold, token: .labelTertiary)
+                  }
+                } else {
+                  RText(L.t("perps.new_position.no_liquidation_risk"), .sub15, weight: .bold, token: .labelSecondary)
+                  RText(L.t("perps.new_position.trading_without_leverage"), .caption13, weight: .bold, token: .labelTertiary)
+                }
+              }.padding(.horizontal, 8)
+              VStack(spacing: 12) {
+                if let takeProfit { triggerCard(.takeProfit, value: takeProfit, market: market) }
+                if let stopLoss { triggerCard(.stopLoss, value: stopLoss, market: market) }
+                triggerButton(.takeProfit, disabled: takeProfit != nil)
+                triggerButton(.stopLoss, disabled: stopLoss != nil)
               }
               Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
               VStack(alignment: .leading, spacing: 20) {
@@ -203,11 +274,253 @@ struct PerpsNewPositionScreen: View {
               }
             }.padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 110)
           }
-          RText(L.t(isLong ? "perps.new_position.hold_to_long" : "perps.new_position.hold_to_short"), .title20, weight: .black, color: (isLong ? Color(hex: 0x23D246) : Color(hex: 0xC4362D)).opacity(0.4))
-            .frame(maxWidth: .infinity).frame(height: 48).background((isLong ? Color(hex: 0x23D246) : Color(hex: 0xC4362D)).opacity(0.07), in: Capsule()).padding(.horizontal, 20).padding(.bottom, 12)
-            .accessibilityLabel(L.t(isLong ? "perps.new_position.hold_to_long" : "perps.new_position.hold_to_short"))
+          if onBack == nil { footer(market) }
         }
+        .overlay(alignment: .bottom) {
+          if onBack != nil {
+            GeometryReader { geometry in
+              footer(market)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .offset(y: -max(0, geometry.frame(in: .global).maxY - keyboard.top))
+                .animation(.easeOut(duration: keyboard.animationDuration), value: keyboard.top)
+            }
+          }
+        }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .sheet(item: $editingTrigger) { kind in triggerSheet(kind, market: market) }
       } else { ProgressView() }
     }.frame(maxWidth: .infinity, maxHeight: .infinity).background(colorScheme == .dark ? Color(hex: 0x15171A) : Color(hex: 0xFAFAFA)).navigationTitle(L.t("perps.actions.new_position")).navigationBarTitleDisplayMode(.inline)
+      .alert(L.t("perps.common.error_submitting_order"), isPresented: Binding(get: { submissionError != nil }, set: { if !$0 { submissionError = nil } })) {
+        Button("OK", role: .cancel) { submissionError = nil }
+      } message: { Text(submissionError ?? "") }
+  }
+
+  private func footer(_ market: PerpsMarket) -> some View {
+    HStack(spacing: 12) {
+      Button { if let onBack { onBack() } else { dismiss() } } label: {
+        RText("\u{100BF6}", .title20, weight: .black, color: isLong ? .black : .white)
+          .frame(width: 48, height: 48).background(isLong ? Color(hex: 0x23D246) : Color(hex: 0xC4362D), in: Circle())
+      }.buttonStyle(.pressAnimation())
+      DelegationHoldToActivateButton(
+        backgroundColor: isLong ? Color(hex: 0x23D246) : Color(hex: 0xC4362D),
+        disabledBackgroundColor: (isLong ? Color(hex: 0x23D246) : Color(hex: 0xC4362D)).opacity(0.07),
+        disabled: !canSubmit || !validTriggers(market), isProcessing: submitting,
+        label: L.t(isLong ? "perps.new_position.hold_to_long" : "perps.new_position.hold_to_short"),
+        processingLabel: L.t(isLong ? "perps.new_position.hold_to_long" : "perps.new_position.hold_to_short"),
+        showBiometryIcon: false, height: 48, textColor: colorScheme == .dark && isLong ? .black : .white
+      ) { Task { await submit(market) } }
+    }.padding(.horizontal, 20).padding(.bottom, 12)
+  }
+
+  private var canSubmit: Bool {
+    guard !submitting, app.account?.isReadOnly == false,
+          let balance = store.availableBalance,
+          let value = Decimal(string: amount, locale: Locale(identifier: "en_US_POSIX")),
+          value > 0, value <= balance else { return false }
+    if let market = store.markets.first(where: { $0.symbol == symbol }),
+       let maximum = HyperliquidOrderBuilder.maxMargin(market: market, leverage: Int(leverage)), value > maximum { return false }
+    return value >= minimumMargin
+  }
+
+  private var minimumMargin: Decimal {
+    var minimum = Decimal(string: "10.1")! / Decimal(Int(leverage))
+    var rounded = Decimal()
+    NSDecimalRound(&rounded, &minimum, 2, .up)
+    return rounded
+  }
+
+  private func liquidationPrice(_ market: PerpsMarket) -> Decimal? {
+    guard let margin = Decimal(string: amount), let entry = Decimal(string: market.price) else { return nil }
+    return HyperliquidOrderBuilder.liquidationPrice(market: market, margin: margin, entry: entry, leverage: Int(leverage), isLong: isLong)
+  }
+
+  private func triggerButton(_ kind: TriggerKind, disabled: Bool) -> some View {
+    Button { editingTrigger = kind } label: {
+      HStack {
+        RText(L.t(kind.isProfit ? "perps.trigger_orders.add_take_profit" : "perps.trigger_orders.add_stop_loss"), .title20, weight: .heavy, color: accent)
+        Spacer()
+        Image(systemName: "plus").font(.system(size: 20, weight: .heavy)).foregroundStyle(accent)
+      }.padding(20).background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 28))
+    }.buttonStyle(.plain).disabled(disabled).opacity(disabled ? 0.4 : 1)
+  }
+
+  private func triggerCard(_ kind: TriggerKind, value: String, market: PerpsMarket) -> some View {
+    let entry = numeric(market.price)
+    let pnl = entry > 0 ? (numeric(value) / entry - 1) * numeric(amount) * leverage * (isLong ? 1 : -1) : 0
+    return HStack {
+      VStack(alignment: .leading, spacing: 8) {
+        RText(L.t(kind.isProfit ? "perps.trigger_orders.take_profit" : "perps.trigger_orders.stop_loss"), .caption13, weight: .bold, token: .labelSecondary)
+        HStack {
+          RText(price(value), .body17, weight: .heavy)
+          RText(L.t("perps.trigger_orders.sell") + " 100%", .body17, weight: .bold, token: .labelTertiary)
+        }
+        RText(L.t(kind.isProfit ? "perps.trigger_orders.gain" : "perps.trigger_orders.loss") + " " + String(format: "$%.2f", pnl), .caption13, weight: .bold, color: kind.isProfit ? RColor.positive : RColor.negative)
+      }
+      Spacer()
+      Button { if kind.isProfit { takeProfit = nil } else { stopLoss = nil } } label: {
+        Image(systemName: "trash").frame(width: 44, height: 44)
+      }.accessibilityLabel(L.t("button.delete"))
+    }.padding(20).background(accent.opacity(0.03), in: RoundedRectangle(cornerRadius: 28))
+  }
+
+  private func triggerSheet(_ kind: TriggerKind, market: PerpsMarket) -> some View {
+    PerpsNewTriggerSheet(market: market, isLong: isLong, isProfit: kind.isProfit, liquidation: liquidationPrice(market), margin: amount, leverage: Int(leverage)) { value in
+      if kind.isProfit { takeProfit = value } else { stopLoss = value }
+    }
+  }
+
+  private func validTriggers(_ market: PerpsMarket) -> Bool {
+    guard let current = Decimal(string: market.price), current > 0 else { return false }
+    for (raw, profit) in [(takeProfit, true), (stopLoss, false)] {
+      guard let raw else { continue }
+      guard let target = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX")), target > 0 else { return false }
+      if isLong == profit {
+        if target <= current { return false }
+      } else if target >= current { return false }
+      if !profit, let liquidation = liquidationPrice(market), liquidation > 0,
+         (isLong ? target <= liquidation : target >= liquidation) { return false }
+    }
+    return true
+  }
+
+  @MainActor private func submit(_ market: PerpsMarket) async {
+    guard canSubmit, validTriggers(market), let account = app.account else { return }
+    submitting = true
+    defer { submitting = false }
+    do {
+      let triggers: [(price: String, takeProfit: Bool)] = [(takeProfit, true), (stopLoss, false)].compactMap { price, kind in price.map { ($0, kind) } }
+      try await HyperliquidExchangeClient.shared.openPosition(market: market, isLong: isLong, margin: amount, leverage: Int(leverage), address: account.address, triggers: triggers)
+      await store.refresh(address: account.address)
+      if let onSuccess { onSuccess() } else { dismiss() }
+    } catch {
+      submissionError = error.localizedDescription
+    }
+  }
+}
+
+private struct PerpsNewTriggerSheet: View {
+  let market: PerpsMarket
+  let isLong: Bool
+  let isProfit: Bool
+  let liquidation: Decimal?
+  let margin: String
+  let leverage: Int
+  let onAdd: (String) -> Void
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.colorScheme) private var colorScheme
+  @FocusState private var focused: Bool
+  @State private var target = ""
+
+  private var current: Double { numeric(market.price) }
+  private var targetValue: Double { numeric(target) }
+  private var above: Bool { isLong == isProfit }
+  private var outsideLiquidation: Bool {
+    guard !isProfit, let liquidation, liquidation > 0 else { return false }
+    let boundary = NSDecimalNumber(decimal: liquidation).doubleValue
+    return isLong ? targetValue <= boundary : targetValue >= boundary
+  }
+  private var valid: Bool {
+    current > 0 && targetValue > 0 && (above ? targetValue > current : targetValue < current) && !outsideLiquidation
+  }
+
+  private func formatInput(_ text: String) -> String {
+    let cleaned = text.filter { $0 == "." || ($0 >= "0" && $0 <= "9") }
+    guard !cleaned.isEmpty else { return "" }
+    let parts = cleaned.split(separator: ".", omittingEmptySubsequences: false)
+    let integer = String(parts[0].drop(while: { $0 == "0" }))
+    let whole = integer.isEmpty ? "0" : integer
+    guard parts.count > 1 else { return whole }
+    var decimals = String(parts.dropFirst().joined().prefix(max(0, 6 - market.asset.szDecimals)))
+    if !decimals.allSatisfy({ $0 == "0" }) {
+      if whole != "0" {
+        if whole.count >= 5 { return whole }
+        decimals = String(decimals.prefix(5 - whole.count))
+      } else {
+        let zeros = decimals.prefix(while: { $0 == "0" }).count
+        decimals = String(decimals.prefix(zeros + 5))
+      }
+    }
+    return whole + "." + decimals
+  }
+
+  var body: some View {
+    VStack(spacing: 24) {
+      VStack(spacing: 24) {
+        HStack {
+          RText(L.t(isProfit ? "perps.trigger_orders.take_profit" : "perps.trigger_orders.stop_loss"), .title20, weight: .heavy)
+          Spacer()
+          VStack(alignment: .trailing, spacing: 12) {
+            RText(L.t("perps.common.current_price"), .sub15, weight: .bold, token: .labelTertiary)
+            HStack(spacing: 4) {
+              RainbowCoinIcon(icon: market.metadata?.iconUrl.flatMap(URL.init(string:)), symbol: market.symbol, size: 14)
+              RText(price(market.price), .sub15, weight: .heavy, token: .labelSecondary)
+            }
+          }
+        }.padding(.horizontal, 12)
+        VStack(alignment: .leading, spacing: 14) {
+          HStack {
+            RText(L.t("perps.trigger_orders.price"), .title20, weight: .heavy, color: perpsGreen)
+            Spacer()
+            Text("$").font(.custom(RainbowWeight.heavy.rawValue, size: 30)).foregroundStyle(perpsGreen)
+            TextField("0", text: $target).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+              .font(.custom(RainbowWeight.heavy.rawValue, size: 30)).foregroundStyle(perpsGreen)
+              .focused($focused).frame(maxWidth: 180)
+              .onChange(of: target) { _, value in
+                let formatted = formatInput(value)
+                if target != formatted { target = formatted }
+              }
+          }.padding(.horizontal, 20).frame(height: 66).background(perpsGreen.opacity(0.08), in: RoundedRectangle(cornerRadius: 28))
+          HStack(spacing: 6) {
+            if current > 0 {
+              RText(valid ? String(format: "%+.2f%%", (targetValue / current - 1) * 100) : "􀇿", .sub15, weight: .bold, color: valid && targetValue > current ? RColor.positive : RColor.negative)
+            }
+            RText(validationDescription, .sub15, weight: .bold, token: .labelTertiary)
+          }.padding(.horizontal, 8)
+        }
+        Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
+        HStack {
+          RText(L.t(isProfit ? "perps.trigger_orders.projected_profit" : "perps.trigger_orders.projected_loss"), .body17, token: .labelSecondary)
+          Spacer()
+          let pnl = current > 0 ? (targetValue / current - 1) * numeric(margin) * Double(leverage) * (isLong ? 1 : -1) : 0
+          RText(valid ? String(format: "%@$%.2f", pnl < 0 ? "-" : "", abs(pnl)) : "-", .body17, weight: .semibold, token: .labelSecondary)
+        }.padding(12).background(perpsGreen.opacity(0.03), in: RoundedRectangle(cornerRadius: 14))
+      }.padding(.horizontal, 24)
+      HStack(spacing: 12) {
+        Button { dismiss() } label: {
+          RText(L.t("perps.common.cancel"), .title20, weight: .bold, token: .labelTertiary)
+            .frame(maxWidth: .infinity).frame(height: 48).background(RColor.separatorSecondary.opacity(0.3), in: Capsule())
+        }
+        Button { onAdd(target); dismiss() } label: {
+          RText(L.t("perps.trigger_orders.add"), .title20, weight: .black, color: colorScheme == .dark ? .black : .white)
+            .frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: Capsule())
+        }.disabled(!valid).opacity(valid ? 1 : 0.5)
+      }.padding(.horizontal, 18)
+    }
+    .padding(.top, 28)
+    .presentationDetents([.height(360)])
+    .presentationDragIndicator(.visible)
+    .onAppear {
+      guard current > 0 else { return }
+      let ideal = current * (above ? 1.05 : 0.95)
+      var initial = ideal
+      if !isProfit, let liquidation, liquidation > 0 {
+        let boundary = NSDecimalNumber(decimal: liquidation).doubleValue
+        let buffer = boundary * (isLong ? 1.1 : 0.9)
+        if isLong ? ideal < buffer : ideal > buffer { initial = (current + boundary) / 2 }
+      }
+      target = formatInput(AmountFormatting.plainString(Decimal(initial)))
+      focused = true
+    }
+  }
+
+  private var validationDescription: String {
+    let direction = L.t(above ? "perps.trigger_orders.above" : "perps.trigger_orders.below")
+    if !valid {
+      if outsideLiquidation, let liquidation {
+        return L.t("perps.trigger_orders.must_be") + " " + L.t(isLong ? "perps.trigger_orders.above" : "perps.trigger_orders.below") + " " + L.t("perps.common.liq_price") + " (" + price(AmountFormatting.plainString(liquidation)) + ")"
+      }
+      return L.t("perps.trigger_orders.must_be") + " " + direction + " " + price(market.price)
+    }
+    return direction + " " + L.t("perps.common.current_price").lowercased()
   }
 }

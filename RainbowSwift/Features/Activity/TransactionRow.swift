@@ -9,6 +9,7 @@ import SwiftUI
 
 struct TransactionRow: View {
   let row: ActivityRowModel
+  @Environment(AppModel.self) private var app
 
   var body: some View {
     switch row.source {
@@ -28,8 +29,14 @@ struct TransactionRow: View {
                 .offset(y: pending.action == "swap" && pending.resolution != "failed" ? 1 : 0)
             }
             RText(L.t("transactions.type.\(pending.action == "speed_up" ? "speed_up" : pending.action == "cancel" ? "cancel" : pending.action == "swap" ? "swap" : "send").\(pending.resolution == "confirmed" ? "confirmed" : pending.resolution == "failed" ? "failed" : "pending")"), .deprecated14, weight: .semibold, resolvedColor: { [self] mode, contextAccent in pending.resolution == "failed" ? RColor.Legacy.red : pending.resolution == nil ? RColor.Legacy.appleBlue : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
+            Spacer(minLength: 8)
+            RText(pending.activityValues(assets: app.userAssets).0, .deprecated14, weight: .regular, token: .labelTertiary, numberOfLines: 1, align: .trailing)
           }
-          RText(pending.assetName, .deprecated16, weight: .regular, token: .label, numberOfLines: 1)
+          HStack {
+            RText(pending.assetName, .deprecated16, weight: .regular, token: .label, numberOfLines: 1)
+            Spacer(minLength: 8)
+            RText(pending.activityValues(assets: app.userAssets).1, .deprecated16, weight: .regular, token: .labelSecondary, numberOfLines: 1, align: .trailing)
+          }
         }
         Spacer()
       }
@@ -96,7 +103,12 @@ private struct PlatformTransactionRow: View {
     let asset = row.asset
     let icon = (row.type == "approve" ? nil : row.transaction.meta?.contractIconUrl) ?? asset?.iconUrl
     let badge = row.transaction.chainId.value == 1 ? nil : row.network?.icons?.badgeURL.flatMap(URL.init(string:))
-    if ["swap", "wrap", "unwrap"].contains(row.type),
+    if row.type == "delegate" || row.type == "revoke_delegation" {
+      Image(row.type == "delegate" ? "smartWalletIcon" : "smartWalletRevoke")
+        .resizable().scaledToFit().frame(width: 40, height: 40)
+        .overlay(alignment: .bottomLeading) { chainBadge(badge) }
+        .padding(.top, 9)
+    } else if ["swap", "wrap", "unwrap"].contains(row.type),
        let incoming = row.changes.first(where: { $0.direction == "in" })?.asset,
        let outgoing = row.changes.first(where: { $0.direction == "out" })?.asset,
        let inIcon = incoming.iconUrl.flatMap(URL.init(string:)),
@@ -113,12 +125,34 @@ private struct PlatformTransactionRow: View {
         .rainbowBackgroundMode(.fillSecondary)
         .opacity(colorScheme == .dark ? 0.5 : 0.75)
         .frame(width: 40, height: 40).padding(.top, 9)
-    } else if asset?.type == "nft", let icon, let url = URL(string: icon) {
-      AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { RColor.fillSecondary }
-        .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10)).padding(.top, 9)
+    } else if asset?.type == "nft" {
+      Group {
+        if let icon, let url = URL(string: icon) {
+          AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { RColor.fillSecondary }
+        } else {
+          RoundedRectangle(cornerRadius: 10).fill(RColor.fillSecondary)
+            .overlay(RText("􀏆", RainbowType(size: 16, lineHeight: 20, tracking: 0, weight: .bold), token: .labelQuaternary))
+            .rainbowBackgroundMode(.fillSecondary)
+            .opacity(colorScheme == .dark ? 0.5 : 0.75)
+        }
+      }
+      .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10))
+      .overlay(alignment: .bottomLeading) { chainBadge(badge) }
+      .padding(.top, 9)
     } else {
       RainbowCoinIcon(icon: icon.flatMap(URL.init(string:)), symbol: asset?.symbol ?? "", color: assetColor, size: 40, chainBadge: badge)
         .padding(.top, 9)
+    }
+  }
+
+  @ViewBuilder private func chainBadge(_ url: URL?) -> some View {
+    if let url {
+      AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+        .frame(width: 32, height: 32)
+        .offset(x: -6, y: -4)
+        .frame(width: 20, height: 20, alignment: .topLeading)
+        .clipShape(RoundedRectangle(cornerRadius: colorScheme == .dark ? 10 : 0))
+        .offset(x: -10)
     }
   }
   private var assetColor: Color? {

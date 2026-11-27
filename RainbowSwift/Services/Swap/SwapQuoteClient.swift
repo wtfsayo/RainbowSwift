@@ -82,7 +82,19 @@ struct SwapQuote: Decodable {
   let routes: [Route]?
 
   struct Route: Decodable {
-    struct UserTransaction: Decodable { let recipient: String? }
+    struct UserTransaction: Decodable {
+      struct ApprovalData: Decodable {
+        let approvalTokenAddress: String?
+        let allowanceTarget: String?
+        let owner: String?
+      }
+      struct GasFees: Decodable { let gasLimit: String? }
+      let recipient: String?
+      let sender: String?
+      let chainId: Int?
+      let approvalData: ApprovalData?
+      let gasFees: GasFees?
+    }
     let recipient: String?
     let userTxs: [UserTransaction]?
   }

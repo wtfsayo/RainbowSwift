@@ -23,6 +23,7 @@ struct ActivityScreen: View {
   @State private var showChangeWallet = false
   @State private var scrollOffset: CGFloat = 0
   @State private var sheetDragStartedAtTop: Bool?
+  @State private var retrySwapAfterDismiss = false
 
   var body: some View {
     VStack(spacing: 0) {
@@ -48,7 +49,7 @@ struct ActivityScreen: View {
               Color.clear.frame(height: 68)
             }
             LazyVStack(spacing: 0) {
-            if store.sections.isEmpty && store.error == nil && store.hasLoaded {
+            if store.sections.isEmpty && store.hasLoaded {
               emptyState
             }
             ForEach(store.sections) { section in
@@ -84,7 +85,7 @@ struct ActivityScreen: View {
               .disabled(store.isLoading)
             }
             if store.isLoading && store.hasLoaded && !store.hasNextPage { ProgressView().tint(RColor.labelTertiary).frame(height: 40) }
-            if let error = store.error {
+            if let error = store.error, !store.sections.isEmpty {
               Text(error).font(.custom(RainbowWeight.medium.rawValue, size: 14))
                 .foregroundStyle(RColor.labelSecondary).multilineTextAlignment(.center).padding(20)
             }
@@ -132,8 +133,16 @@ struct ActivityScreen: View {
     .fullScreenCover(isPresented: $showChangeWallet) { ChangeWalletSheet().presentationBackground(.clear) }
     .panModalSheet(item: $selectedTransaction, onDismiss: {
       if let address = app.account?.address { Task { await store.refresh(address: address) } }
+      if retrySwapAfterDismiss {
+        retrySwapAfterDismiss = false
+        if router.sheet != nil { router.presentAfterDismiss(.swap) }
+        else { router.selectedTab = .wallet; router.presentSwap(nil) }
+      }
     }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7, background: RColor.surfacePrimaryElevated, handleStyle: .slackBlur) { row in
-      TransactionDetailsSheet(row: store.rows.first(where: { $0.id == row.id }) ?? row)
+      TransactionDetailsSheet(row: store.rows.first(where: { $0.id == row.id }) ?? row) {
+        retrySwapAfterDismiss = true
+        selectedTransaction = nil
+      }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("transaction-details-sheet")
     }

@@ -75,7 +75,7 @@ enum SwapSigner {
                                          gasLimit: gasLimit, nonce: nonce, chainId: chainId)
   }
 
-  static func execute(_ quote: SwapQuote, owner: String, network: TransferNetwork = .mainnet, fee: TransferSigner.Fee? = nil, outputAsset: WalletAsset? = nil, networks: [BackendNetwork] = []) async throws -> Broadcast {
+  static func execute(_ quote: SwapQuote, owner: String, network: TransferNetwork = .mainnet, fee: TransferSigner.Fee? = nil, outputAsset: WalletAsset? = nil, networks: [BackendNetwork] = [], gasLimitOverride: UInt64? = nil) async throws -> Broadcast {
     guard network.chainID == quote.chainId,
           try await network.rpc.chainID() == network.chainID,
           owner.lowercased() == quote.from.lowercased(),
@@ -102,7 +102,7 @@ enum SwapSigner {
         try await waitForReceipt(approvalResult.hash, rpc: network.rpc)
       }
     }
-    let result = try await send(swap, owner: owner, network: network, fee: fee, quote: quote, networks: networks)
+    let result = try await send(swap, owner: owner, network: network, fee: fee, quote: quote, networks: networks, gasLimitOverride: gasLimitOverride)
     if let outputAsset {
       await MainActor.run { RecentSwapsStore.shared.record(outputAsset) }
     }
@@ -121,11 +121,14 @@ enum SwapSigner {
   }
 
   private static func send(_ call: Call, owner: String, network: TransferNetwork, fee: TransferSigner.Fee?,
-                           quote: SwapQuote? = nil, networks: [BackendNetwork] = []) async throws -> Broadcast {
+                           quote: SwapQuote? = nil, networks: [BackendNetwork] = [], gasLimitOverride: UInt64? = nil) async throws -> Broadcast {
     guard try await network.rpc.chainID() == network.chainID else { throw SwapExecutionError.unsupported }
     guard let value = Decimal(string: call.value, locale: Locale(identifier: "en_US_POSIX")) else { throw SwapExecutionError.invalidQuote }
     let gasLimit: Int
-    if let quote {
+    if let gasLimitOverride {
+      guard gasLimitOverride > 0, let override = Int(exactly: gasLimitOverride) else { throw SwapExecutionError.invalidQuote }
+      gasLimit = override
+    } else if let quote {
       gasLimit = try await estimateGasLimit(quote, call: call, owner: owner, network: network, networks: networks)
     } else {
       let gas = try await network.rpc.estimateGas(from: owner, to: call.to, value: value, data: call.data)

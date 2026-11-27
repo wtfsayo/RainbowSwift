@@ -125,6 +125,13 @@ final class ClaimablesStore {
     }
   }
 
+  func markClaimed(_ id: String, address: String, currency: String) {
+    guard let values = claimables else { return }
+    let remaining = values.filter { $0.uniqueID != id }
+    claimables = remaining
+    WalletDataCache.save(remaining, name: "claimables", address: address, currency: currency, version: 2)
+  }
+
   func restore(address: String, currency: String) {
     guard cacheKey != address.lowercased() + "|" + currency.lowercased() else { return }
     generation += 1

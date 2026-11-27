@@ -7,6 +7,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
   var account: Account?
   private let defaults = UserDefaults.standard
   private let connectionsKey = "dappOriginConnections"
+  private var chainByOrigin: [String: Int] = [:]
 
   func updateAccount(_ selected: Account?) {
     guard account != selected else { return }
@@ -116,7 +117,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
         return
       }
       payload = accounts[0]
-    } else if event == "chainChanged" { payload = TransferNetwork.mainnet.chainID }
+    } else if event == "chainChanged" { payload = value }
     else { payload = value }
     guard let data = try? JSONSerialization.data(withJSONObject: ["topic": "> \(event):\(sourceHost)", "payload": payload]),
           let json = String(data: data, encoding: .utf8) else { return }
@@ -169,7 +170,9 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
   }
 
   func handle(method: String, params: Any, origin: URL) async throws -> Any {
-    try await handleRequest(method: method, params: params, origin: origin, sessionAddress: nil, requestQueue: nil, network: .mainnet, authorize: { true })
+    let chainID = originKey(origin).flatMap { chainByOrigin[$0] } ?? 1
+    guard let network = TransferNetwork.broadcasting(chainId: chainID) else { throw error(4902, "Unrecognized chain ID.") }
+    return try await handleRequest(method: method, params: params, origin: origin, sessionAddress: nil, requestQueue: nil, network: network, authorize: { true })
   }
 
   func handleWalletConnect(method: String, params: Any, origin: URL, address: String, chainID: Int, queue: DappRequestQueue, authorize: @escaping () -> Bool) async throws -> Any {
@@ -197,9 +200,16 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     case .switchChain:
       guard let chain = (args.first as? [String: Any])?["chainId"] as? String,
             let id = Int(chain.hasPrefix("0x") ? String(chain.dropFirst(2)) : chain, radix: chain.hasPrefix("0x") ? 16 : 10) else { throw error(-32602, "Invalid chain ID.") }
-      guard id == network.chainID else { throw error(4902, "Unrecognized chain ID.") }
-      emit("chainChanged", value: "0x" + String(id, radix: 16), origin: origin)
-      return NSNull()
+      guard TransferNetwork.broadcasting(chainId: id) != nil else { throw error(4902, "Unrecognized chain ID.") }
+      guard id != network.chainID else { return NSNull() }
+      let address = try requireAccount(origin, sessionAddress: sessionAddress)
+      return try await requestApproval(origin: origin, kind: .switchNetwork(address: address), queue: requestQueue, chainID: id) { _ in
+        _ = try self.requireAccount(origin, requested: address, sessionAddress: sessionAddress)
+        guard authorize(), let key = self.originKey(origin) else { throw self.error(4100, "The requested account is not authorized.") }
+        self.chainByOrigin[key] = id
+        self.emit("chainChanged", value: "0x" + String(id, radix: 16), origin: origin)
+        return NSNull()
+      }
     case .personalSign:
       guard args.count >= 2, let first = args[0] as? String, let second = args[1] as? String else { throw error(-32602, "Invalid signing parameters.") }
       let firstIsAddress = AddressValidation.looksLikeAddress(first)

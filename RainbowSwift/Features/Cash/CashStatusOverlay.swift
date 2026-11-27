@@ -1,0 +1,58 @@
+// Port of src/features/cash/components/CashStatusHalfSheet.tsx
+import SwiftUI
+
+struct CashStatusOverlay: View {
+  let icon: String
+  let iconColor: RForeground
+  let title: String
+  let description: String
+  let primaryLabel: String
+  let primaryID: String
+  let primaryAction: () -> Void
+  var primaryDisabled = false
+  var secondaryLabel: String? = nil
+  var secondaryID: String? = nil
+  var secondaryAction: (() -> Void)? = nil
+  var secondaryLoading = false
+  var solidPrimary = false
+  let identifier: String
+
+  var body: some View {
+    ZStack(alignment: .bottom) {
+      Color.black.opacity(0.44).ignoresSafeArea()
+      VStack(alignment: .leading, spacing: 0) {
+        RText(icon, RainbowType(size: 54, lineHeight: 64, tracking: 0, weight: .heavy), token: iconColor)
+          .frame(height: 64)
+        VStack(alignment: .leading, spacing: 24) {
+          RText(title, .heading26, weight: .heavy)
+          RText(description, RainbowType(size: 17, lineHeight: 23, tracking: 0.37, weight: .bold), token: .labelQuaternary)
+        }.padding(.top, 32)
+        VStack(spacing: 16) {
+          Button(action: primaryAction) {
+            RText(primaryLabel, RainbowType(size: 22, lineHeight: 27, tracking: 0, weight: .heavy), token: solidPrimary ? .white : .blue, align: .center)
+              .frame(maxWidth: .infinity).frame(height: 48)
+              .background(solidPrimary ? RColor.blue : RColor.blue.opacity(0.12), in: Capsule())
+          }
+          .disabled(primaryDisabled).opacity(primaryDisabled ? 0.5 : 1)
+          .accessibilityIdentifier(primaryID)
+          if let secondaryLabel, let secondaryAction {
+            Button(action: secondaryAction) {
+              ZStack(alignment: .trailing) {
+                RText(secondaryLabel, RainbowType(size: 22, lineHeight: 27, tracking: 0, weight: .heavy), token: .red, align: .center)
+                  .frame(maxWidth: .infinity)
+                if secondaryLoading { ProgressView().tint(RColor.Legacy.red).padding(.trailing, 16) }
+              }.frame(height: 48)
+            }
+            .disabled(secondaryLoading).opacity(secondaryLoading ? 0.5 : 1)
+            .accessibilityIdentifier(secondaryID ?? "")
+          }
+        }.padding(.top, 32)
+      }
+      .padding(.horizontal, 32).padding(.top, 52).padding(.bottom, 20)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(RColor.surfacePrimaryElevated, in: UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32))
+      .accessibilityIdentifier(identifier)
+    }
+    .accessibilityIdentifier("\(identifier)-overlay")
+  }
+}

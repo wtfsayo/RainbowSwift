@@ -29,16 +29,27 @@ struct PerpsDetailScreen: View {
   let symbol: String
   @Environment(PerpsStore.self) private var store
   @Environment(AppModel.self) private var app
+  @Environment(AppRouter.self) private var router
   @State private var aboutExpanded = true
   @State private var historyExpanded = true
   @State private var showAll = false
   @State private var selectedTrade: PerpsTrade?
   @State private var showNewPosition = false
   @State private var historyError: String?
+  @State private var showClosePosition = false
+  @State private var showAddPosition = false
+  @State private var showDeposit = false
+  @State private var showTakeProfit = false
+  @State private var showStopLoss = false
+  @State private var cancellingOrder = false
+  @State private var orderError: String?
 
   private var market: PerpsMarket? { store.markets.first { $0.symbol == symbol } }
   private var position: PerpsClearinghouse.PositionEntry.Position? {
-    store.accounts.values.flatMap(\.assetPositions).map(\.position).first { $0.coin == symbol }
+    store.accounts.values.flatMap(\.assetPositions).map(\.position).first { $0.coin == symbol && (Decimal(string: $0.szi) ?? 0) != 0 }
+  }
+  private var triggerOrders: [PerpsOpenOrder] {
+    store.openOrders.filter { $0.coin == symbol && ($0.orderType.contains("Take Profit") || $0.orderType.contains("Stop")) }
   }
   private var trades: [PerpsTrade] { perpsTrades(store).filter { $0.fill.coin == symbol } }
 
@@ -70,8 +81,43 @@ struct PerpsDetailScreen: View {
               separator
               VStack(alignment: .leading, spacing: 12) {
                 RText(L.t("perps.trigger_orders.title"), .title20, weight: .heavy)
-                ForEach(store.openOrders.filter { $0.coin == symbol }) { order in
-                  stat(order.orderType, usd(order.triggerPx), highlighted: true)
+                ForEach(triggerOrders) { order in
+                  let takeProfit = order.orderType.contains("Take Profit")
+                  let positionSize = abs(perpsDecimal(position.szi))
+                  let orderSize = perpsDecimal(order.sz) == 0 ? positionSize : abs(perpsDecimal(order.sz))
+                  let percentage = positionSize > 0 ? orderSize / positionSize * 100 : 0
+                  let difference = perpsDecimal(order.triggerPx) - perpsDecimal(position.entryPx ?? "0")
+                  let projected = orderSize * difference * (perpsDecimal(position.szi) > 0 ? 1 : -1)
+                  HStack {
+                    VStack(alignment: .leading, spacing: 12) {
+                      RText(L.t(takeProfit ? "perps.trigger_orders.take_profit" : "perps.trigger_orders.stop_loss"), .caption13, weight: .bold, token: .labelSecondary)
+                      RText("\(usd(order.triggerPx))  \(L.t("perps.trigger_orders.sell")) \(AmountFormatting.plainString(percentage))%", .body17, weight: .heavy)
+                      RText("\(L.t(takeProfit ? "perps.trigger_orders.gain" : "perps.trigger_orders.loss")) \(AmountFormatting.nativeDisplay(projected))", .caption13, weight: .bold, color: takeProfit ? RColor.positive : RColor.negative)
+                    }
+                    Spacer()
+                    Button {
+                      if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) {
+                        Task { await cancel(order, market: market) }
+                      }
+                    } label: {
+                      if cancellingOrder { ProgressView().frame(width: 44, height: 44) }
+                      else { Image(systemName: "trash").frame(width: 44, height: 44) }
+                    }.disabled(cancellingOrder).accessibilityLabel(L.t("button.cancel"))
+                  }.padding(20).background(perpsGreen.opacity(0.05), in: RoundedRectangle(cornerRadius: 28))
+                }
+                VStack(spacing: 12) {
+                  Button {
+                    if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showTakeProfit = true }
+                  } label: {
+                    HStack { RText(L.t("perps.trigger_orders.add_take_profit"), .title20, weight: .heavy, color: perpsGreen); Spacer(); Image(systemName: "plus.circle.fill") }
+                      .padding(20).frame(maxWidth: .infinity).background(perpsGreen.opacity(0.08), in: RoundedRectangle(cornerRadius: 28))
+                  }.disabled(triggerOrders.contains { $0.orderType.contains("Take Profit") })
+                  Button {
+                    if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showStopLoss = true }
+                  } label: {
+                    HStack { RText(L.t("perps.trigger_orders.add_stop_loss"), .title20, weight: .heavy, color: perpsGreen); Spacer(); Image(systemName: "plus.circle.fill") }
+                      .padding(20).frame(maxWidth: .infinity).background(perpsGreen.opacity(0.08), in: RoundedRectangle(cornerRadius: 28))
+                  }.disabled(triggerOrders.contains { $0.orderType.contains("Stop") })
                 }
               }
             }
@@ -109,21 +155,68 @@ struct PerpsDetailScreen: View {
           }
           .padding(.horizontal, 24).padding(.top, 96).padding(.bottom, 112)
         }
-        Button { showNewPosition = true } label: {
-          RText(L.t(position == nil ? "perps.actions.open_position" : "perps.add_to_position.title"), .title20, weight: .black, color: colorScheme == .dark ? .black : .white)
-            .frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16))
-        }.buttonStyle(.pressAnimation(scaleTo: 0.96)).padding(.horizontal, 24).padding(.bottom, 12).background(perpsBackground)
+        HStack(spacing: 12) {
+          if position != nil {
+            Button { if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showClosePosition = true } } label: {
+              RText(L.t("perps.common.close"), .title20, weight: .black, color: colorScheme == .dark ? .black : .white)
+                .frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16))
+            }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+            Button { if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showAddPosition = true } } label: {
+              RText(L.t("perps.common.add"), .title20, weight: .black, color: colorScheme == .dark ? .black : .white)
+                .frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16))
+            }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+          } else {
+            Button {
+              if app.userAssets?.isEmpty == true { router.presentBuy() }
+              else if store.availableBalance == 0 {
+                if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showDeposit = true }
+              } else { showNewPosition = true }
+            } label: {
+              let label = app.userAssets?.isEmpty == true ? "perps.actions.fund_wallet" : store.availableBalance == 0 ? "perps.deposit.title" : "perps.actions.open_position"
+              RText(L.t(label), .title20, weight: .black, color: colorScheme == .dark ? .black : .white)
+                .frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16))
+            }.disabled(store.availableBalance == nil && app.userAssets?.isEmpty != true).buttonStyle(.pressAnimation(scaleTo: 0.96))
+          }
+        }.padding(.horizontal, 24).padding(.bottom, 12).background(perpsBackground)
       } else if store.isLoading { ProgressView().tint(RColor.label) }
       else { RText(store.error ?? "Market unavailable", .body17, token: .labelSecondary) }
     }
     .sheet(item: $selectedTrade) { trade in PerpsTradeDetailsSheet(trade: trade) }
     .sheet(isPresented: $showNewPosition) { PerpsNewPositionScreen(symbol: symbol) }
+    .panModalSheet(isPresented: $showClosePosition, longFormHeight: .content, cornerRadius: 0, background: .clear, showsHandle: false) {
+      if let position { PerpsClosePositionSheet(position: position).panModalContent() }
+    }
+    .panModalSheet(isPresented: $showAddPosition, longFormHeight: .content, cornerRadius: 0, background: .clear, showsHandle: false, avoidsKeyboard: true) {
+      if let position, let market { PerpsAddToPositionSheet(market: market, position: position).panModalContent() }
+    }
+    .sheet(isPresented: $showDeposit) { NavigationStack { PerpsDepositScreen() } }
+    .panModalSheet(isPresented: $showTakeProfit, longFormHeight: .content, cornerRadius: 0, background: .clear, showsHandle: false, avoidsKeyboard: true) {
+      if let position, let market { PerpsTriggerOrderSheet(market: market, position: position, takeProfit: true).panModalContent() }
+    }
+    .panModalSheet(isPresented: $showStopLoss, longFormHeight: .content, cornerRadius: 0, background: .clear, showsHandle: false, avoidsKeyboard: true) {
+      if let position, let market { PerpsTriggerOrderSheet(market: market, position: position, takeProfit: false).panModalContent() }
+    }
+    .alert(L.t("perps.trigger_orders.cancel_failed"), isPresented: Binding(get: { orderError != nil }, set: { if !$0 { orderError = nil } })) {
+      Button("OK", role: .cancel) { orderError = nil }
+    } message: { Text(orderError ?? "") }
+    .watchingModeAlert(inSheet: true)
     .task(id: app.account?.address) {
       guard let address = app.account?.address else { return }
       if store.markets.isEmpty { await store.refresh(address: address) }
       do { try await store.refreshHistory(address: address); try await store.refreshOrders(address: address); historyError = nil }
       catch { historyError = error.localizedDescription }
     }
+  }
+
+  @MainActor private func cancel(_ order: PerpsOpenOrder, market: PerpsMarket) async {
+    guard !cancellingOrder, order.oid >= 0, let account = app.account, !account.isReadOnly else { return }
+    cancellingOrder = true
+    defer { cancellingOrder = false }
+    do {
+      let id = try await HyperliquidExchangeClient.shared.assetID(symbol: market.symbol, dex: market.dex)
+      try await HyperliquidExchangeClient.shared.cancel(asset: id, orderID: UInt64(order.oid), address: account.address)
+      try await store.refreshOrders(address: account.address)
+    } catch { orderError = error.localizedDescription }
   }
 }
 
@@ -201,6 +294,13 @@ private struct PerpsPriceChart: View {
 
 struct PerpsTradeDetailsSheet: View {
   let trade: PerpsTrade
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(PerpsStore.self) private var store
+  @State private var cardIndex = 0
+  @State private var visibleCard: Int? = 0
+  @State private var shareImage: UIImage?
+  @State private var showingShare = false
+  @State private var sharing = false
   @State private var hidden = false
   private var fill: PerpsFill { trade.fill }
   private var net: Decimal { trade.netPnl }
@@ -212,7 +312,42 @@ struct PerpsTradeDetailsSheet: View {
   }
   var body: some View {
     ZStack { perpsBackground.ignoresSafeArea()
+      ScrollView {
       VStack(spacing: 20) {
+        GeometryReader { geometry in
+          ZStack(alignment: .top) {
+            PerpsTradeDetailsGraphic(trade: trade)
+            ScrollView(.horizontal, showsIndicators: false) {
+              HStack(spacing: 8) {
+                ForEach(0..<6) { index in
+                  PerpsPnlShareCard(trade: trade, market: store.markets.first { $0.symbol == fill.coin }, character: index, width: max(1, geometry.size.width - 16))
+                    .id(index)
+                }
+              }
+              .scrollTargetLayout()
+            }
+            .contentMargins(.horizontal, 24, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
+            .scrollPosition(id: $visibleCard)
+            .onChange(of: visibleCard) { _, index in
+              if let index { cardIndex = index }
+            }
+            .padding(.top, 32)
+          }
+          .frame(width: geometry.size.width + 32)
+          .offset(x: -16)
+        }.frame(height: 245)
+        Button { Task { await share() } } label: {
+          Group {
+            if sharing {
+              ProgressView().tint(colorScheme == .dark ? .black : .white)
+            } else {
+              Label(L.t("button.share"), systemImage: "square.and.arrow.up")
+                .font(.custom(RainbowWeight.black.rawValue, size: 20))
+                .foregroundStyle(colorScheme == .dark ? .black : .white)
+            }
+          }.frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: Capsule())
+        }.disabled(sharing)
         RText(trade.executionType.description, .heading26, weight: .heavy)
         if !opening { RText(AmountFormatting.nativeDisplay(net), .heading44, weight: .heavy, color: net < 0 ? RColor.negative : RColor.positive) }
         VStack(spacing: 4) {
@@ -226,7 +361,26 @@ struct PerpsTradeDetailsSheet: View {
           stat(L.t("perps.trade_details_sheet.date"), tradeDate(fill.time), highlighted: true)
         }
       }.padding(.horizontal, 24).padding(.vertical, 36)
+      }
     }.presentationDetents([.medium, .large])
+      .sheet(isPresented: $showingShare) { if let shareImage { PerpsShareActivity(image: shareImage) } }
+  }
+
+  @MainActor private func share() async {
+    guard !sharing else { return }
+    sharing = true
+    defer { sharing = false }
+    await Task.yield()
+    let market = store.markets.first { $0.symbol == fill.coin }
+    var capturedIcon: UIImage?
+    if let url = market?.metadata?.iconUrl.flatMap(URL.init(string:)),
+       let (data, _) = try? await URLSession.shared.data(from: url) {
+      capturedIcon = UIImage(data: data)
+    }
+    let scale = UIScreen.main.scale
+    let renderer = ImageRenderer(content: PerpsPnlShareCard(trade: trade, market: market, character: cardIndex, width: 1200 / scale, capture: true, capturedIcon: capturedIcon))
+    renderer.scale = scale
+    if let image = renderer.uiImage { shareImage = image; showingShare = true }
   }
 }
 

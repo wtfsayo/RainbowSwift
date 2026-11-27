@@ -4,7 +4,6 @@
 // MenuContainer.tsx:16-37; Separator.tsx:16-29; navigation/config.tsx:756-796.
 // SheetHandle.tsx:9-24; SheetHandleFixedToTop.tsx:9-17; ModalHeaderButton.js:22-40.
 // Main menu: 60pt icon rows, 52pt support rows, 2pt separators, 19pt inset, 36pt spacing.
-// Notification preferences are local; RN's FCM publishing is unavailable in this build.
 // Wallet and backup settings retain their existing layout.
 //     └── AppVersionStamp (14/19 bold)
 // CurrencySection: MenuItem height 52, flags and selected checkmark.
@@ -64,9 +63,16 @@ struct SettingsSheet: View {
   @Environment(\.colorScheme) private var colorScheme
   @State private var notificationAuthorization: UNAuthorizationStatus = .notDetermined
   @State private var notificationRevision = 0
+  @State private var notificationUpdating = false
+  @State private var notificationError: String?
   @AppStorage("notificationGroup.owner") private var ownerNotifications = true
   @AppStorage("notificationGroup.watcher") private var watcherNotifications = false
   @AppStorage("experimental.Notifications") private var notificationsEnabled = true
+  @AppStorage("experimental.ENS Profiles") private var profilesEnabled = true
+  @State private var showingPrivacyProfile = false
+  @State private var privacyNFTStore = NFTStore()
+  @State private var updatingShowcase = false
+  @State private var showcaseError: String?
   @AppStorage("dev_section_enabled") private var developerEnabled = SettingsSheet.developerDefault
 
   private enum Page: Hashable { case backup, walletBackup, manualBackup, currency, language, warning, secret, privacy, appIcon, developer, support, supportCategories, notifications, notificationWallet(Account), walletDelegations(Account) }
@@ -150,6 +156,15 @@ struct SettingsSheet: View {
     .tint(RColor.Legacy.appleBlue)
     .presentationDragIndicator(path.isEmpty && backupGroupID == nil ? .hidden : .visible)
     .sheet(isPresented: $diagnosticsPresented) { WalletDiagnosticsSheet() }
+    .sheet(isPresented: $showingPrivacyProfile) {
+      if let name = app.account?.ens { ProfileSheet(addressOrName: name, isPreview: false) }
+    }
+    .alert(L.t("wallet.new.alert.oops"), isPresented: Binding(get: { showcaseError != nil }, set: { if !$0 { showcaseError = nil } })) {
+      Button(L.t("button.ok"), role: .cancel) { showcaseError = nil }
+    } message: { Text(showcaseError ?? "") }
+    .alert(L.t("wallet.new.alert.oops"), isPresented: Binding(get: { notificationError != nil }, set: { if !$0 { notificationError = nil } })) {
+      Button(L.t("button.ok"), role: .cancel) { notificationError = nil }
+    } message: { Text(notificationError ?? "") }
     .sheet(isPresented: $showingCloudBackup, onDismiss: refreshCloudBackups) { CloudBackupCreateSheet() }
     .sheet(isPresented: $showingCloudBackups, onDismiss: refreshCloudBackups) { RestoreSheet() }
     .sheet(isPresented: $showingNewWalletBackup, onDismiss: { BackupsStore.recordPromptDismissal() }) {
@@ -376,15 +391,43 @@ struct SettingsSheet: View {
     return UserDefaults.standard.object(forKey: notificationKey(account, setting)) as? Bool ?? !account.isReadOnly
   }
 
-  private func setNotificationValue(_ account: Account, _ setting: String, _ value: Bool) {
-    UserDefaults.standard.set(value, forKey: notificationKey(account, setting))
-    notificationRevision += 1
+  private func updateNotifications(_ updates: [String: Bool], group: (readOnly: Bool, enabled: Bool)? = nil) {
+    guard !notificationUpdating else { return }
+    notificationUpdating = true
+    let wallets = app.wallets
+    let payload = wallets.compactMap { wallet -> NotificationSubscriptionWallet? in
+      let enabled = updates[notificationKey(wallet, "enabled")] ?? notificationValue(wallet, "enabled")
+      guard enabled else { return nil }
+      let topics = notificationTopics.compactMap { topic in
+        (updates[notificationKey(wallet, topic.key)] ?? notificationValue(wallet, topic.key)) ? topic.key : nil
+      }
+      return NotificationSubscriptionWallet(type: wallet.isReadOnly ? "watcher" : "owner", address: wallet.address.lowercased(), transaction_action_types: topics)
+    }
+    Task {
+      defer { notificationUpdating = false }
+      do {
+        try await NotificationSubscriptions.publish(wallets: payload)
+        for (key, value) in updates { UserDefaults.standard.set(value, forKey: key) }
+        notificationRevision += 1
+        if let group {
+          if group.readOnly { watcherNotifications = group.enabled } else { ownerNotifications = group.enabled }
+        } else if let changed = wallets.first(where: { updates[notificationKey($0, "enabled")] != nil }) {
+          let enabled = wallets.filter { $0.isReadOnly == changed.isReadOnly }.contains { notificationValue($0, "enabled") }
+          if changed.isReadOnly { watcherNotifications = enabled } else { ownerNotifications = enabled }
+        }
+      } catch { notificationError = error.localizedDescription }
+    }
   }
 
-  private func setWalletNotifications(_ account: Account, enabled: Bool) {
-    setNotificationValue(account, "enabled", enabled)
-    for topic in notificationTopics { setNotificationValue(account, topic.key, enabled) }
+  private func walletNotificationUpdates(_ wallets: [Account], enabled: Bool) -> [String: Bool] {
+    var updates: [String: Bool] = [:]
+    for wallet in wallets {
+      updates[notificationKey(wallet, "enabled")] = enabled
+      for topic in notificationTopics { updates[notificationKey(wallet, topic.key)] = enabled }
+    }
+    return updates
   }
+
 
   @MainActor private func refreshNotificationAuthorization() async {
     notificationAuthorization = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
@@ -401,6 +444,7 @@ struct SettingsSheet: View {
                   Task {
                     let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
                     await refreshNotificationAuthorization()
+                    if granted { UIApplication.shared.registerForRemoteNotifications() }
                     if !granted, let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                   }
                 } else if let url = URL(string: UIApplication.openSettingsURLString) {
@@ -437,10 +481,9 @@ struct SettingsSheet: View {
           RText(L.t(readOnly ? "settings.notifications_section.watched_wallets" : "settings.notifications_section.my_wallets"), itemType, weight: .bold)
           Spacer()
           Toggle("", isOn: Binding(get: { enabled }, set: { value in
-            if readOnly { watcherNotifications = value } else { ownerNotifications = value }
-            for wallet in wallets { setWalletNotifications(wallet, enabled: value) }
+            updateNotifications(walletNotificationUpdates(wallets, enabled: value), group: (readOnly, value))
           }))
-          .labelsHidden().disabled(wallets.isEmpty)
+          .labelsHidden().disabled(wallets.isEmpty || notificationUpdating)
         }.padding(.horizontal, 16).frame(height: 52)
         ForEach(wallets) { wallet in
           separator
@@ -485,10 +528,8 @@ struct SettingsSheet: View {
             RText(L.t("settings.notifications_section.allow_notifications"), itemType, weight: .bold)
             Spacer()
             Toggle("", isOn: Binding(get: { enabled }, set: { value in
-              setWalletNotifications(account, enabled: value)
-              let anyEnabled = app.wallets.filter { $0.isReadOnly == account.isReadOnly }.contains { notificationValue($0, "enabled") }
-              if account.isReadOnly { watcherNotifications = anyEnabled } else { ownerNotifications = anyEnabled }
-            })).labelsHidden()
+              updateNotifications(walletNotificationUpdates([account], enabled: value))
+            })).labelsHidden().disabled(notificationUpdating)
           }.padding(.horizontal, 16).frame(height: 52)
         }
         if enabled {
@@ -500,7 +541,7 @@ struct SettingsSheet: View {
                   .frame(width: 34)
                 RText(L.t("settings.notifications_section.\(topic.key)"), itemType)
                 Spacer()
-                Toggle("", isOn: Binding(get: { notificationValue(account, topic.key) }, set: { setNotificationValue(account, topic.key, $0) })).labelsHidden()
+                Toggle("", isOn: Binding(get: { notificationValue(account, topic.key) }, set: { updateNotifications([notificationKey(account, topic.key): $0]) })).labelsHidden().disabled(notificationUpdating)
               }.padding(.horizontal, 16).frame(height: 52)
             }
           }
@@ -779,8 +820,57 @@ struct SettingsSheet: View {
         }
         RText(L.t("settings.privacy_section.analytics_toggle_description"), .caption13, token: .labelSecondary)
           .padding(.horizontal, 16)
+        VStack(alignment: .leading, spacing: 12) {
+          group {
+            Toggle(isOn: Binding(get: { !privacyNFTStore.showcaseTokens.isEmpty }, set: { _ in Task { await togglePublicShowcase() } })) {
+              RText(L.t("settings.privacy_section.public_showcase"), itemType, token: .primary)
+            }
+            .tint(.green).disabled(updatingShowcase).padding(.horizontal, 16).frame(height: 52)
+            .accessibilityIdentifier("public-showcase")
+          }
+          RText(L.t("settings.privacy_section.when_public"), .caption13, token: .labelSecondary).padding(.horizontal, 16)
+        }.padding(.top, 24)
+        if profilesEnabled, app.account?.ens != nil {
+          group {
+            row(L.t("settings.privacy_section.view_profile"), arrow: false, height: 52) {
+              showingPrivacyProfile = true
+            }
+          }.padding(.top, 24)
+        }
       }.padding(.horizontal, 19).padding(.top, 12)
     }.background(RColor.surfacePrimary)
+      .task(id: app.account?.address) {
+        if let address = app.account?.address { await privacyNFTStore.load(address: address) }
+      }
+  }
+
+  private func togglePublicShowcase() async {
+    guard let account = app.account, !updatingShowcase else { return }
+    updatingShowcase = true
+    defer { updatingShowcase = false }
+    let preferences = RainbowPreferences.shared
+    let address = account.address
+    do {
+      let success: Bool
+      if !privacyNFTStore.showcaseTokens.isEmpty {
+        async let showcase = preferences.set(.wipe, .showcase, address: address, ids: [])
+        async let profile = preferences.setProfile(.wipe, address: address, profile: nil)
+        let results = try await (showcase, profile)
+        success = results.0 && results.1
+      } else {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        UIColor(account.accentColor).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        let color = String(format: "#%02X%02X%02X", Int(red * 255), Int(green * 255), Int(blue * 255))
+        let profileValue = RainbowPreferences.Profile(accountColor: color, accountSymbol: account.emoji.isEmpty ? nil : account.emoji)
+        async let showcase = preferences.set(.`init`, .showcase, address: address, ids: privacyNFTStore.showcaseTokens)
+        async let hidden = preferences.set(.`init`, .hidden, address: address, ids: privacyNFTStore.hiddenTokens)
+        async let profile = preferences.setProfile(.`init`, address: address, profile: profileValue)
+        let results = try await (showcase, hidden, profile)
+        success = results.0 && results.1 && results.2
+      }
+      if !success { throw URLError(.badServerResponse) }
+      await privacyNFTStore.load(address: address, staleTime: 0)
+    } catch { showcaseError = error.localizedDescription }
   }
 
   private var appIcons: some View {
@@ -877,7 +967,16 @@ struct SettingsSheet: View {
             .rainbowBackground(.surfaceSecondaryElevated, in: RoundedRectangle(cornerRadius: 18))
         }.buttonStyle(.pressAnimation(scaleTo: 0.98))
         group {
-          row(L.t("settings.support.entry.share_feedback"), emoji: "💡", height: 60) { sendMail(category: nil) }
+          Button { sendMail(category: nil) } label: {
+            HStack(spacing: 0) {
+              Text("💡").font(.system(size: 18)).padding(.leading, 7).frame(width: 46, alignment: .leading)
+              VStack(alignment: .leading, spacing: 2) {
+                RText(L.t("settings.support.entry.share_feedback"), itemType, token: .primary, numberOfLines: 1)
+                RText(L.t("settings.support.entry.share_feedback_description"), .deprecated14, token: .secondary60, numberOfLines: 1)
+              }
+              Spacer(minLength: 8)
+            }.padding(.horizontal, 16).frame(height: 60).contentShape(Rectangle())
+          }.buttonStyle(.pressAnimation(scaleTo: 0.96))
           separator
           row(L.t("settings.support.entry.faqs_and_guides"), emoji: "📚", height: 52) { open("https://rainbow.me/support") }
         }

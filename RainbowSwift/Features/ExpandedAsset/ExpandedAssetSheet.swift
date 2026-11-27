@@ -16,6 +16,7 @@ import UIKit
 
 struct ExpandedAssetSheet: View {
   let asset: WalletAsset
+  var hideClaimSection = false
   let onSend: () -> Void
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.panModalBottomInset) private var bottomInset
@@ -26,6 +27,9 @@ struct ExpandedAssetSheet: View {
   @Environment(\.openURL) private var openURL
 
   @State private var metadata: AssetSheetMetadata?
+  @State private var metadataLoading = true
+  @State private var holdersLoading = false
+  @State private var usdToNativeRate: Decimal?
   @State private var marketOpen = true
   @State private var aboutOpen = true
   @State private var historyOpen = true
@@ -60,8 +64,12 @@ struct ExpandedAssetSheet: View {
       VStack(alignment: .leading, spacing: 32) {
         VStack(alignment: .leading, spacing: 20) {
           HStack {
-            RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: accent, size: 44,
-                            chainBadge: asset.chainId == 1 ? nil : asset.chainBadgeURL)
+            if let icon = asset.iconURL, metadata?.rainbow == true || ExperimentalFlags.isOn(.rainbowCoinEffect) {
+              RainbowCoinEffect(color: accent, imageURL: icon, size: 44)
+            } else {
+              RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: accent, size: 44,
+                              chainBadge: asset.chainId == 1 ? nil : asset.chainBadgeURL)
+            }
             Spacer()
             assetMenu
           }
@@ -75,11 +83,17 @@ struct ExpandedAssetSheet: View {
         }
         VStack(alignment: .leading, spacing: 28) {
           if isOwnedAsset { balance; separator }
-          if let claimable { claimSection(claimable); separator }
+          else if let ownTrade, let address = model.account?.address,
+                  let rate = usdToNativeRate,
+                  let pnl = SpotCalculation(trade: ownTrade, balance: 0, price: 0),
+                  let amount = pnl.realized {
+            unownedPnlPill(address: address, trade: ownTrade, amount: amount * rate, percentage: pnl.realizedPercentage)
+          }
+          if !hideClaimSection, let claimable { claimSection(claimable); separator }
           if hasLaunchpadDetails && !deferAbout { aboutSection; separator }
           marketSection
           separator
-          if !holderLists.isEmpty { holdersSection; separator }
+          if holdersLoading || !holderLists.isEmpty { holdersSection; separator }
           if !interactions.isEmpty { historySection; separator }
           if hasLaunchpadDetails && deferAbout { aboutSection; separator }
           detailsSection
@@ -161,7 +175,7 @@ struct ExpandedAssetSheet: View {
       SendSheet(prefill: SendPrefill(recipient: nil, assetAddress: asset.address, chainId: asset.chainId, amount: nil))
     }
     .sheet(item: $selectedClaim) { claim in
-      ClaimAirdropSheet(airdrop: claim, network: claimNetwork) { airdrops.markClaimed(claim.id) }
+      ClaimAirdropSheet(airdrop: claim, network: claimNetwork, hideViewTokenButton: true) { airdrops.markClaimed(claim.id) }
     }
     .sheet(item: $selectedPnl) { selection in
       SpotPnlSheet(asset: asset, wallet: selection.address, initialTrade: selection.trade)
@@ -176,10 +190,14 @@ struct ExpandedAssetSheet: View {
       if let address = model.account?.address {
         interactions = AssetSheetAPI.cachedInteractions(asset: asset, account: address) ?? []
       }
+      metadataLoading = true
       metadata = try? await AssetSheetAPI.metadata(asset: asset)
+      metadataLoading = false
       if !asset.isNativeAsset, metadata?.type != nil, metadata?.type != "stablecoin", metadata?.type != "native" {
         if ExperimentalFlags.isOn(.topHolders) {
+          holdersLoading = true
           holderLists = (try? await SpotData.holders(asset: asset)) ?? SpotHolderLists()
+          holdersLoading = false
         }
         if ExperimentalFlags.isOn(.spotPnl), let address = model.account?.address {
           ownTrade = try? await SpotData.trade(asset: asset, wallet: address)
@@ -209,6 +227,23 @@ struct ExpandedAssetSheet: View {
       await airdrops.load(address: address, currency: NativeCurrency.selected.code, chainIDs: networks.map(\.id))
       while claimable == nil, airdrops.pagination?.next != nil, airdrops.error == nil {
         await airdrops.loadNextPage()
+      }
+    }
+    .task(id: NativeCurrency.selected.code) {
+      let currency = NativeCurrency.selected.code
+      usdToNativeRate = nil
+      if currency == "USD" {
+        usdToNativeRate = 1
+      } else {
+        struct RateResponse: Decodable {
+          struct Result: Decodable { let conversionRate: String }
+          let result: Result
+        }
+        let response: RateResponse? = try? await PlatformClient().get("/rates/GetConversionRate", query: [
+          URLQueryItem(name: "fromCurrency", value: "usd"),
+          URLQueryItem(name: "toCurrency", value: currency.lowercased())
+        ])
+        usdToNativeRate = response.flatMap { Decimal(string: $0.result.conversionRate) }
       }
     }
   }
@@ -260,6 +295,27 @@ struct ExpandedAssetSheet: View {
     .accessibilityLabel(L.t("expanded_state.asset.menu.share"))
   }
 
+
+  private func unownedPnlPill(address: String, trade: SpotTrade, amount: Decimal, percentage: Decimal?) -> some View {
+    Button { selectedPnl = SpotSelection(address: address, trade: trade) } label: {
+      HStack(spacing: 10) {
+        RText(L.t(amount < 0 ? "expanded_state.asset.spot_pnl.realized_loss" : "expanded_state.asset.spot_pnl.realized_profit"),
+              .sub15, weight: .bold, token: .labelTertiary)
+        RText(AmountFormatting.nativeDisplay(amount), .sub15, weight: .bold,
+              color: amount >= 0 ? RColor.positive : RColor.negative)
+        if let percentage {
+          RText(AmountFormatting.percentChange(NSDecimalNumber(decimal: percentage).doubleValue), .sub15, weight: .bold,
+                color: amount >= 0 ? RColor.positive : RColor.negative)
+        }
+        RText("􀆊", .mini11, weight: .heavy, token: .labelQuaternary)
+      }
+      .padding(.leading, 16).padding(.trailing, 10).frame(height: 38)
+      .background(accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
+      .overlay(RoundedRectangle(cornerRadius: 20).stroke(accent.opacity(0.06), lineWidth: 1))
+      .frame(maxWidth: .infinity)
+    }
+    .buttonStyle(.pressAnimation(scaleTo: 0.94))
+  }
 
   private var balance: some View {
     VStack(spacing: 12) {
@@ -405,7 +461,20 @@ struct ExpandedAssetSheet: View {
       sectionHeader(L.t("expanded_state.sections.market_stats.title"), icon: "􀑃", isOpen: $marketOpen)
       if marketOpen {
         if !marketStats.isEmpty { marketCard }
-        if let metadata {
+        if metadataLoading && metadata == nil {
+          VStack(spacing: 4) {
+            ForEach(0..<3, id: \.self) { index in
+              HStack {
+                BlockSkeleton(borderRadius: 18).frame(width: 120, height: 20)
+                Spacer()
+                BlockSkeleton(borderRadius: 18).frame(width: 50, height: 20)
+              }
+              .padding(.leading, 10).padding(.trailing, 12).frame(height: 36)
+              .background(index.isMultiple(of: 2) ? accent.opacity(0.03) : .clear, in: RoundedRectangle(cornerRadius: 14))
+            }
+          }
+          .accessibilityHidden(true)
+        } else if let metadata {
           let creator = metadata.rainbowTokenDetails?.onchainData?.creatorAddress
           let candidates: [(String, String?)] = [
             ("market_cap", metadata.marketCap.flatMap { $0.value == 0 ? nil : formattedStat(liveTokens.quote?.marketData?.circulatingMarketCap.flatMap(Double.init) ?? $0.value, currency: true) }),
@@ -551,11 +620,22 @@ struct ExpandedAssetSheet: View {
 
   private var holdersSection: some View {
     let tabs = holderTabs
-    let current = tabs.first(where: { $0.0 == holderTab }) ?? tabs[0]
+    let current = tabs.first(where: { $0.0 == holderTab }) ?? tabs.first
     return VStack(alignment: .leading, spacing: 24) {
       sectionHeader("\(L.t("expanded_state.sections.top_holders.title_top")) \(L.t("expanded_state.sections.top_holders.title_holders"))", icon: "􀉫", isOpen: $holdersOpen)
       if holdersOpen {
-        VStack(spacing: 8) {
+        if holdersLoading && tabs.isEmpty {
+          VStack(spacing: 8) {
+            BlockSkeleton(borderRadius: 22).frame(height: 36)
+            VStack(spacing: 1) {
+              ForEach(0..<10, id: \.self) { _ in
+                BlockSkeleton(borderRadius: 18).frame(height: 46).padding(.vertical, 6)
+              }
+            }
+          }
+          .accessibilityHidden(true)
+        } else if let current {
+          VStack(spacing: 8) {
           if tabs.count > 1 {
             HStack(spacing: 3) {
               ForEach(tabs, id: \.0) { tab in
@@ -596,6 +676,7 @@ struct ExpandedAssetSheet: View {
               }.buttonStyle(.pressAnimation(scaleTo: 0.98))
             }
           }
+        }
         }
       }
     }
@@ -686,7 +767,13 @@ struct ExpandedAssetSheet: View {
           VStack(spacing: 4) {
             ForEach(Array(detailLinks.enumerated()), id: \.offset) { index, item in
               Button {
-                openURL(item.url)
+                if item.key == "other" || (item.key == "website" && metadata?.rainbow != true) {
+                  BrowserStore.shared.requestedURL = item.url
+                  router.selectedTab = .browser
+                  dismissAsset()
+                } else {
+                  openURL(item.url)
+                }
               } label: {
                 infoRow(L.t("expanded_state.asset.social.\(item.key)"), value: item.value,
                         highlighted: index.isMultiple(of: 2), icon: detailIcon(item.key), external: true)

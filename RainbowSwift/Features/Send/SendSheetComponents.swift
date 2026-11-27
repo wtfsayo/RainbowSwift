@@ -590,6 +590,11 @@ struct SendConfirmation: View {
   let fee: String
   let sending: Bool
   let networkName: String
+  var ensAvailableOptions: Set<ENSTransferOption> = []
+  @Binding var ensOptions: Set<ENSTransferOption>
+  var ensEstimating = false
+  var isENS = false
+  var ensGasContent: AnyView?
   let send: () -> Void
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorScheme) private var colorScheme
@@ -604,12 +609,17 @@ struct SendConfirmation: View {
   @State private var historyLoading = false
   @State private var supportsNetwork = false
   @State private var tokenColor: Color = RColor.Legacy.blueGreyDark
+  @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
 
-  private var requiresNetworkCheck: Bool {
-    chainId == 8453 && !isOwnWallet && (interactionCounts?.chain ?? 0) < 3
+  private var isL2: Bool {
+    chainId != 1 && !(networks.first { $0.id == chainId }?.testnet ?? false)
   }
 
-  private var canSend: Bool { !sending && (!requiresNetworkCheck || supportsNetwork) }
+  private var requiresNetworkCheck: Bool {
+    isL2 && !isOwnWallet && (interactionCounts?.chain ?? 0) < 3
+  }
+
+  private var canSend: Bool { !sending && !ensEstimating && (!requiresNetworkCheck || supportsNetwork) }
   private var tapToSend: Bool { biometry == .none || biometry == .faceID }
   private var sendLabel: String { tapToSend ? L.t("button.hold_to_send").replacingOccurrences(of: L.t("button.hold_to_authorize.hold_keyword"), with: L.t("button.hold_to_authorize.tap_keyword")) : L.t("button.hold_to_send") }
   private var chainId: Int { asset?.chainId ?? nftChainId ?? 0 }
@@ -620,7 +630,7 @@ struct SendConfirmation: View {
   // SendConfirmationSheet.tsx:352-356: useColorForAsset(asset), overridden by colors.appleBlue for NFTs.
   private var assetColor: Color { asset == nil ? RColor.Legacy.appleBlue : tokenColor }
 
-  init(asset: WalletAsset, amount: String, recipient: String, recipientAddress: String, from: String, fromAddress: String, isOwnWallet: Bool, fee: String, sending: Bool, networkName: String, send: @escaping () -> Void) {
+  init(asset: WalletAsset, amount: String, recipient: String, recipientAddress: String, from: String, fromAddress: String, isOwnWallet: Bool, fee: String, sending: Bool, networkName: String, gasContent: AnyView? = nil, gasEstimating: Bool = false, send: @escaping () -> Void) {
     self.asset = asset
     self.nft = nil
     self.nftChainId = nil
@@ -635,9 +645,12 @@ struct SendConfirmation: View {
     self.sending = sending
     self.networkName = networkName
     self.send = send
+    self.ensGasContent = gasContent
+    self.ensEstimating = gasEstimating
+    self._ensOptions = .constant([])
   }
 
-  init(nft: UniqueToken, chainId: Int, badgeURL: URL?, recipient: String, recipientAddress: String, from: String, fromAddress: String, isOwnWallet: Bool, fee: String, sending: Bool, networkName: String, send: @escaping () -> Void) {
+  init(nft: UniqueToken, chainId: Int, badgeURL: URL?, recipient: String, recipientAddress: String, from: String, fromAddress: String, isOwnWallet: Bool, fee: String, sending: Bool, networkName: String, ensAvailableOptions: Set<ENSTransferOption> = [], ensOptions: Binding<Set<ENSTransferOption>> = .constant([]), ensEstimating: Bool = false, isENS: Bool = false, ensGasContent: AnyView? = nil, send: @escaping () -> Void) {
     self.asset = nil
     self.nft = nft
     self.nftChainId = chainId
@@ -652,6 +665,11 @@ struct SendConfirmation: View {
     self.sending = sending
     self.networkName = networkName
     self.send = send
+    self.ensAvailableOptions = ensAvailableOptions
+    self._ensOptions = ensOptions
+    self.ensEstimating = ensEstimating
+    self.isENS = isENS
+    self.ensGasContent = ensGasContent
   }
 
   var body: some View {
@@ -719,7 +737,7 @@ struct SendConfirmation: View {
       .padding(.bottom, 30)
       RDivider(inset: EdgeInsets(), color: RColor.Legacy.rowDividerExtraLight)
         .padding(.bottom, 24)
-      if chainId == 8453 {
+      if isL2 {
         Button {
           explanation = .network(name: chainName, icon: badgeURL)
         } label: {
@@ -736,6 +754,55 @@ struct SendConfirmation: View {
         }
         .buttonStyle(.pressAnimation(scaleTo: 0.95))
         .padding(.bottom, 30)
+      }
+      if !ensAvailableOptions.isEmpty {
+        Button { explanation = .ensConfiguration } label: {
+          HStack {
+            Text("􀅵")
+            RText(L.t("wallet.transaction.ens_configuration_options"), .sub15, weight: .bold, token: .secondary80)
+            Spacer()
+            RText("􀅵", .deprecated14, weight: .heavy, token: .secondary60)
+          }.padding(10).background(RColor.fill, in: RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.pressAnimation(scaleTo: 0.95))
+        .padding(.bottom, 19)
+        VStack(alignment: .leading, spacing: 16) {
+          ForEach(ENSTransferOption.allCases.filter { ensAvailableOptions.contains($0) }) { option in
+            Button {
+              if ensOptions.contains(option) { ensOptions.remove(option) } else { ensOptions.insert(option) }
+            } label: {
+              HStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 7)
+                  .fill(ensOptions.contains(option) ? assetColor : .clear)
+                  .frame(width: 20, height: 20)
+                  .overlay(RoundedRectangle(cornerRadius: 7).stroke(ensOptions.contains(option) ? assetColor : RColor.secondary60, lineWidth: 2))
+                  .overlay {
+                    if ensOptions.contains(option) {
+                      RText("􀆅", RainbowType(size: 12, lineHeight: 14, tracking: 0.6, weight: .bold), weight: .bold, color: .white)
+                    }
+                  }
+                RText(option.label, .sub15, weight: .bold, token: .secondary80)
+                Spacer()
+              }.contentShape(Rectangle()).frame(minHeight: 44)
+            }
+            .buttonStyle(.pressAnimation(scaleTo: 0.925))
+            .accessibilityIdentifier(option.rawValue)
+            .accessibilityAddTraits(ensOptions.contains(option) ? .isSelected : [])
+          }
+        }
+        .padding(.bottom, 24)
+      }
+      if isENS {
+        HStack {
+          RText(L.t("gas.network_fee"), .sub15, weight: .bold, token: .secondary60)
+          Spacer()
+          if ensEstimating {
+            ProgressView()
+          } else {
+            RText("\(fee) ETH", .sub15, weight: .bold, token: .secondary60)
+          }
+        }
+        .padding(.bottom, 24)
       }
       if requiresNetworkCheck {
         Button { supportsNetwork.toggle() } label: {
@@ -815,6 +882,7 @@ struct SendConfirmation: View {
       .accessibilityLabel(sendLabel)
       .accessibilityAction { if canSend { send() } }
       .padding(.horizontal, -5)
+      if let ensGasContent { ensGasContent.padding(.top, 19) }
     }
     .padding(.horizontal, 24)
     .padding(.bottom, bottomInset + 19)
@@ -823,6 +891,9 @@ struct SendConfirmation: View {
     .background(RColor.surfacePrimary)
     .explainSheet(item: $explanation)
     .task { await loadInteractionHistory() }
+    .task {
+      if let refreshed = try? await BackendNetworksClient().fetchNetworks() { networks = refreshed }
+    }
     .task(id: recipient) {
       guard AddressValidation.getNameService(recipient) == .ens else { recipientAvatarURL = nil; return }
       let resolver = EnsResolver()
@@ -888,7 +959,7 @@ struct SendConfirmation: View {
       guard !Task.isCancelled else { return }
       interactionCounts = (total, chain)
     } catch {
-      if !Task.isCancelled { interactionCounts = (0, 0) }
+      if !Task.isCancelled { interactionCounts = nil }
     }
   }
 }

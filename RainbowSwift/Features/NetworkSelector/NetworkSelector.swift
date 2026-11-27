@@ -11,8 +11,10 @@ struct NetworkSelector: View {
   @Binding var selected: Int?
   var onSelect: (Int?) -> Void
   var preferredNetworks: [BackendNetwork]? = nil
+  var allowedNetworks: [Int]? = nil
+  var selectorTitle: String? = nil
   @Environment(\.colorScheme) private var colorScheme
-  @State private var networks: [BackendNetwork] = []
+  @State private var networks: [BackendNetwork] = (try? BackendNetworksClient.bundledNetworks()) ?? []
   @State private var pinned: [Int] = UserDefaults.standard.array(forKey: "networkSelectorPinned") as? [Int] ?? [8453, 1, 10, 42161, 137]
   @State private var editing = false
   @State private var expanded = false
@@ -29,7 +31,20 @@ struct NetworkSelector: View {
   private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
   var body: some View {
-    if let preferredNetworks {
+    if let allowedNetworks {
+      VStack(spacing: 0) {
+        RText(selectorTitle ?? L.t("network_selector.network"), .title20, weight: .heavy)
+          .frame(maxWidth: .infinity).frame(height: 66)
+        ScrollView {
+          grid(networks.filter { allowedNetworks.contains($0.id) })
+            .padding(.bottom, 18)
+        }.scrollIndicators(.hidden)
+      }
+      .padding(.horizontal, 18)
+      .background(RColor.surfacePrimaryElevated)
+      .presentationDragIndicator(.visible)
+      .task { await load() }
+    } else if let preferredNetworks {
       preferredSelector(preferredNetworks)
     } else {
     VStack(spacing: 0) {
@@ -204,7 +219,7 @@ struct NetworkSelector: View {
     LazyVGrid(columns: columns, spacing: 12) {
       ForEach(items, id: \.id) { network in
         Button {
-          if !editing { choose(network.id) }
+          if !editing && allowedNetworks == nil { choose(network.id) }
         } label: {
           HStack(spacing: 8) {
             AsyncImage(url: network.icons?.badgeURL.flatMap(URL.init(string:))) { image in image.resizable().scaledToFit() } placeholder: { Circle().fill(RColor.fill) }
@@ -216,6 +231,7 @@ struct NetworkSelector: View {
           .foregroundStyle(RColor.label)
           .background(selected == network.id ? RColor.fill : RColor.separatorSecondary, in: Capsule())
         }
+        .disabled(allowedNetworks != nil)
         .buttonStyle(.pressAnimation(scaleTo: 0.96))
         .onDrag {
           guard editing, !(pinned.count == 1 && pinned.contains(network.id)) else { return NSItemProvider() }

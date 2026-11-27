@@ -20,6 +20,7 @@ struct BackupPrompt: View {
   @Environment(\.openURL) private var openURL
   @State private var showingBackup = false
   @State private var showingCloudBackup = false
+  @State private var latestBackup: Date?
 
   init(variant: BackupPromptVariant, onDone: @escaping () -> Void) {
     self.variant = variant
@@ -82,12 +83,22 @@ struct BackupPrompt: View {
               .frame(maxWidth: .infinity).padding(.vertical, 24).contentShape(Rectangle())
           }.buttonStyle(.pressAnimation(scaleTo: 0.95))
           RColor.separatorSecondary.frame(height: 1).padding(.horizontal, -24)
+          if let latestBackup {
+            RText(L.t("back_up.cloud.latest_backup", ["date": Self.formatBackupDate(latestBackup)]), .sub15, weight: .medium, token: .labelTertiary)
+              .frame(maxWidth: .infinity).padding(.vertical, 24)
+          }
         }
         .padding(.horizontal, 24).padding(.vertical, 44)
         .background(RColor.surfaceSecondary)
       }
     }
     .rainbowBackgroundMode(.surfaceSecondary)
+    .task {
+      guard case .cloud = variant else { return }
+      latestBackup = await Task.detached {
+        (try? CloudBackupService.list())?.compactMap(\.lastModified).max()
+      }.value
+    }
     .sheet(isPresented: $showingBackup, onDismiss: onDone) {
       if let account = app.account {
         WalletBackupFlow(groupID: account.groupID ?? account.id)
@@ -102,6 +113,12 @@ struct BackupPrompt: View {
     } message: {
       Text(L.t("modal.back_up.alerts.cloud_not_enabled.description"))
     }
+  }
+
+  private static func formatBackupDate(_ date: Date) -> String {
+    let formatter = DateFormatter()
+    formatter.dateFormat = "M/d/yy 'at' h:mm a"
+    return formatter.string(from: date)
   }
 }
 

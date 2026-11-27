@@ -14,6 +14,7 @@ struct ContactProfileSheet: View {
   @State private var nickname: String
   @State private var colorIndex: Int
   @State private var avatarURL: URL?
+  @AppStorage("experimental.ENS Profiles") private var profilesEnabled = true
   @FocusState private var nameFocused: Bool
 
   init(address: String, ens: String? = nil, existing: Contact? = nil, store: ContactsStore, initialAvatarURL: URL? = nil, onClose: @escaping (Contact?) -> Void) {
@@ -23,7 +24,9 @@ struct ContactProfileSheet: View {
     self.store = store
     self.initialAvatarURL = initialAvatarURL
     self.onClose = onClose
-    _nickname = State(initialValue: existing?.nickname ?? ens ?? "")
+    let initialName = existing?.nickname ?? ens ?? ""
+    let profilesEnabled = UserDefaults.standard.object(forKey: "experimental.ENS Profiles") as? Bool ?? true
+    _nickname = State(initialValue: profilesEnabled ? initialName : Self.removingFirstEmoji(initialName))
     _colorIndex = State(initialValue: existing?.colorIndex ?? AccountProfile.addressHashedColorIndex(address))
     _avatarURL = State(initialValue: initialAvatarURL)
   }
@@ -31,10 +34,10 @@ struct ContactProfileSheet: View {
   var body: some View {
     VStack(spacing: 0) {
       Group {
-        if let avatarURL {
+        if profilesEnabled, let avatarURL {
           ENSAvatarCircle(url: avatarURL, size: 60)
         } else {
-          Text(AccountProfile.addressHashedEmoji(address))
+          Text(Self.firstEmoji(existing?.nickname ?? ens ?? "") ?? AccountProfile.addressHashedEmoji(address))
             .font(.system(size: 32))
             .frame(width: 60, height: 60)
             .background(RColor.avatarPalette[colorIndex], in: Circle())
@@ -94,7 +97,21 @@ struct ContactProfileSheet: View {
   private func save() {
     let name = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !name.isEmpty else { return }
-    store.save(address: address, nickname: name, colorIndex: colorIndex, ens: ens ?? existing?.ens)
-    onClose(Contact(address: address.lowercased(), nickname: name, colorIndex: colorIndex, ens: ens ?? existing?.ens))
+    let savedName = profilesEnabled ? name : "\(Self.firstEmoji(existing?.nickname ?? ens ?? "") ?? AccountProfile.addressHashedEmoji(address)) \(name)"
+    store.save(address: address, nickname: savedName, colorIndex: colorIndex, ens: ens ?? existing?.ens)
+    onClose(Contact(address: address.lowercased(), nickname: savedName, colorIndex: colorIndex, ens: ens ?? existing?.ens))
+  }
+
+  private static func firstEmoji(_ value: String) -> String? {
+    guard let first = value.first else { return nil }
+    let scalars = first.unicodeScalars
+    guard scalars.contains(where: { $0.properties.isEmojiPresentation || ($0.properties.isEmoji && $0.value > 0x7f) })
+      || scalars.contains(where: { $0.value == 0x20e3 }) else { return nil }
+    return String(first)
+  }
+
+  private static func removingFirstEmoji(_ value: String) -> String {
+    guard firstEmoji(value) != nil else { return value }
+    return String(value.dropFirst(2))
   }
 }

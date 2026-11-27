@@ -453,7 +453,9 @@ struct WalletView: View {
         ClaimablesSection(address: address)
         PositionsSection(address: address)
       }
-      CollectiblesSection(address: address, store: nftStore)
+      if ExperimentalFlags.isOn(.nftsEnabled) || remoteConfig.bool("nfts_enabled") {
+        CollectiblesSection(address: address, store: nftStore)
+      }
     }
   }
 
@@ -645,8 +647,19 @@ struct WalletView: View {
 
   private var groupedAssets: (above: [WalletAsset], below: [WalletAsset]) {
     let pinned = visibleAssets.filter { coinPreferences.pinned.contains($0.id) }
-    let standard = visibleAssets.filter { !coinPreferences.pinned.contains($0.id) && $0.nativeValue > 1 }
-    let small = visibleAssets.filter { !coinPreferences.pinned.contains($0.id) && $0.nativeValue <= 1 }
+    let threshold: Decimal = switch currencyCode {
+    case "ETH": Decimal(string: "0.003")!
+    case "CNY": 5
+    case "KRW": 1000
+    case "RUB", "INR": 75
+    case "JPY": 100
+    case "TRY": 8
+    case "NZD": Decimal(string: "1.5")!
+    case "ZAR": 15
+    default: 1
+    }
+    let standard = visibleAssets.filter { !coinPreferences.pinned.contains($0.id) && $0.nativeValue > threshold }
+    let small = visibleAssets.filter { !coinPreferences.pinned.contains($0.id) && $0.nativeValue <= threshold }
     let regular = pinned + standard
     let count = max(pinned.count, 5)
     if regular.isEmpty { return (Array(small.prefix(5)), Array(small.dropFirst(5))) }
@@ -1003,6 +1016,7 @@ struct ProfileBalanceRow: View {
 //   └── Text 14px/19px (Deprecated) medium secondary80
 
 struct ProfileActionButtonsRow: View {
+  @Environment(RemoteConfigStore.self) private var remoteConfig
   let accent: Color
   let isCashEnabled: Bool
   let onBuy: (() -> Void)?
@@ -1013,8 +1027,12 @@ struct ProfileActionButtonsRow: View {
   var body: some View {
     HStack(alignment: .top, spacing: 0) {
       // ProfileActionButtonsRow.tsx:147-183 — fixed testIDs; the buy label follows useAddCashRoute().isCashEnabled (:148).
-      ActionButton(icon: "\u{10004C}", title: isCashEnabled ? L.t("cash.add_cash") : L.t("wallet.buy"), accent: accent, onPress: onBuy, identifier: "buy-button")
-      ActionButton(icon: "\u{100585}", title: L.t("button.swap"), accent: accent, onPress: onSwap, identifier: "swap-button")
+      if remoteConfig.bool("f2c_enabled") {
+        ActionButton(icon: "\u{10004C}", title: isCashEnabled ? L.t("cash.add_cash") : L.t("wallet.buy"), accent: accent, onPress: onBuy, identifier: "buy-button")
+      }
+      if remoteConfig.bool("swagg_enabled") {
+        ActionButton(icon: "\u{100585}", title: L.t("button.swap"), accent: accent, onPress: onSwap, identifier: "swap-button")
+      }
       ActionButton(icon: "\u{10021F}", title: L.t("button.send"), accent: accent, onPress: onSend, identifier: "send-button")
       ActionButton(icon: "\u{100405}", title: L.t("wallet.copy"), accent: accent, onPress: onCopy, identifier: "receive-button")
     }
