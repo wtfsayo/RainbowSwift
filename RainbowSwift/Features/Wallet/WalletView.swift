@@ -46,6 +46,7 @@ struct WalletView: View {
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @Environment(\.colorScheme) private var colorScheme
   @State private var scrollY: CGFloat = 0
+  @State private var scrollState = WalletScrollState()
   @State private var toastVisible = false
   @State private var ethCard = EthCardLoader()
   @State private var ethBadgeURL: URL?
@@ -98,10 +99,16 @@ struct WalletView: View {
             content
           }
           .padding(.bottom, 100 + geo.safeAreaInsets.bottom)
-          .background(WalletScrollConfiguration())
+          .background(WalletScrollConfiguration(state: scrollState))
         }
+        .scrollTargetBehavior(WalletFlickMomentum(state: scrollState))
         .modifier(ScrollOffsetReader(offset: $scrollY))
         .scrollDismissesKeyboard(.never)
+        // RawRecyclerList.tsx:113 useOnTabReselect → scrollToOffset(0, -topInset, animated).
+        .onChange(of: router.reselections[.wallet]) { _, _ in
+          guard let scrollView = scrollState.scrollView else { return }
+          scrollView.setContentOffset(CGPoint(x: 0, y: -scrollView.adjustedContentInset.top), animated: true)
+        }
         .refreshable {
           await app.refreshUserAssets()
           await ethCard.load()
@@ -771,14 +778,30 @@ private struct ScrollOffsetReader: ViewModifier {
   }
 }
 
-/// ExternalScrollView's RCTScrollView defaults (normal deceleration, no keyboard dismiss, no touch delay).
+/// ExternalScrollView's RCTScrollView settings: normal deceleration, no keyboard dismiss, no touch delay, bounces.
 /// The safe-area top stays SwiftUI's automatic inset: RN's paddingTop(insets.top) equivalent that keeps
 /// RefreshControl's resting position correct.
+private final class WalletScrollState {
+  weak var scrollView: UIScrollView?
+}
+
 private struct WalletScrollConfiguration: UIViewRepresentable {
-  func makeUIView(context: Context) -> ConfigurationView { ConfigurationView() }
+  let state: WalletScrollState
+
+  func makeUIView(context: Context) -> ConfigurationView { ConfigurationView(state: state) }
   func updateUIView(_ view: ConfigurationView, context: Context) { view.configureScrollView() }
 
   final class ConfigurationView: UIView {
+    private let state: WalletScrollState
+
+    init(state: WalletScrollState) {
+      self.state = state
+      super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
     override func didMoveToSuperview() {
       super.didMoveToSuperview()
       configureScrollView()
@@ -797,11 +820,29 @@ private struct WalletScrollConfiguration: UIViewRepresentable {
           scrollView.keyboardDismissMode = .none
           scrollView.delaysContentTouches = false
           scrollView.bounces = true
+          state.scrollView = scrollView
           return
         }
         ancestor = view.superview
       }
     }
+  }
+}
+
+/// RN v2.0.50's wallet list (RecyclerListView over RCTScrollView) coasts much less after a flick than a plain UIScrollView.
+/// Same simulator and Maestro swipes: finger tracking is identical (slow 3 s drag: 251 pt in both apps), but a
+/// 260 pt / 300 ms flick coasts +63 pt in RN vs +259 pt at `.normal`. UIKit's rate can't express that (rates ≤ 0.993
+/// coast like `.fast`, ≥ 0.994 like `.normal`), so the momentum travel is scaled at release instead — the same mechanism
+/// as RN's RCTScrollViewComponentView endDraggingSensitivityMultiplier (RCTScrollViewComponentView.mm:641-650).
+/// SwiftUI's proposed target for that flick coasts 189 pt, so the scale is 63/189.
+private struct WalletFlickMomentum: ScrollTargetBehavior {
+  static let momentumScale: CGFloat = 63.0 / 189.0
+  let state: WalletScrollState
+
+  func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+    guard context.velocity.dy != 0, let scrollView = state.scrollView else { return }
+    let current = scrollView.contentOffset.y + scrollView.adjustedContentInset.top
+    target.rect.origin.y = current + (target.rect.origin.y - current) * Self.momentumScale
   }
 }
 
