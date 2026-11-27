@@ -453,6 +453,10 @@ struct SwapScreen: View {
       let result = await DelegationExecutionService(remoteConfig: remoteConfig).willDelegate(account: account, chainId: chainId)
       if !Task.isCancelled { willDelegate = result }
     }
+    .task { await FavoritesStore.shared.loadDefaults() }
+    .task(id: sell?.chainId ?? (preferredNetwork == 0 ? 1 : preferredNetwork)) {
+      await SwapVerifiedTokens.shared.refresh(chainId: sell?.chainId ?? (preferredNetwork == 0 ? 1 : preferredNetwork))
+    }
     .task(id: requestID) { await refreshQuote() }
     .task(id: quoteUpdatedAt) {
       guard let quote, let owner = app.account?.address else { return }

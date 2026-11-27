@@ -5,6 +5,7 @@
 //     └── buy: info and favorite actions, 12pt leading gap
 // └── ListEmpty: centered ghost 26, gap 16, title 20, liquidity description 14; horizontal 44.
 import SwiftUI
+import Observation
 import UIKit
 
 struct SwapTokenList: View {
@@ -20,7 +21,7 @@ struct SwapTokenList: View {
   @Environment(\.colorScheme) private var colorScheme
   @State private var store = DiscoverStore()
   @State private var completedQuery = ""
-  @State private var defaultTokens: [DiscoverToken] = []
+  private let verifiedCache = SwapVerifiedTokens.shared
   @State private var favoritesLoaded = false
   @State private var query = ""
   @State private var inputMetadata: DiscoverToken?
@@ -39,7 +40,16 @@ struct SwapTokenList: View {
     }
   }
   private var favorites: [DiscoverToken] {
-    store.favoritesStore.orderedTokens.compactMap { token in
+    let saved = store.favoritesStore.orderedTokens
+    let pendingIDs = store.favoritesStore.pendingFavoriteIDs
+    let candidates = saved + (verifiedCache.tokens[store.selectedChain ?? 1] ?? []) + (app.userAssets ?? []).map(DiscoverToken.init)
+    let pending = pendingIDs.compactMap { id in
+      candidates.first {
+        $0.id == id || ($0.networks?["1"]).map { "1:\($0.address.lowercased())" } == id
+      }
+    }
+    let remaining = saved.filter { !pendingIDs.contains($0.id) }
+    return (pending + remaining).compactMap { token in
       guard let chain = store.selectedChain else { return token }
       return token.chainId == chain ? token : token.onNetwork(chain)
     }.filter {
@@ -58,8 +68,9 @@ struct SwapTokenList: View {
     return items.filter { $0.id != bridge?.id && matches($0.name, $0.symbol, $0.address) }
   }
   private var results: [DiscoverToken] {
-    guard favoritesLoaded, completedQuery == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return [] }
-    let tokens = query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? defaultTokens : store.tokens
+    let searched = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard searched.isEmpty || completedQuery == searched else { return [] }
+    let tokens = searched.isEmpty ? verifiedCache.tokens[store.selectedChain ?? 1] ?? [] : store.tokens
     return tokens.filter { token in
       (store.selectedChain == nil || token.chainId == store.selectedChain) &&
       token.id != bridge?.id && !recent.contains { $0.id == token.id } && !favorites.contains { $0.id == token.id }
@@ -129,7 +140,7 @@ struct SwapTokenList: View {
             section(L.t("token_search.section_header.verified"), symbol: "checkmark.seal.fill", color: Color(hex: 0x268FFF), tokens: results.filter { $0.isVerified || $0.isNativeAsset })
             section(L.t("token_search.section_header.unverified"), symbol: "exclamationmark.triangle.fill", color: Color(hex: 0xFFDA24), tokens: results.filter { !$0.isVerified && !$0.isNativeAsset })
           }
-          if !store.isLoading && (side == .sell ? held.isEmpty : favoritesLoaded && bridge == nil && recent.isEmpty && favorites.isEmpty && results.isEmpty) {
+          if !store.isLoading && (side == .sell ? held.isEmpty : favoritesLoaded && !verifiedCache.loading.contains(store.selectedChain ?? 1) && bridge == nil && recent.isEmpty && favorites.isEmpty && results.isEmpty) {
             VStack(spacing: 16) {
               Text("👻").font(.system(size: 26))
               RText(L.t("token_search.nothing_found"), .title20, weight: .semibold, token: .labelTertiary, align: .center)
@@ -161,7 +172,7 @@ struct SwapTokenList: View {
       guard side == .buy else { return }
       let searched = query.trimmingCharacters(in: .whitespacesAndNewlines)
       if searched.isEmpty {
-        await loadDefaultTokens(chainId: store.selectedChain ?? 1)
+        await verifiedCache.refresh(chainId: store.selectedChain ?? 1)
       } else {
         await store.search(searched)
       }
@@ -173,31 +184,6 @@ struct SwapTokenList: View {
     }
   }
 
-  // searchV2.ts:355–371, 398–408, 598–653.
-  private func loadDefaultTokens(chainId: Int) async {
-    var components = URLComponents(string: Env.tokenSearchURL + "/v3/tokens/\(chainId)/")
-    components?.queryItems = [URLQueryItem(name: "list", value: "verifiedAssets")]
-    guard let url = components?.url else { return }
-    var request = URLRequest(url: url)
-    request.setValue("application/json", forHTTPHeaderField: "Accept")
-    struct Response: Decodable { let data: [DiscoverToken] }
-    do {
-      let response: Response = try await decodeSuccessfulResponse(request)
-      let ranked = response.data.enumerated().compactMap { index, token -> (Int, DiscoverToken)? in
-        guard let asset = token.chainId == chainId ? token : token.onNetwork(chainId),
-              asset.iconURL?.isEmpty == false else { return nil }
-        return (index, asset)
-      }.sorted {
-        if $0.1.isNativeAsset != $1.1.isNativeAsset { return $0.1.isNativeAsset }
-        if $0.1.highLiquidity != $1.1.highLiquidity { return $0.1.highLiquidity }
-        let left = $0.1.networks?.count ?? 0, right = $1.1.networks?.count ?? 0
-        return left == right ? $0.0 < $1.0 : left > right
-      }
-      if !Task.isCancelled { defaultTokens = ranked.prefix(24).map { $0.1 } }
-    } catch {
-      if !Task.isCancelled { defaultTokens = [] }
-    }
-  }
 
   private func loadInputMetadata() async {
     inputMetadata = nil
@@ -240,9 +226,7 @@ struct SwapTokenList: View {
   }
 
   private func buyRow(_ token: DiscoverToken) -> some View {
-    let favorite = store.favorites.first { saved in
-      saved.id == token.id || saved.onNetwork(token.chainId)?.id == token.id
-    }
+    let favorite = store.favoritesStore.contains(token)
     return
     HStack(spacing: 10) {
       Button {
@@ -280,14 +264,14 @@ struct SwapTokenList: View {
           .overlay(Circle().stroke(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x09111F).opacity(0.03), lineWidth: 4.0 / 3.0))
           .frame(height: 44)
       }
-      Button { store.toggleFavorite(favorite ?? token) } label: {
+      Button { store.toggleFavorite(token) } label: {
         Image(systemName: "star.fill")
           .font(.system(size: 12, weight: .black))
-          .foregroundStyle(favorite != nil ? Color(hex: 0xFFCB0F) : RColor.labelQuaternary)
+          .foregroundStyle(favorite ? Color(hex: 0xFFCB0F) : RColor.labelQuaternary)
           .opacity(colorScheme == .dark ? 1 : 0.75)
           .frame(width: 28, height: 28)
           .background {
-            if favorite != nil {
+            if favorite {
               Circle().fill(Color(hex: 0xFFCB0F).opacity(colorScheme == .dark ? 0.16 : 0.25))
             } else if colorScheme == .dark {
               Circle().rainbowForeground(.fillQuaternary)
@@ -295,10 +279,54 @@ struct SwapTokenList: View {
               Circle().fill(RColor.fillTertiary.opacity(0.04))
             }
           }
-          .overlay(Circle().stroke(favorite != nil ? Color(hex: 0xFFCB0F).opacity(0.1) : RColor.separatorTertiary, lineWidth: 4.0 / 3.0))
+          .overlay(Circle().stroke(favorite ? Color(hex: 0xFFCB0F).opacity(0.1) : RColor.separatorTertiary, lineWidth: 4.0 / 3.0))
           .frame(height: 44)
       }.buttonStyle(.pressAnimation())
-        .accessibilityLabel(favorite != nil ? "Remove from Favorites" : "Add to Favorites")
+        .accessibilityLabel(favorite ? "Remove from Favorites" : "Add to Favorites")
     }.padding(.horizontal, 20).frame(height: 56)
+  }
+}
+
+// searchV2.ts:98–116, 355–371, 398–408, 598–653.
+@MainActor @Observable final class SwapVerifiedTokens {
+  static let shared = SwapVerifiedTokens()
+  private static let key = "swapVerifiedTokenSearch"
+  private(set) var tokens: [Int: [DiscoverToken]]
+  private(set) var loading: Set<Int> = []
+
+  private init() {
+    if let data = UserDefaults.standard.data(forKey: Self.key),
+       let cached = try? JSONDecoder().decode([Int: [DiscoverToken]].self, from: data) {
+      tokens = cached
+    } else {
+      tokens = [:]
+    }
+  }
+
+  func refresh(chainId: Int) async {
+    guard loading.insert(chainId).inserted else { return }
+    defer { loading.remove(chainId) }
+    var components = URLComponents(string: Env.tokenSearchURL + "/v3/tokens/\(chainId)/")
+    components?.queryItems = [URLQueryItem(name: "list", value: "verifiedAssets")]
+    guard let url = components?.url else { return }
+    var request = URLRequest(url: url)
+    request.setValue("application/json", forHTTPHeaderField: "Accept")
+    struct Response: Decodable { let data: [DiscoverToken] }
+    do {
+      let response: Response = try await decodeSuccessfulResponse(request)
+      let ranked = response.data.enumerated().compactMap { index, token -> (Int, DiscoverToken)? in
+        guard let asset = token.chainId == chainId ? token : token.onNetwork(chainId),
+              asset.iconURL?.isEmpty == false else { return nil }
+        return (index, asset)
+      }.sorted {
+        if $0.1.isNativeAsset != $1.1.isNativeAsset { return $0.1.isNativeAsset }
+        if $0.1.highLiquidity != $1.1.highLiquidity { return $0.1.highLiquidity }
+        let left = $0.1.networks?.count ?? 0, right = $1.1.networks?.count ?? 0
+        return left == right ? $0.0 < $1.0 : left > right
+      }
+      guard !Task.isCancelled else { return }
+      tokens[chainId] = ranked.prefix(24).map { $0.1 }
+      if let data = try? JSONEncoder().encode(tokens) { UserDefaults.standard.set(data, forKey: Self.key) }
+    } catch {}
   }
 }

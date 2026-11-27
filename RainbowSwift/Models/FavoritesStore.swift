@@ -5,6 +5,8 @@ import Observation
   static let shared = FavoritesStore()
   private static let key = "favoritedTokens"
   private static let orderKey = "favoritedTokensOrder"
+  private static let incompleteKey = "favoritedTokensDefaultsIncomplete"
+  private static let changedKey = "favoritedTokensDefaultsChanged"
   private static let legacyKey = "discoverFavorites"
   private static let defaults = [
     "0x6b175474e89094c44da98b954eedeac495271d0f",
@@ -19,15 +21,18 @@ import Observation
   var orderedTokens: [DiscoverToken] { order.compactMap { tokens[$0] } }
   private var needsDefaults: Bool
   private var loadingDefaults = false
+  private var refreshingMetadata = false
+  private var revision = 0
 
   private var changedDuringLoad: Set<String> = []
   private init() {
     order = []
     let defaults = UserDefaults.standard
+    changedDuringLoad = Set(defaults.stringArray(forKey: Self.changedKey) ?? [])
     if let data = defaults.data(forKey: Self.key),
        let saved = try? JSONDecoder().decode([String: DiscoverToken].self, from: data) {
       tokens = saved
-      needsDefaults = AppEnvironment.isTest && saved["1:\(Self.weth)"] == nil
+      needsDefaults = defaults.bool(forKey: Self.incompleteKey) || (AppEnvironment.isTest && saved["1:\(Self.weth)"] == nil)
     } else if let data = defaults.data(forKey: Self.legacyKey),
               let saved = try? JSONDecoder().decode([DiscoverToken].self, from: data) {
       tokens = Dictionary(saved.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
@@ -49,55 +54,126 @@ import Observation
       + tokens.keys.filter { !known.contains($0) && !defaultIDs.contains($0) }.sorted()
   }
 
-  func contains(_ token: DiscoverToken) -> Bool { tokens[token.id] != nil }
+  var pendingFavoriteIDs: [String] {
+    guard needsDefaults else { return [] }
+    let addresses = ["eth", Self.defaults[0]] + (AppEnvironment.isTest ? [Self.weth] : []) + Array(Self.defaults[2...3])
+    return addresses.map { "1:\($0)" }.filter { !changedDuringLoad.contains($0) }
+  }
+
+  private func favoriteID(for token: DiscoverToken) -> String? {
+    if tokens[token.id] != nil { return token.id }
+    if let saved = tokens.values.first(where: { $0.onNetwork(token.chainId)?.id == token.id }) { return saved.id }
+    let mainnetAddress = token.networks?["1"]?.address.lowercased() ?? (token.chainId == 1 ? token.address.lowercased() : "")
+    let id = "1:\(mainnetAddress)"
+    return pendingFavoriteIDs.contains(id) ? id : nil
+  }
+
+  func contains(_ token: DiscoverToken) -> Bool { favoriteID(for: token) != nil }
 
   func toggle(_ token: DiscoverToken) {
-    if tokens[token.id] != nil {
-      tokens.removeValue(forKey: token.id)
-      order.removeAll { $0 == token.id }
+    revision += 1
+    if let id = favoriteID(for: token) {
+      tokens.removeValue(forKey: id)
+      order.removeAll { $0 == id }
+      if loadingDefaults || needsDefaults { changedDuringLoad.insert(id) }
     } else {
       tokens[token.id] = token
       order.append(token.id)
+      if loadingDefaults || needsDefaults { changedDuringLoad.insert(token.id) }
     }
-    if loadingDefaults { changedDuringLoad.insert(token.id) }
+    if loadingDefaults || needsDefaults {
+      UserDefaults.standard.set(Array(changedDuringLoad), forKey: Self.changedKey)
+    }
     persist()
   }
 
   func loadDefaults() async {
-    guard needsDefaults, !loadingDefaults else { return }
+    guard !loadingDefaults else { return }
+    if !needsDefaults {
+      await refreshMetadata()
+      return
+    }
     loadingDefaults = true
-    changedDuringLoad.removeAll()
+    UserDefaults.standard.set(true, forKey: Self.incompleteKey)
     defer { loadingDefaults = false }
     let addresses = Self.defaults + (AppEnvironment.isTest ? [Self.weth] : [])
-    let fetched = await withTaskGroup(of: DiscoverToken?.self, returning: [DiscoverToken].self) { group in
+    let fetched = await withTaskGroup(of: DiscoverToken?.self, returning: Int.self) { group in
       for address in addresses {
-        group.addTask {
-          let search = address == "eth" ? Self.weth : address
-          var components = URLComponents(string: Env.tokenSearchURL + "/v3/tokens/")
-          components?.queryItems = [URLQueryItem(name: "query", value: search)]
-          guard let url = components?.url else { return nil }
-          var request = URLRequest(url: url)
-          request.setValue("application/json", forHTTPHeaderField: "Accept")
-          struct Response: Decodable { let data: [DiscoverToken] }
-          guard let response: Response = try? await decodeSuccessfulResponse(request),
-                let token = response.data.first(where: { $0.chainId == 1 && $0.address.lowercased() == search }) else { return nil }
-          return address == "eth" ? token.asNativeEthereum() : token
+        group.addTask { await Self.fetchMetadata(address: address, chainId: 1) }
+      }
+      var count = 0
+      for await token in group {
+        guard let token else { continue }
+        count += 1
+        if !changedDuringLoad.contains(token.id) {
+          if tokens[token.id] == nil {
+            let defaults = pendingFavoriteIDs
+            let next = defaults.firstIndex(of: token.id).flatMap { index in
+              defaults.dropFirst(index + 1).first { order.contains($0) }
+            }
+            if let next, let index = order.firstIndex(of: next) { order.insert(token.id, at: index) }
+            else { order.append(token.id) }
+          }
+          tokens[token.id] = token
+          persist()
         }
       }
-      var result: [DiscoverToken] = []
-      for await token in group {
-        if let token { result.append(token) }
+      return count
+    }
+    if fetched == addresses.count {
+      needsDefaults = false
+      UserDefaults.standard.removeObject(forKey: Self.incompleteKey)
+      changedDuringLoad.removeAll()
+      UserDefaults.standard.removeObject(forKey: Self.changedKey)
+    }
+  }
+
+  private func refreshMetadata() async {
+    guard !refreshingMetadata, !tokens.isEmpty else { return }
+    refreshingMetadata = true
+    defer { refreshingMetadata = false }
+    let snapshot = orderedTokens
+    let currentRevision = revision
+    await withTaskGroup(of: DiscoverToken?.self) { group in
+      for saved in snapshot {
+        group.addTask { await Self.fetchMetadata(address: saved.address, chainId: saved.chainId) }
       }
-      return result
+      for await token in group {
+        guard let token, revision == currentRevision, tokens[token.id] != nil, !Task.isCancelled else { continue }
+        tokens[token.id] = token
+        persist()
+      }
     }
-    guard !fetched.isEmpty else { return }
-    // RN inserts metadata as its parallel fetches finish; preserve intervening user edits.
-    for token in fetched where tokens[token.id] == nil && !changedDuringLoad.contains(token.id) {
-      tokens[token.id] = token
-      order.append(token.id)
-    }
-    if fetched.count == addresses.count { needsDefaults = false }
-    persist()
+  }
+
+  // externalAssetsQuery.ts:69–81 and metadata.graphql:312–328.
+  private static func fetchMetadata(address: String, chainId: Int) async -> DiscoverToken? {
+    guard let url = URL(string: Env.metadataGraphQLURL) else { return nil }
+    var request = URLRequest(url: url)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    let query = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { colors { fallback primary shadow } decimals iconUrl name networks transferable price { relativeChange24h value } symbol type } }"
+    do {
+      request.httpBody = try JSONSerialization.data(withJSONObject: [
+        "query": query, "variables": ["address": address, "chainId": chainId, "currency": "USD"]
+      ])
+      let (data, response) = try await URLSession.shared.data(for: request)
+      guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+            let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let payload = root["data"] as? [String: Any],
+            var token = payload["token"] as? [String: Any] else { return nil }
+      token["address"] = address
+      token["chainId"] = chainId
+      token["icon_url"] = token["iconUrl"]
+      token["isVerified"] = true
+      token["isNativeAsset"] = address.lowercased() == "eth"
+      if var price = token["price"] as? [String: Any] {
+        price["relative_change_24h"] = price["relativeChange24h"]
+        token["price"] = price
+      }
+      let encoded = try JSONSerialization.data(withJSONObject: token)
+      return try JSONDecoder().decode(DiscoverToken.self, from: encoded)
+    } catch { return nil }
   }
 
   private func persist() {
