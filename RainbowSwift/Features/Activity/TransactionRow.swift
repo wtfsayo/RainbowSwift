@@ -101,7 +101,8 @@ private struct PlatformTransactionRow: View {
 
   @ViewBuilder private var activityIcon: some View {
     let asset = row.asset
-    let icon = (row.type == "approve" ? nil : row.transaction.meta?.contractIconUrl) ?? asset?.iconUrl
+    let contractIcon = row.type == "approve" ? nil : row.transaction.meta?.contractIconUrl
+    let icon = contractIcon ?? asset?.iconUrl
     let badge = row.transaction.chainId.value == 1 ? nil : row.network?.icons?.badgeURL.flatMap(URL.init(string:))
     if row.type == "delegate" || row.type == "revoke_delegation" {
       Image(row.type == "delegate" ? "smartWalletIcon" : "smartWalletRevoke")
@@ -119,7 +120,7 @@ private struct PlatformTransactionRow: View {
           .padding(2).background(RColor.surfacePrimary, in: Circle())
           .offset(x: 4, y: 4)
       }.frame(width: 40, height: 40).padding(.top, 9)
-    } else if row.type == "contract_interaction" && icon == nil {
+    } else if row.type == "contract_interaction" && contractIcon == nil {
       RoundedRectangle(cornerRadius: 10).fill(RColor.fillSecondary)
         .overlay(RText("􀎭", RainbowType(size: 16, lineHeight: 20, tracking: 0, weight: .bold), token: .labelQuaternary))
         .rainbowBackgroundMode(.fillSecondary)
@@ -127,7 +128,7 @@ private struct PlatformTransactionRow: View {
         .frame(width: 40, height: 40).padding(.top, 9)
     } else if asset?.type == "nft" {
       Group {
-        if let icon, let url = URL(string: icon) {
+        if let icon = asset?.iconUrl ?? asset?.imageUrl, let url = URL(string: icon) {
           AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { RColor.fillSecondary }
         } else {
           RoundedRectangle(cornerRadius: 10).fill(RColor.fillSecondary)
@@ -137,6 +138,10 @@ private struct PlatformTransactionRow: View {
         }
       }
       .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10))
+      .rainbowShadow([
+        ShadowLayer(x: 0, y: 2, blur: 3, color: .black, opacity: 0.02),
+        ShadowLayer(x: 0, y: 6, blur: 9, color: asset?.color.flatMap { UInt32($0.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) }.map { Color(hex: $0) } ?? .black, opacity: 0.24),
+      ])
       .overlay(alignment: .bottomLeading) { chainBadge(badge) }
       .padding(.top, 9)
     } else {

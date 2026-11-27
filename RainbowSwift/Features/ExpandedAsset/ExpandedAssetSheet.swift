@@ -57,6 +57,7 @@ struct ExpandedAssetSheet: View {
   @State private var liveTokens = LiveTokenStore()
   @State private var accent: Color = RColor.Legacy.blueGreyDark
   @State private var coinPreferences = CoinListPreferences.shared
+  @State private var inspectedCandlePrice: Double?
 
 
   var body: some View {
@@ -78,7 +79,8 @@ struct ExpandedAssetSheet: View {
           AssetChart(asset: asset, accent: accent) { price, change, inspecting, timeframe in
             AnyView(AssetCandlestickChart(asset: asset, accent: accent,
                                          displayedPrice: price, displayedChange: change,
-                                         isInspecting: inspecting, timeframeLabel: timeframe))
+                                         isInspecting: inspecting, timeframeLabel: timeframe,
+                                         inspectedPrice: $inspectedCandlePrice))
           }
         }
         VStack(alignment: .leading, spacing: 28) {
@@ -318,7 +320,14 @@ struct ExpandedAssetSheet: View {
   }
 
   private var balance: some View {
-    VStack(spacing: 12) {
+    let ownedAsset = accountAsset ?? asset
+    let livePrice = liveTokens.quote.flatMap { Decimal(string: $0.price) }
+    let fallbackPrice = ownedAsset.amount == 0 ? 0 : ownedAsset.nativeValue / ownedAsset.amount
+    let price = inspectedCandlePrice.map { Decimal($0) } ?? livePrice ?? fallbackPrice
+    let uncapped = ownedAsset.amount * price
+    let cap = liveTokens.quote?.reliability?.metadata?.liquidityCap.flatMap { Decimal(string: $0) }
+    let capped = cap.map { uncapped > $0 } ?? false
+    return VStack(spacing: 12) {
       HStack {
         RText(L.t("expanded_state.asset.balance"), .sub15, weight: .bold, token: .labelTertiary)
         Spacer()
@@ -326,12 +335,12 @@ struct ExpandedAssetSheet: View {
       }
       HStack(spacing: 8) {
         RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: accent, size: 20)
-        RText(asset.balanceDisplay, .title20, weight: .bold, color: accent, numberOfLines: 1)
+        RText(ownedAsset.balanceDisplay, .title20, weight: .bold, color: accent, numberOfLines: 1)
         Spacer(minLength: 0)
-        RText(asset.nativeDisplay, .title20, weight: .heavy, align: .trailing)
+        RText(AmountFormatting.nativeDisplay(cap.map { min(uncapped, $0) } ?? uncapped), .title20, weight: .heavy, align: .trailing)
       }
       if let ownTrade, let address = model.account?.address,
-         let pnl = SpotCalculation(trade: ownTrade, balance: asset.amount, price: Decimal(asset.priceUSD ?? 0)) {
+        let pnl = SpotCalculation(trade: ownTrade, balance: ownedAsset.amount, price: Decimal(asset.priceUSD ?? 0)) {
         Button { selectedPnl = SpotSelection(address: address, trade: ownTrade) } label: {
           let amount = pnl.position?.amount ?? pnl.realized ?? 0
           RText(AmountFormatting.nativeDisplay(amount, currency: .usd), .caption13, weight: .bold,
@@ -344,6 +353,17 @@ struct ExpandedAssetSheet: View {
     .padding(16)
     .background(accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
     .overlay(RoundedRectangle(cornerRadius: 20).stroke(accent.opacity(0.06), lineWidth: 1))
+    .overlay(alignment: .bottom) {
+      if capped {
+        HStack(spacing: 2) {
+          RText(L.t("expanded_state.asset.liquidity_cap_disclaimer.value_lower_than"), .caption13, weight: .bold, token: .labelTertiary)
+          RText(AmountFormatting.nativeDisplay(uncapped), .caption13, weight: .heavy, token: .labelTertiary)
+          RText(L.t("expanded_state.asset.liquidity_cap_disclaimer.due_to_low_liquidity"), .caption13, weight: .bold, token: .labelTertiary)
+        }
+        .offset(y: 32)
+      }
+    }
+    .padding(.bottom, capped ? 32 : 0)
   }
 
   private var sheetBackground: Color {
@@ -363,7 +383,7 @@ struct ExpandedAssetSheet: View {
   }
 
   private var showSend: Bool {
-    isOwnedAsset && metadata?.transferable != false
+    isOwnedAsset && accountAsset?.transferable == true
   }
 
   private func swapButton(_ title: String, input: Bool) -> some View {
@@ -419,9 +439,11 @@ struct ExpandedAssetSheet: View {
       }
     }
   }
-  private var isOwnedAsset: Bool {
-    model.userAssets?.contains(where: { $0.id == asset.id }) == true
+  private var accountAsset: WalletAsset? {
+    model.userAssets?.first { $0.id == asset.id }
   }
+
+  private var isOwnedAsset: Bool { accountAsset != nil }
 
   private var separator: some View {
     Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
@@ -443,13 +465,15 @@ struct ExpandedAssetSheet: View {
       if aboutOpen, let launchpad = metadata?.launchpad {
         VStack(spacing: 4) {
           if let creator = launchpad.creatorAddress {
-            infoRow(L.t("expanded_state.sections.about.created_by"), value: AccountProfile.abbreviateAddress(creator), highlighted: true)
+            creatorRow(creator, label: L.t("expanded_state.sections.about.created_by"), icon: "􀉭", highlighted: true)
           }
           if let name = launchpad.launchpad?.name {
-            infoRow(L.t("expanded_state.sections.about.protocol"), value: name, highlighted: false)
+            infoRow(L.t("expanded_state.sections.about.protocol"), value: name, highlighted: false,
+                    icon: "􀐞", neutralTitle: true, valueIconURL: launchpad.launchpad?.protocolIconURL)
           }
           if let platform = launchpad.launchpad?.platform {
-            infoRow(L.t("expanded_state.sections.about.created_via"), value: platform, highlighted: true)
+            infoRow(L.t("expanded_state.sections.about.created_via"), value: platform, highlighted: true,
+                    icon: "􁝸", neutralTitle: true, valueIconURL: launchpad.launchpad?.platformIconURL)
           }
         }
       }
@@ -479,7 +503,7 @@ struct ExpandedAssetSheet: View {
           let candidates: [(String, String?)] = [
             ("market_cap", metadata.marketCap.flatMap { $0.value == 0 ? nil : formattedStat(liveTokens.quote?.marketData?.circulatingMarketCap.flatMap(Double.init) ?? $0.value, currency: true) }),
             ("volume_24_hours", metadata.volume1d.flatMap { $0.value == 0 ? nil : formattedStat($0.value, currency: true) }),
-            ("created", metadata.creationDate.flatMap(formattedCreationDate)),
+            ("created", asset.creationDate.map { $0.formatted(.dateTime.month(.abbreviated).day().year().hour().minute()) }),
             ("fully_diluted_valuation", metadata.fullyDilutedValuation.flatMap { $0.value == 0 ? nil : formattedStat($0.value, currency: true) }),
             ("circulating_supply", metadata.circulatingSupply.flatMap { $0.value == 0 ? nil : formattedStat($0.value, currency: false) }),
             ("max_supply", metadata.totalSupply.flatMap { $0.value == 0 ? nil : formattedStat($0.value, currency: false) })
@@ -487,12 +511,12 @@ struct ExpandedAssetSheet: View {
           let items = candidates.compactMap { key, value in value.map { (key, $0) } }
           let visibleCount = creator == nil ? 3 : 2
           if items.isEmpty {
-            RText(L.t("expanded_state.asset.no_data_available"), .body17, weight: .heavy, token: .labelTertiary, align: .center)
+            RText(L.t("expanded_state.asset.no_data_available"), .body17, weight: .heavy, token: .labelQuaternary, align: .center).opacity(0.8)
               .frame(maxWidth: .infinity).padding(.vertical, 24)
           } else {
             VStack(spacing: 4) {
               if let creator {
-                infoRow(L.t("expanded_state.sections.about.created_by"), value: AccountProfile.abbreviateAddress(creator), highlighted: true)
+                creatorRow(creator, label: L.t("expanded_state.sections.market_stats.created_by"), icon: "􀫸", highlighted: true)
               }
               ForEach(Array((statsExpanded ? items : Array(items.prefix(visibleCount))).enumerated()), id: \.offset) { index, item in
                 infoRow(L.t("expanded_state.sections.market_stats.\(item.0)"), value: item.1,
@@ -510,6 +534,9 @@ struct ExpandedAssetSheet: View {
               }
             }
           }
+        } else {
+          RText(L.t("expanded_state.asset.no_data_available"), .body17, weight: .heavy, token: .labelQuaternary, align: .center)
+            .opacity(0.8).frame(maxWidth: .infinity).padding(.vertical, 24)
         }
       }
     }
@@ -524,10 +551,6 @@ struct ExpandedAssetSheet: View {
     return (currency ? NativeCurrency.selected.symbol : "") + number + suffix
   }
 
-  private func formattedCreationDate(_ value: String) -> String? {
-    guard let date = ISO8601DateFormatter().date(from: value) else { return nil }
-    return date.formatted(.dateTime.month(.abbreviated).day().year().hour().minute())
-  }
 
   private var marketCard: some View {
     VStack(spacing: 2) {
@@ -783,10 +806,13 @@ struct ExpandedAssetSheet: View {
           if let description = metadata?.description, !description.isEmpty {
             VStack(alignment: .leading, spacing: 24) {
               RText(L.t("expanded_state.sections.about.what_is", ["assetName": asset.name]), .title20, weight: .bold, token: .labelSecondary)
-              RText(descriptionExpanded ? description : truncatedDescription(description), RainbowType(size: 17, lineHeight: 25.5, tracking: 0.37, weight: .medium), token: .labelTertiary)
-              if !descriptionExpanded && truncatedDescription(description) != description {
-                Button(L.t("button.more")) { descriptionExpanded = true }
-                  .buttonStyle(.pressAnimation(scaleTo: 0.96))
+              VStack(alignment: .leading, spacing: 16) {
+                RText(descriptionExpanded ? description : truncatedDescription(description), RainbowType(size: 17, lineHeight: 25.5, tracking: 0.37, weight: .medium), token: .labelTertiary)
+                if !descriptionExpanded && truncatedDescription(description) != description {
+                  Button { descriptionExpanded = true } label: {
+                    infoRow(L.t("button.more"), value: "", highlighted: true, icon: "􀆈")
+                  }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+                }
               }
             }
           }
@@ -840,13 +866,14 @@ struct ExpandedAssetSheet: View {
     case "website": "􀎞"
     case "twitter": "𝕏"
     case "search_on_twitter": "􀊫"
-    case "telegram": "􀈟"
+    case "farcaster": "farcaster"
+    case "telegram": "telegram"
     default: "􀆪"
     }
   }
 
   private func infoRow(_ title: String, value: String, highlighted: Bool, icon: String? = nil,
-                       neutralTitle: Bool = false, external: Bool = false) -> some View {
+                       neutralTitle: Bool = false, external: Bool = false, valueIconURL: String? = nil) -> some View {
     HStack(spacing: 12) {
       if let icon {
         if icon == "􀆇" || icon == "􀆈" {
@@ -854,6 +881,12 @@ struct ExpandedAssetSheet: View {
             .frame(width: 20, height: 20)
             .background(accent.opacity(0.06), in: Circle())
             .overlay(Circle().stroke(accent.opacity(0.04), lineWidth: 1.33))
+        } else if icon == "farcaster" || icon == "telegram" {
+          Image(icon == "farcaster" ? "ExpandedAssetFarcaster" : "ENSRecordTelegram")
+            .renderingMode(.template).resizable().scaledToFit()
+            .frame(width: icon == "farcaster" ? 17 : 23, height: 15)
+            .foregroundStyle(accent)
+            .frame(width: 20, height: 20)
         } else if icon == "𝕏" {
           Canvas { context, _ in
             var path = Path()
@@ -884,6 +917,11 @@ struct ExpandedAssetSheet: View {
       }
       RText(title, .body17, weight: neutralTitle ? .medium : .semibold, resolvedColor: { [self] mode, contextAccent in neutralTitle ? RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) : accent }, numberOfLines: 1)
       Spacer(minLength: 0)
+      if let valueIconURL, let url = URL(string: valueIconURL) {
+        AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
+          .frame(width: 16, height: 16).clipShape(Circle())
+          .padding(.trailing, -8)
+      }
       RText(value, .body17, weight: .semibold,
             resolvedColor: { [self] mode, contextAccent in external ? accent.opacity(0.56) : neutralTitle ? accent : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) },
             numberOfLines: 1, align: .trailing)
@@ -894,6 +932,10 @@ struct ExpandedAssetSheet: View {
     }
     .padding(.leading, 10).padding(.trailing, 12).frame(height: 36)
     .background(highlighted ? accent.opacity(colorScheme == .dark ? 0.03 : 0.025) : .clear, in: RoundedRectangle(cornerRadius: 14))
+  }
+
+  private func creatorRow(_ address: String, label: String, icon: String, highlighted: Bool) -> some View {
+    AssetCreatorRow(address: address, label: label, icon: icon, highlighted: highlighted, accent: accent)
   }
 
   private func sectionHeader(_ title: String, icon: String, isOpen: Binding<Bool>) -> some View {
@@ -986,7 +1028,12 @@ private struct AssetLinks: Decodable {
 }
 
 private struct AssetLaunchpad: Decodable {
-  struct Platform: Decodable { let name: String?; let platform: String? }
+  struct Platform: Decodable {
+    let name: String?
+    let platform: String?
+    let protocolIconURL: String?
+    let platformIconURL: String?
+  }
   let creatorAddress: String?
   let launchpad: Platform?
 }
@@ -1092,7 +1139,7 @@ private enum AssetSheetAPI {
 
 
   static func metadata(asset: WalletAsset) async throws -> AssetSheetMetadata? {
-    let query = "query tokenMetadata($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { description creationDate transferable type marketCap volume1d fullyDilutedValuation circulatingSupply totalSupply rainbow rainbowTokenDetails { onchainData { creatorAddress } } links { homepage { url } rainbow { url } twitter { url } farcaster { url } telegram { url } other { url } } launchpad { creatorAddress launchpad { name platform } } } }"
+    let query = "query tokenMetadata($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { description creationDate transferable type marketCap volume1d fullyDilutedValuation circulatingSupply totalSupply rainbow rainbowTokenDetails { onchainData { creatorAddress } } links { homepage { url } rainbow { url } twitter { url } farcaster { url } telegram { url } other { url } } launchpad { creatorAddress launchpad { name platform protocolIconURL platformIconURL } } } }"
     let response: Envelope<AssetSheetMetadata> = try await request(query: query, operation: "tokenMetadata", asset: asset)
     return response.data?.token
   }
@@ -1210,6 +1257,7 @@ private struct AssetCandlestickChart: View {
   @Binding var displayedChange: Double?
   @Binding var isInspecting: Bool
   @Binding var timeframeLabel: String
+  @Binding var inspectedPrice: Double?
   @AppStorage("chartSettings.candleResolution") private var resolutionValue = CandleResolution.hour.rawValue
   private var resolution: CandleResolution {
     get { CandleResolution(rawValue: resolutionValue) ?? .hour }
@@ -1251,6 +1299,9 @@ private struct AssetCandlestickChart: View {
       .padding(.top, 20)
       .offset(x: -4, y: -2)
     }
+    .onChange(of: displayedPrice, initial: true) { _, value in inspectedPrice = isInspecting ? value : nil }
+    .onChange(of: isInspecting) { _, value in inspectedPrice = value ? displayedPrice : nil }
+    .onDisappear { inspectedPrice = nil }
     .onChange(of: resolution, initial: true) { _, value in timeframeLabel = value.label }
     .task(id: "\(asset.id):\(resolution.rawValue):\(retry):\(NativeCurrency.selected.code)") {
       let requested = resolution

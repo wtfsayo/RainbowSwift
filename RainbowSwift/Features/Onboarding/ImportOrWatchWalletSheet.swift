@@ -100,6 +100,10 @@ struct ImportOrWatchWalletSheet: View {
             .rainbowAccentColor(Color.purple60.opacity(input.isEmpty ? 0.1 : 1))
             .frame(width: 88, height: 36)
             .background(input.isEmpty ? Color.purple60.opacity(0.1) : (valid ? Color.purple60 : RColor.fillSecondary), in: Capsule())
+            .rainbowShadow(!input.isEmpty && valid ? [
+              ShadowLayer(x: 0, y: 4, blur: 12, color: colorScheme == .dark ? .black : .purple60, opacity: 0.24),
+              ShadowLayer(x: 0, y: 2, blur: 6, color: .black, opacity: 0.02),
+            ] : [])
           }
           .buttonStyle(.pressAnimation())
           .disabled((!input.isEmpty && !valid) || busy)
@@ -190,7 +194,7 @@ struct ImportOrWatchWalletSheet: View {
         case .unstoppable:
           do {
             guard let address = try await UnstoppableResolver().address(forName: value) else {
-              showAlert(L.t("wallet.sorry_cannot_add_unstoppable"))
+              showAlert(L.t("wallet.invalid_unstoppable_name"))
               return
             }
             profile = PendingProfile(address: address, name: value, avatarURL: nil, source: .address(address))

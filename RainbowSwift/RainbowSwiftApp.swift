@@ -139,6 +139,7 @@ struct RootView: View {
     .task(id: connectedToAnvil) {
       if app.account != nil { await app.refreshUserAssets() }
     }
+    .modifier(SessionEntryPromptSync())
     .animation(.spring(response: 0.3, dampingFraction: 1), value: notificationPending)
     .onReceive(NotificationCenter.default.publisher(for: .pendingSendSaved)) { notification in
       if let transaction = notification.object as? PendingSend { activity.pendingSendSaved(transaction) }

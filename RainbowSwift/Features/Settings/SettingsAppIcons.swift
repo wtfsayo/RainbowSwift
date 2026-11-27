@@ -1,0 +1,54 @@
+// Port of src/features/app-icon/models/appIcons.ts
+import Foundation
+import WalletCore
+
+struct SettingsAppIcon: Identifiable {
+  let id: String
+  let name: String
+  let accent: UInt32
+  let gates: [Int: [String]]
+
+  static let all: [SettingsAppIcon] = [
+    .init(id: "og", name: "OG", accent: 0x001E59, gates: [:]),
+    .init(id: "pixel", name: "Pixel", accent: 0x001E59, gates: [:]),
+    .init(id: "optimism", name: "Optimism", accent: 0xFF0420, gates: [10: ["0x81b30ff521D1fEB67EDE32db726D95714eb00637"]]),
+    .init(id: "smol", name: "SMOL", accent: 0x7D50E6, gates: [42161: ["0x6325439389e0797ab35752b4f43a14c004f22a9c", "0xa7f1462e0ecdeebdee4faf6681148ca96db78777", "0x17dacad7975960833f374622fad08b90ed67d1b5", "0xf6cc57c45ce730496b4d3df36b9a4e4c3a1b9754", "0xae0d0c4cc3335fd49402781e406adf3f02d41bca", "0xa1e417c09211b9ec12ea25f97429d0772749bbf2"]]),
+    .init(id: "zora", name: "Zora", accent: 0x001E59, gates: [1: ["0x7492e30d60d96c58ed0f0dc2fe536098c620c4c0"]]),
+    .init(id: "golddoge", name: "GOLDDOGE", accent: 0xFCAC34, gates: [1: ["0x1cad624e9db9a1c26187e5d49e0077ff9d90cbe2"]]),
+    .init(id: "raindoge", name: "RAINDOGE", accent: 0xFCAC34, gates: [1: ["0x6d60e6c4038b20cbba263ff842fec852f0550041"]]),
+    .init(id: "pooly", name: "Rainbow Pooly", accent: 0x6434C4, gates: [1: ["0x86fa5a5927fbaa82218743607765ec0f63e46bfa", "0x90b3832e2f2ade2fe382a911805b6933c056d6ed"]]),
+    .init(id: "finiliar", name: "Rainbow Finiliar", accent: 0xF89C9C, gates: [1: ["0x5a0121a0a21232ec0d024dab9017314509026480", "0xc5f18a7bf825c2b0433102da5bc79c9edfc3fa89"], 8453: ["0x34e817d631b7fb79a54638c01c03421d124e35a7"]]),
+    .init(id: "zorb", name: "Rainbow Zorb Energy", accent: 0xFC4C74, gates: [7777777: ["0x12e4527e2807978a49469f8d757abf5e07b32b8f"]]),
+    .init(id: "poolboy", name: "Rainbow Poolboy", accent: 0xE46CA4, gates: [1: ["0xf25298fa62a2eb94fc06626966f6f21399b4c508"]]),
+    .init(id: "adworld", name: "Rainbow World", accent: 0xFC0414, gates: [8453: ["0x87073e9a3f85bb59821bb01acf0e8fde92891e4e"]]),
+    .init(id: "farcaster", name: "Rainbowcast", accent: 0xA342FF, gates: [8453: ["0x76843c8f8a369d29c719141a065ff561abe2420b"]]),
+    .init(id: "redacted", name: "Redacted Rainbow", accent: 0x001E59, gates: [8453: ["0x8C3f001A893f3B561dBCaa80f075ecc7A5B92690"]]),
+    .init(id: "baggy", name: "Rainbow Baggy", accent: 0x37C4F5, gates: [8453: ["0x6FaC772b0d65E475CE22288c066a1B4ea06c4223"]]),
+    .init(id: "chonks", name: "The Chonkiest Icon", accent: 0x0E76FD, gates: [8453: ["0xA19d830dA98892343FE650E77ED8a1bABf4DEAcB"]]),
+    .init(id: "mog", name: "Rainbow Mogs", accent: 0x0E76FD, gates: [8453: ["0xf460cB40243B7562D9393383A0C6301e4C542D1b"]]),
+    .init(id: "rnbw", name: "Golden $RNBW", accent: 0xBF8909, gates: [8453: ["0x94515a42bA976435d2D4fD9CF3BF0B36e9EDcCE8"]]),
+  ]
+
+  var unlocked: Bool { gates.isEmpty || UserDefaults.standard.bool(forKey: "unlockableAppIcons.\(id)") }
+
+  static func checkUnlocks(wallets: [Account]) async -> SettingsAppIcon? {
+    let addresses = wallets.filter { !$0.isReadOnly }.map(\.address).filter(AddressValidation.isValidAddress)
+    guard !addresses.isEmpty else { return nil }
+    let ignored: Set<String> = ["optimism", "smol", "zora", "golddoge", "raindoge", "pooly", "finiliar", "zorb", "poolboy", "adworld", "farcaster"]
+    let checkers: [Int: String] = [1: "0xc4A8619B3980d84F6d59d416d415007A1217fEc8", 10: "0x5A9D9FFBd5a22f2790AF726550920B845c3A6B35", 42161: "0x5A9D9FFBd5a22f2790AF726550920B845c3A6B35", 7777777: "0x75efed6B8AF6B0490c2899e489c58EF26E3D0898", 8453: "0xa5d7b264ad7039F54A670c27Fe5A64CAd0FE0cCe"]
+    func word(_ value: Int) -> String { let hex = String(value, radix: 16); return String(repeating: "0", count: 64 - hex.count) + hex }
+    func addressWord(_ address: String) -> String { String(repeating: "0", count: 24) + address.dropFirst(2).lowercased() }
+    let selector = Hash.keccak256(data: Data("areOwners(address[],address[])".utf8)).prefix(4).hexString
+    for icon in all where !icon.gates.isEmpty && !icon.unlocked {
+      for (chain, contracts) in icon.gates {
+        guard let checker = checkers[chain], let network = TransferNetwork.broadcasting(chainId: chain) else { continue }
+        let data = "0x" + selector + word(64) + word(96 + contracts.count * 32) + word(contracts.count) + contracts.map(addressWord).joined() + word(addresses.count) + addresses.map(addressWord).joined()
+        guard let result = try? await network.rpc.ethCall(to: checker, data: data), let value = Decimal(hexQuantity: result), value > 0 else { continue }
+        UserDefaults.standard.set(true, forKey: "unlockableAppIcons.\(icon.id)")
+        if !ignored.contains(icon.id) { return icon }
+        break
+      }
+    }
+    return nil
+  }
+}

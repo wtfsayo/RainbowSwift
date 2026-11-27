@@ -14,6 +14,7 @@ import SwiftUI
 //     └── TintButton height 36 — "U+100405 Copy Address" (copy + success haptic + toast)
 struct ReceiveAssetsCard: View {
   let accent: Color
+  let isAccentLoaded: Bool
   let onPressQRCode: () -> Void
   let onPressCopy: () -> Void
 
@@ -22,23 +23,65 @@ struct ReceiveAssetsCard: View {
       VStack(alignment: .leading, spacing: 36) {
         HStack(alignment: .top) {
           VStack(alignment: .leading, spacing: 16) {
-            RText(L.t("cards.receive.receive_assets"), .heading22, weight: .heavy, token: .label)
-            RText(L.t("cards.receive.description"), .sub15, weight: .semibold,
-                  token: .labelSecondary, numberOfLines: 2)
-              .frame(maxWidth: 210, alignment: .leading)
+            if isAccentLoaded {
+              RText(L.t("cards.receive.receive_assets"), .heading22, weight: .heavy, token: .label)
+              RText(L.t("cards.receive.description"), .sub15, weight: .semibold,
+                    token: .labelSecondary, numberOfLines: 2)
+                .frame(maxWidth: 210, alignment: .leading)
+            } else {
+              ReceiveSkeleton(width: 170, height: 16)
+              VStack(alignment: .leading, spacing: 10) {
+                ReceiveSkeleton(width: 200, height: 10)
+                ReceiveSkeleton(width: 180, height: 10)
+              }
+            }
           }
           Spacer(minLength: 0)
-          Button(action: onPressQRCode) {
-            IconOrb(color: accent, icon: "\u{100582}", hasShadow: true)
+          if isAccentLoaded {
+            Button(action: onPressQRCode) {
+              IconOrb(color: accent, icon: "\u{100582}", hasShadow: true)
+            }
+            .buttonStyle(.pressAnimation(scaleTo: 0.8))
+            .accessibilityLabel(L.t("button.my_qr_code"))
+          } else {
+            ReceiveSkeleton(width: 36, height: 36)
           }
-          .buttonStyle(.pressAnimation(scaleTo: 0.8))
-          .accessibilityLabel(L.t("button.my_qr_code"))
         }
-        TintButton(title: "\u{100405} \(L.t("cards.receive.copy_address"))", accent: accent, height: 36, onPress: onPressCopy)
-          .accessibilityIdentifier("copy-address-button")
+        if isAccentLoaded {
+          TintButton(title: "\u{100405} \(L.t("cards.receive.copy_address"))", accent: accent, height: 36, onPress: onPressCopy)
+            .accessibilityIdentifier("copy-address-button")
+        } else {
+          ReceiveSkeleton(width: nil, height: 36)
+        }
       }
     }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("receive-card")
+  }
+}
+
+private struct ReceiveSkeleton: View {
+  let width: CGFloat?
+  let height: CGFloat
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var moving = false
+
+  var body: some View {
+    GeometryReader { geometry in
+      Capsule().fill(RColor.Legacy.skeleton)
+        .overlay {
+          if !reduceMotion {
+            LinearGradient(colors: [.clear, RColor.Legacy.shimmer, .clear], startPoint: .leading, endPoint: .trailing)
+              .frame(width: geometry.size.width)
+              .offset(x: moving ? geometry.size.width * 1.5 : -geometry.size.width * 1.5)
+              .clipShape(Capsule())
+          }
+        }
+        .clipped()
+    }
+    .frame(width: width, height: height)
+    .onAppear {
+      withAnimation(.timingCurve(0.76, 0, 0.24, 1, duration: 2.5).repeatForever(autoreverses: false)) { moving = true }
+    }
   }
 }

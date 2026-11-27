@@ -117,9 +117,9 @@ final class WalletConnectService {
                   TransferNetwork.broadcasting(chainId: id) != nil else {
               throw JSONRPCError(code: 4902, message: "Unrecognized chain ID.")
             }
-            result = try await requestChainSwitch(topic: request.topic, origin: origin, address: account.address, chain: target, chainID: id, expiry: request.expiryTimestamp)
+            result = try await requestChainSwitch(topic: request.topic, origin: origin, address: account.address, chain: target, chainID: id, expiry: request.expiryTimestamp, dappName: session.peer.name, dappImageURL: session.peer.icons.first.flatMap(URL.init(string:)))
           } else {
-            result = try await DappProvider.shared.handleWalletConnect(method: request.method, params: params, origin: origin, address: account.address, chainID: chainID, queue: requestQueue) {
+            result = try await DappProvider.shared.handleWalletConnect(method: request.method, params: params, origin: origin, address: account.address, chainID: chainID, queue: requestQueue, dappName: session.peer.name, dappImageURL: session.peer.icons.first.flatMap(URL.init(string:))) {
               (request.expiryTimestamp.map { $0 > UInt64(Date().timeIntervalSince1970) } ?? true) &&
                 (WalletKit.instance.getSessions().first(where: { $0.topic == request.topic })?.namespaces[request.chainId.namespace].map {
                   $0.methods.contains(request.method) && $0.accounts.contains(where: { $0.blockchain == request.chainId && $0.address.caseInsensitiveCompare(account.address) == .orderedSame })
@@ -141,9 +141,9 @@ final class WalletConnectService {
       }
     }
   }
-  private func requestChainSwitch(topic: String, origin: URL, address: String, chain: WalletConnectUtils.Blockchain, chainID: Int, expiry: UInt64?) async throws -> Any {
+  private func requestChainSwitch(topic: String, origin: URL, address: String, chain: WalletConnectUtils.Blockchain, chainID: Int, expiry: UInt64?, dappName: String?, dappImageURL: URL?) async throws -> Any {
     try await withCheckedThrowingContinuation { continuation in
-      requestQueue.enqueue(DappRequest(origin: origin, kind: .switchNetwork(address: address), chainID: chainID, isBrowser: false, approve: { _ in
+      requestQueue.enqueue(DappRequest(origin: origin, kind: .switchNetwork(address: address), chainID: chainID, isBrowser: false, dappName: dappName, dappImageURL: dappImageURL, approve: { _ in
         do {
           guard expiry.map({ $0 > UInt64(Date().timeIntervalSince1970) }) ?? true,
                 DappProvider.shared.account?.address.caseInsensitiveCompare(address) == .orderedSame,

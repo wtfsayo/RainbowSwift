@@ -10,6 +10,7 @@ import UIKit
 struct SendSheet: View {
   @Environment(AppModel.self) private var app
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.colorScheme) private var colorScheme
   @Environment(AppRouter.self) private var router
   /// Explicit params when pushed over another sheet (expanded asset / NFT); app-level presentations use `router.sendPrefill`.
   private let prefill: SendPrefill?
@@ -19,6 +20,9 @@ struct SendSheet: View {
   @State private var recipient = ""
   @State private var resolved: String?
   @State private var selected: WalletAsset?
+  @State private var validatedRecipient: String?
+  @State private var resolvingRecipient = false
+  @State private var tokenColor: Color = RColor.Legacy.blueGreyDark
   @State private var selectedNFT: UniqueToken?
   @State private var nftStore = NFTStore()
   @State private var amount = ""
@@ -29,6 +33,9 @@ struct SendSheet: View {
   @State private var editingGas = false
   @State private var gasLimit: Int?
   @State private var l1Fee: Decimal?
+  @State private var gasLimitAssetID: String?
+  @State private var lastGasLimit: Int?
+  @State private var gasBalance: Decimal?
   @State private var confirmation: SendQuote?
   @State private var explanation: ExplainType?
   @State private var sending = false
@@ -44,11 +51,11 @@ struct SendSheet: View {
   @State private var hasClipboardData = false
   @FocusState private var recipientFocused: Bool
   @State private var removingContact: Contact?
+  @State private var openContact: String?
   private enum AmountField: Hashable { case token, usd }
   @State private var focusedField: AmountField?
   @State private var keyboardVisible = false
   @State private var smallBalancesOpen = false
-  @State private var confirmationGas = false
   @State private var confirmationFeeID = ""
   @State private var confirmationGasChecking = false
   private let coinPreferences = CoinListPreferences.shared
@@ -142,6 +149,9 @@ struct SendSheet: View {
                 .allowsHitTesting(false)
             }
           }
+        if resolvingRecipient {
+          ProgressView().tint(RColor.Legacy.blueGreyDark.opacity(0.3))
+        }
         if let address = resolved {
           let contact = savedContact?.address.caseInsensitiveCompare(address) == .orderedSame ? savedContact : contacts.contact(for: address)
           Button {
@@ -177,14 +187,14 @@ struct SendSheet: View {
           .accessibilityIdentifier("paste-address-button")
         }
       }.padding(.horizontal, 19).padding(.top, 23).padding(.bottom, 19)
-      if (selected == nil && selectedNFT == nil) || UIScreen.main.bounds.height <= 568 {
+      if (selected == nil && selectedNFT == nil) || !canSelectAsset || UIScreen.main.bounds.height <= 568 {
         RDivider(inset: EdgeInsets(top: 0, leading: 19, bottom: 0, trailing: 19), color: RColor.Legacy.rowDividerExtraLight)
       }
-      if let nft = selectedNFT {
+      if canSelectAsset, let nft = selectedNFT {
         SendNFTFlow(token: nft, recipient: resolved, recipientLabel: recipient, clear: { selectedNFT = nil }) {
           if let address = app.account?.address { await nftStore.load(address: address) }
         }
-      } else if let asset = selected {
+      } else if canSelectAsset, let asset = selected {
         VStack(spacing: 0) {
           Button { selected = nil; gasLimit = nil } label: {
             HStack(spacing: 10) {
@@ -200,8 +210,8 @@ struct SendSheet: View {
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))
           Spacer(minLength: 35)
           VStack(spacing: 15) {
-            amountField(title: asset.symbol, value: $amount, changed: updateUSD)
-            amountField(title: "USD", value: $usd, changed: updateAmount)
+            amountField(title: asset.symbol, field: .token, value: $amount, changed: updateUSD)
+            amountField(title: NativeCurrency.selected.code, field: .usd, value: $usd, changed: updateAmount)
           }
           Spacer(minLength: 35)
           if TransferNetwork.broadcasting(chainId: asset.chainId) == nil {
@@ -209,41 +219,40 @@ struct SendSheet: View {
           }
           Button { Task { await prepare() } } label: {
             HStack(spacing: 4) {
-              if (Decimal(string: amount) ?? 0) > 0 {
+              if reviewState.enabled {
                 RText("􀕹", RainbowType(size: 20, lineHeight: 24, tracking: 0.6, weight: .heavy), weight: .heavy, color: RColor.label)
               }
-              Text((Decimal(string: amount) ?? 0) <= 0 ? L.t("button.confirm_exchange.enter_amount") : L.t("button.confirm_exchange.review"))
+              Text(reviewState.label)
             }
             .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
             .foregroundStyle(RColor.label).frame(maxWidth: .infinity).frame(height: 52)
           }
-            .background(RColor.Legacy.appleBlue, in: Capsule())
+            .background(tokenColor, in: Capsule())
             .buttonStyle(.pressAnimation(scaleTo: 0.96))
-            .disabled(TransferNetwork.broadcasting(chainId: asset.chainId) == nil || (Decimal(string: amount) ?? 0) <= 0)
+            .disabled(!reviewState.enabled)
           SendGasButton(suggestions: gasSuggestions, speed: $gasSpeed, gasLimit: gasLimit, customFee: customFee,
                         ethPrice: app.nativeAssetPrice(chainId: asset.chainId), l1Fee: l1Fee, chainId: asset.chainId,
                         networkName: asset.chainName ?? "Ethereum") { editingGas = true }
             .padding(.top, 19)
         }.padding(.horizontal, 19).padding(.bottom, keyboardVisible ? 63 : 19)
-      } else if resolved == nil {
+      } else if !canSelectAsset {
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 0) {
             let matchingContacts = contacts.contacts
               .filter { recipient.isEmpty || $0.nickname.localizedCaseInsensitiveContains(recipient) }
               .sorted { $0.nickname.localizedCaseInsensitiveCompare($1.nickname) == .orderedAscending }
             if !matchingContacts.isEmpty {
-              RText(L.t("contacts.contacts_title"), .deprecated14, weight: .bold, token: .secondary60)
+              RText("􀉮 " + L.t("contacts.contacts_title"), .deprecated14, weight: .bold, token: .secondary60)
                 .frame(height: 40, alignment: .bottom).padding(.bottom, 7)
               ForEach(matchingContacts) { contact in
-                Button {
-                  recipient = contact.address
-                } label: {
-                  contactRow(name: contact.nickname, address: contact.address, colorIndex: contact.colorIndex)
-                }
-                .buttonStyle(.pressAnimation(scaleTo: 0.98))
-                .contextMenu {
-                  Button(L.t("contacts.options.edit")) { editingContact = contact; showingContactProfile = true }
-                  Button(L.t("contacts.options.delete"), role: .destructive) { removingContact = contact }
+                SendSwipeableContact(id: contact.id, openContact: $openContact, edit: {
+                  editingContact = contact; showingContactProfile = true
+                }, delete: {
+                  removingContact = contact
+                }) {
+                  Button { recipient = contact.address } label: {
+                    contactRow(name: contact.nickname, address: contact.address, colorIndex: contact.colorIndex)
+                  }.buttonStyle(.pressAnimation(scaleTo: 0.98))
                 }
               }
             }
@@ -254,7 +263,7 @@ struct SendSheet: View {
             ForEach([false, true], id: \.self) { watching in
               let group = wallets.filter { $0.isReadOnly == watching && contacts.contact(for: $0.address) == nil }
               if !group.isEmpty {
-                RText(L.t(watching ? "contacts.watching" : "contacts.my_wallets"), .deprecated14, weight: .bold, token: .secondary60)
+                RText((watching ? (colorScheme == .dark ? "􀨭 " : "􀦧 ") : "􀢲 ") + L.t(watching ? "contacts.watching" : "contacts.my_wallets"), .deprecated14, weight: .bold, token: .secondary60)
                   .frame(height: 40, alignment: .bottom).padding(.bottom, 7)
                 ForEach(group) { wallet in
                   Button {
@@ -283,7 +292,7 @@ struct SendSheet: View {
         ScrollView {
           LazyVStack(spacing: 0) {
             ForEach(groupedSendAssets.above) { asset in
-              SendAssetRow(asset: asset) { selected = asset; amount = ""; usd = ""; gasLimit = nil; recipientFocused = false; focusedField = .token }
+              SendAssetRow(asset: asset) { selected = asset; amount = ""; usd = ""; gasLimit = nil; recipientFocused = false; focusedField = .usd }
                 .accessibilityIdentifier("send-asset")
             }
             if !groupedSendAssets.below.isEmpty {
@@ -304,7 +313,7 @@ struct SendSheet: View {
               .buttonStyle(.pressAnimation(scaleTo: 0.9))
               if smallBalancesOpen {
                 ForEach(groupedSendAssets.below) { asset in
-                  SendAssetRow(asset: asset) { selected = asset; amount = ""; usd = ""; gasLimit = nil; recipientFocused = false; focusedField = .token }
+                  SendAssetRow(asset: asset) { selected = asset; amount = ""; usd = ""; gasLimit = nil; recipientFocused = false; focusedField = .usd }
                     .accessibilityIdentifier("send-shitcoin")
                 }
               }
@@ -371,7 +380,7 @@ struct SendSheet: View {
       coinPreferences.load(address: app.account?.address ?? "")
       if let address = app.account?.address { await nftStore.load(address: address) }
     }
-    .task(id: recipient) { await resolveRecipient() }
+    .task(id: "\(recipient)|\(destinationChainId)") { await resolveRecipient() }
     .onChange(of: resolved) { _, address in
       if address != nil && selected == nil && selectedNFT == nil {
         recipientFocused = false
@@ -384,6 +393,10 @@ struct SendSheet: View {
       guard let record = try? await resolver.text(forName: recipient, key: "avatar"),
             let url = try? await resolver.imageURL(record: record), !Task.isCancelled else { return }
       recipientAvatarURL = url
+    }
+    .task(id: selected?.id) {
+      tokenColor = RColor.Legacy.blueGreyDark
+      if let asset = selected { tokenColor = await AssetColor.color(for: asset) }
     }
     .task(id: selected?.id) {
       gasSuggestions = nil
@@ -399,8 +412,10 @@ struct SendSheet: View {
       }
     }
     .task(id: "\(selected?.id ?? "")|\(resolved ?? "")|\(amount)") {
-      gasLimit = selected == nil ? nil : 21_000
-      l1Fee = selected == nil ? nil : 0
+      let previousLimit = gasLimitAssetID == selected?.id ? lastGasLimit : nil
+      gasLimit = nil
+      l1Fee = nil
+      gasBalance = nil
       guard let asset = selected, let network = TransferNetwork.broadcasting(chainId: asset.chainId), let to = resolved, let account = app.account,
             let value = Decimal(string: amount), value > 0, asset.decimals >= 0, asset.decimals <= 38 else { return }
       do {
@@ -410,9 +425,17 @@ struct SendSheet: View {
         let data = asset.isNativeAsset ? Data() : try TransferSigner.erc20TransferData(to: to, amountUnits: units)
         let destination = asset.isNativeAsset ? to : asset.address
         let transferValue = asset.isNativeAsset ? amountUnits : 0
-        let limit = try await estimateGas(rpc: network.rpc, from: account.address, to: destination, value: transferValue, data: data)
+        let limit: Int
+        do {
+          limit = try await estimateGas(rpc: network.rpc, from: account.address, to: destination, value: transferValue, data: data)
+        } catch {
+          guard !Task.isCancelled else { return }
+          limit = previousLimit ?? (asset.chainId == 42161 ? 735_000 : 21_000)
+        }
         let fee = try await Self.calculateL1Fee(network: network, from: account.address, to: destination, value: transferValue, data: data, gasLimit: limit)
-        if !Task.isCancelled { gasLimit = limit; l1Fee = fee }
+        let balance = (try? await network.rpc.balance(address: account.address))
+          ?? ((app.userAssets?.first { $0.chainId == asset.chainId && $0.isNativeAsset }?.amount ?? 0) * pow(10, 18))
+        if !Task.isCancelled { gasLimit = limit; lastGasLimit = limit; gasLimitAssetID = asset.id; l1Fee = fee; gasBalance = balance }
       } catch {}
     }
     .onAppear {
@@ -458,21 +481,10 @@ struct SendSheet: View {
                        from: quote.ownerName, fromAddress: quote.owner, isOwnWallet: quote.isOwnWallet,
                        fee: AmountFormatting.plainString((currentGasPrice(quote) * Decimal(quote.gasLimit) + quote.l1Fee) / pow(10, 18)),
                        sending: sending, networkName: quote.asset.chainName ?? "Ethereum",
-                       gasContent: AnyView(SendGasButton(suggestions: gasSuggestions, speed: $gasSpeed,
-                         gasLimit: quote.gasLimit, customFee: customFee, ethPrice: app.nativeAssetPrice(chainId: quote.asset.chainId),
-                         l1Fee: quote.l1Fee, chainId: quote.asset.chainId, networkName: quote.asset.chainName ?? "Ethereum") { confirmationGas = true }),
                        gasEstimating: confirmationGasChecking || confirmationFeeID != gasEstimateID) {
         Task { await broadcast(quote) }
       }
       .task(id: gasEstimateID) { await validateConfirmationGas(quote) }
-      .panModalSheet(isPresented: $confirmationGas, longFormHeight: .content, backdropOpacity: 1,
-                     background: .clear, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
-        if let suggestions = gasSuggestions {
-          CustomGasSheet(suggestions: suggestions, gasLimit: quote.gasLimit, initial: customFee,
-                         ethPrice: app.nativeAssetPrice(chainId: quote.asset.chainId), l1Fee: quote.l1Fee,
-                         chainId: quote.asset.chainId, asset: quote.asset, speed: $gasSpeed) { customFee = $0 }
-        }
-      }
     }
   }
 
@@ -490,54 +502,56 @@ struct SendSheet: View {
     }.frame(height: 59).contentShape(Rectangle())
   }
 
-  private func amountField(title: String, value: Binding<String>, changed: @escaping (String) -> Void) -> some View {
+  private func amountField(title: String, field: AmountField, value: Binding<String>, changed: @escaping (String) -> Void) -> some View {
     HStack {
       SendAmountTextField(
         value: value,
         isFocused: Binding(
-          get: { focusedField == (title == "USD" ? .usd : .token) },
+          get: { focusedField == field },
           set: { focused in
-            let field: AmountField = title == "USD" ? .usd : .token
             if focused { focusedField = field }
             else if focusedField == field { focusedField = nil }
           }
         ),
-        placeholder: title == "USD" ? "0.00" : "0",
-        color: title == "USD" ? RColor.secondary60 : RColor.Legacy.appleBlue
+        placeholder: field == .usd && NativeCurrency.selected.decimals == 2 ? "0.00" : "0",
+        color: field == .usd ? RColor.secondary60 : tokenColor,
+        maximumFractionDigits: field == .usd ? NativeCurrency.selected.decimals : nil,
+        maximumIntegerDigits: field == .usd ? (NativeCurrency.selected.code == "ETH" ? 11 : 12) : nil
       )
         .frame(height: 40)
         .accessibilityLabel("Amount in \(title)")
-        .accessibilityIdentifier(title == "USD" ? "selected-asset-field-native-input" : "selected-asset-field-input")
+        .accessibilityIdentifier(field == .usd ? "selected-asset-field-native-input" : "selected-asset-field-input")
         .onChange(of: value.wrappedValue) { _, newValue in
-          if focusedField == (title == "USD" ? .usd : .token) { changed(newValue) }
+          if focusedField == field { changed(newValue) }
         }
-      if title != "USD" && focusedField == .token && confirmation == nil {
+      if focusedField == field && confirmation == nil {
         Button(L.t("wallet.transaction.max")) { Task { await setMax() } }
           .font(.custom(RainbowWeight.heavy.rawValue, size: 14))
-          .foregroundStyle(RColor.Legacy.appleBlue)
+          .foregroundStyle(field == .usd ? RColor.Legacy.blueGreyDark.opacity(0.6) : tokenColor)
           .padding(.horizontal, 10).frame(height: 28)
-          .background(RColor.Legacy.appleBlue.opacity(0.12), in: Capsule())
+          .background((field == .usd ? RColor.Legacy.blueGreyDark : tokenColor).opacity(0.12), in: Capsule())
           .buttonStyle(.pressAnimation(scaleTo: 0.86))
       }
       Text(String(title.prefix(6)))
         .font(.custom(RainbowWeight.medium.rawValue, size: 30))
-        .foregroundStyle(title == "USD" ? RColor.secondary60 : RColor.Legacy.appleBlue)
+        .foregroundStyle(field == .usd ? RColor.secondary60 : tokenColor)
     }
     .padding(.horizontal, 19).frame(height: 59)
     .background {
-      let color = title == "USD" ? RColor.Legacy.blueGreyDark : RColor.Legacy.appleBlue
+      let color = field == .usd ? RColor.Legacy.blueGreyDark : tokenColor
       Capsule().fill(LinearGradient(colors: [.clear, color.opacity(0.06)], startPoint: .leading, endPoint: .trailing))
     }
   }
 
   private func updateUSD(_ text: String) {
     guard let price = selected?.priceUSD, let value = Decimal(string: text), price > 0 else { usd = ""; return }
-    let converted = AmountFormatting.round(value * Decimal(price), places: 2)
-    let next = AmountFormatting.grouped(converted, fractionDigits: 2).replacingOccurrences(of: ",", with: "")
+    let decimals = NativeCurrency.selected.decimals
+    let converted = AmountFormatting.round(value * Decimal(price), places: decimals)
+    let next = AmountFormatting.grouped(converted, fractionDigits: decimals).replacingOccurrences(of: ",", with: "")
     if usd != next { usd = next }
   }
   private func updateAmount(_ text: String) {
-    guard let price = selected?.priceUSD, let value = Decimal(string: text), price > 0 else { return }
+    guard let price = selected?.priceUSD, let value = Decimal(string: text), price > 0 else { amount = ""; return }
     // Programmatic changes are ignored by the field's focus-aware handler.
     let next = AmountFormatting.plainString(value / Decimal(price))
     if amount != next { amount = next }
@@ -567,22 +581,66 @@ struct SendSheet: View {
     guard let name, !name.isEmpty, name != recipient else { return nil }
     return name
   }
+  private var canSelectAsset: Bool {
+    let input = recipient.trimmingCharacters(in: .whitespacesAndNewlines)
+    return !input.isEmpty && validatedRecipient == input
+  }
+
+  private var destinationChainId: Int {
+    if let selected { return selected.chainId }
+    if let network = selectedNFT?.network {
+      if let id = Int(network) { return id }
+      if let match = (try? BackendNetworksClient.bundledNetworks())?.first(where: { $0.name.caseInsensitiveCompare(network) == .orderedSame }) {
+        return match.id
+      }
+    }
+    return 1
+  }
+
+  private var reviewState: (enabled: Bool, label: String) {
+    guard let asset = selected, let value = Decimal(string: amount), value > 0 else {
+      return (false, L.t("button.confirm_exchange.enter_amount"))
+    }
+    guard TransferNetwork.broadcasting(chainId: asset.chainId) != nil,
+          let suggestions = gasSuggestions, let limit = gasLimit, let l1Fee, let gasBalance else {
+      return (false, L.t("button.confirm_exchange.loading"))
+    }
+    let price = gasSpeed == .custom ? (customFee.map { $0.base + $0.priority } ?? suggestions.maxFee(for: .normal)) : suggestions.maxFee(for: gasSpeed)
+    let cost = price * Decimal(limit) + l1Fee
+    if gasBalance < cost {
+      let symbol = app.userAssets?.first { $0.chainId == asset.chainId && $0.isNativeAsset }?.symbol ?? ""
+      return (false, L.t("button.confirm_exchange.insufficient_token", ["tokenName": symbol]))
+    }
+    let basePrice = gasSpeed == .custom ? (customFee?.base ?? suggestions.maxBaseFee(for: .normal)) : suggestions.maxBaseFee(for: gasSpeed)
+    if basePrice <= Decimal(string: "0.00000000001")! {
+      return (false, L.t("button.confirm_exchange.invalid_fee"))
+    }
+    let maxAmount = asset.isNativeAsset ? max(0, gasBalance - cost) / pow(10, asset.decimals) : asset.amount
+    if value > maxAmount { return (false, L.t("button.confirm_exchange.insufficient_funds")) }
+    return (true, L.t("button.confirm_exchange.review"))
+  }
+
 
   @MainActor private func resolveRecipient() async {
     let query = recipient.trimmingCharacters(in: .whitespacesAndNewlines)
     resolved = nil
-    if AddressValidation.isValidAddress(query) { resolved = query; return }
+    resolvingRecipient = false
+    if validatedRecipient != query { validatedRecipient = nil }
+    if AddressValidation.isValidAddress(query) { resolved = query; validatedRecipient = query; return }
     guard let service = AddressValidation.getNameService(query) else { return }
     do {
-      try await Task.sleep(for: .milliseconds(300))
+      try await Task.sleep(for: .milliseconds(500))
+      resolvingRecipient = true
       let result: String?
       switch service {
-      case .ens: result = try await EnsResolver().address(forName: query)
+      case .ens: result = try await EnsResolver().address(forName: query, chainId: destinationChainId)
       case .unstoppable: result = try await UnstoppableResolver().address(forName: query)
       }
       guard !Task.isCancelled, recipient.trimmingCharacters(in: .whitespacesAndNewlines) == query else { return }
       resolved = result
-    } catch { if !Task.isCancelled { resolved = nil } }
+      validatedRecipient = result == nil ? nil : query
+      resolvingRecipient = false
+    } catch { if !Task.isCancelled { resolved = nil; validatedRecipient = nil; resolvingRecipient = false } }
   }
 
   @MainActor private func setMax() async {
@@ -700,7 +758,7 @@ struct SendSheet: View {
                                         amountUnits: units, gasLimit: limit, nonce: n, chainID: c,
                                         symbol: asset.symbol, assetName: asset.name, iconURL: asset.iconURL, decimals: asset.decimals,
                                         createdAt: Date(), action: "send",
-                                        maxFee: AmountFormatting.plainString(price), priorityFee: AmountFormatting.plainString(priority),
+                                        maxFee: AmountFormatting.plainString(price), priorityFee: AmountFormatting.plainString(priority), gasPricingType: "eip1559",
                                         call: call))
       dismissAfterSend = true
       confirmation = nil
@@ -772,6 +830,48 @@ struct SendSheet: View {
   }
 }
 
+private struct SendSwipeableContact<Content: View>: View {
+  let id: String
+  @Binding var openContact: String?
+  let edit: () -> Void
+  let delete: () -> Void
+  @ViewBuilder let content: () -> Content
+  @GestureState private var translation: CGFloat = 0
+
+  var body: some View {
+    let open = openContact == id
+    ZStack(alignment: .trailing) {
+      HStack(spacing: 0) {
+        action("SendContactEdit", title: L.t("button.edit"), perform: edit)
+        action("SendContactDelete", title: L.t("button.delete"), perform: delete)
+      }.frame(width: 120)
+      content()
+        .background(RColor.surfacePrimary)
+        .offset(x: min(0, max(-120, (open ? -120 : 0) + translation / 2)))
+        .gesture(DragGesture(minimumDistance: 10)
+          .updating($translation) { value, state, _ in state = value.translation.width }
+          .onEnded { value in
+            withAnimation { openContact = value.translation.width < 0 ? id : nil }
+          })
+        .onLongPressGesture { withAnimation { openContact = id } }
+    }
+    .clipped()
+  }
+
+  private func action(_ image: String, title: String, perform: @escaping () -> Void) -> some View {
+    Button {
+      openContact = nil
+      perform()
+    } label: {
+      VStack(spacing: 3) {
+        Image(image).resizable().scaledToFit().frame(width: 35, height: 35)
+        Text(title).font(.custom(RainbowWeight.semibold.rawValue, size: 12))
+          .foregroundStyle(RColor.Legacy.blueGreyDark.opacity(0.4)).lineLimit(1)
+      }.frame(maxWidth: .infinity, minHeight: 59)
+    }.buttonStyle(.pressAnimation(scaleTo: 0.9))
+  }
+}
+
 // SendEmptyState.js:13; SendIcon.js:9-11.
 private struct SendEmptyIcon: Shape {
   func path(in rect: CGRect) -> Path {
@@ -799,6 +899,8 @@ private struct SendAmountTextField: UIViewRepresentable {
   @Binding var isFocused: Bool
   let placeholder: String
   let color: Color
+  let maximumFractionDigits: Int?
+  let maximumIntegerDigits: Int?
 
   final class Field: UITextField {
     var wantsFocus = false
@@ -817,6 +919,19 @@ private struct SendAmountTextField: UIViewRepresentable {
     var parent: SendAmountTextField
     init(_ parent: SendAmountTextField) { self.parent = parent }
     @objc func changed(_ field: UITextField) { parent.value = field.text ?? "" }
+    func textField(_ textField: UITextField, shouldChangeCharactersIn range: NSRange, replacementString replacement: String) -> Bool {
+      guard let current = textField.text, let textRange = Range(range, in: current) else { return false }
+      let next = current.replacingCharacters(in: textRange, with: replacement)
+      guard next.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }) else { return false }
+      let parts = next.split(separator: ".", omittingEmptySubsequences: false)
+      guard parts.count <= 2 else { return false }
+      if let maximum = parent.maximumIntegerDigits, parts[0].count > maximum { return false }
+      if let maximum = parent.maximumFractionDigits {
+        if maximum == 0 && parts.count > 1 { return false }
+        if parts.count > 1 && parts[1].count > maximum { return false }
+      }
+      return true
+    }
     func textFieldDidBeginEditing(_ textField: UITextField) {
       (textField as? Field)?.removeEditMenu()
       if !parent.isFocused { parent.isFocused = true }

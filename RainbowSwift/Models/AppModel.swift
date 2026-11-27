@@ -22,6 +22,7 @@ struct Account: Identifiable, Hashable, Codable {
   var ledgerDerivationPath: String?
   var backedUp: Bool?
   var backupType: String?
+  var imported: Bool?
   var backupDate: Date?
   var backupFile: String?
 
@@ -193,6 +194,21 @@ final class AppModel {
     persist()
   }
 
+  func clearBackupStatus() {
+    for index in wallets.indices {
+      defaults.removeObject(forKey: "manualBackup.\(wallets[index].id.uuidString)")
+      if let groupID = wallets[index].groupID {
+        defaults.removeObject(forKey: "manualBackup.\(groupID.uuidString)")
+      }
+      wallets[index].backedUp = false
+      wallets[index].backupType = nil
+      wallets[index].backupDate = nil
+      wallets[index].backupFile = nil
+    }
+    if let selected = wallets.first(where: { $0.id == selectedAccountID }) { account = selected }
+    persist()
+  }
+
   private func appendAndSelect(_ wallet: Account) {
     wallets.append(wallet)
     select(wallet)
@@ -237,6 +253,7 @@ final class AppModel {
       wallet.ledgerDeviceID = nil
       wallet.ledgerDerivationPath = nil
       wallet.groupName = wallets.first(where: { $0.groupID == groupID })?.groupName
+      wallet.imported = wallets.first(where: { $0.groupID == groupID })?.imported
       try walletService.saveSelectedSecret(for: wallet.id)
       if let existing {
         wallets[existing] = wallet
@@ -252,18 +269,19 @@ final class AppModel {
 
   func importWallet(mnemonic: String) throws {
     try walletService.importWallet(mnemonic: mnemonic)
-    try adoptSigningAccount()
+    try adoptSigningAccount(imported: true)
   }
 
   func importPrivateKey(_ hex: String) throws {
     try walletService.importPrivateKey(hex: hex)
-    try adoptSigningAccount()
+    try adoptSigningAccount(imported: true)
   }
 
-  private func adoptSigningAccount() throws {
+  private func adoptSigningAccount(imported: Bool = false) throws {
     let address = try walletService.ethereumAddress()
     let existing = wallets.first { $0.address.caseInsensitiveCompare(address) == .orderedSame }
     var wallet = existing ?? Account(address: address)
+    wallet.imported = imported
     wallet.isReadOnly = false
     wallet.ledgerDeviceID = nil
     wallet.ledgerDerivationPath = nil
@@ -302,5 +320,38 @@ final class AppModel {
   @MainActor
   func refreshUserAssets() async {
     await assetStore.refresh(app: self)
+  }
+
+  @MainActor
+  func refreshWalletInfo(useCachedENS: Bool = false) async {
+    let targets = useCachedENS ? wallets : account.map { [$0] } ?? []
+    let resolver = EnsResolver()
+    for original in targets {
+      if useCachedENS && original.ens != nil { continue }
+      do {
+        guard let name = try await resolver.name(forAddress: original.address) else { continue }
+        var image = original.avatarURL
+        if original.ens != name || image == nil {
+          if let record = try? await resolver.text(forName: name, key: "avatar"),
+             let resolved = try? await resolver.imageURL(record: record) {
+            image = resolved
+          }
+        }
+        guard !Task.isCancelled else { return }
+        guard let index = wallets.firstIndex(where: { $0.id == original.id }),
+              wallets[index].ens == original.ens,
+              wallets[index].avatarURL == original.avatarURL else { continue }
+        var updated = wallets[index]
+        if updated.label == original.ens { updated.label = nil }
+        updated.ens = name
+        updated.avatarURL = image
+        if account?.id == updated.id {
+          account = updated
+        } else {
+          wallets[index] = updated
+          persist()
+        }
+      } catch {}
+    }
   }
 }

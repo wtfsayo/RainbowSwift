@@ -22,6 +22,8 @@ struct DappRequest: Identifiable {
   let kind: Kind
   var chainID: Int = 1
   var isBrowser = true
+  var dappName: String? = nil
+  var dappImageURL: URL? = nil
   var proposedAddress: String? = nil
   var connectionSelection: DappConnectionSelection? = nil
   /// Performs the approved action (sign / broadcast / connect) and returns the JSON-RPC result value sent back to the page.

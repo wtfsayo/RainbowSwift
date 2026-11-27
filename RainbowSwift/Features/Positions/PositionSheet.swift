@@ -75,7 +75,8 @@ struct PositionSheet: View {
             iconURL: asset.iconUrl.flatMap(URL.init(string:)), primaryColor: asset.colors?.primary ?? asset.colors?.fallback,
             isNativeAsset: asset.address.lowercased() == chain?.nativeAsset?.address.lowercased(),
             chainBadgeURL: chain?.icons?.badgeURL.flatMap(URL.init(string:)),
-            priceUSD: asset.price?.value, relativeChange24h: asset.price?.relativeChange24h, type: asset.type)
+            priceUSD: asset.price?.value, relativeChange24h: asset.price?.relativeChange24h, type: asset.type,
+            transferable: asset.transferable, creationDate: WalletAsset.parseCreationDate(asset.creationDate))
         } label: { row(item, asset: asset, showTokenVersion: showTokenVersion) }
         .buttonStyle(.pressAnimation())
       }

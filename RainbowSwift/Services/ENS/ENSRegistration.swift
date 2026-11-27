@@ -9,11 +9,14 @@ struct ENSCommitment: Codable, Identifiable {
   let duration: Int
   let records: [String: String]
   let commitmentHash: String
+  var commitTransactionHash: String? = nil
+  var commitTransactionNonce: Int? = nil
+  var commitConfirmedAt: Date? = nil
 }
 
 enum ENSRegistrationError: LocalizedError {
   case invalidName, invalidOwner, invalidDuration, invalidResponse, unsupportedNetwork
-  case unsupportedRecord(String), missingCommitment, keychain, random, commitmentExpired
+  case unsupportedRecord(String), missingCommitment, keychain, random, commitmentExpired, insufficientETH
 
   var errorDescription: String? {
     switch self {
@@ -27,6 +30,7 @@ enum ENSRegistrationError: LocalizedError {
     case .keychain: return "Could not save the registration commitment."
     case .random: return "Could not generate the registration secret."
     case .commitmentExpired: return "The registration commitment has expired."
+    case .insufficientETH: return L.t("profiles.confirm.insufficient_eth")
     }
   }
 }
@@ -37,6 +41,9 @@ struct ENSRegistration {
   static let reverseRegistrar = "0x084b1c3c81545d370f3634392de611caabff8148"
   private static let keychainService = (Bundle.main.bundleIdentifier ?? "RainbowSwift") + ".ens.commitments"
   var network: TransferNetwork = .mainnet
+  var gasSpeed: SendGasSpeed = .normal
+  var customFee: (base: Decimal, priority: Decimal)?
+  var gasSuggestions: SendGasSuggestions?
 
   func available(_ name: String) async throws -> Bool {
     let label = try Self.label(name)
@@ -65,11 +72,43 @@ struct ENSRegistration {
     let fields: [ABIValue] = [.dynamic(Data(label.utf8)), .word(ownerWord), .word(secret), .word(try Self.address(Self.resolver)), .word(ownerWord)]
     let hash = try await read("makeCommitmentWithConfig(string,address,bytes32,address,address)", fields)
     guard hash.count == 32 else { throw ENSRegistrationError.invalidResponse }
-    let commitment = ENSCommitment(id: UUID(), name: label + ".eth", owner: owner, duration: duration, records: records, commitmentHash: "0x" + hash.hexString)
+    var commitment = ENSCommitment(id: UUID(), name: label + ".eth", owner: owner, duration: duration, records: records, commitmentHash: "0x" + hash.hexString)
     try save(commitment, secret: secret)
     let data = Self.encode("commit(bytes32)", [.word(hash)])
-    _ = try await send(to: Self.controller, data: data, value: 0, owner: owner)
+    _ = try await send(to: Self.controller, data: data, value: 0, owner: owner, waitForConfirmation: false) { transactionHash, nonce in
+      commitment.commitTransactionHash = transactionHash
+      commitment.commitTransactionNonce = nonce
+      try update(commitment, secret: secret)
+    }
     return commitment
+  }
+
+  func commitmentStatus(_ commitment: ENSCommitment) async throws -> (confirmedAt: Date?, ready: Bool) {
+    if let hash = commitment.commitTransactionHash {
+      let replacement = commitment.commitTransactionNonce.flatMap { nonce in
+        PendingSendStore.forAddress(commitment.owner).first { $0.chainID == network.chainID && $0.nonce == nonce }
+      }
+      let originalReceipt = try await network.rpc.transactionReceipt(hash: hash)
+      let replacementReceipt: TransactionReceipt?
+      if let replacement, replacement.hash != hash {
+        replacementReceipt = try await network.rpc.transactionReceipt(hash: replacement.hash)
+      } else { replacementReceipt = nil }
+      if let receipt = originalReceipt ?? replacementReceipt, !receipt.status { throw SwapExecutionError.reverted }
+    }
+    let value = try await read("commitments(bytes32)", [.word(try Self.hex32(commitment.commitmentHash))])
+    guard let timestamp = Self.int(value) else { throw ENSRegistrationError.invalidResponse }
+    guard timestamp > 0 else { return (nil, false) }
+    let age = try await read("minCommitmentAge()", [])
+    guard let minAge = Self.int(age) else { throw ENSRegistrationError.invalidResponse }
+    let now = try await blockTimestamp()
+    return (Date(timeIntervalSince1970: TimeInterval(timestamp)), now >= timestamp && now - timestamp >= minAge)
+  }
+
+  func rememberConfirmation(_ commitment: ENSCommitment, at date: Date) throws -> ENSCommitment {
+    var updated = commitment
+    updated.commitConfirmedAt = date
+    try update(updated, secret: loadSecret(commitment))
+    return updated
   }
 
   func register(_ commitment: ENSCommitment) async throws -> String {
@@ -123,9 +162,13 @@ struct ENSRegistration {
     try await checkNetwork()
     let data = Self.encode("setName(string)", [.dynamic(Data(normalized.utf8))])
     async let gas = network.rpc.estimateGas(from: owner, to: Self.reverseRegistrar, value: 0, data: data)
-    async let price = network.rpc.gasPrice()
+    async let suggestions = SendGasSuggestions.fetch(network: network)
     async let balance = network.rpc.balance(address: owner)
-    let fee = try await gas * price
+    let (estimatedGas, fees) = try await (gas, suggestions)
+    guard fees.isEIP1559 else { throw ENSRegistrationError.invalidResponse }
+    let limit = NSDecimalNumber(decimal: estimatedGas).intValue
+    guard limit > 0, limit <= Int.max / 12 else { throw ENSRegistrationError.invalidResponse }
+    let fee = Decimal(max(limit, limit * 12 / 10)) * fees.maxFee(for: .normal)
     return (fee, try await balance >= fee)
   }
 
@@ -160,6 +203,71 @@ struct ENSRegistration {
     var roundedGas = Decimal()
     NSDecimalRound(&roundedGas, &gas, 0, .up)
     return roundedGas * gasPrice
+  }
+
+  enum EstimateStep { case commit, register, records, primary }
+
+  func estimateStep(_ step: EstimateStep, name: String, owner: String, duration: Int,
+                    records: [String: String], reverse: Bool, commitment: ENSCommitment?) async throws -> (step: Int, total: Int?, value: Decimal) {
+    try await checkNetwork()
+    let rpc = network.rpc
+    func limit(_ to: String, _ data: Data, _ value: Decimal = 0) async throws -> Int {
+      let gas = try await rpc.estimateGas(from: owner, to: to, value: value, data: data)
+      let amount = NSDecimalNumber(decimal: gas).intValue
+      guard amount > 0, amount <= Int.max / 12 else { throw ENSRegistrationError.invalidResponse }
+      return (amount * 11 + 9) / 10
+    }
+    func recordsLimit() async throws -> Int {
+      guard !records.isEmpty else { return 0 }
+      return try await limit(Self.resolver, Self.recordCall(name: name, records: records))
+    }
+    func reverseLimit() async throws -> Int {
+      let input = name.contains(".") ? name : name + ".eth"
+      guard let normalized = AddressValidation.normalizedASCIIName(input), !normalized.isEmpty else { throw ENSRegistrationError.invalidName }
+      return try await limit(Self.reverseRegistrar, Self.encode("setName(string)", [.dynamic(Data(normalized.utf8))]))
+    }
+    switch step {
+    case .commit:
+      let label = try Self.label(name)
+      let ownerWord = try Self.address(owner)
+      var secret = Data(count: 32)
+      guard secret.withUnsafeMutableBytes({ SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!) }) == errSecSuccess else { throw ENSRegistrationError.random }
+      let hash = try await read("makeCommitmentWithConfig(string,address,bytes32,address,address)", [
+        .dynamic(Data(label.utf8)), .word(ownerWord), .word(secret), .word(try Self.address(Self.resolver)), .word(ownerWord)
+      ])
+      guard hash.count == 32 else { throw ENSRegistrationError.invalidResponse }
+      let current = try await limit(Self.controller, Self.encode("commit(bytes32)", [.word(hash)]))
+      let recordGas = try? await recordsLimit()
+      let reverseGas: Int?
+      if reverse { reverseGas = try? await reverseLimit() } else { reverseGas = 0 }
+      let total = recordGas.flatMap { records in reverseGas.map { current + 280_000 + records + $0 } }
+      return (current, total, 0)
+    case .register:
+      guard let commitment else { throw ENSRegistrationError.missingCommitment }
+      let label = try Self.label(commitment.name)
+      let ownerWord = try Self.address(owner)
+      let data = Self.encode("registerWithConfig(string,address,uint256,bytes32,address,address)", [
+        .dynamic(Data(label.utf8)), .word(ownerWord), .word(Self.uint(commitment.duration)), .word(try loadSecret(commitment)),
+        .word(try Self.address(Self.resolver)), .word(ownerWord)
+      ])
+      var buffered = try await rentPrice(label, duration: commitment.duration) * Decimal(string: "1.1")!
+      var value = Decimal()
+      NSDecimalRound(&value, &buffered, 0, .up)
+      let current = try await limit(Self.controller, data, value)
+      let recordGas = try await recordsLimit()
+      let reverseGas: Int
+      if reverse { reverseGas = try await reverseLimit() } else { reverseGas = 0 }
+      return (current + recordGas + reverseGas, current + recordGas + reverseGas, value)
+    case .records:
+      let current = try await recordsLimit()
+      let reverseGas: Int
+      if reverse { reverseGas = try await reverseLimit() } else { reverseGas = 0 }
+      guard current > 0 else { throw ENSRegistrationError.invalidResponse }
+      return (current + reverseGas, current + reverseGas, 0)
+    case .primary:
+      let current = try await reverseLimit()
+      return (current, current, 0)
+    }
   }
 
   private static func recordCall(name: String, records: [String: String]) throws -> Data {
@@ -212,6 +320,13 @@ struct ENSRegistration {
     guard SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess else { throw ENSRegistrationError.keychain }
   }
 
+  private func update(_ commitment: ENSCommitment, secret: Data) throws {
+    let data = try JSONEncoder().encode(StoredCommitment(commitment: commitment, secret: secret))
+    guard SecItemUpdate(keychainQuery(commitment.id) as CFDictionary, [kSecValueData as String: data] as CFDictionary) == errSecSuccess else {
+      throw ENSRegistrationError.keychain
+    }
+  }
+
   private func loadSecret(_ commitment: ENSCommitment) throws -> Data {
     var query = keychainQuery(commitment.id)
     query[kSecReturnData as String] = true
@@ -236,19 +351,41 @@ struct ENSRegistration {
     return data
   }
 
-  private func send(to: String, data: Data, value: Decimal, owner: String) async throws -> String {
+  private func send(to: String, data: Data, value: Decimal, owner: String, waitForConfirmation: Bool = true, onBroadcast: ((String, Int) throws -> Void)? = nil) async throws -> String {
     try await checkNetwork()
     let rpc = network.rpc
     let gas = try await rpc.estimateGas(from: owner, to: to, value: value, data: data)
-    let price = try await rpc.gasPrice()
+    let suggestions: SendGasSuggestions
+    if let gasSuggestions { suggestions = gasSuggestions }
+    else { suggestions = try await SendGasSuggestions.fetch(network: network) }
+    guard suggestions.isEIP1559 else { throw ENSRegistrationError.invalidResponse }
     let limit = NSDecimalNumber(decimal: gas).intValue
     guard limit > 0, limit <= Int.max / 12 else { throw ENSRegistrationError.invalidResponse }
+    let priority = gasSpeed == .custom ? (customFee?.priority ?? 0) : suggestions.priority(for: gasSpeed)
+    let maximum = gasSpeed == .custom ? (customFee?.base ?? 0) + priority : suggestions.maxFee(for: gasSpeed)
+    guard maximum > 0, priority >= 0, maximum >= priority,
+          let base = Decimal(string: suggestions.data.currentBaseFee), maximum >= base else {
+      throw ENSRegistrationError.invalidResponse
+    }
+    let paddedLimit = (limit * 11 + 9) / 10
+    let required = value + Decimal(paddedLimit) * maximum
+    guard try await rpc.balance(address: owner) >= required else { throw ENSRegistrationError.insufficientETH }
+    let nonce = try await rpc.nonce(address: owner)
     let input = try TransferSigner.contractCallInput(to: to, valueWei: AmountFormatting.plainString(value), data: data,
-      fee: .legacy(AmountFormatting.plainString(price)), gasLimit: max(limit, limit * 12 / 10),
-      nonce: try await rpc.nonce(address: owner), chainId: network.chainID)
+      fee: .eip1559(maxFee: AmountFormatting.plainString(maximum),
+                    priorityFee: AmountFormatting.plainString(priority)), gasLimit: paddedLimit,
+      nonce: nonce, chainId: network.chainID)
     try await checkNetwork()
     let hash = try await rpc.sendRawTransaction(signedHex: TransferSigner.sign(input))
-    try await SwapSigner.waitForReceipt(hash, rpc: rpc)
+    if !waitForConfirmation {
+      PendingSendStore.save(PendingSend(hash: hash, from: owner, to: to, contract: nil, amountUnits: AmountFormatting.plainString(value),
+        gasLimit: paddedLimit, nonce: nonce, chainID: network.chainID, symbol: "ETH", assetName: "Ethereum",
+        iconURL: nil, decimals: 18, createdAt: Date(), action: "ens_commit",
+        maxFee: AmountFormatting.plainString(maximum), priorityFee: AmountFormatting.plainString(priority),
+        gasPricingType: "eip1559", call: PendingSend.Call(to: to, value: AmountFormatting.plainString(value), data: data)))
+    }
+    try onBroadcast?(hash, nonce)
+    if waitForConfirmation { try await SwapSigner.waitForReceipt(hash, rpc: rpc) }
     return hash
   }
 

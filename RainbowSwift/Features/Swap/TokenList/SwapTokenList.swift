@@ -72,9 +72,24 @@ struct SwapTokenList: View {
     let searched = query.trimmingCharacters(in: .whitespacesAndNewlines)
     guard searched.isEmpty || completedQuery == searched else { return [] }
     let tokens = searched.isEmpty ? verifiedCache.tokens[store.selectedChain ?? 1] ?? [] : store.tokens
-    return tokens.filter { token in
-      (store.selectedChain == nil || token.chainId == store.selectedChain) &&
-      token.id != bridge?.id && !recent.contains { $0.id == token.id } && !favorites.contains { $0.id == token.id }
+    return tokens.compactMap { token in
+      let selected = store.selectedChain.flatMap { token.chainId == $0 ? token : token.onNetwork($0) } ?? token
+      guard (store.selectedChain == nil || selected.chainId == store.selectedChain),
+        selected.id != bridge?.id && !recent.contains(where: { $0.id == selected.id }) && !favorites.contains(where: { $0.id == selected.id }) else { return nil }
+      return selected
+    }
+  }
+
+  private var otherNetworks: [DiscoverToken] {
+    let term = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+      .replacingOccurrences(of: "^\\$", with: "", options: .regularExpression)
+    guard term.count > 2, completedQuery.lowercased() == query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+      bridge == nil, recent.isEmpty, favorites.isEmpty, !results.contains(where: { $0.isVerified || $0.isNativeAsset }),
+      let chain = store.selectedChain else { return [] }
+    return store.tokens.filter { token in
+      token.isVerified && token.decimals > 0 && token.chainId != chain && token.networks?[String(chain)] == nil &&
+        (token.name.lowercased() == term || token.symbol.lowercased() == term ||
+          token.address.lowercased() == term || token.networks?.values.contains(where: { $0.address.lowercased() == term }) == true)
     }
   }
 
@@ -146,9 +161,10 @@ struct SwapTokenList: View {
             section(L.t("token_search.section_header.recent"), symbol: "􀐫", color: Color(hex: 0x268FFF), tokens: recent)
             section(L.t("token_search.section_header.favorites"), symbol: "􀋃", color: Color(hex: 0xFFDA24), tokens: favorites.filter { token in token.id != bridge?.id && !recent.contains { $0.id == token.id } })
             section(L.t("token_search.section_header.verified"), symbol: "􀇻", color: Color(hex: 0x268FFF), tokens: results.filter { $0.isVerified || $0.isNativeAsset })
+            section(L.t("token_search.section_header.on_other_networks"), symbol: "􀊫", color: Color.blue50, tokens: otherNetworks, hideFavorites: true)
             section(L.t("token_search.section_header.unverified"), symbol: "􀇿", color: Color(hex: 0xFFDA24), tokens: results.filter { !$0.isVerified && !$0.isNativeAsset })
           }
-          if !store.isLoading && (side == .sell ? held.isEmpty : favoritesLoaded && !verifiedCache.loading.contains(store.selectedChain ?? 1) && bridge == nil && recent.isEmpty && favorites.isEmpty && results.isEmpty) {
+          if !store.isLoading && (side == .sell ? held.isEmpty : favoritesLoaded && !verifiedCache.loading.contains(store.selectedChain ?? 1) && bridge == nil && recent.isEmpty && favorites.isEmpty && results.isEmpty && otherNetworks.isEmpty) {
             VStack(spacing: 16) {
               Text("👻").font(.system(size: 26))
               RText(L.t("token_search.nothing_found"), .title20, weight: .semibold, token: .labelTertiary, align: .center)
@@ -223,17 +239,17 @@ struct SwapTokenList: View {
     }.buttonStyle(.pressAnimation(scaleTo: 0.95))
   }
 
-  @ViewBuilder private func section(_ title: String, symbol: String, color: Color, tokens: [DiscoverToken]) -> some View {
+  @ViewBuilder private func section(_ title: String, symbol: String, color: Color, tokens: [DiscoverToken], hideFavorites: Bool = false) -> some View {
     if !tokens.isEmpty {
       HStack(spacing: 6) {
         RText(symbol, RainbowType(size: 13, lineHeight: 13, tracking: 0, weight: .heavy), color: color).frame(width: 16, height: 8)
         RText(title, .sub15, weight: .heavy)
       }.padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 10).frame(height: 40)
-      ForEach(tokens) { token in buyRow(token) }
+      ForEach(tokens) { token in buyRow(token, hideFavorite: hideFavorites) }
     }
   }
 
-  private func buyRow(_ token: DiscoverToken) -> some View {
+  private func buyRow(_ token: DiscoverToken, hideFavorite: Bool = false) -> some View {
     let favorite = store.favoritesStore.contains(token)
     return
     HStack(spacing: 10) {
@@ -272,6 +288,7 @@ struct SwapTokenList: View {
       }
       .fixedSize(horizontal: true, vertical: false)
       .layoutPriority(1)
+      if !hideFavorite {
       Button { store.toggleFavorite(token) } label: {
         RText("􀋃", RainbowType(size: 12, lineHeight: 12, tracking: 0, weight: .black),
               color: favorite ? Color(hex: 0xFFCB0F) : RColor.labelQuaternary)
@@ -292,6 +309,7 @@ struct SwapTokenList: View {
       .fixedSize(horizontal: true, vertical: false)
       .layoutPriority(1)
         .accessibilityLabel(favorite ? "Remove from Favorites" : "Add to Favorites")
+      }
     }.padding(.horizontal, 20).frame(height: 56)
   }
 }

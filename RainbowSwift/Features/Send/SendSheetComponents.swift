@@ -32,6 +32,27 @@ struct SendGasSuggestions: Decodable {
     let secondsPerNewBlock: Int?
   }
   let data: Payload
+  struct LegacyPrices {
+    let normal: Decimal
+    let fast: Decimal
+    let urgent: Decimal
+  }
+  let legacyPrices: LegacyPrices?
+  var isEIP1559: Bool { legacyPrices == nil }
+  var supportsPriorityFee: Bool { isEIP1559 && priority(for: .normal) != 0 }
+
+  init(data: Payload, legacyPrices: LegacyPrices? = nil) {
+    self.data = data
+    self.legacyPrices = legacyPrices
+  }
+
+  init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    data = try container.decode(Payload.self, forKey: .data)
+    legacyPrices = nil
+  }
+
+  private enum CodingKeys: String, CodingKey { case data }
 
   static func fetch(network: TransferNetwork = .mainnet) async throws -> SendGasSuggestions {
     if AppEnvironment.isTest && TransferNetwork.connectedToAnvil {
@@ -47,6 +68,26 @@ struct SendGasSuggestions: Decodable {
     let url = base.appendingPathComponent("meteorology/v1/gas/\(name)")
     let (bytes, response) = try await URLSession.shared.data(from: url)
     guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw RPCError.badResponse }
+    guard let root = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+          let payload = root["data"] as? [String: Any] else { throw RPCError.badResponse }
+    let feeType = (root["meta"] as? [String: Any])?["feeType"] as? String
+    if feeType == "legacy" || (feeType != "eip1559" && payload["legacy"] != nil && payload["baseFeeSuggestion"] == nil) {
+      guard let legacy = payload["legacy"] as? [String: Any] else { throw RPCError.badResponse }
+      func wei(_ value: Any?) -> Decimal? {
+        let decimal: Decimal?
+        if let string = value as? String { decimal = Decimal(string: string, locale: Locale(identifier: "en_US_POSIX")) }
+        else { decimal = (value as? NSNumber).map { Decimal($0.doubleValue) } }
+        return decimal.map { AmountFormatting.round($0 * 1_000_000_000, places: 0) }
+      }
+      guard let normal = wei(legacy["safeGasPrice"]), let fast = wei(legacy["proposeGasPrice"]),
+            let urgent = wei(legacy["fastGasPrice"]), normal >= 0, fast >= 0, urgent >= 0 else { throw RPCError.badResponse }
+      let zero = Payload.Priorities(normal: "0", fast: "0", urgent: "0")
+      let normalText = AmountFormatting.plainString(normal)
+      return Self(data: Payload(currentBaseFee: normalText, baseFeeSuggestion: normalText,
+        maxPriorityFeeSuggestions: zero, baseFeeTrend: nil, blocksToConfirmationByBaseFee: nil,
+        blocksToConfirmationByPriorityFee: nil, secondsPerNewBlock: nil),
+        legacyPrices: LegacyPrices(normal: normal, fast: fast, urgent: urgent))
+    }
     let result = try JSONDecoder().decode(Self.self, from: bytes)
     let values = [result.data.currentBaseFee, result.data.baseFeeSuggestion, result.data.maxPriorityFeeSuggestions.normal,
                   result.data.maxPriorityFeeSuggestions.fast, result.data.maxPriorityFeeSuggestions.urgent]
@@ -65,11 +106,20 @@ struct SendGasSuggestions: Decodable {
     return Decimal(string: value)!
   }
   func maxBaseFee(for speed: SendGasSpeed) -> Decimal {
+    if let legacyPrices {
+      switch speed {
+      case .normal, .custom: return legacyPrices.normal
+      case .fast: return legacyPrices.fast
+      case .urgent: return legacyPrices.urgent
+      }
+    }
     let multiplier: Decimal = speed == .fast ? Decimal(string: "1.05")! : speed == .urgent ? Decimal(string: "1.1")! : 1
     return AmountFormatting.round(Decimal(string: data.baseFeeSuggestion)! * multiplier, places: 0)
   }
   func maxFee(for speed: SendGasSpeed) -> Decimal { maxBaseFee(for: speed) + priority(for: speed) }
-  func estimatedFee(for speed: SendGasSpeed) -> Decimal { min(maxFee(for: speed), Decimal(string: data.currentBaseFee)! + priority(for: speed)) }
+  func estimatedFee(for speed: SendGasSpeed) -> Decimal {
+    isEIP1559 ? min(maxFee(for: speed), Decimal(string: data.currentBaseFee)! + priority(for: speed)) : maxFee(for: speed)
+  }
 
   func estimatedTime(for speed: SendGasSpeed, custom: (base: Decimal, priority: Decimal)?) -> String? {
     guard let baseFees = data.blocksToConfirmationByBaseFee,
@@ -104,13 +154,16 @@ struct SendGasButton: View {
   let l1Fee: Decimal?
   let chainId: Int
   let networkName: String
+  let speeds: [SendGasSpeed]
+  let allowsCustomSettings: Bool
   let openCustom: () -> Void
   @State private var explanation: ExplainType?
   @State private var network: BackendNetwork?
 
   init(suggestions: SendGasSuggestions?, speed: Binding<SendGasSpeed>, gasLimit: Int?,
        customFee: (base: Decimal, priority: Decimal)?, ethPrice: Double?, l1Fee: Decimal? = 0,
-       chainId: Int = 1, networkName: String = TransferNetwork.mainnet.name, openCustom: @escaping () -> Void) {
+       chainId: Int = 1, networkName: String = TransferNetwork.mainnet.name,
+       speeds: [SendGasSpeed] = SendGasSpeed.allCases, allowsCustomSettings: Bool = true, openCustom: @escaping () -> Void) {
     self.suggestions = suggestions
     self._speed = speed
     self.gasLimit = gasLimit
@@ -119,6 +172,8 @@ struct SendGasButton: View {
     self.l1Fee = l1Fee
     self.chainId = chainId
     self.networkName = networkName
+    self.speeds = speeds
+    self.allowsCustomSettings = allowsCustomSettings
     self.openCustom = openCustom
   }
 
@@ -165,7 +220,7 @@ struct SendGasButton: View {
       }
       Spacer()
       Menu {
-        ForEach(SendGasSpeed.allCases, id: \.self) { option in
+        ForEach(speeds, id: \.self) { option in
           Button {
             if option == .custom { openCustom() } else { speed = option }
           } label: {
@@ -192,6 +247,7 @@ struct SendGasButton: View {
         .overlay(Capsule().stroke(RColor.Legacy.appleBlue, lineWidth: 2))
       }
       .disabled(suggestions == nil)
+      if allowsCustomSettings {
       Button(action: openCustom) {
         RText("􀌆", .deprecated16, weight: .heavy, color: RColor.label)
           .frame(width: 36, height: 30)
@@ -200,6 +256,7 @@ struct SendGasButton: View {
       .buttonStyle(.pressAnimation(scaleTo: 0.8))
       .accessibilityLabel(L.t("gas.gas_settings"))
       .disabled(suggestions == nil)
+      }
     }
     .task(id: chainId) {
       network = try? await BackendNetworksClient().fetchNetworks().first { $0.id == chainId }
@@ -596,6 +653,8 @@ struct SendConfirmation: View {
   var isENS = false
   var ensGasContent: AnyView?
   let send: () -> Void
+  @Environment(AppModel.self) private var app
+  @Environment(\.openURL) private var openURL
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.panModalBottomInset) private var bottomInset
@@ -606,6 +665,8 @@ struct SendConfirmation: View {
   @State private var explanation: ExplainType?
   @State private var interactionCounts: (total: Int, chain: Int)?
   @State private var recipientAvatarURL: URL?
+  @State private var contacts = ContactsStore()
+  @AppStorage("experimental.ENS Profiles") private var profilesEnabled = true
   @State private var historyLoading = false
   @State private var supportsNetwork = false
   @State private var tokenColor: Color = RColor.Legacy.blueGreyDark
@@ -621,10 +682,29 @@ struct SendConfirmation: View {
 
   private var canSend: Bool { !sending && !ensEstimating && (!requiresNetworkCheck || supportsNetwork) }
   private var tapToSend: Bool { biometry == .none || biometry == .faceID }
-  private var sendLabel: String { tapToSend ? L.t("button.hold_to_send").replacingOccurrences(of: L.t("button.hold_to_authorize.hold_keyword"), with: L.t("button.hold_to_authorize.tap_keyword")) : L.t("button.hold_to_send") }
+  private var sendLabel: String {
+    if requiresNetworkCheck && !supportsNetwork { return "􀄨 " + L.t("wallet.transaction.complete_check") }
+    return tapToSend ? L.t("button.hold_to_send").replacingOccurrences(of: L.t("button.hold_to_authorize.hold_keyword"), with: L.t("button.hold_to_authorize.tap_keyword")) : L.t("button.hold_to_send")
+  }
   private var chainId: Int { asset?.chainId ?? nftChainId ?? 0 }
   private var badgeURL: URL? { asset?.chainBadgeURL ?? nftBadgeURL }
   private var chainName: String { asset?.chainName ?? networkName }
+  private var recipientWallet: Account? {
+    app.wallets.first { $0.address.caseInsensitiveCompare(recipientAddress) == .orderedSame }
+  }
+  private var recipientContact: Contact? { contacts.contact(for: recipientAddress) }
+  private var recipientImage: URL? { (profilesEnabled ? recipientAvatarURL : nil) ?? recipientWallet?.avatarURL }
+  private var recipientEmoji: String {
+    if let first = recipientWallet?.label?.first,
+       first.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation || ($0.properties.isEmoji && $0.value > 0x7f) || $0.value == 0x20e3 }) {
+      return String(first)
+    }
+    return AccountProfile.addressHashedEmoji(recipientAddress)
+  }
+  private var recipientColor: Color {
+    let index = recipientWallet?.colorIndex ?? recipientContact?.colorIndex ?? AccountProfile.addressHashedColorIndex(recipientAddress)
+    return RColor.avatarPalette[index % RColor.avatarPalette.count]
+  }
 
 
   // SendConfirmationSheet.tsx:352-356: useColorForAsset(asset), overridden by colors.appleBlue for NFTs.
@@ -691,8 +771,8 @@ struct SendConfirmation: View {
           RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: nil, size: 50, chainBadge: asset.chainId == 1 ? nil : asset.chainBadgeURL)
         } else if let nft {
           VStack(alignment: .leading, spacing: 12) {
-            RText(nft.name ?? "\(nft.collectionName ?? "NFT") #\(nft.tokenId)", .heading26, weight: .heavy, numberOfLines: 2)
-            if let name = nft.collectionName { RText(name, .deprecated16, weight: .heavy, color: assetColor) }
+            RText(nft.name ?? "", .heading26, weight: .heavy, numberOfLines: 1)
+            if let name = nft.name { RText(name, .deprecated16, weight: .bold, token: .secondary60) }
           }
           Spacer()
           NFTArtworkImage(uri: nft.images.lowResUrl ?? nft.images.highResUrl) { $0.resizable().scaledToFill() } placeholder: { _ in RColor.fill }
@@ -713,7 +793,17 @@ struct SendConfirmation: View {
         VStack(alignment: .leading, spacing: 12) {
           HStack(spacing: 4) {
             RText(AddressValidation.looksLikeAddress(recipient) ? AccountProfile.abbreviateAddress(recipient, truncationLength: 4, firstSectionLength: 8) : recipient, .heading26, weight: .heavy, token: .label, numberOfLines: 1)
-            RText("\u{100361}", .title20, weight: .heavy, color: RColor.Legacy.blueGreyDark.opacity(colorScheme == .dark ? 0.5 : 0.6))
+            Menu {
+              if let explorer = networks.first(where: { $0.id == chainId })?.defaultExplorer,
+                 let base = explorer.url,
+                 let url = URL(string: base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/address/" + recipientAddress) {
+                Button(L.t("wallet.action.view_on", ["blockExplorerName": explorer.label ?? ""])) { openURL(url) }
+              }
+              Button(L.t("wallet.copy_address")) { UIPasteboard.general.string = recipientAddress }
+            } label: {
+              RText("\u{100361}", .title20, weight: .heavy, color: RColor.Legacy.blueGreyDark.opacity(colorScheme == .dark ? 0.5 : 0.6))
+            }
+            .accessibilityLabel(L.t("wallet.copy_address"))
           }
           if isOwnWallet {
             RText(L.t("wallet.transaction.you_own_this_wallet"), .deprecated16, weight: .bold, token: .secondary60)
@@ -725,12 +815,12 @@ struct SendConfirmation: View {
           }
         }
         Spacer()
-        if let recipientAvatarURL {
-          ENSAvatarCircle(url: recipientAvatarURL, size: 50)
+        if let recipientImage {
+          ENSAvatarCircle(url: recipientImage, size: 50)
         } else {
-          Text(AccountProfile.addressHashedEmoji(recipientAddress))
+          Text(recipientEmoji)
             .frame(width: 50, height: 50)
-            .background(RColor.avatarPalette[AccountProfile.addressHashedColorIndex(recipientAddress)], in: Circle())
+            .background(recipientColor, in: Circle())
         }
       }
       // SendConfirmationSheet.tsx:590 specifies a zero-inset divider.
@@ -882,7 +972,7 @@ struct SendConfirmation: View {
       .accessibilityLabel(sendLabel)
       .accessibilityAction { if canSend { send() } }
       .padding(.horizontal, -5)
-      if let ensGasContent { ensGasContent.padding(.top, 19) }
+      if isENS, let ensGasContent { ensGasContent.padding(.top, 19) }
     }
     .padding(.horizontal, 24)
     .padding(.bottom, bottomInset + 19)
@@ -894,10 +984,11 @@ struct SendConfirmation: View {
     .task {
       if let refreshed = try? await BackendNetworksClient().fetchNetworks() { networks = refreshed }
     }
-    .task(id: recipient) {
-      guard AddressValidation.getNameService(recipient) == .ens else { recipientAvatarURL = nil; return }
+    .task(id: recipientAddress) {
+      let name = recipientContact?.ens ?? recipientWallet?.ens ?? recipient
+      guard profilesEnabled, AddressValidation.getNameService(name) == .ens else { recipientAvatarURL = nil; return }
       let resolver = EnsResolver()
-      guard let record = try? await resolver.text(forName: recipient, key: "avatar") else { return }
+      guard let record = try? await resolver.text(forName: name, key: "avatar") else { return }
       recipientAvatarURL = try? await resolver.imageURL(record: record)
     }
     .task(id: asset?.id) {

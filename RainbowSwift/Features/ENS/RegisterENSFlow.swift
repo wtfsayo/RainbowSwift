@@ -35,6 +35,7 @@ struct RegisterENSFlow: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.colorMode) private var inheritedMode
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var page: Page = .intro
   @State private var query = ""
   @State private var search: SearchState = .idle
@@ -48,9 +49,17 @@ struct RegisterENSFlow: View {
   @State private var initialRecords: [String: String] = [:]
   @State private var setReverseRecord = false
   @State private var estimatedFee: Decimal?
-  @State private var sufficientPrimaryFee = false
+  @State private var gasSuggestions: SendGasSuggestions?
+  @State private var gasSpeed: SendGasSpeed = .normal
+  @State private var customGas: (base: Decimal, priority: Decimal)?
+  @State private var editingGas = false
+  @State private var replacement: ReplacementKind?
+  @State private var gasLimit: Int?
+  @State private var gasValue: Decimal = 0
+  @State private var gasBalance: Decimal?
   @State private var previewName: String?
   @State private var pending: [ENSCommitment] = []
+  @State private var pendingToDelete: ENSCommitment?
   @State private var years = 1
   @State private var price: Decimal?
   @State private var expirationDate: Date?
@@ -68,13 +77,15 @@ struct RegisterENSFlow: View {
   @State private var explain: ExplainType?
   @FocusState private var focusedField: String?
 
-  private let service = ENSRegistration()
+  private var service: ENSRegistration {
+    ENSRegistration(network: .mainnet, gasSpeed: gasSpeed, customFee: customGas, gasSuggestions: gasSuggestions)
+  }
   private let yearSeconds = 31_536_000
   private let defaultAccent = Color(hex: 0x735CFF)
   private var accent: Color { avatarAccent ?? defaultAccent }
 
   private enum Page { case intro, search, assign, confirm }
-  private enum SearchState { case idle, loading, available, pending(ENSCommitment), taken, failed(String) }
+  private enum SearchState { case idle, loading, available, pending(ENSCommitment), taken, invalid(String), failed(String) }
   private enum Confirmation { case details, editing, committing, waiting, register, registering, records, settingRecords, primary, settingPrimary, complete }
 
   var body: some View {
@@ -142,10 +153,42 @@ struct RegisterENSFlow: View {
     .sheet(isPresented: $showAdditional) {
       ENSAdditionalRecordsSheet(selected: $selected)
         .rainbowAccentColor(accent)
-        .presentationDetents([.height(322)])
+        .presentationDetents([.height(UIScreen.main.bounds.width > 400 ? 262 : UIScreen.main.bounds.width > 380 ? 292 : 322)])
+    }
+    .panModalSheet(isPresented: $editingGas, longFormHeight: .content,
+                   backdropOpacity: 1, background: .clear, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
+      if let gasSuggestions {
+        CustomGasSheet(suggestions: gasSuggestions, gasLimit: gasLimit, initial: customGas,
+                       ethPrice: app.nativeAssetPrice(), speed: $gasSpeed) {
+          customGas = $0
+          gasSpeed = .custom
+        }
+      }
+    }
+    .panModalSheet(item: $replacement, longFormHeight: .content, topOffset: 0, backdropOpacity: 0.6,
+                   background: RColor.surfacePrimary, showsHandle: false, transitionDuration: 0.5) { kind in
+      if let pendingCommit { ReplacementSheet(pending: pendingCommit, kind: kind) }
     }
     .sheet(item: Binding(get: { previewName.map(ENSPreview.init) }, set: { previewName = $0?.name })) { item in
       ProfileSheet(addressOrName: item.name, isPreview: true)
+    }
+    .alert(L.t("profiles.pending_registrations.alert_title"), isPresented: Binding(
+      get: { pendingToDelete != nil },
+      set: { if !$0 { pendingToDelete = nil } }
+    )) {
+      Button(L.t("profiles.pending_registrations.alert_cancel"), role: .cancel) { pendingToDelete = nil }
+      Button(L.t("profiles.pending_registrations.alert_confirm"), role: .destructive) {
+        guard let item = pendingToDelete else { return }
+        do {
+          try service.discard(item)
+          UserDefaults.standard.removeObject(forKey: reversePreferenceKey(item))
+          UserDefaults.standard.removeObject(forKey: recordsAppliedKey(item))
+          refreshPending()
+        } catch { self.error = error.localizedDescription }
+        pendingToDelete = nil
+      }
+    } message: {
+      Text(L.t("profiles.pending_registrations.alert_message"))
     }
     .explainSheet(item: $explain)
   }
@@ -215,12 +258,15 @@ struct RegisterENSFlow: View {
       Spacer(minLength: 12)
       switch search {
       case .available:
-        action(L.t("profiles.search.continue"), color: RColor.Legacy.green) { page = .assign }
+        action(L.t("profiles.search.continue"), color: RColor.Legacy.green) {
+          if let normalized = AddressValidation.normalizedASCIIName(query) { query = normalized }
+          page = .assign
+        }
           .accessibilityIdentifier("ens-search-continue")
       case .pending(let item):
         action(L.t("profiles.search.finish"), color: accent) { Task { await resume(item) } }
           .accessibilityIdentifier("ens-search-continue")
-      case .taken:
+      case .taken, .invalid:
         Button { query = "" } label: {
           RText(L.t("profiles.search.clear"), .title20, weight: .heavy, token: .secondary80)
             .frame(maxWidth: .infinity).frame(height: 56)
@@ -228,7 +274,6 @@ struct RegisterENSFlow: View {
         }.buttonStyle(.pressAnimation(scaleTo: 0.9))
       default: EmptyView()
       }
-      action(L.t("profiles.create.back"), color: RColor.fill) { page = .intro }.padding(.top, 10)
     }
     .padding(.horizontal, 19).padding(.bottom, 19)
     .task(id: query) { await searchName() }
@@ -242,7 +287,7 @@ struct RegisterENSFlow: View {
 
   /// SearchInput `state` (ENSSearchSheet.tsx:61-64): success when available, warning when registered.
   private var searchInputState: ENSSearchInputState? {
-    switch search { case .available: .success; case .taken: .warning; default: nil }
+    switch search { case .available: .success; case .taken, .invalid: .warning; default: nil }
   }
 
   private var isSearching: Bool {
@@ -255,44 +300,69 @@ struct RegisterENSFlow: View {
     case .idle:
       RText("🎲 " + L.t("profiles.search.3_char_min"), .deprecated16, weight: .bold, token: .secondary60).padding(.top, 29)
       if !pending.isEmpty {
-        VStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 19) {
+          Rectangle().fill(RColor.separatorSecondary).frame(height: 1).padding(.vertical, 5)
+          RText(L.t("profiles.pending_registrations.in_progress"), .deprecated14, weight: .bold, token: .secondary60)
           ForEach(pending) { item in
-            Button(L.t("profiles.pending_registrations.finish") + " " + item.name) { Task { await resume(item) } }.rainbowForeground(.action)
+            HStack(spacing: 10) {
+              if let avatar = item.records["avatar"] {
+                ENSPendingAvatar(record: avatar)
+              }
+              RText(item.name, .deprecated16, weight: .heavy, token: .primary, numberOfLines: 1)
+              Spacer()
+              Button { Task { await resume(item) } } label: {
+                RText(L.t("profiles.pending_registrations.finish"), .deprecated16, weight: .heavy, token: .action)
+                  .padding(.horizontal, 10).frame(height: 30)
+                  .background(LinearGradient(colors: [RColor.Legacy.appleBlue.opacity(0.02), RColor.Legacy.appleBlue.opacity(0.06)], startPoint: .bottomLeading, endPoint: .topTrailing), in: RoundedRectangle(cornerRadius: 16))
+              }.buttonStyle(.pressAnimation())
+              Button { pendingToDelete = item } label: {
+                RText("􀈒", .deprecated16, weight: .bold, token: .secondary60)
+                  .frame(width: 44, height: 44)
+              }
+              .accessibilityLabel(L.t("profiles.pending_registrations.alert_confirm"))
+            }
           }
         }.padding(.top, 20)
       }
     case .loading: EmptyView()
     case .available:
-      HStack {
-        RText(L.t("profiles.search.available"), .deprecated16, weight: .bold, color: RColor.Legacy.green)
-        Spacer()
-        if let price, let nativePrice = app.nativeAssetPrice() {
-          RText(L.t("profiles.search.price", ["content": AmountFormatting.nativeDisplay(price / Decimal(string: "1000000000000000000")! * Decimal(nativePrice))]), .deprecated16, weight: .bold, token: .secondary80)
-            .accessibilityIdentifier("ens-registration-price")
+      VStack(spacing: 19) {
+        HStack {
+          searchIndicator(L.t("profiles.search.available"), color: RColor.Legacy.green, availability: true)
+          Spacer()
+          if let price, let nativePrice = app.nativeAssetPrice() {
+            searchIndicator(L.t("profiles.search.price", ["content": AmountFormatting.nativeDisplay(price / Decimal(string: "1000000000000000000")! * Decimal(nativePrice))]), color: RColor.Legacy.blueGreyDark, availability: false)
+              .accessibilityIdentifier("ens-registration-price")
+          }
         }
-      }.padding(.top, 30)
-      Rectangle().fill(RColor.separatorSecondary).frame(height: 1).padding(.top, 19)
-      if let price, let estimatedFee, let nativePrice = app.nativeAssetPrice() {
-        RText(L.t("profiles.search.estimated_total_cost_1") + " " + AmountFormatting.nativeDisplay((price + estimatedFee) / Decimal(string: "1000000000000000000")! * Decimal(nativePrice)) + " " + L.t("profiles.search.estimated_total_cost_2"), .deprecated16, weight: .bold, token: .secondary60)
-          .accessibilityIdentifier("ens-registration-fees")
-          .padding(.top, 19)
-      } else {
-        RText(L.t("profiles.search.loading_fees"), .deprecated16, weight: .bold, token: .secondary60).padding(.top, 19)
-      }
+        Rectangle().fill(RColor.separatorSecondary).frame(height: 1).padding(.horizontal, 19)
+        if let price, let estimatedFee, let nativePrice = app.nativeAssetPrice() {
+          RText(L.t("profiles.search.estimated_total_cost_1") + " " + AmountFormatting.nativeDisplay((price + estimatedFee) / Decimal(string: "1000000000000000000")! * Decimal(nativePrice)) + " " + L.t("profiles.search.estimated_total_cost_2"), .deprecated16, weight: .bold, token: .secondary60)
+            .accessibilityIdentifier("ens-registration-fees").frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 15)
+        } else {
+          RText(L.t("profiles.search.loading_fees"), .deprecated16, weight: .bold, token: .secondary60)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 15)
+        }
+      }.padding(.horizontal, 19).padding(.top, 19)
     case .pending:
       RText(L.t("profiles.search.already_registering_name"), .deprecated16, weight: .bold, token: .secondary60).padding(.top, 30)
     case .taken:
-      HStack {
-        RText(L.t("profiles.search.taken"), .deprecated16, weight: .bold, color: .orange50)
-        Spacer()
-        if let expirationDate {
-          RText(L.t("profiles.search.expiration", ["content": expirationDate.formatted(.dateTime.month(.abbreviated).day().year())]), .deprecated16, weight: .bold, token: .secondary80)
+      VStack(spacing: 19) {
+        HStack {
+          searchIndicator(L.t("profiles.search.taken"), color: RColor.Legacy.lightOrange, availability: true)
+          Spacer()
+          if let expirationDate {
+            searchIndicator(L.t("profiles.search.expiration", ["content": expirationDate.formatted(.dateTime.month(.abbreviated).day().year())]), color: RColor.Legacy.blueGreyDark, availability: false)
+          }
         }
-      }.padding(.top, 30)
-      if let registrationDate {
-        Rectangle().fill(RColor.separatorSecondary).frame(height: 1).padding(.top, 19)
-        RText(L.t("profiles.search.registered_on", ["content": registrationDate.formatted(.dateTime.month(.wide).day().year())]), .deprecated16, weight: .bold, token: .secondary60).padding(.top, 19)
-      }
+        if let registrationDate {
+          Rectangle().fill(RColor.separatorSecondary).frame(height: 1).padding(.horizontal, 19)
+          RText(L.t("profiles.search.registered_on", ["content": registrationDate.formatted(.dateTime.month(.wide).day().year())]), .deprecated16, weight: .bold, token: .secondary60)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 15)
+        }
+      }.padding(.horizontal, 19).padding(.top, 19)
+    case .invalid(let hint):
+      RText(hint, .deprecated16, weight: .bold, token: .secondary60, align: .center).padding(.horizontal, 30)
     case .failed(let message):
       RText(message, .caption13, color: RColor.negative).padding(.top, 20)
     }
@@ -304,8 +374,20 @@ struct RegisterENSFlow: View {
     estimatedFee = nil
     expirationDate = nil
     registrationDate = nil
-    let name = query.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ".eth", with: "")
-    guard name.count >= 3 else { return }
+    let input = query.replacingOccurrences(of: ".eth", with: "")
+    guard input.utf16.count >= 3 else { return }
+    let hint: String?
+    if input.contains(".") {
+      hint = L.t("profiles.search_validation.subdomains_not_supported")
+    } else if input.unicodeScalars.count < 3 {
+      hint = L.t("profiles.search_validation.invalid_length")
+    } else if AddressValidation.normalizedASCIIName(input + ".eth") == nil {
+      hint = L.t("profiles.search_validation.invalid_special_characters")
+    } else {
+      hint = nil
+    }
+    if let hint { search = .invalid(hint); return }
+    let name = AddressValidation.normalizedASCIIName(input) ?? input
     do {
       try await Task.sleep(for: .milliseconds(200))
       try Task.checkCancellation()
@@ -390,12 +472,17 @@ struct RegisterENSFlow: View {
             action(L.t("profiles.create.back"), color: RColor.fill) { page = editing ? .intro : .search }
             // ENSAssignRecordsSheet.tsx:314-334: the skip button is disabled, and the review button replaced by cancel, while `disabled`.
             if !editing && records.values.allSatisfy(\.isEmpty) {
-              action(L.t("profiles.create.skip"), color: accent) { continueToConfirm() }
+              Button { continueToConfirm() } label: {
+                RText(L.t("profiles.create.skip"), .title20, weight: .heavy, token: .secondary80)
+                  .frame(maxWidth: .infinity).frame(height: 56)
+                  .background(RForeground.secondary06.resolve(mode: inheritedMode ?? (colorScheme == .dark ? .dark : .light)), in: Capsule())
+              }.buttonStyle(.pressAnimation(scaleTo: 0.9))
                 .disabled(assignActionsDisabled).opacity(assignActionsDisabled ? 0.5 : 1)
             } else if assignActionsDisabled {
               action(L.t("profiles.create.cancel"), color: RColor.fill) { if editName != nil { dismiss() } else { page = .intro } }
             } else {
               action(L.t("profiles.create.review"), color: accent) { continueToConfirm() }
+                .disabled(!fieldsAreValid).opacity(fieldsAreValid ? 1 : 0.5)
             }
           }
         }
@@ -425,43 +512,119 @@ struct RegisterENSFlow: View {
       }
       switch confirmation {
       case .details:
-        hold(L.t("profiles.confirm.hold_to_begin"), disabled: app.account == nil || app.account?.isReadOnly == true || price == nil) { Task { await begin() } }
+        hold(gasLabel("profiles.confirm.hold_to_begin"), disabled: !canAuthorize || price == nil) { Task { await begin() } }
       case .editing:
-        hold(L.t("profiles.confirm.hold_to_confirm"), disabled: app.account == nil || app.account?.isReadOnly == true) { Task { await saveEdits() } }
+        hold(gasLabel("profiles.confirm.hold_to_confirm"), disabled: !canAuthorize) { Task { await saveEdits() } }
       case .register:
-        hold(L.t("profiles.confirm.hold_to_register")) { Task { await register() } }
+        hold(gasLabel("profiles.confirm.hold_to_register"), disabled: !canAuthorize) { Task { await register() } }
       case .records:
-        hold(L.t("profiles.confirm.hold_to_confirm")) { Task { await writeRecords() } }
+        hold(gasLabel("profiles.confirm.hold_to_confirm"), disabled: !canAuthorize) { Task { await writeRecords() } }
       case .primary:
-        hold(L.t("profiles.confirm.hold_to_confirm"), disabled: primaryNameToSet != nil && !sufficientPrimaryFee) { Task { await writePrimary() } }
+        hold(gasLabel("profiles.confirm.hold_to_confirm"), disabled: !canAuthorize) { Task { await writePrimary() } }
           .accessibilityIdentifier("ens-transaction-action-SET_NAME")
-        if primaryNameToSet != nil {
-          if let estimatedFee { RText("\(eth(estimatedFee)) ETH", .caption13, token: .secondary60).padding(.top, 10) }
-          else { ProgressView().padding(.top, 10) }
-        }
       case .complete:
         action(L.t("button.done"), color: accent) { dismiss() }
       default: EmptyView()
+      }
+      if authorizationStep != nil {
+        SendGasButton(suggestions: gasSuggestions, speed: $gasSpeed, gasLimit: gasLimit,
+                      customFee: customGas, ethPrice: app.nativeAssetPrice()) { editingGas = true }
+          .padding(.top, 10)
+      }
+      if confirmation == .committing, pendingCommit != nil {
+        Button { replacement = .speedUp } label: {
+          RText("🚀 " + L.t("profiles.confirm.speed_up"), .deprecated16, weight: .heavy, color: accent)
+            .frame(minHeight: 44)
+        }.buttonStyle(.pressAnimation())
       }
       if confirmation == .details || confirmation == .editing { action(L.t("profiles.create.back"), color: RColor.fill) { page = .assign }.padding(.top, 10) }
     }
     .padding(.top, 19).padding(.horizontal, 19).padding(.bottom, 30)
     .task(id: years) { await loadPrice() }
-    .task {
-      guard let name = primaryNameToSet, let owner = app.account?.address else { return }
-      do {
-        let estimate = try await service.estimatePrimaryNameFee(name: name, owner: owner)
-        estimatedFee = estimate.fee
-        sufficientPrimaryFee = estimate.sufficient
-      } catch { self.error = error.localizedDescription }
-    }
-    .task(id: waitingSince) {
-      guard let waitingSince else { return }
-      let remaining = max(0, 60 - Date().timeIntervalSince(waitingSince))
-      try? await Task.sleep(for: .seconds(remaining))
-      if !Task.isCancelled && confirmation == .waiting { confirmation = .register }
-    }
+    .task(id: gasTaskID) { await refreshGas() }
     .accessibilityIdentifier("ens-confirm-register-sheet")
+  }
+
+  private var authorizationStep: ENSRegistration.EstimateStep? {
+    switch confirmation {
+    case .details: .commit
+    case .editing, .records: .records
+    case .register: .register
+    case .primary: .primary
+    default: nil
+    }
+  }
+
+  private var pendingCommit: PendingSend? {
+    guard let commitment else { return nil }
+    if let nonce = commitment.commitTransactionNonce {
+      return PendingSendStore.forAddress(commitment.owner).first { $0.chainID == 1 && $0.nonce == nonce }
+    }
+    return commitment.commitTransactionHash.flatMap { PendingSendStore.find(hash: $0, chainID: 1) }
+  }
+
+  private var gasTaskID: String {
+    let entries = records.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "&")
+    return "\(page)-\(confirmation)-\(fullName)-\(years)-\(setReverseRecord)-\(gasSpeed.rawValue)-\(customGas?.base.description ?? "")-\(customGas?.priority.description ?? "")-\(app.account?.address ?? "")-\(entries)"
+  }
+
+  private var selectedGasPrice: Decimal? {
+    guard let gasSuggestions, gasSuggestions.isEIP1559 else { return nil }
+    let priority = gasSpeed == .custom ? customGas?.priority : gasSuggestions.priority(for: gasSpeed)
+    let maximum = gasSpeed == .custom ? customGas.map { $0.base + $0.priority } : gasSuggestions.maxFee(for: gasSpeed)
+    guard let priority, let maximum, let base = Decimal(string: gasSuggestions.data.currentBaseFee),
+          priority >= 0, maximum > 0, maximum >= priority, maximum >= base else { return nil }
+    return maximum
+  }
+
+  private var validGas: Bool { gasLimit != nil && selectedGasPrice != nil && gasBalance != nil }
+  private var sufficientGas: Bool {
+    guard let gasLimit, let gasBalance, let selectedGasPrice else { return false }
+    return gasBalance >= gasValue + Decimal(gasLimit) * selectedGasPrice
+  }
+  private var canAuthorize: Bool {
+    app.account != nil && app.account?.isReadOnly == false && validGas && sufficientGas
+  }
+  private func gasLabel(_ key: String) -> String {
+    L.t(validGas && !sufficientGas ? "profiles.confirm.insufficient_eth" : key)
+  }
+
+  private func refreshGas() async {
+    gasLimit = nil
+    gasBalance = nil
+    estimatedFee = nil
+    guard page == .confirm, let step = authorizationStep, let owner = app.account?.address else { return }
+    var values = records.filter { !$0.value.isEmpty }
+    if confirmation == .editing {
+      values = records.filter { initialRecords[$0.key] != $0.value }
+      for key in initialRecords.keys where records[key] == nil { values[key] = "" }
+    }
+    while !Task.isCancelled {
+      do {
+        async let fetched = SendGasSuggestions.fetch(network: .mainnet)
+        async let balance = TransferNetwork.mainnet.rpc.balance(address: owner)
+        async let estimate = service.estimateStep(step, name: fullName, owner: owner, duration: years * yearSeconds,
+                                                  records: values, reverse: setReverseRecord, commitment: commitment)
+        let (fees, available, limits) = try await (fetched, balance, estimate)
+        try Task.checkCancellation()
+        gasSuggestions = fees
+        gasBalance = available
+        gasLimit = limits.step
+        gasValue = limits.value
+        let perGas = gasSpeed == .custom
+          ? min((customGas?.base ?? 0) + (customGas?.priority ?? 0), (Decimal(string: fees.data.currentBaseFee) ?? 0) + (customGas?.priority ?? 0))
+          : fees.estimatedFee(for: gasSpeed)
+        estimatedFee = limits.total.map { Decimal($0) * perGas }
+      } catch is CancellationError { return }
+      catch {
+        if Task.isCancelled { return }
+        gasLimit = nil
+        gasBalance = nil
+        estimatedFee = nil
+        self.error = error.localizedDescription
+      }
+      do { try await Task.sleep(for: .seconds(5)) } catch { return }
+    }
   }
 
   // MARK: Avatar and cover images (RegistrationAvatar.tsx, RegistrationCover.tsx, ENSAssignRecordsSheet.tsx:118-137)
@@ -547,20 +710,22 @@ struct RegisterENSFlow: View {
             RText("􀁍", .deprecated16, weight: .heavy, token: .action)
           }.disabled(years == 99)
         }
-        HStack {
-          RText(L.t("profiles.confirm.registration_cost"), .deprecated16, weight: .bold, token: .secondary80)
-          Spacer()
-          if let price { RText("\(eth(price)) ETH", .deprecated16, weight: .bold) } else { ProgressView() }
-        }
-        HStack {
-          RText(L.t("profiles.confirm.estimated_fees"), .deprecated16, weight: .bold, token: .secondary80)
-          Spacer()
-          if let estimatedFee { RText("\(eth(estimatedFee)) ETH", .caption13, token: .secondary60) }
-          else { RText("Unavailable", .caption13, token: .secondary60) }
-        }
+        reviewCostRow("profiles.confirm.registration_cost", value: fiat(price))
+        reviewCostRow("profiles.confirm.estimated_fees", value: fiat(estimatedFee))
+        reviewCostRow("profiles.confirm.estimated_total_eth", value: price.flatMap { price in estimatedFee.map { "\(eth(price + $0)) ETH" } })
+        reviewCostRow("profiles.confirm.estimated_total", value: price.flatMap { price in estimatedFee.flatMap { fiat(price + $0) } }, emphasized: true)
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
       }.padding(.top, 30)
-    case .committing, .registering, .settingRecords, .settingPrimary:
+    case .committing:
+      VStack(spacing: 34) {
+        registrationStepIndicator(1)
+        ENSCommitHourglass(accent: accent)
+        VStack(spacing: 19) {
+          RText(L.t("profiles.confirm.transaction_pending"), .heading22, weight: .heavy, align: .center)
+          RText(L.t("profiles.confirm.transaction_pending_description"), .deprecated16, weight: .semibold, token: .secondary60, align: .center)
+        }
+      }.padding(.top, 24)
+    case .registering, .settingRecords, .settingPrimary:
       VStack(spacing: 24) {
         ProgressView()
         RText(L.t("profiles.confirm.transaction_pending"), .heading22, weight: .heavy, align: .center)
@@ -570,19 +735,39 @@ struct RegisterENSFlow: View {
       TimelineView(.periodic(from: .now, by: 1)) { context in
         let seconds = max(0, 60 - Int(context.date.timeIntervalSince(waitingSince ?? context.date)))
         VStack(spacing: 34) {
-          RText("0:\(String(format: "%02d", seconds))", .heading54, weight: .heavy)
-          RText(L.t("profiles.confirm.wait_one_minute"), .heading22, weight: .heavy)
-          RText(L.t("profiles.confirm.wait_one_minute_description"), .deprecated16, weight: .semibold, token: .secondary60, align: .center)
-        }.padding(.top, 60)
+          registrationStepIndicator(2)
+          ZStack {
+            Circle().fill(RadialGradient(colors: [.clear, accent.opacity(0.06)], center: .center, startRadius: 0, endRadius: 51))
+              .frame(width: 102, height: 102)
+            Circle().trim(from: 0, to: CGFloat(seconds) / 60)
+              .stroke(accent, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+              .rotationEffect(.degrees(-90)).frame(width: 120, height: 120)
+            RText(String(seconds), RainbowType(size: 50, lineHeight: 57, tracking: 0, weight: .heavy), token: .primary)
+              .monospacedDigit()
+          }.frame(width: 132, height: 132)
+          VStack(spacing: 19) {
+            RText(L.t("profiles.confirm.wait_one_minute"), .heading22, weight: .heavy)
+            RText(L.t("profiles.confirm.wait_one_minute_description"), .deprecated16, weight: .semibold, token: .secondary60, align: .center)
+          }
+        }.padding(.top, 24)
       }
     case .primary where primaryNameToSet != nil:
       EmptyView()
     case .register, .records, .primary:
       VStack(spacing: 24) {
+        if confirmation == .register { registrationStepIndicator(3) }
         RText(L.t("profiles.confirm.last_step") + " 💈", .heading22, weight: .heavy)
         RText(L.t("profiles.confirm.last_step_description"), .deprecated16, weight: .semibold, token: .secondary60, align: .center)
         if confirmation == .register {
-          Toggle(L.t("profiles.confirm.set_ens_name"), isOn: $setReverseRecord).tint(accent)
+          Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
+          Toggle(isOn: $setReverseRecord) {
+            HStack(spacing: 4) {
+              RText(L.t("profiles.confirm.set_ens_name"), .deprecated16, weight: .bold, token: .secondary80)
+              Button { explain = .ensPrimaryName } label: {
+                RText("􀅵", .deprecated16, weight: .bold, token: .secondary30)
+              }
+            }
+          }.tint(accent).disabled(!validGas)
         }
       }.padding(.top, 90)
     case .editing:
@@ -624,6 +809,55 @@ struct RegisterENSFlow: View {
     }
   }
 
+  private func searchIndicator(_ text: String, color: Color, availability: Bool) -> some View {
+    RText(text, RainbowType(size: UIScreen.main.bounds.width < 375 ? 18 : 20, lineHeight: UIScreen.main.bounds.width < 375 ? 27 : 24, tracking: 0, weight: .heavy), color: availability ? color : RForeground.secondary80.resolve(mode: inheritedMode ?? (colorScheme == .dark ? .dark : .light)))
+      .padding(.horizontal, 15).frame(height: 40)
+      .background(LinearGradient(colors: [color.opacity(0), color.opacity(0.06)], startPoint: .bottomLeading, endPoint: .topTrailing), in: Capsule())
+  }
+
+  private func fiat(_ wei: Decimal?) -> String? {
+    guard let wei, let nativePrice = app.nativeAssetPrice() else { return nil }
+    return AmountFormatting.nativeDisplay(wei / Decimal(string: "1000000000000000000")! * Decimal(nativePrice))
+  }
+
+  private func reviewCostRow(_ key: String, value: String?, emphasized: Bool = false) -> some View {
+    HStack {
+      RText(L.t(key), .deprecated16, weight: emphasized ? .heavy : .bold, token: emphasized ? .primary : .secondary80)
+      Spacer()
+      if let value {
+        RText(value, .deprecated16, weight: emphasized ? .heavy : .bold, token: emphasized ? .primary : .secondary80)
+      } else {
+        Skeleton { RoundedRectangle(cornerRadius: 4) }.frame(width: 72, height: 16)
+      }
+    }
+  }
+
+  private func registrationStepIndicator(_ step: Int) -> some View {
+    TimelineView(.animation(paused: reduceMotion)) { timeline in
+      let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3)
+      let opacity = phase < 1 ? phase : phase < 2 ? 1 : 3 - phase
+      let offset = phase < 1 ? -phase : phase < 2 ? -1.0 : phase - 3
+      HStack(spacing: 9) {
+        ForEach(1...3, id: \.self) { index in
+          GeometryReader { geometry in
+            Capsule().fill(accent.opacity(0.15))
+              .overlay(alignment: .leading) {
+                if index < step {
+                  Capsule().fill(accent)
+                } else if index == step {
+                  Capsule().fill(accent)
+                    .opacity(reduceMotion ? 1 : opacity)
+                    .offset(x: reduceMotion ? 0 : geometry.size.width * CGFloat(offset))
+                }
+              }
+              .clipShape(Capsule())
+              .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: step)
+          }.frame(height: 4)
+        }
+      }.padding(10)
+    }
+  }
+
   private func action(_ title: String, color: Color, action: @escaping () -> Void) -> some View {
     Button(action: action) {
       RText(title, .body17Semibold, weight: .heavy, token: .label, align: .center)
@@ -658,15 +892,6 @@ struct RegisterENSFlow: View {
     price = nil
     do {
       price = try await service.rentPrice(fullName, duration: years * yearSeconds)
-      if let owner = app.account?.address {
-        while !Task.isCancelled, page == .confirm, confirmation == .details {
-          if let fee = try? await service.estimatedNetworkFee(name: fullName, owner: owner, records: records.filter { !$0.value.isEmpty }, setReverseRecord: setReverseRecord) {
-            try Task.checkCancellation()
-            estimatedFee = fee
-          }
-          try await Task.sleep(for: .seconds(5))
-        }
-      }
     } catch is CancellationError { return }
     catch { self.error = error.localizedDescription }
   }
@@ -786,6 +1011,7 @@ struct RegisterENSFlow: View {
 
   private func resume(_ item: ENSCommitment) async {
     commitment = item
+    waitingSince = nil
     setReverseRecord = UserDefaults.standard.bool(forKey: reversePreferenceKey(item))
     query = item.name.replacingOccurrences(of: ".eth", with: "")
     records = item.records
@@ -821,12 +1047,11 @@ struct RegisterENSFlow: View {
           confirmation = .records
         }
       } else {
-        waitingSince = Date()
-        confirmation = .waiting
+        await watchCommitment(item)
       }
     } catch {
       self.error = error.localizedDescription
-      confirmation = .register
+      confirmation = .committing
     }
   }
 
@@ -838,13 +1063,38 @@ struct RegisterENSFlow: View {
       let values = records.filter { !$0.value.isEmpty }
       commitment = try await service.commit(name: fullName, owner: owner, duration: years * yearSeconds, records: values)
       if let commitment { UserDefaults.standard.set(setReverseRecord, forKey: reversePreferenceKey(commitment)) }
-      waitingSince = Date()
-      confirmation = .waiting
+      if let commitment { await watchCommitment(commitment) }
       refreshPending()
     } catch {
       self.error = error.localizedDescription
       confirmation = .details
       refreshPending()
+    }
+  }
+
+  private func watchCommitment(_ item: ENSCommitment) async {
+    do {
+      while !Task.isCancelled {
+        let status = try await service.commitmentStatus(item)
+        if let confirmedAt = status.confirmedAt {
+          waitingSince = confirmedAt
+          if commitment?.commitConfirmedAt != confirmedAt {
+            commitment = try service.rememberConfirmation(item, at: confirmedAt)
+          }
+          if status.ready {
+            confirmation = .register
+            return
+          }
+          confirmation = .waiting
+        } else {
+          confirmation = .committing
+        }
+        try await Task.sleep(for: .seconds(1))
+      }
+    } catch is CancellationError {
+      return
+    } catch {
+      self.error = error.localizedDescription
     }
   }
 
@@ -892,6 +1142,21 @@ struct RegisterENSFlow: View {
         confirmation = .complete
       }
     } catch { self.error = error.localizedDescription; confirmation = .records }
+  }
+}
+
+private struct ENSPendingAvatar: View {
+  let record: String
+  @State private var url: URL?
+
+  var body: some View {
+    Group {
+      if let url { ENSAvatarCircle(url: url, size: 30) }
+    }
+    .task(id: record) {
+      url = nil
+      url = try? await EnsResolver(rpc: TransferNetwork.mainnet.rpc).imageURL(record: record)
+    }
   }
 }
 

@@ -1,4 +1,4 @@
-// Port of src/components/cards/EthCard.tsx, components/value-chart/ExtremeLabels.tsx,
+// Port of src/components/cards/EthCard.tsx
 // react-native-animated-charts/src/charts/linear/{ChartPathProvider,ChartPath,ChartDot}.tsx,
 // hooks/charts/useChartThrottledPoints.ts, helpers/formatAssetPrice.ts and
 // resources/assets/externalAssetsQuery.ts.
@@ -46,7 +46,7 @@ struct EthCard: View {
   private var chartColor: Color { colorScheme == .dark ? .white : RColor.Legacy.dark }
 
   var body: some View {
-    GenericCard(type: .stretch, onPress: nil) {
+    GenericCard(type: .stretch, onPress: { if price != nil { onPressAsset() } }) {
       VStack(alignment: .leading, spacing: 41) {
         VStack(alignment: .leading, spacing: 12) {
           HStack(alignment: .center, spacing: 0) {
@@ -97,8 +97,6 @@ struct EthCard: View {
           TintButton(title: "\u{10036F} \(isCashEnabled ? L.t("cash.add_cash") : L.t("button.buy_eth"))", accent: chartColor, height: 36, style: .translucent, onPress: onPressBuy)
         }
       }
-      .contentShape(Rectangle())
-      .onTapGesture { if price != nil { onPressAsset() } }
     }
     .task(id: loadedChart) {
       noChartData = false

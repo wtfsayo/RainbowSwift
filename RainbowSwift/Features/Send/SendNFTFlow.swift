@@ -80,6 +80,8 @@ struct SendNFTFlow: View {
   @State private var ensEstimating = false
   @State private var estimatedID = ""
   @State private var confirmationGas = false
+  @State private var nftColor: Color = RColor.Legacy.appleBlue
+  @State private var imageSize = CGSize(width: 512, height: 512)
 
   private struct Quote: Identifiable {
     let id = UUID()
@@ -127,20 +129,38 @@ struct SendNFTFlow: View {
         }.frame(height: 70).contentShape(Rectangle())
       }.buttonStyle(.pressAnimation(scaleTo: 0.98))
       Spacer(minLength: 20)
-      artwork.aspectRatio(1, contentMode: .fit).frame(maxWidth: 280).clipShape(RoundedRectangle(cornerRadius: 20))
+      artwork
+        .frame(width: previewSize.width, height: previewSize.height)
+        .clipShape(RoundedRectangle(cornerRadius: 20))
       Spacer(minLength: 20)
+      Button {
+        Task { await prepare() }
+      } label: {
+        HStack(spacing: 4) {
+          RText("􀕹", RainbowType(size: 20, lineHeight: 24, tracking: 0.6, weight: .heavy), weight: .heavy, color: RColor.label)
+          Text(L.t("button.confirm_exchange.review"))
+        }
+        .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
+        .foregroundStyle(RColor.label).frame(maxWidth: .infinity).frame(height: 52)
+      }
+      .background(nftColor, in: Capsule())
+      .buttonStyle(.pressAnimation(scaleTo: 0.96))
+      .disabled(recipient == nil || sending)
       SendGasButton(suggestions: suggestions, speed: $speed, gasLimit: quote?.gasLimit, customFee: customFee,
                     ethPrice: network.flatMap { app.nativeAssetPrice(chainId: $0.id) }, l1Fee: quote?.l1Fee,
                     networkName: network?.label ?? "Ethereum") { editingGas = true }
-      Button(L.t("button.confirm_exchange.review")) { Task { await prepare() } }
-        .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
-        .foregroundStyle(RColor.label).frame(maxWidth: .infinity).frame(height: 60)
-        .background(Color.blue50, in: RoundedRectangle(cornerRadius: 20))
-        .buttonStyle(.pressAnimation(scaleTo: 0.96))
-        .disabled(recipient == nil || sending)
     }
     .padding(.horizontal, 19).padding(.bottom, 24)
     .task { networks = (try? await BackendNetworksClient().fetchNetworks()) ?? [] }
+    .task(id: token.id) {
+      guard let image = token.images.lowResUrl ?? token.images.highResUrl,
+            let url = EnsResolver.resourceURL(image) else { return }
+      async let color = AssetColor.persistentDominantColor(imageURL: url)
+      if let (data, _) = try? await URLSession.shared.data(from: url), let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 {
+        imageSize = image.size
+      }
+      nftColor = await color ?? RColor.Legacy.appleBlue
+    }
     .task(id: network?.id) {
       guard let id = network?.id, let network = TransferNetwork.broadcasting(chainId: id) else { return }
       while !Task.isCancelled {
@@ -193,6 +213,14 @@ struct SendNFTFlow: View {
         }
       }
     }
+  }
+
+  private var previewSize: CGSize {
+    let screen = UIScreen.main.bounds.size
+    let maxWidth = screen.width - 38
+    let maxHeight = screen.height - (screen.height >= 812 ? 440 : screen.height <= 568 ? 360 : 420)
+    let scale = min(maxWidth / imageSize.width, maxHeight / imageSize.height)
+    return CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
   }
 
   private var artwork: some View {
@@ -306,7 +334,7 @@ struct SendNFTFlow: View {
                                           amountUnits: "0", gasLimit: call.gasLimit, nonce: nextNonce, chainID: c,
                                           symbol: "ETH", assetName: title, iconURL: nil, decimals: 18,
                                           createdAt: Date(), action: "contract_interaction",
-                                          maxFee: AmountFormatting.plainString(selectedFee), priorityFee: AmountFormatting.plainString(selectedPriority),
+                                          maxFee: AmountFormatting.plainString(selectedFee), priorityFee: AmountFormatting.plainString(selectedPriority), gasPricingType: "eip1559",
                                           call: PendingSend.Call(to: call.to, value: "0", data: call.data)))
         nextNonce += 1
       }
@@ -323,7 +351,7 @@ struct SendNFTFlow: View {
                                         symbol: token.collectionName ?? "NFT", assetName: title,
                                         iconURL: (token.images.lowResUrl ?? token.images.highResUrl).flatMap(URL.init(string:)),
                                         decimals: 0, createdAt: Date(), action: "send",
-                                        maxFee: AmountFormatting.plainString(selectedFee), priorityFee: AmountFormatting.plainString(selectedPriority),
+                                        maxFee: AmountFormatting.plainString(selectedFee), priorityFee: AmountFormatting.plainString(selectedPriority), gasPricingType: "eip1559",
                                         call: PendingSend.Call(to: contract, value: "0", data: quote.data)))
       await refresh()
       dismissAfterSend = true

@@ -1126,3 +1126,51 @@ enum ENSPinata {
     return "\(Env.pinataGatewayURL)/ipfs/\(hash)"
   }
 }
+
+// Port of src/components/animations/HourglassAnimation.tsx
+struct ENSCommitHourglass: View {
+  let accent: Color
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    TimelineView(.animation(paused: reduceMotion)) { context in
+      let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3.6) / 1.2
+      let segment = Int(phase)
+      let fraction = phase - Double(segment)
+      let eased = (1 - cos(fraction * .pi)) / 2
+      let start = segment == 0 ? 0.0 : segment == 1 ? 180.0 : 0.0
+      let end = segment == 0 ? 180.0 : segment == 1 ? 0.0 : -180.0
+      let angle = reduceMotion ? 0 : start + (end - start) * eased
+      Canvas { canvas, _ in
+        let hourglass = Path { path in
+          path.move(to: CGPoint(x: 50.2, y: 36))
+          path.addLine(to: CGPoint(x: 70.7, y: 36))
+          path.addCurve(to: CGPoint(x: 75.9, y: 41.6), control1: CGPoint(x: 74, y: 36), control2: CGPoint(x: 75.9, y: 38))
+          path.addCurve(to: CGPoint(x: 66.8, y: 56.9), control1: CGPoint(x: 75.9, y: 48.1), control2: CGPoint(x: 69.3, y: 54.4))
+          path.addCurve(to: CGPoint(x: 66.8, y: 62.3), control1: CGPoint(x: 65.2, y: 58.6), control2: CGPoint(x: 65.2, y: 60.7))
+          path.addCurve(to: CGPoint(x: 75.9, y: 77.7), control1: CGPoint(x: 69.3, y: 64.9), control2: CGPoint(x: 75.9, y: 71.3))
+          path.addCurve(to: CGPoint(x: 70.7, y: 83.4), control1: CGPoint(x: 75.9, y: 81.4), control2: CGPoint(x: 73.9, y: 83.4))
+          path.addLine(to: CGPoint(x: 50.2, y: 83.4))
+          path.addCurve(to: CGPoint(x: 45, y: 77.7), control1: CGPoint(x: 47, y: 83.4), control2: CGPoint(x: 45, y: 81.4))
+          path.addCurve(to: CGPoint(x: 54.1, y: 62.3), control1: CGPoint(x: 45, y: 71.3), control2: CGPoint(x: 51.6, y: 64.9))
+          path.addCurve(to: CGPoint(x: 54.1, y: 56.9), control1: CGPoint(x: 55.7, y: 60.7), control2: CGPoint(x: 55.7, y: 58.6))
+          path.addCurve(to: CGPoint(x: 45, y: 41.6), control1: CGPoint(x: 51.6, y: 54.4), control2: CGPoint(x: 45, y: 48.1))
+          path.addCurve(to: CGPoint(x: 50.2, y: 36), control1: CGPoint(x: 45, y: 38), control2: CGPoint(x: 47, y: 36))
+          path.closeSubpath()
+        }
+        canvas.fill(hourglass, with: .color(accent.opacity(0.2)))
+        var sandContext = canvas
+        sandContext.clip(to: hourglass)
+        let sandPhase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 4.8) / 2.4
+        let sandLevel = reduceMotion ? 0.5 : (sandPhase <= 1 ? sandPhase : 2 - sandPhase)
+        let sand = Path(CGRect(x: 45, y: CGFloat(40 + 34 * sandLevel), width: 31, height: 44))
+        sandContext.fill(sand, with: .color(accent))
+        canvas.stroke(hourglass, with: .color(accent), lineWidth: 3)
+      }
+      .frame(width: 120, height: 120)
+      .background(Circle().fill(accent.opacity(0.06)))
+      .rotationEffect(.degrees(angle))
+      .accessibilityHidden(true)
+    }
+  }
+}

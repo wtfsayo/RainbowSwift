@@ -6,7 +6,7 @@ import SwiftUI
 
 struct PositionsSection: View {
   let address: String
-  @State private var store = PositionsStore()
+  let store: PositionsStore
   @State private var isOpen = false
   @State private var selected: DisplayPosition?
 
@@ -14,6 +14,7 @@ struct PositionsSection: View {
     Group {
       if let result = store.positions, !result.positions.isEmpty {
         VStack(spacing: 0) {
+          Color.clear.frame(height: 10)
           Button {
             withAnimation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.2)) {
               isOpen.toggle()
@@ -34,9 +35,9 @@ struct PositionsSection: View {
           }
           .buttonStyle(.pressAnimation(scaleTo: 1.05))
           if isOpen {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible())], spacing: 16) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible())], spacing: 0) {
               ForEach(result.positions) { position in
-                PositionCard(position: position) { selected = position }
+                PositionCard(position: position) { selected = position }.frame(height: 130)
               }
             }
             .padding(.horizontal, 19)
@@ -44,16 +45,8 @@ struct PositionsSection: View {
         }
       }
     }
-    .onChange(of: address, initial: true) { _, address in
-      store.restore(address: address, currency: NativeCurrency.selected.code)
-    }
     .task(id: address) {
-      store.restore(address: address, currency: NativeCurrency.selected.code)
       isOpen = UserDefaults.standard.bool(forKey: "positions-open-" + address)
-      do {
-        let networks = try await BackendNetworksClient().fetchNetworks()
-        await store.load(address: address, currency: NativeCurrency.selected.code, chainIds: networks.map(\.id))
-      } catch { }
     }
     .sheet(item: $selected) { position in PositionSheet(position: position) }
   }

@@ -1,4 +1,5 @@
 import Foundation
+import ENSNormalize
 import WalletCore
 
 enum NameService {
@@ -73,16 +74,8 @@ enum AddressValidation {
     (48...57).contains(byte) || (65...70).contains(byte) || (97...102).contains(byte)
   }
 
-  // ENSIP-15 is broader than this conservative ASCII-only subset.
   static func normalizedASCIIName(_ name: String) -> String? {
-    guard !name.isEmpty, name.utf8.allSatisfy({ $0 < 128 }) else { return nil }
-    let lower = name.lowercased()
-    let labels = lower.split(separator: ".", omittingEmptySubsequences: false)
-    guard labels.allSatisfy({ label in
-      !label.isEmpty && label.utf8.allSatisfy {
-        (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95
-      }
-    }) else { return nil }
-    return lower
+    guard !name.isEmpty, let normalized = try? name.ensNormalized(), !normalized.isEmpty else { return nil }
+    return normalized
   }
 }

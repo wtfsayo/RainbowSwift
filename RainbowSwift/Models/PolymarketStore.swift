@@ -35,6 +35,14 @@ struct PolymarketMarket: Codable, Identifiable {
   let secondsDelay: Double?
   /// RN `orderPriceMinTickSize`: minimum price increment, e.g. 0.01 or 0.001.
   let orderPriceMinTickSize: Double?
+  let umaResolutionStatus: String?
+  let resolutionStatus: String?
+
+  var isInReview: Bool {
+    if version == "v2" { return resolutionStatus == "in_review" }
+    guard version == nil || version == "v1", let umaResolutionStatus else { return false }
+    return umaResolutionStatus != "resolved"
+  }
 
   var outcomeNames: [String] { Self.array(outcomes) }
   var prices: [String] { Self.array(outcomePrices) }
@@ -74,9 +82,19 @@ struct PolymarketEvent: Codable, Identifiable {
   let gameId: Int?
   let homeTeamName: String?
   let awayTeamName: String?
+  let endDate: String?
+  let resolutionSource: String?
+  let closedTime: String?
+  let tags: [PolymarketEventTag]?
+  let spreadsMainLine: Double?
+  let totalsMainLine: Double?
 
   /// RN checks `if (event.gameId)`, so a gameId of 0 is not a game.
   var hasGame: Bool { (gameId ?? 0) != 0 }
+}
+
+struct PolymarketEventTag: Codable {
+  let slug: String?
 }
 
 /// A team from the Gamma `/teams` endpoint (RawPolymarketTeamInfo + enrichTeamsWithColor).
@@ -270,8 +288,7 @@ enum PolymarketTeamsAPI {
   private var walletRequestID = UUID()
   /// Teams of the loaded game event in away-then-home order; nil for non-game events, while loading, or when the lookup failed.
   private(set) var teams: [PolymarketTeam]?
-  /// Fallback accent for the loaded event: single-market events use it as their market color. RN derives it from the
-  /// event image (resolvePolymarketCardColor) and falls back to getColorBySeed(event.id); only the seed path is ported.
+  /// Event image accent, falling back to the seeded color when the image is unavailable or unsuitable.
   private(set) var eventColor: PolymarketThemeColor?
   private var teamsRequestID = UUID()
   private var walletOwner: String?
@@ -393,10 +410,11 @@ enum PolymarketTeamsAPI {
       // fetchPolymarketEvent: game events resolve their teams before the event is published (`if (event.gameId)`).
       var teams: [PolymarketTeam]?
       if event.hasGame { teams = await PolymarketTeamsAPI.fetchTeams(for: event) }
+      let color = await PolymarketRedeemImageColor.card(url: (event.image ?? event.icon).flatMap(URL.init(string:)))
       guard self.requestID == requestID else { return }
       self.event = event
       self.teams = teams
-      eventColor = PolymarketTeamColors.colorBySeed(event.id)
+      eventColor = color ?? PolymarketTeamColors.colorBySeed(event.id)
       isLoading = false
     } catch {
       guard self.requestID == requestID else { return }

@@ -179,7 +179,7 @@ struct SwapGasPanel: View {
     if base < suggestions.maxBaseFee(for: .normal) * Decimal(string: "0.9")! { return L.t("gas.lower_than_suggested") }
     return nil
   }
-  private var maxFee: Decimal { isEIP1559 ? base + priority : (legacyGasPrice ?? 0) }
+  private var maxFee: Decimal { isEIP1559 ? base + priority : (legacyGasPrice ?? suggestions.maxFee(for: speed)) }
 
   var body: some View {
     VStack(spacing: 28) {
@@ -210,7 +210,7 @@ struct SwapGasPanel: View {
           HStack {
             explainLabel(L.t("gas.gas_price"), type: .maxBaseFee)
             Spacer()
-            input(legacyGasPrice ?? 0) { legacyGasPrice = $0; speed = .custom }
+            input(legacyGasPrice ?? suggestions.maxFee(for: speed)) { legacyGasPrice = $0; speed = .custom }
           }
         }
         Rectangle().fill(RColor.separator.opacity(0.03)).frame(height: 1)
@@ -272,6 +272,8 @@ struct SwapHoldButton: View {
   var disabled = false
   var color: Color
   var textColor: Color
+  var showsRewards = false
+  var onRewardsInfo: () -> Void = {}
   var onPressingChanged: (Bool) -> Void = { _ in }
   let action: () -> Void
   @State private var pressing = false
@@ -288,8 +290,21 @@ struct SwapHoldButton: View {
         HStack(spacing: 6) {
           RText("􀎽", RainbowType(size: 20, lineHeight: 20, tracking: 0, weight: .heavy), color: textColor)
             .accessibilityHidden(true)
-          RText(isBridge ? L.t("swap.actions.hold_to_bridge") : L.t("swap.actions.hold_to_swap"), .title20, weight: .heavy, color: textColor)
-            .frame(maxWidth: .infinity)
+          VStack(spacing: 3) {
+            RText(isBridge ? L.t("swap.actions.hold_to_bridge") : L.t("swap.actions.hold_to_swap"), .title20, weight: .heavy, color: textColor)
+            if showsRewards {
+              RText(L.t("swap.actions.earning_rewards"), .caption13, weight: .bold, color: textColor)
+            }
+          }
+          .frame(maxWidth: .infinity)
+          if showsRewards {
+            Button(action: onRewardsInfo) {
+              RText("􀅴", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .heavy), color: textColor)
+                .frame(width: 32, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L.t("swap.actions.earning_rewards"))
+          }
         }
         .padding(.horizontal, 20)
       }

@@ -43,7 +43,7 @@ struct ChooseWalletGroup: View {
         HStack {
           Button { dismiss() } label: {
             RText("􀆉", .heading22, weight: .bold, token: .blue).frame(width: 20, height: 20)
-              .contentShape(Rectangle())
+              .padding(64).contentShape(Rectangle()).padding(-64)
           }.buttonStyle(.pressAnimation(scaleTo: 0.9))
           Spacer()
         }.padding(.top, 24).padding(.bottom, 12)

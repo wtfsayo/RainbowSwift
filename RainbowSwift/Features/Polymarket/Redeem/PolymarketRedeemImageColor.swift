@@ -11,6 +11,19 @@ enum PolymarketRedeemImageColor {
     return PolymarketTeamColors.highContrastColor(hex)
   }
 
+  static func card(url: URL?) async -> PolymarketThemeColor? {
+    guard let url, let measured = await ImageColors.primary(url: url) else { return nil }
+    var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+    guard measured.getRed(&red, green: &green, blue: &blue, alpha: &alpha), alpha > 0.05 else { return nil }
+    let hex = chill(red: Double(red), green: Double(green), blue: Double(blue))
+    guard let rgb = UInt32(hex.dropFirst(), radix: 16) else { return nil }
+    let r = Double((rgb >> 16) & 255) / 255, g = Double((rgb >> 8) & 255) / 255, b = Double(rgb & 255) / 255
+    let high = max(r, g, b), low = min(r, g, b), lightness = (high + low) / 2
+    let saturation = high == low ? 0 : (high - low) / (1 - abs(2 * lightness - 1))
+    guard saturation >= 0.16, lightness >= 0.12, lightness <= 0.92 else { return nil }
+    return PolymarketTeamColors.highContrastColor(hex)
+  }
+
   private static func chill(red: Double, green: Double, blue: Double) -> String {
     var rgb = (red, green, blue)
     if rgb == (0, 0, 0) || rgb == (1, 1, 1) { return "#525b66" }

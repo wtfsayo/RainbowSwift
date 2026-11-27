@@ -83,7 +83,8 @@ struct WalletView: View {
   @State private var scannedProfile: String?
   @State private var scanEthereumURL: String?
   @State private var paymentError: String?
-  @Environment(\.openURL) private var openURL
+  @State private var learnURL: URL?
+  @State private var showLearn = false
   @AppStorage("nativeCurrency") private var currencyCode = NativeCurrency.usd.code
   @AppStorage("experimental.ENS Profiles") private var profilesEnabled = true
   @AppStorage("experimental.RNBW Rewards") private var rewardsEnabled = false
@@ -116,9 +117,37 @@ struct WalletView: View {
           scrollView.setContentOffset(CGPoint(x: 0, y: -scrollView.adjustedContentInset.top), animated: true)
         }
         .refreshable {
-          await app.refreshUserAssets()
-          await ethCard.load()
-          if let address = app.account?.address { await nftStore.load(address: address, staleTime: 5) }
+          async let minimum: Void = { do { try await Task.sleep(for: .milliseconds(1250)) } catch {} }()
+          async let assets: Void = app.refreshUserAssets()
+          async let eth: Void = ethCard.load()
+          async let walletInfo: Void = app.refreshWalletInfo()
+          async let networks = try? BackendNetworksClient().fetchNetworks()
+          if let address = app.account?.address {
+            let currency = currencyCode
+            async let nfts: Void = nftStore.load(address: address, staleTime: 5)
+            async let perpRefresh: Void = perps.refresh(address: address)
+            async let marketRefresh: Void = {
+              await polymarketWallet.loadWallet(owner: address)
+              await polymarket.loadPositions(address: polymarketWallet.walletAddress)
+            }()
+            async let sectionRefresh: Void = {
+              guard let chains = try? await WalletSummaryClient().supportedChains() else { return }
+              async let positions: Void = balancePositions.load(address: address, currency: currency, chainIds: chains.positions)
+              async let claimables: Void = balanceClaimables.load(address: address, currency: currency, chainIds: chains.all)
+              _ = await (positions, claimables)
+            }()
+            if let balance = try? await WalletSummaryClient().balance(address: address, addresses: app.wallets.map(\.address), currency: currency),
+               app.account?.address == address, currencyCode == currency {
+              summaryBalance = balance
+              WalletSummaryClient.saveBalance(balance, address: address, addresses: app.wallets.map(\.address), currency: currency)
+            }
+            _ = await (nfts, perpRefresh, marketRefresh, sectionRefresh)
+          }
+          let loadedNetworks = await networks
+          ethBadgeURL = loadedNetworks?.first { $0.id == 1 }?.icons?.badgeURL.flatMap(URL.init(string:))
+          _ = await (minimum, assets, eth, walletInfo)
+          await app.refreshWalletInfo(useCachedENS: true)
+          await loadAvatarProfile()
         }
 
         NavbarOverlay(
@@ -149,6 +178,9 @@ struct WalletView: View {
     // WalletScreen.tsx:87 testID="wallet-screen"
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("wallet-screen")
+    .sheet(isPresented: $showLearn) {
+      if let learnURL { LearnWebViewScreen(url: learnURL) }
+    }
     .expandedAssetSheet(item: $selectedAsset, onDismiss: {
       if sendAfterAssetDismissal {
         sendAfterAssetDismissal = false
@@ -334,7 +366,7 @@ struct WalletView: View {
         onBuy: { if isDamagedWallet { showWalletError = true } else { router.presentBuy() } },
         onSwap: { router.presentSwap(nil) },
         onSend: { router.presentSend(nil) },
-        onCopy: copyAddress
+        onCopy: { if isDamagedWallet { showWalletError = true } else { copyAddress() } }
       )
       .frame(height: 80)
       Color.clear.frame(height: hasTokens ? 24 : 32)
@@ -408,7 +440,7 @@ struct WalletView: View {
     } else {
       if nftStore.collections.isEmpty {
         CardRowWrapper {
-          ReceiveAssetsCard(accent: accent, onPressQRCode: { router.present(.receive) }, onPressCopy: copyAddress)
+          ReceiveAssetsCard(accent: accent, isAccentLoaded: app.account.map { !$0.address.isEmpty && (!$0.emoji.isEmpty || $0.avatarURL != nil) } ?? false, onPressQRCode: { router.present(.receive) }, onPressCopy: copyAddress)
         }
         .recyclerCell(height: 174)
         Color.clear.frame(height: 20)
@@ -434,15 +466,17 @@ struct WalletView: View {
       if nftStore.collections.isEmpty {
         Color.clear.frame(height: 20)
         CardRowWrapper {
-          RotatingLearnCard { url in openURL(url) }
+          RotatingLearnCard { url in learnURL = url; showLearn = true }
         }
         .recyclerCell(height: 185)
         Color.clear.frame(height: 32)
-        CardRowWrapper {
-          DiscoverMoreButton(accent: accent, discoverEnabled: remoteConfig.bool("discover_enabled"),
-                             onPress: { router.selectedTab = .discover })
+        if remoteConfig.bool("discover_enabled") {
+          CardRowWrapper {
+            DiscoverMoreButton(accent: accent, discoverEnabled: true,
+                               onPress: { router.selectedTab = .discover })
+          }
+          .recyclerCell(height: 40)
         }
-        .recyclerCell(height: 40)
       }
     }
     if !hasPerpsContent && !AppEnvironment.isTest && remoteConfig.bool("perps_enabled") && perps.accountValue != nil {
@@ -453,8 +487,8 @@ struct WalletView: View {
     }
     if !coinPreferences.isEditing, let address = app.account?.address {
       if !isLoadingUserAssets {
-        ClaimablesSection(address: address)
-        PositionsSection(address: address)
+        ClaimablesSection(address: address, store: balanceClaimables)
+        PositionsSection(address: address, store: balancePositions)
       }
       if ExperimentalFlags.isOn(.nftsEnabled) || remoteConfig.bool("nfts_enabled") {
         CollectiblesSection(address: address, store: nftStore)

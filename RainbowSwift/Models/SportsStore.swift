@@ -29,6 +29,7 @@ struct SportsOutcome: Decodable {
 }
 struct SportsMoneyline: Decodable { let kind: String; let draw: SportsOutcome? }
 struct SportsParticipant: Decodable {
+  let id: String?
   let name: String
   let shortName: String?
   let imageUrl: String?
@@ -56,6 +57,7 @@ private struct SportsResponse: Decodable { let result: SportsResult }
 @MainActor @Observable final class SportsStore {
   private(set) var catalog: SportsCatalog?
   private(set) var games: [SportsGame] = []
+  private(set) var eventGames: [String: SportsGame] = [:]
   private(set) var isLoading = false
   private(set) var error: String?
   private(set) var nextPageToken: String?
@@ -139,6 +141,17 @@ private struct SportsResponse: Decodable { let result: SportsResult }
       guard requestID == id else { return }
       self.error = error.localizedDescription
       isLoading = false
+    }
+  }
+
+  func refreshEvent(_ eventId: String) async {
+    do {
+      let result = try await request(path: "games/lookup", query: [URLQueryItem(name: "eventIds", value: eventId)])
+      guard !Task.isCancelled else { return }
+      if let catalog = result.catalog { self.catalog = catalog }
+      if let game = result.games?.first { eventGames[eventId] = game }
+    } catch {
+      // Retain the last successful game while a refresh fails.
     }
   }
 

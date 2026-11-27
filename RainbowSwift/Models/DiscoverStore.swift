@@ -110,7 +110,8 @@ struct DiscoverToken: Codable, Identifiable {
       decimals: decimals, type: type ?? "token", iconUrl: iconURL, network: nil, verified: isVerified,
       transferable: nil, probableSpam: nil, mainnetAddress: nil,
       colors: colors.map { PlatformAsset.Colors(primary: $0.primary, fallback: $0.fallback, shadow: $0.shadow) },
-      price: price.map { PlatformAsset.Price(value: $0.value, changedAt: nil, relativeChange24h: $0.relative_change_24h) }, networks: nil)
+      price: price.map { PlatformAsset.Price(value: $0.value, changedAt: nil, relativeChange24h: $0.relative_change_24h) },
+      networks: self.networks?.mapValues { PlatformAsset.NetworkAddress(address: $0.address, decimals: $0.decimals) })
     return WalletAsset(UserAsset(asset: asset, quantity: "0", updatedAt: nil, value: "0", smallBalance: nil), networks: networks)
   }
 }

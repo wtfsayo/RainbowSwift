@@ -15,7 +15,7 @@ struct SportsScreen: View {
   @State private var category = "live"
   @State private var path: [String] = []
   @State private var selectedGame: SportsGame?
-  @State private var selectedOutcome: SportsOutcome?
+  @State private var selectedOutcome: SelectedSportsOutcome?
   @State private var searching = false
   @State private var query = ""
   @FocusState private var searchFocused: Bool
@@ -42,8 +42,11 @@ struct SportsScreen: View {
       sportsContent
     }
     .background((colorScheme == .dark ? Color(hex: 0x0B0B0B) : Color(hex: 0xFEFFFF)).ignoresSafeArea())
-    .sheet(item: $selectedGame, onDismiss: { selectedOutcome = nil }) { game in
-      PolymarketEventScreen(eventId: selectedOutcome?.eventId ?? game.id, game: game, competition: game.competitionIds.first.flatMap { store.catalog?.scope($0) }, initialOutcome: selectedOutcome)
+    .sheet(item: $selectedGame) { game in
+      PolymarketEventScreen(eventId: game.id, game: game, competition: game.competitionIds.first.flatMap { store.catalog?.scope($0) })
+    }
+    .sheet(item: $selectedOutcome) { selection in
+      SportsOutcomeTradeSheet(outcome: selection.outcome)
     }
     .task {
       await store.load("live")
@@ -344,11 +347,10 @@ struct SportsScreen: View {
                    sportId: game.competitionIds.lazy.compactMap { id in
                      store.catalog?.parent(id)?.id ?? store.catalog?.sports.first(where: { $0.id == id })?.id
                    }.first) { outcome in
-      selectedOutcome = outcome
-      selectedGame = game
+      selectedOutcome = SelectedSportsOutcome(outcome: outcome)
     }
     .contentShape(Rectangle())
-    .onTapGesture { selectedOutcome = nil; selectedGame = game }
+    .onTapGesture { selectedGame = game }
   }
 
   private func open(_ id: String) {
@@ -409,5 +411,37 @@ struct SportsScreen: View {
     let todayGames = scheduled.filter { guard let value = date($0) else { return false }; return value >= today && value < tomorrow }
     let upcoming = scheduled.filter { guard let value = date($0) else { return false }; return value >= tomorrow && value < end }
     return [(L.t("sports.live"), live), (L.t("sports.today"), todayGames), (L.t("sports.upcoming"), upcoming)].filter { !$0.1.isEmpty }.map { ($0.0, Array($0.1.prefix(30))) }
+  }
+}
+
+private struct SelectedSportsOutcome: Identifiable {
+  let id = UUID()
+  let outcome: SportsOutcome
+}
+
+private struct SportsOutcomeTradeSheet: View {
+  let outcome: SportsOutcome
+  @State private var store = PolymarketStore()
+  @State private var attempt = 0
+
+  var body: some View {
+    Group {
+      if let event = store.event, let market = event.markets?.first(where: { $0.id == outcome.marketId }),
+         let index = outcome.outcomeIndex, index >= 0, index < market.outcomeNames.count,
+         let token = outcome.tokenId, !token.isEmpty {
+        PolymarketTradeSheet(market: market, event: event, outcomeIndex: index, tokenID: token)
+      } else if store.isLoading {
+        ProgressView()
+      } else {
+        VStack(spacing: 20) {
+          RText(L.t("sports.entry_error"), .body17, weight: .bold, token: .labelSecondary, align: .center)
+          Button(L.t("sports.retry")) { attempt += 1 }
+        }.padding(32)
+      }
+    }
+    .task(id: attempt) {
+      guard let eventId = outcome.eventId else { return }
+      await store.load(eventId: eventId)
+    }
   }
 }

@@ -25,30 +25,56 @@ struct DiscoverSections: View {
       if let sections = surface.tabs.first(where: { $0.id == tab })?.items {
         VStack(alignment: .leading, spacing: 32) {
           ForEach(sections) { section in
-            if (section.display == "market_pill.carousel" || section.display == "market_tile.carousel"),
+            if ["market_pill.carousel", "market_tile.carousel", "market_tile.grid"].contains(section.display ?? ""),
                let placement = section.placement {
-              let items = surface.perps[placement]
-              if (surface.placementSources[placement] != "hyperliquid" || remoteConfig.bool("perps_enabled")) &&
-                  (items == nil || !(items?.isEmpty ?? true)) {
+              let isPerp = surface.placementSources[placement] == "hyperliquid"
+              let tokenItems = isPerp ? nil : surface.tokens[placement]
+              let perpItems = isPerp ? surface.perps[placement] : nil
+              let isGrid = section.display == "market_tile.grid"
+              let isTile = section.display != "market_pill.carousel"
+              if (!isPerp || remoteConfig.bool("perps_enabled")) &&
+                  (tokenItems == nil && perpItems == nil || !(tokenItems?.isEmpty ?? true) || !(perpItems?.isEmpty ?? true)) {
                 VStack(alignment: .leading, spacing: 20) {
-                  title(section, root: "perps", loaded: items?.isEmpty == false)
-                  ScrollView(.horizontal) {
-                    HStack(spacing: 12) {
-                      if let items {
-                        ForEach(items) { market in
-                          Button { router.present(.perps) } label: {
-                            DiscoverPerpCard(market: market, tile: section.display == "market_tile.carousel")
-                          }.buttonStyle(.plain)
+                  title(section, root: isPerp ? "perps" : "tokens",
+                        loaded: !(tokenItems?.isEmpty ?? true) || !(perpItems?.isEmpty ?? true))
+                  if isGrid {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                      if let tokenItems {
+                        ForEach(tokenItems) { token in
+                          Button { onSelect(token) } label: { DiscoverTokenCard(token: token, tile: true, flexible: true) }
+                            .buttonStyle(.pressAnimation(scaleTo: 0.96))
+                        }
+                      } else if let perpItems {
+                        ForEach(perpItems) { market in
+                          Button { router.present(.perps) } label: { DiscoverPerpCard(market: market, tile: true, flexible: true) }
+                            .buttonStyle(.pressAnimation(scaleTo: 0.96))
                         }
                       } else {
-                        ForEach(0..<5) { _ in
-                          BlockSkeleton(borderRadius: section.display == "market_tile.carousel" ? 24 : 99)
-                            .frame(width: section.display == "market_tile.carousel" ? 176 : 220,
-                                   height: section.display == "market_tile.carousel" ? 186 : 68)
-                        }
+                        ForEach(0..<4) { _ in BlockSkeleton(borderRadius: 24).frame(height: 186) }
                       }
                     }.padding(.horizontal, 12)
-                  }.scrollIndicators(.hidden)
+                  } else {
+                    ScrollView(.horizontal) {
+                      HStack(spacing: 12) {
+                        if let tokenItems {
+                          ForEach(tokenItems) { token in
+                            Button { onSelect(token) } label: { DiscoverTokenCard(token: token, tile: isTile) }
+                              .buttonStyle(.pressAnimation(scaleTo: 0.96))
+                          }
+                        } else if let perpItems {
+                          ForEach(perpItems) { market in
+                            Button { router.present(.perps) } label: { DiscoverPerpCard(market: market, tile: isTile) }
+                              .buttonStyle(.plain)
+                          }
+                        } else {
+                          ForEach(0..<5) { _ in
+                            BlockSkeleton(borderRadius: isTile ? 24 : 99)
+                              .frame(width: isTile ? 176 : 220, height: isTile ? 186 : 68)
+                          }
+                        }
+                      }.padding(.horizontal, 12)
+                    }.scrollIndicators(.hidden)
+                  }
                 }
               }
             } else if section.display == "market_cell.list", let placement = section.placement {
@@ -63,7 +89,7 @@ struct DiscoverSections: View {
                     if let items {
                       ForEach(items) { token in
                         Button { onSelect(token) } label: { DiscoverMarketRow(token: token) }
-                          .buttonStyle(.plain)
+                          .buttonStyle(.pressAnimation(scaleTo: 0.96))
                       }
                     } else if let perpItems {
                       ForEach(Array(perpItems.prefix(section.limit ?? perpItems.count))) { market in
@@ -184,6 +210,7 @@ private struct DiscoverScrollOffsetKey: PreferenceKey {
 private struct DiscoverPerpCard: View {
   let market: PerpsMarket
   let tile: Bool
+  var flexible = false
   @Environment(\.colorScheme) private var colorScheme
   private var accent: Color {
     let hex = market.metadata?.colors.color ?? market.metadata?.colors.fallbackColor ?? "#3ECFAD"
@@ -213,7 +240,8 @@ private struct DiscoverPerpCard: View {
           }
         }
         .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 18)
-        .frame(width: 176, height: 186, alignment: .topLeading)
+        .frame(maxWidth: flexible ? .infinity : nil, minHeight: 186, maxHeight: 186, alignment: .topLeading)
+        .frame(width: flexible ? nil : 176)
         .background {
           RoundedRectangle(cornerRadius: 24, style: .continuous)
             .fill(colorScheme == .dark ? Color(hex: 0x202429).opacity(0.4) : Color.white.opacity(0.92))
@@ -427,8 +455,16 @@ private struct DiscoverMarketRow: View {
 
   var body: some View {
     HStack(spacing: 12) {
-      AsyncImage(url: token.iconURL) { image in image.resizable().scaledToFill() } placeholder: { Circle().fill(RColor.surfaceSecondaryElevated) }
-        .frame(width: 40, height: 40).clipShape(Circle())
+      Group {
+        if token.iconURL != nil {
+          AsyncImage(url: token.iconURL) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
+            .clipShape(Circle())
+        } else {
+          RText(String(token.name.prefix(1)), .caption13, weight: .heavy, color: accent)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(Circle().strokeBorder(accent, lineWidth: 2))
+        }
+      }.frame(width: 40, height: 40)
       VStack(alignment: .leading, spacing: 12) {
         RText(token.name, .body17, weight: .heavy, numberOfLines: 1)
         HStack(spacing: 8) {
@@ -487,7 +523,8 @@ struct DiscoverSearchResults: View {
   let store: DiscoverStore
   let query: String
   let onSelect: (DiscoverToken) -> Void
-  @State private var localFavorite: [String: Bool] = [:]
+  @State private var unverifiedToken: DiscoverToken?
+  @State private var showingUnverified = false
 
   private var favoriteTokens: [DiscoverToken] {
     let text = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -505,10 +542,19 @@ struct DiscoverSearchResults: View {
   }
 
   var body: some View {
+    Group {
+    if results.isEmpty && favoriteTokens.isEmpty && !store.isLoading {
+      VStack(spacing: 16) {
+        Text("👻").font(.system(size: 26))
+        RText(L.t("exchange.no_results.nothing_here"), .body17, weight: .bold)
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .padding(.bottom, 79)
+    } else {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 0) {
         if store.isLoading && store.tokens.isEmpty && favoriteTokens.isEmpty {
-          ForEach(0..<6) { index in AssetListItemSkeleton(index: index) }
+          ForEach(0..<10) { index in AssetListItemSkeleton(index: index) }
         } else {
           section(L.t("exchange.token_sections.favoriteTokenSection"), id: "favorites", tokens: favoriteTokens)
           section(L.t("exchange.token_sections.verifiedTokenSection"), id: "verified", tokens: Array(results.filter(\.isVerified).prefix(24)))
@@ -516,16 +562,26 @@ struct DiscoverSearchResults: View {
             section(L.t("exchange.token_sections.unverifiedTokenSection"), id: "unverified", tokens: Array(results.filter { !$0.isVerified && $0.highLiquidity }.prefix(6)))
             section(L.t("exchange.token_sections.lowLiquidityTokenSection"), id: "low-liquidity", tokens: Array(results.filter { !$0.isVerified && !$0.highLiquidity }.prefix(6)))
           }
-          if results.isEmpty && favoriteTokens.isEmpty && !store.isLoading && !query.isEmpty {
-            RText(L.t("token_search.nothing_found"), .body17Semibold, token: .labelSecondary)
-              .frame(maxWidth: .infinity).padding(.top, 40)
-          }
         }
       }
       .padding(.bottom, 24)
     }
     .scrollIndicators(.hidden)
     .scrollDismissesKeyboard(.interactively)
+    }
+    }
+    .sheet(isPresented: $showingUnverified, onDismiss: {
+      if let token = unverifiedToken {
+        unverifiedToken = nil
+        onSelect(token)
+      }
+    }) {
+      if let token = unverifiedToken {
+        ExplainSheet(type: .unverified(symbol: token.symbol, explorerURL: store.networks[token.chainId]?.defaultExplorer?.url.flatMap {
+          URL(string: $0.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/address/" + token.address)
+        }))
+      }
+    }
   }
 
   @ViewBuilder private func section(_ title: String, id: String, tokens: [DiscoverToken]) -> some View {
@@ -550,7 +606,15 @@ struct DiscoverSearchResults: View {
       .accessibilityIdentifier("\(id)-\(id == "favorites" ? 0 : 1)")
       ForEach(tokens) { token in
         HStack(spacing: 0) {
-          Button { onSelect(token) } label: {
+          Button {
+            if token.isVerified {
+              onSelect(token)
+            } else {
+              UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+              unverifiedToken = token
+              showingUnverified = true
+            }
+          } label: {
             HStack(spacing: 10) {
               RainbowCoinIcon(icon: token.iconURL.flatMap(URL.init(string:)), symbol: token.symbol, size: 40,
                 chainBadge: token.chainId == 1 ? nil : store.networks[token.chainId]?.icons?.badgeURL.flatMap(URL.init(string:)))
@@ -581,9 +645,8 @@ struct DiscoverSearchResults: View {
               .accessibilityLabel("Token info")
             }
             if token.chainId == 1 {
-              let favorite = localFavorite[token.address] ?? false
+              let favorite = store.favoritesStore.contains(token)
               Button {
-                localFavorite[token.address] = !favorite
                 store.toggleFavorite(token)
               } label: {
                 actionIcon("\u{1002C3}", size: 13, color: favorite ? RColor.Legacy.yellowFavorite : RColor.Legacy.blueGreyDark.opacity(0.2))
@@ -603,5 +666,81 @@ struct DiscoverSearchResults: View {
       .foregroundStyle(color)
       .frame(width: 30, height: 30)
       .background(RColor.fillTertiary, in: Circle())
+  }
+}
+
+private struct DiscoverTokenCard: View {
+  let token: DiscoverMarketToken
+  let tile: Bool
+  var flexible = false
+  @Environment(\.colorScheme) private var colorScheme
+  @State private var accent = Color.clear
+
+  private var changeColor: Color {
+    token.change > 0 ? RColor.positive : token.change < 0 ? RColor.negative : RColor.labelTertiary
+  }
+  private var price: String {
+    token.price >= 1 ? AmountFormatting.nativeDisplay(Decimal(token.price)) : NativeCurrency.selected.symbol + AmountFormatting.significantDecimals(Decimal(token.price), decimals: 8)
+  }
+  private var change: String {
+    String(format: "%@ %.2f%%", token.change >= 0 ? "↑" : "↓", abs(token.change))
+  }
+  private func icon(size: CGFloat, textSize: CGFloat) -> some View {
+    ZStack {
+      Circle().strokeBorder(accent, lineWidth: 8.0 / 3)
+      if let url = token.iconURL {
+        AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
+          .frame(width: size - 8, height: size - 8).clipShape(Circle())
+      } else {
+        RText(String(token.name.prefix(1)), RainbowType(size: textSize, lineHeight: textSize + 4, tracking: 0, weight: .heavy), color: accent)
+      }
+    }.frame(width: size, height: size)
+  }
+  var body: some View {
+    Group {
+      if tile {
+        VStack(alignment: .leading, spacing: 0) {
+          HStack(alignment: .top) {
+            icon(size: 52, textSize: 17)
+            Spacer(minLength: 0)
+            RText(change, .sub15, weight: .bold, color: changeColor)
+          }
+          ZStack {
+            DiscoverSparkline(points: token.points, filled: true)
+              .fill(LinearGradient(colors: [changeColor.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom))
+            DiscoverSparkline(points: token.points)
+              .stroke(changeColor, style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
+          }.frame(height: 52).padding(.top, 6)
+          Spacer(minLength: 0)
+          VStack(alignment: .leading, spacing: 12) {
+            RText(token.name, .body17, weight: .bold, numberOfLines: 1)
+            RText(price, .sub15, weight: .bold, token: .labelSecondary, numberOfLines: 1)
+          }
+        }
+        .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 18)
+        .frame(maxWidth: flexible ? .infinity : nil, minHeight: 186, maxHeight: 186, alignment: .topLeading)
+        .frame(width: flexible ? nil : 176)
+        .background(RoundedRectangle(cornerRadius: 24).fill(colorScheme == .dark ? Color(hex: 0x202429).opacity(0.4) : Color.white.opacity(0.92)))
+        .overlay(RoundedRectangle(cornerRadius: 24).fill(LinearGradient(colors: [accent.opacity(colorScheme == .dark ? 0.16 : 0.06), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)).allowsHitTesting(false))
+        .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.05 : 0.8), lineWidth: 5.0 / 3))
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.16 : 0.06), radius: 24, y: 4)
+      } else {
+        HStack(spacing: 12) {
+          icon(size: 48, textSize: 15)
+          VStack(alignment: .leading, spacing: 12) {
+            RText(token.name, .body17, weight: .bold, numberOfLines: 1)
+            HStack(spacing: 8) {
+              RText(price, .caption13, weight: .bold, token: .labelSecondary)
+              RText(change, .caption13, weight: .bold, color: changeColor)
+            }
+          }
+        }
+        .padding(.leading, 10).padding(.trailing, 22).frame(height: 68)
+        .background(Capsule().fill(colorScheme == .dark ? Color(hex: 0x202429).opacity(0.3) : .clear))
+        .overlay(Capsule().fill(LinearGradient(colors: [accent.opacity(colorScheme == .dark ? 0.16 : 0.06), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)).allowsHitTesting(false))
+        .overlay(Capsule().strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.05 : 0.8)))
+      }
+    }
+    .task(id: token.id) { accent = await AssetColor.color(for: token.walletAsset(networks: [:])) }
   }
 }

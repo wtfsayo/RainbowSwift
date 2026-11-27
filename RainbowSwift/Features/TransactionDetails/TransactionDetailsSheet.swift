@@ -34,6 +34,7 @@ private struct PlatformTransactionDetailsSheet: View {
   @State private var toast: String?
   @State private var toastTask: Task<Void, Never>?
   @State private var replacement: ReplacementKind?
+  @State private var delegation: DelegationStatus?
 
   @State private var statusIconHidden = false
   private var transaction: PlatformTransaction { row.transaction }
@@ -56,16 +57,6 @@ private struct PlatformTransactionDetailsSheet: View {
       VStack(spacing: 0) {
         status
         divider
-        if transaction.status == "pending",
-           let pending = PendingSendStore.find(hash: transaction.hash, chainID: transaction.chainId.value),
-           app.account?.address.lowercased() == pending.from.lowercased() {
-          HStack {
-            Button(L.t("transaction_details.actions_menu.speed_up")) { replacement = .speedUp }
-            Spacer()
-            Button(L.t("transaction_details.actions_menu.cancel")) { replacement = .cancel }
-          }.padding(.vertical, 16)
-          divider
-        }
         VStack(spacing: 19) {
           Rectangle().rainbowForeground(.divider40).frame(height: 2)
           masthead
@@ -74,8 +65,8 @@ private struct PlatformTransactionDetailsSheet: View {
         if showValue || showFee {
           divider
           VStack(spacing: 20) {
-            if showValue, let change = row.changes.first, let asset = row.asset {
-              let amount = AmountFormatting.decimalAmount(raw: change.value ?? change.quantity ?? "0", decimals: asset.decimals ?? 18)
+            if showValue, let raw = row.changes.first?.value ?? transaction.balance?.display, let asset = row.asset {
+              let amount = AmountFormatting.decimalAmount(raw: raw, decimals: asset.decimals ?? 18)
               detailRow(title: L.t("transaction_details.value"), value: AmountFormatting.balanceDisplay(amount, decimals: asset.decimals ?? 18, symbol: asset.symbol ?? ""), secondary: (asset.price?.value).flatMap { $0.value > 0 ? AmountFormatting.nativeDisplay(amount * Decimal($0.value)) : nil }) {
                 coin(asset, size: 40)
               }
@@ -109,6 +100,11 @@ private struct PlatformTransactionDetailsSheet: View {
     .rainbowBackgroundMode(.surfacePrimaryElevated)
     .background(RColor.surfacePrimaryElevated.ignoresSafeArea())
     .onDisappear { toastTask?.cancel() }
+    .task(id: transaction.hash) {
+      if ["delegate", "revoke_delegation"].contains(row.type), let address = app.account?.address {
+        delegation = try? await DelegationStatusClient().network(address: address, chainId: transaction.chainId.value)
+      }
+    }
     .overlay { Toast(text: toast ?? "", isVisible: toast != nil) }
     .panModalSheet(item: $replacement, longFormHeight: .content, topOffset: 0,
                    backdropOpacity: 0.6, background: RColor.surfacePrimary, showsHandle: false,
@@ -120,7 +116,7 @@ private struct PlatformTransactionDetailsSheet: View {
   }
 
   private var showValue: Bool {
-    !["speed_up", "cancel"].contains(row.type) && !(row.type == "swap" && transaction.status == "pending") && row.asset?.type != "nft" && ((row.changes.first?.value).flatMap { Decimal(string: $0) } ?? 0) != 0
+    !["speed_up", "cancel"].contains(row.type) && !(row.type == "swap" && transaction.status == "pending") && row.asset?.type != "nft" && !(row.changes.first?.value ?? transaction.balance?.display ?? "").isEmpty
   }
   private var showFee: Bool {
     !["speed_up", "cancel"].contains(row.type) && !(row.type == "swap" && transaction.status == "pending") && transaction.fee?.value != nil && row.network?.nativeAsset != nil
@@ -130,7 +126,7 @@ private struct PlatformTransactionDetailsSheet: View {
 
   private var status: some View {
     VStack(spacing: 0) {
-      Color.clear.frame(height: 40)
+      ReplacementMenu(pending: transaction.status == "pending" && transaction.minedAt == nil && transaction.addressFrom?.lowercased() == app.account?.address.lowercased() ? PendingSendStore.find(hash: transaction.hash, chainID: transaction.chainId.value) : nil, replacement: $replacement)
       VStack(spacing: 16) {
         if !statusIconHidden {
           RText(transaction.status == "failed" ? "􀆄" : transaction.status == "pending" ? "􀖇" : "􀆅", .heading30, weight: .heavy, token: statusToken)
@@ -156,7 +152,11 @@ private struct PlatformTransactionDetailsSheet: View {
     let incoming = row.changes.first { $0.direction == "in" }
     return HStack(spacing: 9) {
       tile(address: leftAddress, change: ["swap", "bridge"].contains(row.type) ? outgoing : nil)
-      tile(address: rightAddress, change: ["swap", "bridge"].contains(row.type) ? incoming : nil, approval: row.type == "approve")
+      if ["delegate", "revoke_delegation"].contains(row.type) {
+        delegationTile
+      } else {
+        tile(address: rightAddress, change: ["swap", "bridge"].contains(row.type) ? incoming : nil, approval: row.type == "approve")
+      }
     }
     .overlay {
       HStack(spacing: -6) {
@@ -167,18 +167,45 @@ private struct PlatformTransactionDetailsSheet: View {
     }
   }
 
+  private var delegationTile: some View {
+    let contract = delegation?.contractAddress ?? transaction.addressTo
+    let isRainbow = delegation?.delegationStatus == "DELEGATION_STATUS_RAINBOW_DELEGATED"
+    let title = isRainbow ? L.t("transaction_details.smart_account") : (delegation?.current?.contract?.name ?? L.t("transaction_details.smart_account"))
+    return VStack(spacing: 10) {
+      Image(isRainbow ? "transactionRainbowIcon" : "smartWalletIcon")
+        .resizable().scaledToFit().frame(width: 40, height: 40)
+        .overlay(alignment: .bottomLeading) {
+          if transaction.chainId.value != 1, let url = row.network?.icons?.badgeURL.flatMap(URL.init(string:)) {
+            AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+              .frame(width: 20, height: 20).offset(x: -10)
+          }
+        }
+      RText(title, .deprecated16, weight: .semibold, token: .label, numberOfLines: 1, align: .center)
+      RText(contract.map { AccountProfile.abbreviateAddress($0, truncationLength: 4, firstSectionLength: 6) } ?? "", .deprecated14, weight: .semibold, token: .labelSecondary, numberOfLines: 1, align: .center)
+    }
+    .frame(maxWidth: .infinity).frame(height: 135)
+    .background((contract.map { RColor.avatarPalette[AccountProfile.addressHashedColorIndex($0)] } ?? RColor.labelTertiary).opacity(0.08), in: RoundedRectangle(cornerRadius: 30))
+  }
+
   private func tile(address: String?, change: PlatformTransaction.Change?, approval: Bool = false) -> some View {
     let asset = approval ? row.asset : change?.asset
     let amount = change.flatMap { change -> Decimal? in
-      guard let asset = change.asset, let raw = change.value ?? change.quantity else { return nil }
-      return AmountFormatting.decimalAmount(raw: raw, decimals: asset.decimals ?? 18)
+      guard let asset = change.asset else { return nil }
+      let changes = row.changes.filter { $0.direction == change.direction }
+      if transaction.status == "pending" {
+        let raw = changes.reduce(Decimal.zero) { $0 + (Decimal(string: $1.value ?? "") ?? 0) }
+        return raw / pow(10, asset.decimals ?? 18)
+      }
+      return changes.reduce(Decimal.zero) { total, item in
+        total + (item.asset?.balance?.amount.flatMap { Decimal(string: $0) } ?? AmountFormatting.decimalAmount(raw: item.quantity ?? "0", decimals: item.asset?.decimals ?? 18))
+      }
     }
-    let title = approval ? asset?.name : amount.flatMap { value in
+    let title = approval ? asset?.name : row.type == "swap" ? amount.flatMap { value in
       asset.map { AmountFormatting.balanceDisplay(value, decimals: $0.decimals ?? 18, symbol: $0.symbol ?? "") }
-    }
-    let subtitle = amount.flatMap { value in
-      asset?.price?.value.flatMap { $0.value > 0 ? AmountFormatting.nativeDisplay(value * Decimal($0.value)) : nil }
-    }
+    } : nil
+    let subtitle = row.type == "swap" ? amount.map { value in
+      asset?.price?.value.flatMap { $0.value > 0 ? AmountFormatting.nativeDisplay(value * Decimal($0.value)) : nil } ?? "-"
+    } : nil
     return TransactionIdentityTile(
       address: address,
       asset: asset,
@@ -213,7 +240,7 @@ private struct PlatformTransactionDetailsSheet: View {
       Button { copy(transaction.hash, message: L.t("transaction_details.hash_copied")) } label: {
         HStack(spacing: 10) {
           // TransactionDetailsSymbol.tsx: 20pt bold label glyph in a 40pt-wide box.
-          RText("\u{100183}", .title20, weight: .bold, token: .label).frame(width: 40)
+          RText("􀆃", .title20, weight: .bold, token: .label).frame(width: 40)
           RText(L.t("transaction_details.hash"), .body17, weight: .semibold, token: .label)
           Spacer()
           RText("\(transaction.hash.prefix(6))...\(transaction.hash.suffix(6))", .body17, weight: .medium, token: .labelTertiary, numberOfLines: 1)
@@ -232,7 +259,7 @@ private struct PlatformTransactionDetailsSheet: View {
         // View Details uses lightShadows [0,10,30,shadow,0.15] + [0,5,15, dark ? shadow : appleBlue, 0.3].
           Button { copy(url.absoluteString, message: L.t("transaction_details.link_copied")) } label: {
             RText("􀐅 " + L.t("transaction_details.copy_link"), RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), color: RColor.Legacy.appleBlue).frame(maxWidth: .infinity).frame(height: 46)
-              .background(RColor.Legacy.appleBlue.opacity(0.19), in: Capsule())
+              .background(RColor.Legacy.appleBlue.opacity(0.1), in: Capsule())
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))
           Button { openURL(url) } label: {
             RText(L.t("transaction_details.view_details"), RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), color: .white).frame(maxWidth: .infinity).frame(height: 46)
@@ -271,6 +298,9 @@ private struct TransactionIdentityTile: View {
   @State private var ensName: String?
   @State private var ensImage: URL?
   @State private var dominantColor: Color?
+  @State private var contacts = ContactsStore()
+
+  private var contact: Contact? { address.flatMap { contacts.contact(for: $0) } }
 
   private var account: Account? {
     guard let address else { return nil }
@@ -279,13 +309,14 @@ private struct TransactionIdentityTile: View {
 
   private var avatarColor: Color {
     if let account { return account.accentColor }
+    if let contact, RColor.avatarPalette.indices.contains(contact.colorIndex) { return RColor.avatarPalette[contact.colorIndex] }
     return address.map { RColor.avatarPalette[AccountProfile.addressHashedColorIndex($0)] } ?? RColor.labelTertiary
   }
 
   var body: some View {
     let short = address.map { AccountProfile.abbreviateAddress($0, truncationLength: 4, firstSectionLength: 6) } ?? ""
     let isYou = address?.caseInsensitiveCompare(app.account?.address ?? "") == .orderedSame
-    let name = isYou ? L.t("transaction_details.you") : (account?.label ?? account?.ens ?? ensName ?? short)
+    let name = isYou && asset == nil && title == nil ? L.t("transaction_details.you") : (account?.label ?? ensName ?? contact?.nickname ?? contact?.ens ?? short)
     VStack(spacing: 10) {
       if let asset {
         RainbowCoinIcon(icon: asset.iconUrl.flatMap(URL.init(string:)), symbol: asset.symbol ?? "", color: assetColor, size: 40, chainBadge: chainBadge)
@@ -297,7 +328,7 @@ private struct TransactionIdentityTile: View {
       }
       VStack(spacing: 10) {
         RText(title ?? name, .deprecated16, weight: .semibold, token: .label, numberOfLines: 1, align: .center)
-        RText(title == nil && name != short || (title != nil && asset == nil) ? short : (subtitle ?? ""), .deprecated14, weight: .semibold, token: .labelSecondary, numberOfLines: 1, align: .center)
+        RText(asset == nil && (name != short || (title != nil && asset == nil)) ? short : (subtitle ?? ""), .deprecated14, weight: .semibold, token: .labelSecondary, numberOfLines: 1, align: .center)
       }
     }
     .frame(maxWidth: .infinity).frame(height: 135)
@@ -308,10 +339,10 @@ private struct TransactionIdentityTile: View {
       if let _ = asset { return }
       guard imageURL == nil, let address else { return }
       let resolver = EnsResolver()
-      var name = account?.ens
-      if name == nil { name = try? await resolver.name(forAddress: address) }
-      guard !Task.isCancelled, let name else { return }
-      ensName = name
+      let fetchedName = contact?.nickname.isEmpty != false && account?.label == nil ? (try? await resolver.name(forAddress: address)) : nil
+      guard !Task.isCancelled else { return }
+      ensName = fetchedName
+      guard let name = fetchedName ?? contact?.ens ?? account?.ens else { return }
       if let record = try? await resolver.text(forName: name, key: "avatar"),
          let url = try? await resolver.imageURL(record: record), !Task.isCancelled {
         ensImage = url
@@ -371,6 +402,8 @@ struct PendingSend: Codable, Identifiable {
   let action: String
   var maxFee: String?
   var priorityFee: String?
+  var gasPricingType: String? = nil
+  var legacyGasPrice: String? = nil
   var call: Call? = nil
   var resolution: String? = nil
   var resolvedAt: Date? = nil
@@ -449,6 +482,10 @@ struct ReplacementSheet: View {
   @State private var sending = false
   @State private var error: String?
 
+  private var isL2: Bool {
+    pending.chainID != 1 && !((try? BackendNetworksClient.bundledNetworks())?.first { $0.id == pending.chainID }?.testnet ?? false)
+  }
+
   var body: some View {
     VStack(spacing: 0) {
       Text(kind == .cancel ? "☠️" : "🚀").font(.system(size: 48)).padding(.top, 30).padding(.bottom, 12)
@@ -458,16 +495,17 @@ struct ReplacementSheet: View {
         .padding(.horizontal, 42).padding(.bottom, 30)
       Rectangle().fill(RColor.separator).frame(width: 100, height: 1).padding(.bottom, 24)
       if kind == .cancel {
-        action(L.t("button.attempt_cancellation"), color: RColor.negative) { Task { await replace() } }
-        Button(L.t("button.close")) { dismiss() }.padding(.top, 16)
+        action("􀎽 " + L.t("button.attempt_cancellation"), color: RColor.negative) { Task { await replace() } }
+        secondaryAction(L.t("button.close")) { dismiss() }.padding(.top, 16)
       } else {
         HStack {
-          Button(L.t("button.cancel")) { dismiss() }.frame(maxWidth: .infinity)
-          action(L.t("button.confirm"), color: .blue50) { Task { await replace() } }
+          secondaryAction(L.t("button.cancel")) { dismiss() }
+          action("􀎽 " + L.t("button.confirm"), color: .blue50) { Task { await replace() } }
         }
       }
       SendGasButton(suggestions: suggestions, speed: $speed, gasLimit: kind == .cancel ? 21000 : pending.gasLimit, customFee: customFee,
-                    ethPrice: app.nativeAssetPrice(chainId: pending.chainID), chainId: pending.chainID) {
+                    ethPrice: app.nativeAssetPrice(chainId: pending.chainID), chainId: pending.chainID,
+                    speeds: isL2 ? [.urgent] : [.urgent, .custom], allowsCustomSettings: !isL2) {
         editingGas = true
       }
       Spacer(minLength: 0)
@@ -499,17 +537,24 @@ struct ReplacementSheet: View {
 
   private func action(_ label: String, color: Color, perform: @escaping () -> Void) -> some View {
     Button(action: perform) {
-      RText(label, .body17, weight: .heavy, color: .white).frame(maxWidth: .infinity).frame(height: 52)
-        .background(color, in: RoundedRectangle(cornerRadius: 16))
+      RText(label, .body17, weight: .bold, color: .white).frame(maxWidth: .infinity).frame(height: 52)
+        .background(color, in: Capsule())
     }
     .buttonStyle(.pressAnimation(scaleTo: 0.96))
-    .disabled(sending || suggestions == nil)
+    .disabled(sending || suggestions == nil || pending.nonce == nil || (kind == .speedUp && pending.gasLimit == nil))
   }
 
+  private func secondaryAction(_ label: String, perform: @escaping () -> Void) -> some View {
+    Button(action: perform) {
+      RText(label, .body17, weight: .bold, color: RColor.Legacy.blueGreyDark.opacity(0.8))
+        .frame(maxWidth: .infinity).frame(height: 52)
+        .background(RColor.surfacePrimary, in: Capsule())
+    }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+  }
+
+
   @MainActor private func replace() async {
-    guard !sending, let suggestions, let gasLimit = pending.gasLimit, let nonce = pending.nonce,
-          let maximum = pending.maxFee, let priority = pending.priorityFee,
-          let oldMax = Decimal(string: maximum), let oldTip = Decimal(string: priority) else { return }
+    guard !sending, let suggestions, let nonce = pending.nonce, let gasLimit = kind == .cancel ? 21000 : pending.gasLimit else { return }
     sending = true
     defer { sending = false }
     do {
@@ -519,9 +564,26 @@ struct ReplacementSheet: View {
             try await network.rpc.chainID() == network.chainID else { throw WalletError.noWallet }
       let proposedTip = speed == .custom ? (customFee?.priority ?? 0) : suggestions.priority(for: speed)
       let proposedMax = speed == .custom ? ((customFee?.base ?? 0) + proposedTip) : suggestions.maxFee(for: speed)
-      let tip = max(bumped(oldTip), proposedTip)
-      let maximum = max(max(bumped(oldMax), proposedMax), tip)
-      let fee = TransferSigner.Fee.eip1559(maxFee: AmountFormatting.plainString(maximum), priorityFee: AmountFormatting.plainString(tip))
+      let fee: TransferSigner.Fee
+      let maximum: String?
+      let tip: String?
+      let legacy: String?
+      if isL2 {
+        let old = (pending.legacyGasPrice ?? pending.maxFee).flatMap { Decimal(string: $0) } ?? 0
+        let proposed = speed == .custom ? proposedMax : suggestions.maxFee(for: .urgent)
+        legacy = AmountFormatting.plainString(max(bumped(old), proposed))
+        maximum = nil
+        tip = nil
+        fee = .legacy(legacy!)
+      } else {
+        let oldMax = pending.maxFee.flatMap { Decimal(string: $0) } ?? 0
+        let oldTip = pending.priorityFee.flatMap { Decimal(string: $0) } ?? 0
+        let newTip = max(bumped(oldTip), proposedTip)
+        tip = AmountFormatting.plainString(newTip)
+        maximum = AmountFormatting.plainString(max(max(bumped(oldMax), proposedMax), newTip))
+        legacy = nil
+        fee = .eip1559(maxFee: maximum!, priorityFee: tip!)
+      }
       let call: PendingSend.Call
       if kind == .cancel {
         call = PendingSend.Call(to: pending.from, value: "0", data: Data())
@@ -545,8 +607,8 @@ struct ReplacementSheet: View {
                              symbol: kind == .cancel ? "ETH" : pending.symbol, assetName: kind == .cancel ? "Ethereum" : pending.assetName,
                              iconURL: kind == .cancel ? nil : pending.iconURL, decimals: kind == .cancel ? 18 : pending.decimals,
                              createdAt: Date(), action: kind == .cancel ? "cancel" : "speed_up",
-                             maxFee: AmountFormatting.plainString(maximum), priorityFee: AmountFormatting.plainString(tip),
-                             call: call, swapOutput: kind == .cancel ? nil : pending.swapOutput)
+                             maxFee: maximum, priorityFee: tip, gasPricingType: isL2 ? "legacy" : "eip1559", legacyGasPrice: legacy,
+                             call: call, swapOutput: kind == .cancel ? nil : pending.swapOutput, isDelegation: pending.isDelegation)
       PendingSendStore.save(next)
       dismiss()
     } catch { self.error = error.localizedDescription }
@@ -566,13 +628,14 @@ private struct PendingTransactionDetailsSheet: View {
   @Environment(AppModel.self) private var app
   @Environment(\.panModalDismiss) private var dismiss
   @Environment(\.openURL) private var openURL
+  @Environment(\.colorScheme) private var colorScheme
   @State private var network: BackendNetwork?
   @State private var replacement: ReplacementKind?
 
   var body: some View {
     ScrollView {
       VStack(spacing: 0) {
-        Color.clear.frame(height: 40)
+        ReplacementMenu(pending: pending.resolution == nil && pending.relayExecutionID == nil && app.account?.address.lowercased() == pending.from.lowercased() ? pending : nil, replacement: $replacement)
         RText(pending.resolution == nil ? "􀖇" : pending.resolution == "failed" ? "􀆄" : "􀆅", .heading30, weight: .heavy, token: statusToken)
           .frame(width: 60, height: 60)
           .background(RadialGradient(colors: [statusGradientColor.opacity(0.18), statusGradientColor.opacity(0.02)], center: .center, startRadius: 0, endRadius: 30), in: Circle())
@@ -580,8 +643,13 @@ private struct PendingTransactionDetailsSheet: View {
           .padding(.top, 16).padding(.bottom, 24)
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
         HStack(spacing: 9) {
-          TransactionIdentityTile(address: pending.from, asset: nil, title: nil, subtitle: nil, imageURL: nil, chainBadge: nil)
-          TransactionIdentityTile(address: pending.to, asset: nil, title: nil, subtitle: nil, imageURL: nil, chainBadge: nil)
+          if pending.action == "swap", let output = pending.swapOutput {
+            pendingSwapTile(address: pending.contract ?? "eth", icon: pending.iconURL, symbol: pending.symbol, raw: pending.amountUnits, decimals: pending.decimals)
+            pendingSwapTile(address: output.address, icon: output.iconURL, symbol: output.symbol, raw: output.amountUnits, decimals: output.decimals)
+          } else {
+            TransactionIdentityTile(address: pending.from, asset: nil, title: nil, subtitle: nil, imageURL: nil, chainBadge: nil)
+            TransactionIdentityTile(address: pending.to, asset: nil, title: nil, subtitle: nil, imageURL: nil, chainBadge: nil)
+          }
         }
         .overlay {
           HStack(spacing: -6) {
@@ -592,7 +660,7 @@ private struct PendingTransactionDetailsSheet: View {
         }
         .padding(.vertical, 10)
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
-        if pending.action != "cancel" && pending.action != "speed_up" {
+        if pending.action != "cancel" && pending.action != "speed_up" && !(pending.action == "swap" && pending.resolution == nil) {
           HStack(spacing: 10) {
             RainbowCoinIcon(icon: pending.iconURL, symbol: pending.symbol, size: 40)
             VStack(alignment: .leading, spacing: 10) {
@@ -604,13 +672,14 @@ private struct PendingTransactionDetailsSheet: View {
           Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
         }
         if pending.relayExecutionID == nil || pending.hash != pending.relayExecutionID {
-          HStack {
-            RText(L.t("transaction_details.hash"), .body17, weight: .semibold, token: .label)
-            Spacer()
-            Button(AccountProfile.abbreviateAddress(pending.hash, truncationLength: 6, firstSectionLength: 6)) {
-              copy(pending.hash, message: L.t("transaction_details.hash_copied"))
-            }
-          }.padding(.vertical, 20)
+          Button { copy(pending.hash, message: L.t("transaction_details.hash_copied")) } label: {
+            HStack(spacing: 10) {
+              RText("􀆃", .title20, weight: .bold, token: .label).frame(width: 40)
+              RText(L.t("transaction_details.hash"), .body17, weight: .semibold, token: .label)
+              Spacer()
+              RText(AccountProfile.abbreviateAddress(pending.hash, truncationLength: 6, firstSectionLength: 6), .body17, weight: .medium, token: .labelTertiary)
+            }.padding(.vertical, 12).contentShape(Rectangle())
+          }.buttonStyle(.pressAnimation(scaleTo: 0.96)).padding(.top, 8).padding(.bottom, 20)
         }
         if pending.resolution == "failed", pending.action == "swap", pending.swapOutput != nil,
            app.account?.isReadOnly == false {
@@ -624,26 +693,18 @@ private struct PendingTransactionDetailsSheet: View {
             Button {
               copy(url.absoluteString, message: L.t("transaction_details.link_copied"))
             } label: {
-              RText("􀐅 " + L.t("transaction_details.copy_link"), .body17, weight: .heavy, color: RColor.Legacy.appleBlue).frame(maxWidth: .infinity).frame(height: 52)
-                .background(RColor.Legacy.appleBlue.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
+              RText("􀐅 " + L.t("transaction_details.copy_link"), RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), color: RColor.Legacy.appleBlue).frame(maxWidth: .infinity).frame(height: 46)
+                .background(RColor.Legacy.appleBlue.opacity(0.1), in: Capsule())
             }
             Button { openURL(url) } label: {
-              RText(L.t("transaction_details.view_details"), .body17, weight: .heavy, color: .white).frame(maxWidth: .infinity).frame(height: 52)
-                .background(RColor.Legacy.appleBlue, in: RoundedRectangle(cornerRadius: 16))
+              RText(L.t("transaction_details.view_details"), RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), color: .white).frame(maxWidth: .infinity).frame(height: 46)
+                .background(RColor.Legacy.appleBlue, in: Capsule())
+                .rainbowShadow([
+                  ShadowLayer(x: 0, y: 10, blur: 30, color: RColor.Legacy.shadow, opacity: 0.15),
+                  ShadowLayer(x: 0, y: 5, blur: 15, color: colorScheme == .dark ? RColor.Legacy.shadow : RColor.Legacy.appleBlue, opacity: 0.3),
+                ])
             }
             .accessibilityIdentifier("view-details-action-button")
-          }.buttonStyle(.pressAnimation(scaleTo: 0.96))
-        }
-        if pending.resolution == nil && pending.relayExecutionID == nil && app.account?.address.lowercased() == pending.from.lowercased() && TransferNetwork.broadcasting(chainId: pending.chainID) != nil {
-          HStack(spacing: 8) {
-            Button(L.t("transaction_details.actions_menu.cancel")) { replacement = .cancel }
-              .frame(maxWidth: .infinity).frame(height: 52)
-              .background(RColor.fill, in: RoundedRectangle(cornerRadius: 16))
-            if pending.isDelegation != true {
-              Button(L.t("transaction_details.actions_menu.speed_up")) { replacement = .speedUp }
-                .frame(maxWidth: .infinity).frame(height: 52)
-                .foregroundStyle(.white).background(Color.blue50, in: RoundedRectangle(cornerRadius: 16))
-            }
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))
         }
       }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, 20).padding(.bottom, 20)
@@ -659,6 +720,19 @@ private struct PendingTransactionDetailsSheet: View {
       network = try? await BackendNetworksClient().fetchNetworks().first { $0.id == pending.chainID }
     }
     .onDisappear { toastTask?.cancel() }
+  }
+
+  private func pendingSwapTile(address: String, icon: URL?, symbol: String, raw: String, decimals: Int) -> some View {
+    let amount = AmountFormatting.decimalAmount(raw: raw, decimals: decimals)
+    let asset = app.userAssets?.first { $0.chainId == pending.chainID && $0.address.caseInsensitiveCompare(address) == .orderedSame }
+    let native = asset?.priceUSD.map { AmountFormatting.nativeDisplay(amount * Decimal($0)) } ?? "-"
+    return VStack(spacing: 10) {
+      RainbowCoinIcon(icon: icon, symbol: symbol, size: 40)
+      RText(AmountFormatting.balanceDisplay(amount, decimals: decimals, symbol: symbol), .deprecated16, weight: .semibold, token: .label, numberOfLines: 1, align: .center)
+      RText(native, .deprecated14, weight: .semibold, token: .labelSecondary, numberOfLines: 1, align: .center)
+    }
+    .frame(maxWidth: .infinity).frame(height: 135)
+    .background(RColor.labelTertiary.opacity(0.08), in: RoundedRectangle(cornerRadius: 30))
   }
 
   @State private var toast: String?
@@ -686,5 +760,33 @@ private struct PendingTransactionDetailsSheet: View {
     guard pending.relayExecutionID == nil || pending.hash != pending.relayExecutionID,
           let base = network?.defaultExplorer?.url, let url = URL(string: base), url.scheme == "https" else { return nil }
     return url.appendingPathComponent("tx").appendingPathComponent(pending.hash)
+  }
+}
+
+private struct ReplacementMenu: View {
+  let pending: PendingSend?
+  @Binding var replacement: ReplacementKind?
+
+  var body: some View {
+    HStack {
+      Spacer()
+      if let pending, pending.resolution == nil, pending.relayExecutionID == nil,
+         TransferNetwork.broadcasting(chainId: pending.chainID) != nil,
+         pending.isDelegation != true || pending.action != "cancel" {
+        Menu {
+          if pending.isDelegation != true {
+            Button { replacement = .speedUp } label: { Label(L.t("transaction_details.actions_menu.speed_up"), systemImage: "speedometer") }
+          }
+          if pending.action != "cancel" {
+            Button(role: .destructive) { replacement = .cancel } label: { Label(L.t("transaction_details.actions_menu.cancel"), systemImage: "xmark.circle") }
+          }
+        } label: {
+          RText("􀍠", .title20, weight: .bold, token: .labelTertiary)
+            .frame(width: 40, height: 40)
+            .background(RadialGradient(colors: [RColor.Legacy.blueGreyDark.opacity(0.08), .clear], center: .leading, startRadius: 0, endRadius: 40), in: Circle())
+        }
+        .accessibilityIdentifier("transaction-details-context-menu-button")
+      }
+    }.frame(height: 40)
   }
 }

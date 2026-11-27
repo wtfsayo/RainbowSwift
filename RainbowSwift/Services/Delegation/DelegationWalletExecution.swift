@@ -31,6 +31,7 @@ struct DelegationWalletReceipt {
   let gasLimit: Int
   let maxFeePerGas: String
   let maxPriorityFeePerGas: String
+  let gasPricingType: String
   let requiresDelegationAuthorization: Bool
 }
 
@@ -146,7 +147,7 @@ extension DelegationExecutionService {
     let hash = try await rpc.call("eth_sendRawTransaction", ["0x" + signed])
     if let target { await DelegationStatusClient.record(address: account, chainId: chain, contract: target == DelegationTransaction.zeroAddress ? nil : target) }
     return DelegationWalletReceipt(hash: hash, to: to, data: data, value: value, nonce: nonce, gasLimit: gas,
-      maxFeePerGas: maxFee, maxPriorityFeePerGas: priorityFee, requiresDelegationAuthorization: auth != nil)
+      maxFeePerGas: maxFee, maxPriorityFeePerGas: priorityFee, gasPricingType: "eip1559", requiresDelegationAuthorization: auth != nil)
   }
 }
 

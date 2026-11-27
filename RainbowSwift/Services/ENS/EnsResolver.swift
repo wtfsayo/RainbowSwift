@@ -22,6 +22,29 @@ struct EnsResolver {
     guard let address = Self.decodeAddress(result) else { return nil }
     return AddressValidation.checksumAddress(address)
   }
+
+  func address(forName name: String, chainId: Int) async throws -> String? {
+    guard chainId >= 0, chainId < 0x80000000,
+          let normalized = AddressValidation.normalizedASCIIName(name),
+          let node = Self.namehash(normalized), let nodeBytes = Data(hexString: String(node.dropFirst(2))) else { return nil }
+    let data: Data
+    if chainId == 1 {
+      data = Data(hexString: "3b3b57de")! + nodeBytes
+    } else {
+      let coinType = String(UInt64(chainId) | 0x80000000, radix: 16)
+      data = Data(hexString: "f1cb7e06")! + nodeBytes + Data(hexString: String(repeating: "0", count: 64 - coinType.count) + coinType)!
+    }
+    let result: Data
+    do {
+      result = try await ENSCallTransport.resolve(name: normalized, data: data)
+    } catch ENSCallTransport.ResolutionError.resolverNotFound {
+      return nil
+    }
+    let encoded = "0x" + result.hexString
+    if chainId == 1 { return Self.decodeAddress(encoded).map(AddressValidation.checksumAddress) }
+    guard let bytes = Self.decodeBytes(encoded), bytes.count == 20, bytes.contains(where: { $0 != 0 }) else { return nil }
+    return AddressValidation.checksumAddress("0x" + bytes.hexString)
+  }
   struct Configuration {
     let owner: String?
     let registrant: String?

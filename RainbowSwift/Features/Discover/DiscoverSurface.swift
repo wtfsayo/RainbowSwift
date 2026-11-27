@@ -131,11 +131,10 @@ struct DiscoverMarketToken: Identifiable, Sendable {
   private func loadPlacement(_ section: DiscoverSurfaceNode, force: Bool) async {
     defer {
       if let placement = section.placement {
-        if section.display == "market_cell.list", tokens[placement] == nil, perps[placement] == nil {
+        if ["market_cell.list", "market_pill.carousel", "market_tile.carousel", "market_tile.grid"].contains(section.display ?? ""),
+           tokens[placement] == nil, perps[placement] == nil {
           if placementSources[placement] == "hyperliquid" { perps[placement] = [] }
           else { tokens[placement] = [] }
-        } else if section.display == "market_pill.carousel" || section.display == "market_tile.carousel" {
-          if perps[placement] == nil { perps[placement] = [] }
         } else if section.display == "prediction_tile_widget.carousel", predictions[placement] == nil {
           predictions[placement] = []
         }
@@ -154,7 +153,9 @@ struct DiscoverMarketToken: Identifiable, Sendable {
     }
     let refs = items.compactMap { $0["id"] as? String }
 
-    if source == "rainbow", fields["type"] as? String == "token", section.display == "market_cell.list" {
+    if source == "rainbow", fields["type"] as? String == "token",
+       ["market_cell.list", "market_pill.carousel", "market_tile.carousel", "market_tile.grid"].contains(section.display ?? "") {
+      perps.removeValue(forKey: placement)
       var seen = Set<String>()
       let unique = refs.filter { seen.insert($0).inserted }
       let limited = Array(unique.prefix(section.limit ?? unique.count))
@@ -179,9 +180,9 @@ struct DiscoverMarketToken: Identifiable, Sendable {
         if values.isEmpty { tokens[placement] = [] }
       }
     } else if source == "hyperliquid",
-              ["market_pill.carousel", "market_tile.carousel", "market_cell.list"].contains(section.display ?? "") {
+              ["market_pill.carousel", "market_tile.carousel", "market_tile.grid", "market_cell.list"].contains(section.display ?? "") {
       guard RemoteConfigStore.shared.bool("perps_enabled") else { return }
-      if tokens[placement]?.isEmpty == true { tokens.removeValue(forKey: placement) }
+      tokens.removeValue(forKey: placement)
       var snapshots: [String: PerpsMarketSnapshot] = [:]
       for ref in refs {
         let dex = ref.contains(":") ? String(ref.prefix { $0 != ":" }) : ""

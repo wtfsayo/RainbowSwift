@@ -6,7 +6,7 @@ import SwiftUI
 
 struct ClaimablesSection: View {
   let address: String
-  @State private var store = ClaimablesStore()
+  let store: ClaimablesStore
   @State private var isOpen = false
   @State private var selected: AddysClaimable?
   @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
@@ -16,6 +16,7 @@ struct ClaimablesSection: View {
     Group {
       if let claimables = store.claimables, !claimables.isEmpty {
         VStack(spacing: 0) {
+          Color.clear.frame(height: 10)
           Button {
             withAnimation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.2)) {
               isOpen.toggle()
@@ -30,6 +31,7 @@ struct ClaimablesSection: View {
                 .rotationEffect(.degrees(isOpen ? 90 : 0)).foregroundStyle(RColor.Legacy.dark).offset(x: -5, y: -1)
             }.padding(.horizontal, 19).frame(height: 48).contentShape(Rectangle())
           }.buttonStyle(.pressAnimation(scaleTo: 1.05))
+          Color.clear.frame(height: 3)
           if isOpen {
             ForEach(claimables) { claimable in
               Button { selected = claimable } label: { claimableRow(claimable) }
@@ -41,11 +43,7 @@ struct ClaimablesSection: View {
     }
     .task(id: address) {
       isOpen = UserDefaults.standard.bool(forKey: "claimables-open-" + address)
-      do {
-        let networks = try await BackendNetworksClient().fetchNetworks()
-        self.networks = networks
-        await store.load(address: address, currency: NativeCurrency.selected.code, chainIds: networks.map(\.id))
-      } catch { }
+      if let networks = try? await BackendNetworksClient().fetchNetworks() { self.networks = networks }
     }
     .sheet(item: $selected) { claimable in
       ClaimClaimablePanel(claimable: claimable, address: address, onClaimed: {

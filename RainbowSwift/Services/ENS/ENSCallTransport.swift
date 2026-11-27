@@ -20,6 +20,33 @@ enum ENSCallTransport {
     }
   }
 
+  static func resolve(name: String, data: Data) async throws -> Data {
+    try await withThrowingTaskGroup(of: Data.self) { group in
+      group.addTask {
+        var dns = Data()
+        for label in name.split(separator: ".", omittingEmptySubsequences: false) {
+          let bytes = Data(label.utf8)
+          guard !bytes.isEmpty, bytes.count <= 63 else { throw ENSRegistrationError.invalidName }
+          dns.append(UInt8(bytes.count)); dns += bytes
+        }
+        dns.append(0)
+        let dnsArg = dynamic(dns), dataArg = dynamic(data)
+        let gateways = array([Data("x-batch-gateway:true".utf8)])
+        let request = selector("resolveWithGateways(bytes,bytes,string[])") + word(96) + word(96 + dnsArg.count)
+          + word(96 + dnsArg.count + dataArg.count) + dnsArg + dataArg + gateways
+        let response = try await call(to: universalResolver, data: request, deadline: Date().addingTimeInterval(15))
+        return try bytes(at: integer(response, at: 0), in: response)
+      }
+      group.addTask {
+        try await Task.sleep(nanoseconds: 15_000_000_000)
+        throw URLError(.timedOut)
+      }
+      defer { group.cancelAll() }
+      guard let result = try await group.next() else { throw ENSRegistrationError.invalidResponse }
+      return result
+    }
+  }
+
   private static func resolveRecords(name: String, calls: [Data]) async throws -> [Data] {
     var dns = Data()
     for label in name.split(separator: ".", omittingEmptySubsequences: false) {

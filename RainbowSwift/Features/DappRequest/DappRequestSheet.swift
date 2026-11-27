@@ -20,6 +20,11 @@ struct DappRequestSheet: View {
   @State private var error: String?
   @State private var copied = false
   @State private var detailsExpanded = false
+  private enum ExpandedCard { case simulation, message, details }
+  @State private var expandedCard: ExpandedCard?
+  @State private var showingFiatOnRamp = false
+  @State private var messageContentHeight: CGFloat = 176
+  @State private var messageHeaderHeight: CGFloat = 0
   @State private var suggestions: SendGasSuggestions?
   @State private var gasLimit: Int?
   @State private var gasSpeed: SendGasSpeed = .normal
@@ -86,8 +91,16 @@ struct DappRequestSheet: View {
     switch request.kind {
     case .personalSign(let data, _): return String(data: data, encoding: .utf8) ?? "0x" + data.hexString
     case .signTypedData(let json, _):
-      guard let data = json.data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: data),
-            let formatted = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]),
+      guard let data = json.data(using: .utf8),
+            var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return json }
+      if let primaryType = object["primaryType"] as? String,
+         let types = object["types"] as? [String: [[String: Any]]],
+         let fields = types[primaryType], !fields.isEmpty,
+         let original = object["message"] as? [String: Any] {
+        let names = Set(fields.compactMap { $0["name"] as? String })
+        object["message"] = original.filter { names.contains($0.key) }
+      }
+      guard let formatted = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]),
             let text = String(data: formatted, encoding: .utf8) else { return json }
       return text
     default: return ""
@@ -104,6 +117,29 @@ struct DappRequestSheet: View {
     }
     .scrollIndicators(.hidden)
     .background(Color.black.opacity(0.7))
+    .overlay {
+      if let expandedCard {
+        GeometryReader { proxy in
+          ZStack {
+            Color.black.opacity(0.6).ignoresSafeArea().onTapGesture { self.expandedCard = nil }
+            Group {
+              switch expandedCard {
+              case .simulation: simulationCard
+              case .message: messageCard
+              case .details: transactionCard
+              }
+            }
+            .frame(maxHeight: min(expandedHeight, proxy.size.height))
+            .padding(.horizontal, 28)
+          }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+      }
+    }
+    .sheet(isPresented: $showingFiatOnRamp) {
+      if let signingAddress {
+        FiatOnRampSheet(walletAddress: signingAddress) { showingFiatOnRamp = false }
+      }
+    }
     .interactiveDismissDisabled()
     .alert("Oops!", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
       Button(L.t("button.ok"), role: .cancel) { error = nil }
@@ -128,14 +164,23 @@ struct DappRequestSheet: View {
         HStack(spacing: 12) {
           siteIcon(size: 44)
           VStack(alignment: .leading, spacing: 12) {
-            RText(host, .title20, weight: .heavy, numberOfLines: 1)
+            HStack(spacing: 5) {
+              RText(request.dappName.flatMap { $0.isEmpty ? nil : $0 } ?? host, .title20, weight: .heavy, token: simulation?.scanning?.result == "WARNING" ? .orange : simulation?.scanning?.result == "MALICIOUS" ? .red : .label, numberOfLines: 1)
+              if request.isBrowser {
+                ZStack {
+                  Circle().fill(.white).frame(width: 11, height: 11)
+                  RText("􀇻", .sub15, weight: .heavy, color: .blue40)
+                }
+              }
+            }
             RText(L.t(isMessage ? "walletconnect.simulation.titles.message_request" : "walletconnect.simulation.titles.transaction_request"), .sub15, weight: .bold, token: .labelTertiary)
           }
           Spacer(minLength: 0)
         }.padding(.horizontal, 12)
         VStack(spacing: 14) {
-          simulationCard
-          if isMessage { messageCard } else { transactionCard }
+          simulationCard.frame(maxHeight: expandedCard == nil ? nil : 176).clipped()
+          if isMessage { messageCard.frame(maxHeight: expandedCard == nil ? nil : 176).clipped() }
+          else { transactionCard.frame(maxHeight: expandedCard == nil ? nil : 176).clipped() }
         }
         HStack(spacing: 12) {
           if let account = signingAccount { avatar(account, size: 44) }
@@ -144,7 +189,14 @@ struct DappRequestSheet: View {
               RText(L.t("walletconnect.simulation.profile_section.signing_with"), .sub15, weight: .semibold, token: .labelTertiary)
               RText(signingAccount?.displayName ?? signingAddress ?? "", .sub15, weight: .bold, numberOfLines: 1)
             }
-            RText(isMessage ? L.t("walletconnect.simulation.profile_section.free_to_sign") : "\(nativeBalanceDisplay.map { $0 + " " } ?? "")\(L.t("walletconnect.simulation.profile_section.on_network", ["network": network?.label ?? TransferNetwork.mainnet.name]))", .caption13, weight: .semibold, token: .labelQuaternary)
+            if isMessage {
+              RText(L.t("walletconnect.simulation.profile_section.free_to_sign"), .caption13, weight: .semibold, token: .labelQuaternary)
+            } else {
+              HStack(spacing: 5) {
+                chainImage
+                RText("\(nativeBalanceDisplay.map { $0 + " " } ?? "")\(L.t("walletconnect.simulation.profile_section.on_network", ["network": network?.label ?? TransferNetwork.mainnet.name]))", .caption13, weight: .semibold, token: .labelQuaternary)
+              }
+            }
           }
           Spacer(minLength: 0)
         }.padding(.horizontal, 12)
@@ -199,14 +251,11 @@ struct DappRequestSheet: View {
       if expanded {
         if insufficient {
           RText(L.t("walletconnect.simulation.simulation_card.messages.need_more_native", ["symbol": nativeSymbol, "network": network?.label ?? TransferNetwork.mainnet.name]), .caption13, weight: .semibold, token: .labelQuaternary)
-        } else if simulationFailed {
-          simulationMessage("tx_api_error")
-        } else if simulation?.error != nil {
-          simulationMessage("failed_to_simulate")
-        } else if scan == "WARNING" {
-          simulationMessage("warning")
-        } else if scan == "MALICIOUS" {
-          simulationMessage("malicious")
+        } else {
+          if simulationFailed { simulationMessage("tx_api_error") }
+          if simulation?.error != nil { simulationMessage("failed_to_simulate") }
+          if scan == "WARNING" { simulationMessage("warning") }
+          if scan == "MALICIOUS" { simulationMessage("malicious") }
         }
         if !insufficient, let changes = simulation?.simulation {
           ForEach(Array((changes.approvals ?? []).enumerated()), id: \.offset) { _, change in
@@ -220,15 +269,16 @@ struct DappRequestSheet: View {
           }
         }
       }
-    }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+    }.padding(22.5).frame(maxWidth: .infinity, alignment: .leading)
       .background(GeometryReader { proxy in
         Color.clear.onAppear { simulationContentHeight = proxy.size.height }
           .onChange(of: proxy.size.height) { _, height in simulationContentHeight = height }
       })
     }
-    .frame(height: expanded ? min(176, max(56, simulationContentHeight)) : 56)
+    .frame(height: expandedCard == .simulation ? min(simulationContentHeight, expandedHeight) : expanded ? min(176, max(56, simulationContentHeight)) : 56)
     .scrollIndicators(.hidden)
-    .background(RColor.fill.opacity(0.5), in: RoundedRectangle(cornerRadius: 20))
+    .modifier(DappCardSurface(colorScheme: colorScheme, fullyExpanded: expandedCard == .simulation))
+    .onTapGesture { if expanded && simulationContentHeight > 176 { expandedCard = expandedCard == .simulation ? nil : .simulation } }
     .animation(reduceMotion ? nil : .timingCurve(0.2, 0, 0, 1, duration: 0.3), value: expanded)
   }
 
@@ -247,7 +297,7 @@ struct DappRequestSheet: View {
       : asset?.decimals == 0 ? quantity + (shortSymbol.isEmpty ? "" : " " + shortSymbol)
       : quantity.isEmpty ? shortSymbol : AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: quantity, decimals: asset?.decimals ?? 18), decimals: asset?.decimals ?? 18, symbol: shortSymbol)
     return HStack(spacing: 12) {
-      RText(type == "send" ? "􀁷" : type == "receive" ? "􀁹" : type == "revoke" ? "􀎠" : "􀎤", .body17, weight: .bold, color: type == "send" || type == "revoke" ? RColor.negative : RColor.positive).frame(width: 20, height: 20)
+      RText(type == "send" ? "􀁷" : type == "receive" ? "􀁹" : type == "revoke" ? "􀎠" : "􀎤", .body17, weight: .bold, color: type == "send" || type == "revoke" ? RColor.Legacy.red : RColor.Legacy.green).frame(width: 20, height: 20)
       RText(L.t("walletconnect.simulation.simulation_card.event_row.types.\(type)"), .body17, weight: .bold)
       if let price, price != 0 { RText(AmountFormatting.nativeDisplay(Decimal(price)), .caption13, weight: .bold, token: .labelQuaternary) }
       Spacer(minLength: 0)
@@ -257,7 +307,7 @@ struct DappRequestSheet: View {
       } else {
         RainbowCoinIcon(icon: (resolved?.iconUrl ?? asset?.iconURL).flatMap(URL.init(string:)), symbol: resolved?.symbol ?? symbol, color: resolved?.color.flatMap { UInt32($0.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16).map(Color.init(hex:)) }, size: 16)
       }
-      RText((type == "send" ? "−" : type == "receive" ? "+" : "") + display, .body17, weight: .bold, resolvedColor: { [self] mode, contextAccent in type == "receive" ? RColor.positive : RForeground.label.resolve(mode: mode, accent: contextAccent) }, numberOfLines: 1)
+      RText((type == "send" ? "- " : type == "receive" ? "+ " : "") + display, .body17, weight: .bold, resolvedColor: { [self] mode, contextAccent in type == "send" ? RColor.Legacy.red : type == "receive" ? RColor.Legacy.green : RForeground.label.resolve(mode: mode, accent: contextAccent) }, numberOfLines: 1)
     }
   }
   private var isPersonalSign: Bool { if case .personalSign = request.kind { return true }; return false }
@@ -268,17 +318,30 @@ struct DappRequestSheet: View {
         RText("􀙤", .sub15, weight: .bold, token: .label).frame(width: 20, height: 20)
         RText(L.t("walletconnect.simulation.message_card.title"), .body17, weight: .bold)
         Spacer()
-        Button((copied ? "✓ " : "") + L.t("walletconnect.simulation.message_card.copy")) {
+        Button {
           UIPasteboard.general.string = rawMessage
-          copied = true
-          Task { try? await Task.sleep(for: .seconds(2)); copied = false }
-        }.font(.custom(RainbowWeight.bold.rawValue, size: 15)).foregroundStyle(Color.blue50)
+          withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { copied = true }
+          Task { try? await Task.sleep(for: .seconds(2)); withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { copied = false } }
+        } label: {
+          HStack(spacing: 4) {
+            if copied {
+              ZStack {
+                Circle().fill(.white).frame(width: 10, height: 10)
+                RText("􀁣", .caption13, weight: .heavy, token: .blue)
+              }.transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.8)).combined(with: .offset(x: 10)), removal: .opacity.combined(with: .scale(scale: 0.6))))
+            }
+            RText(L.t("walletconnect.simulation.message_card.copy"), .sub15, weight: .bold, token: copied ? .labelQuaternary : .blue)
+          }
+        }.disabled(copied)
           .buttonStyle(.pressAnimation())
+      }.background(GeometryReader { proxy in Color.clear.onAppear { messageHeaderHeight = proxy.size.height }.onChange(of: proxy.size.height) { _, height in messageHeaderHeight = height } })
+      ScrollView { RText(message, .sub15, weight: .medium, token: .labelTertiary).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+        .background(GeometryReader { proxy in Color.clear.onAppear { messageContentHeight = proxy.size.height }.onChange(of: proxy.size.height) { _, height in messageContentHeight = height } })
       }
-      ScrollView { RText(message, .sub15, weight: .medium, token: .labelTertiary).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
-        .frame(maxHeight: 110)
-    }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
-      .background(RColor.fill.opacity(0.5), in: RoundedRectangle(cornerRadius: 20))
+        .frame(maxHeight: expandedCard == .message ? max(0, expandedHeight - messageHeaderHeight - 16 - 45) : 110)
+    }.padding(22.5).frame(maxWidth: .infinity, alignment: .leading)
+      .modifier(DappCardSurface(colorScheme: colorScheme, fullyExpanded: expandedCard == .message))
+      .onTapGesture { if messageContentHeight + messageHeaderHeight + 16 + 45 > 176 { expandedCard = expandedCard == .message ? nil : .message } }
   }
 
   @ViewBuilder private var transactionCard: some View {
@@ -310,16 +373,17 @@ struct DappRequestSheet: View {
           }
           if let nonce = simulationNonce { detail("nonce", String(nonce), icon: "􀆃") }
         }
-      }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+      }.padding(22.5).frame(maxWidth: .infinity, alignment: .leading)
         .background(GeometryReader { proxy in
           Color.clear.onAppear { detailsContentHeight = proxy.size.height }
             .onChange(of: proxy.size.height) { _, height in detailsContentHeight = height }
         })
       }
-      .frame(height: detailsExpanded || noChanges ? min(176, max(56, detailsContentHeight)) : 56)
+      .frame(height: expandedCard == .details ? min(detailsContentHeight, expandedHeight) : detailsExpanded || noChanges ? min(176, max(56, detailsContentHeight)) : 56)
       .scrollIndicators(.hidden)
       .animation(reduceMotion ? nil : .timingCurve(0.2, 0, 0, 1, duration: 0.3), value: detailsExpanded || noChanges)
-        .background(RColor.fill.opacity(0.5), in: RoundedRectangle(cornerRadius: 20))
+      .modifier(DappCardSurface(colorScheme: colorScheme, fullyExpanded: expandedCard == .details))
+      .onTapGesture { if (detailsExpanded || noChanges) && detailsContentHeight > 176 { expandedCard = expandedCard == .details ? nil : .details } }
     }
   }
   private func detail(_ key: String, _ value: String, icon: String, address: String? = nil, badge: Bool = false) -> some View {
@@ -327,11 +391,12 @@ struct DappRequestSheet: View {
       RText(icon, .caption13, weight: .semibold, token: .labelTertiary).frame(width: 20, height: 20)
       RText(L.t("walletconnect.simulation.details_card.types.\(key)"), .sub15, weight: .semibold, token: .labelTertiary, numberOfLines: 1)
       Spacer(minLength: 12)
+      if key == "chain" { chainImage }
       RText(key == "source_code" ? (value == "VERIFIED" ? "Verified" : value == "UNVERIFIED" ? "Unverified" : L.t("walletconnect.simulation.details_card.unknown")) : value,
-            .sub15, weight: .semibold, resolvedColor: { [self] mode, contextAccent in badge ? (value == "VERIFIED" ? RColor.positive : value == "UNVERIFIED" ? RColor.negative : RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent)) : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) }, numberOfLines: 1, align: .trailing)
-        .padding(.horizontal, badge ? 6 : 0).frame(minHeight: badge ? 24 : 10)
-        .background(badge && value == "VERIFIED" ? RColor.positive.opacity(0.05) : badge && value == "UNVERIFIED" ? RColor.negative.opacity(0.05) : .clear, in: RoundedRectangle(cornerRadius: 10))
-        .overlay { if badge { RoundedRectangle(cornerRadius: 10).strokeBorder(RColor.separator, lineWidth: 1.25) } }
+            .sub15, weight: .semibold, resolvedColor: { [self] mode, contextAccent in badge ? (value == "VERIFIED" ? RColor.Legacy.green.opacity(0.76) : value == "UNVERIFIED" ? RColor.Legacy.red.opacity(0.76) : RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent)) : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) }, numberOfLines: 1, align: .trailing)
+        .padding(.horizontal, badge ? 5.75 : 0).frame(minHeight: badge ? 24 : 10)
+        .background(badge && value == "VERIFIED" ? (colorScheme == .dark ? RColor.Legacy.green.opacity(0.05) : Color.green10) : badge && value == "UNVERIFIED" ? (colorScheme == .dark ? RColor.Legacy.red.opacity(0.05) : Color.red10) : .clear, in: RoundedRectangle(cornerRadius: 10))
+        .overlay { if badge { RoundedRectangle(cornerRadius: 10).strokeBorder(value == "VERIFIED" ? RColor.Legacy.green.opacity(0.02) : value == "UNVERIFIED" ? RColor.Legacy.red.opacity(0.02) : RColor.separatorTertiary.opacity(colorScheme == .dark ? 1 : 0.025), lineWidth: 1.25) } }
       if let address, let base = network?.defaultExplorer?.url, let url = URL(string: base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/address/" + address) {
         Button { openURL(url) } label: { RText("􀂄", .sub15, weight: .semibold, token: .labelQuaternary).frame(width: 16, height: 16) }
           .buttonStyle(.pressAnimation())
@@ -378,23 +443,40 @@ struct DappRequestSheet: View {
         .frame(maxWidth: .infinity).frame(height: 52)
         .background(RColor.fill, in: RoundedRectangle(cornerRadius: 26))
         .disabled(submitting)
-      Button { Task { await approve() } } label: {
+      Button {
+        if isTransaction && hasEnoughBalance == false { showingFiatOnRamp = true }
+        else { Task { await approve() } }
+      } label: {
         if submitting { ProgressView().tint(.white) }
         else { Text(isTransaction && !simulationLoading && hasEnoughBalance == false ? L.t("walletconnect.simulation.buttons.buy_native_token", ["symbol": nativeSymbol]) : confirmLabel).font(.custom(RainbowWeight.heavy.rawValue, size: 17)) }
       }.foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 52)
-        .background(isConnect ? (app.account?.accentColor ?? .blue50) : RColor.Legacy.appleBlue, in: RoundedRectangle(cornerRadius: 26))
-        .disabled(submitting || (isTransaction && (suggestions == nil || gasLimit == nil || hasEnoughBalance != true)))
+        .background(isConnect ? (app.account?.accentColor ?? .blue50) : simulation?.scanning?.result == "WARNING" ? RColor.Legacy.orange : simulation?.scanning?.result == "MALICIOUS" || simulation?.error != nil ? RColor.Legacy.red : RColor.Legacy.appleBlue, in: RoundedRectangle(cornerRadius: 26))
+        .opacity(confirmDisabled ? 0.6 : 1)
+        .disabled(confirmDisabled)
     }.font(.custom(RainbowWeight.bold.rawValue, size: 17)).buttonStyle(.pressAnimation(scaleTo: 0.94))
   }
   private func siteIcon(size: CGFloat) -> some View {
-    RText(host.isEmpty ? "?" : host.split(separator: " ").compactMap(\.first).map(String.init).joined(), .sub15, weight: .semibold, color: .white)
-      .frame(width: size, height: size).background(RColor.Legacy.dark, in: RoundedRectangle(cornerRadius: 12))
+    AsyncImage(url: request.dappImageURL) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
+      .frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: 12))
+      .background(colorScheme == .dark ? Color.white10 : Color(hex: 0xFBFCFD), in: RoundedRectangle(cornerRadius: 12))
+      .shadow(color: colorScheme == .dark ? .black : RColor.Legacy.dark.opacity(0.12), radius: 27, x: 0, y: 18)
   }
   private func avatar(_ account: Account, size: CGFloat) -> some View {
     Text(account.emoji).font(.system(size: size * 0.55)).frame(width: size, height: size)
       .background(account.accentColor, in: Circle())
   }
   private var isTransaction: Bool { if case .sendTransaction = request.kind { return true }; return false }
+  private var confirmDisabled: Bool {
+    submitting || (isTransaction && hasEnoughBalance != false && (suggestions == nil || gasLimit == nil || hasEnoughBalance != true))
+  }
+  private var expandedHeight: CGFloat {
+    let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first { $0.isKeyWindow }
+    return max(176, (window?.bounds.height ?? UIScreen.main.bounds.height) - (window?.safeAreaInsets.top ?? 0) - (window?.safeAreaInsets.bottom ?? 0) - 72 - 188 - (isMessage ? 0 : 54))
+  }
+  private var chainImage: some View {
+    AsyncImage(url: network?.icons?.badgeURL.flatMap(URL.init(string:))) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+      .frame(width: 12, height: 12)
+  }
 
   private var chosenFee: TransferSigner.Fee? {
     guard isTransaction, let suggestions else { return nil }
@@ -579,6 +661,21 @@ struct DappRequestSheet: View {
       gasLimit = nil
       gasError = error.localizedDescription
     }
+  }
+}
+
+private struct DappCardSurface: ViewModifier {
+  let colorScheme: ColorScheme
+  let fullyExpanded: Bool
+
+  func body(content: Content) -> some View {
+    content
+      .background(colorScheme == .dark ? Color.white10 : Color(hex: 0xFBFCFD), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(
+        colorScheme == .dark ? Color(hex: fullyExpanded ? 0x242527 : 0x1F2023) : Color(hex: fullyExpanded ? 0xFBFCFD : 0xF5F7F8),
+        lineWidth: 1.5
+      ))
+      .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
   }
 }
 

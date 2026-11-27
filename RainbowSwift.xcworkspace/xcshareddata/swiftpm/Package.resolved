@@ -1,5 +1,5 @@
 {
-  "originHash" : "5b5a371175036a892638034d86daf5929ec4bf88a6fe6d6299834b95a0e047e1",
+  "originHash" : "78673139502b1f7e6647ee2898af0002bd35f651fe803a79e88293993c07a55a",
   "pins" : [
     {
       "identity" : "abseil-cpp-binary",
@@ -17,6 +17,15 @@
       "state" : {
         "revision" : "97f7d74dd0e8f3d0fe5fc75cc8957aa73bdc948a",
         "version" : "11.3.2"
+      }
+    },
+    {
+      "identity" : "ensnormalize.swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/adraffy/ENSNormalize.swift",
+      "state" : {
+        "revision" : "d848cc56f5ba8a9cb60dc26b61c96ca51509ef52",
+        "version" : "1.0.1"
       }
     },
     {

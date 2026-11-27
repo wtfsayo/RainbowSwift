@@ -42,8 +42,13 @@ struct BackendNetwork: Decodable, Hashable {
   struct EnabledServices: Decodable, Hashable {
     struct Sponsorship: Decodable, Hashable { let enabled: Bool }
     struct TokenSearch: Decodable, Hashable { let enabled: Bool }
+    struct Swap: Decodable, Hashable {
+      let swapExactOutput: Bool
+      let bridgeExactOutput: Bool
+    }
     let sponsorship: Sponsorship?
     let tokenSearch: TokenSearch?
+    let swap: Swap?
   }
 
   let id: Int
@@ -112,7 +117,7 @@ struct BackendNetworksClient {
       nativeAsset { address name symbol decimals iconURL }
       defaultRPC { url }
       gasUnits { basic { approval swap swapPermit eoaTransfer tokenTransfer } wrapped { wrap unwrap } }
-      enabledServices { sponsorship { enabled } tokenSearch { enabled } }
+      enabledServices { sponsorship { enabled } tokenSearch { enabled } swap { swapExactOutput bridgeExactOutput } }
     }
   }
   """

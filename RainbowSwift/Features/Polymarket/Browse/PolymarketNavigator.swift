@@ -12,7 +12,11 @@ struct PolymarketNavigator: View {
   @Environment(AppRouter.self) private var router
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.scenePhase) private var scenePhase
   @State private var store = PolymarketBrowseStore()
+  @State private var livePrices = PolymarketLivePrices()
+  @State private var eventColors: [String: PolymarketThemeColor] = [:]
+  @State private var visibleEventTokens: [String: [String]] = [:]
   @State private var wallet = PolymarketStore()
   @State private var showingDeposit = false
   @State private var showingWithdrawal = false
@@ -77,6 +81,10 @@ struct PolymarketNavigator: View {
     .background(background.ignoresSafeArea())
     .task { await store.selectCategory(category) }
     .task(id: wallet.walletAddress) { await store.loadPositions(address: wallet.walletAddress) }
+    .task(id: "\(visibleEventTokens.values.flatMap { $0 }.sorted().joined(separator: ",")):\(scenePhase):\(page)") {
+      guard scenePhase == .active && page != .portfolio else { return }
+      await livePrices.poll(tokenIDs: visibleEventTokens.values.flatMap { $0 }, interval: .seconds(5), includeBuy: false)
+    }
     .task(id: app.account?.address) { await refreshBalance() }
     .sheet(isPresented: $showingDeposit) {
       PolymarketDepositScreen(refreshBalance: { await refreshBalance() })
@@ -153,7 +161,15 @@ struct PolymarketNavigator: View {
       LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
         ForEach(events) { event in
           Button { selectedEvent = EventLink(id: event.id) } label: { eventCard(event) }
+            .task(id: event.id) {
+              guard eventColors[event.id] == nil else { return }
+              if let color = await PolymarketRedeemImageColor.card(url: (event.image ?? event.icon).flatMap(URL.init(string:))) {
+                eventColors[event.id] = color
+              }
+            }
             .buttonStyle(.pressAnimation(scaleTo: 0.96))
+            .onAppear { visibleEventTokens[event.id] = eventOutcomes(event).compactMap { $0.2 } }
+            .onDisappear { visibleEventTokens.removeValue(forKey: event.id) }
             .task { if event.id == events.last?.id { await loadMore() } }
         }
       }.padding(12)
@@ -169,6 +185,7 @@ struct PolymarketNavigator: View {
 
   private func eventCard(_ event: PolymarketEvent) -> some View {
     let outcomes = eventOutcomes(event)
+    let accent = (eventColors[event.id] ?? PolymarketTeamColors.colorBySeed(event.id)).color(isDark: colorScheme == .dark)
     return VStack(alignment: .leading, spacing: 0) {
       AsyncImage(url: (event.icon ?? event.image).flatMap(URL.init(string:))) { image in image.resizable().scaledToFill() } placeholder: { RColor.fill }
         .frame(width: 32, height: 32).clipShape(RoundedRectangle(cornerRadius: 9)).padding(.bottom, 16)
@@ -177,35 +194,46 @@ struct PolymarketNavigator: View {
       Spacer(minLength: 4)
       VStack(spacing: 0) {
         ForEach(Array(outcomes.enumerated()), id: \.offset) { index, outcome in
-          if index > 0 { Rectangle().fill(accent.opacity(0.08)).frame(height: 1) }
+          if index > 0 { Rectangle().fill(accent.opacity(0.03)).frame(height: 1).padding(.leading, 10).padding(.trailing, 16) }
           HStack(spacing: 5) {
-            RText(outcome.0, .caption13, weight: .heavy, color: accent)
+            RText(outcome.2.flatMap { livePrices.sell[$0] }.map { "\(($0 * 100).formatted(.number.precision(.fractionLength(0))))%" } ?? outcome.0, .caption13, weight: .heavy, color: accent)
             RText(outcome.1, .caption13, weight: index == 0 ? .heavy : .bold, resolvedColor: { [self] mode, contextAccent in index == 0 ? RForeground.label.resolve(mode: mode, accent: contextAccent) : RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) }, numberOfLines: 1)
             Spacer(minLength: 0)
           }.padding(.horizontal, 12).frame(height: 32)
         }
-      }.background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 14))
+      }.background(
+        LinearGradient(gradient: Gradient(stops: [.init(color: accent.opacity(0.14), location: 0.06), .init(color: .clear, location: 1)]), startPoint: UnitPoint(x: -0.06, y: 0), endPoint: UnitPoint(x: 0.76, y: 0)),
+        in: RoundedRectangle(cornerRadius: 14)
+      )
+      .overlay(RoundedRectangle(cornerRadius: 14).stroke(
+        LinearGradient(colors: [accent.opacity(0.16), .clear], startPoint: UnitPoint(x: -1, y: 0), endPoint: UnitPoint(x: 0.8, y: 0)), lineWidth: 2))
         .padding(.leading, -8).padding(.trailing, -16)
     }
     .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 12)
     .frame(maxWidth: .infinity, minHeight: 224, maxHeight: 224, alignment: .topLeading)
-    .background(LinearGradient(colors: [accent.opacity(0.24), accent.opacity(0)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 26))
-    .overlay(RoundedRectangle(cornerRadius: 26).stroke(accent.opacity(0.16), lineWidth: 2))
+    .background(
+      colorScheme == .dark
+        ? AnyShapeStyle(LinearGradient(colors: [accent.opacity(0.24), .clear], startPoint: UnitPoint(x: -0.08, y: -0.08), endPoint: UnitPoint(x: 0.64, y: 0.68)))
+        : AnyShapeStyle(Color.white.opacity(0.89)),
+      in: RoundedRectangle(cornerRadius: 26)
+    )
+    .overlay(RoundedRectangle(cornerRadius: 26).stroke(
+      LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.16), .clear] : [.white, .white], startPoint: UnitPoint(x: -0.08, y: -0.08), endPoint: UnitPoint(x: 0.64, y: 0.68)), lineWidth: 2))
   }
 
-  private func eventOutcomes(_ event: PolymarketEvent) -> [(String, String)] {
+  private func eventOutcomes(_ event: PolymarketEvent) -> [(String, String, String?)] {
     let markets = (event.markets ?? []).filter { $0.active != false && $0.closed != true }
-    guard let first = markets.first else { return [("", L.t("predictions.outcomes.yes"))] }
+    guard let first = markets.first else { return [("", L.t("predictions.outcomes.yes"), nil)] }
     if markets.count == 1 || (first.sportsMarketType == "moneyline" && first.outcomeNames.first != "Yes") {
       return Array(first.outcomeNames.prefix(2).enumerated()).map { index, name in
         let price = index < first.prices.count ? Double(first.prices[index]) ?? 0 : 0
-        return ("\(Int((price * 100).rounded()))%", name)
+        return ("\(Int((price * 100).rounded()))%", name, index < first.tokenIDs.count ? first.tokenIDs[index] : nil)
       }
     }
     let filtered = [0.05, 0.01].map { threshold in markets.filter { ($0.lastTradePrice ?? 0) >= threshold } }.first { $0.count >= 2 } ?? markets
     return filtered.prefix(2).map { market in
       let price = market.lastTradePrice ?? ((market.bestAsk != nil && market.bestBid != nil) ? ((market.bestAsk! + market.bestBid!) / 2) : 0)
-      return ("\(Int((price * 100).rounded()))%", market.groupItemTitle ?? market.outcomeNames.first ?? L.t("predictions.outcomes.yes"))
+      return ("\(Int((price * 100).rounded()))%", market.groupItemTitle ?? market.outcomeNames.first ?? L.t("predictions.outcomes.yes"), market.tokenIDs.first)
     }
   }
 
@@ -370,7 +398,11 @@ struct PolymarketNavigator: View {
 
 struct PolymarketPositionRow: View {
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var livePrices = PolymarketLivePrices()
+  @State private var eventColor: PolymarketThemeColor?
   let position: PolymarketPosition
+  var showEventTitle = true
   var onOpen: (() -> Void)?
   let onAction: () -> Void
 
@@ -380,7 +412,7 @@ struct PolymarketPositionRow: View {
   }
 
   private var accent: Color {
-    let eventColor = PolymarketTeamColors.colorBySeed(position.event?.id ?? position.eventId)
+    let eventColor = eventColor ?? PolymarketTeamColors.colorBySeed(position.event?.id ?? position.eventId)
     let marketColor = position.market.map { PolymarketTeamColors.marketColors(market: $0, eventColor: eventColor).color } ?? eventColor
     return PolymarketTeamColors.positionColors(outcome: position.outcome, outcomeIndex: position.outcomeIndex ?? 0, teams: position.teams, marketColor: marketColor)
       .color(isDark: colorScheme == .dark)
@@ -398,20 +430,101 @@ struct PolymarketPositionRow: View {
         RText(action, .body17, weight: .heavy, color: .white)
           .frame(maxWidth: .infinity).frame(height: 40)
           .background(colorScheme == .dark ? accent.opacity(0.42) : accent, in: Capsule())
+          .overlay(Capsule().stroke(Color.white.opacity(0.08), lineWidth: 2))
       }.buttonStyle(.pressAnimation(scaleTo: 0.975))
-    }.padding(12).background(RColor.fill, in: RoundedRectangle(cornerRadius: 20))
+    }.padding(12)
+      .background(LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.14), .clear] : [Color.white.opacity(0.8), .clear], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 24))
+      .overlay(RoundedRectangle(cornerRadius: 24).stroke(LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.06), .clear] : [.white, .clear], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+      .task(id: "\(position.tokenId):\(scenePhase)") {
+        guard scenePhase == .active else { return }
+        await livePrices.poll(tokenIDs: [position.tokenId], interval: .seconds(5))
+      }
+      .task(id: position.eventId) {
+        eventColor = await PolymarketRedeemImageColor.card(url: (position.event?.image ?? position.event?.icon).flatMap(URL.init(string:)))
+      }
   }
 
   private var positionDetails: some View {
-    HStack(spacing: 12) {
-      AsyncImage(url: position.icon.flatMap(URL.init(string:))) { image in image.resizable().scaledToFill() } placeholder: { RColor.fill }
-        .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 9))
-      VStack(alignment: .leading, spacing: 6) {
-        RText(position.event?.title ?? position.market?.question ?? position.slug, .sub15, weight: .bold, numberOfLines: 2)
-        RText(position.outcome, .caption13, weight: .bold, token: .labelSecondary)
+    let rawPrice = livePrices.buy[position.tokenId] ?? position.currentPrice ?? 0
+    let tick = position.market?.orderPriceMinTickSize ?? 0.01
+    let price = tick > 0 && tick.isFinite ? ceil(rawPrice / tick) * tick : rawPrice
+    let value = position.redeemable ? position.currentValue : position.currentSize * price
+    let cost = position.entryCostUSDC ?? (position.currentValue - position.unrealizedPnl)
+    let pnl = value - cost
+    let odds = livePrices.sell[position.tokenId] ?? position.currentPrice ?? 0
+    return VStack(alignment: .leading, spacing: 14) {
+      if showEventTitle, let event = position.event {
+        HStack(spacing: 7) {
+          AsyncImage(url: event.icon.flatMap(URL.init(string:))) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
+            .frame(width: 16, height: 16).clipShape(RoundedRectangle(cornerRadius: 4))
+          RText(event.title, .sub15, weight: .bold, token: .labelSecondary, numberOfLines: 1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }.padding(.leading, 8).padding(.vertical, 6)
+          .background(LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.06), .clear] : [Color(hex: 0xF0F2F5).opacity(0.6), .clear], startPoint: UnitPoint(x: 0.29, y: 0), endPoint: UnitPoint(x: 0.95, y: 0)), in: RoundedRectangle(cornerRadius: 12))
+          .overlay(RoundedRectangle(cornerRadius: 12).stroke(LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.04), .clear] : [Color(hex: 0xF0F2F5), .clear], startPoint: .leading, endPoint: UnitPoint(x: 0.75, y: 0)), lineWidth: 1))
       }
-      Spacer()
-      RText(position.currentValue.formatted(.currency(code: "USD")), .body17, weight: .heavy)
+      HStack {
+        RText(L.t("predictions.position.outcome"), .sub15, weight: .semibold, token: .labelQuaternary)
+        Spacer()
+        if position.redeemable {
+          RText(L.t(position.currentSize == position.currentValue ? "predictions.position.won_badge" : "predictions.position.lost_badge"), .sub15, weight: .heavy, color: .white)
+            .padding(.horizontal, 8).frame(height: 26)
+            .background(position.currentSize == position.currentValue ? (colorScheme == .dark ? Color(hex: 0x1F9E39) : RColor.positive) : (colorScheme == .dark ? Color(hex: 0xD53F35) : RColor.negative), in: Capsule())
+            .overlay(Capsule().stroke((colorScheme == .dark ? Color.white : Color.black).opacity(0.12), lineWidth: colorScheme == .dark ? 2 : 2 / 3))
+        } else {
+          RText(value.formatted(.currency(code: "USD")), .body17, weight: .bold)
+        }
+      }
+      HStack(spacing: 6) {
+        if let marketIcon = position.market?.icon, marketIcon != (position.event?.icon ?? marketIcon) {
+          AsyncImage(url: position.icon.flatMap(URL.init(string:))) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
+            .frame(width: 16, height: 16).clipShape(RoundedRectangle(cornerRadius: 4))
+        }
+        if position.redeemable {
+          Image(systemName: position.currentSize == position.currentValue ? "checkmark.circle.fill" : "xmark.circle.fill")
+            .font(.system(size: 16)).foregroundStyle(position.currentSize == position.currentValue ? RColor.positive : RColor.negative)
+        }
+        RText(positionOutcomeTitle, .body17, weight: .bold, numberOfLines: 1)
+        if position.market?.groupItemTitle != nil { outcomeBadge }
+        Spacer()
+        if !position.redeemable {
+          RText(pnl.formatted(.currency(code: "USD")), .sub15, weight: .bold, color: pnl > 0 ? RColor.positive : RColor.negative)
+        }
+      }
+      Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
+      HStack {
+        metric(L.t("predictions.position.odds"), "\((odds * 100).formatted(.number.precision(.fractionLength(0...2))))%")
+        Spacer()
+        metric(L.t("predictions.position.bet"), polymarketCompactUSD(cost, decimals: 2))
+        Spacer()
+        metric(L.t(position.redeemable && position.currentSize == position.currentValue ? "predictions.position.won" : "predictions.position.to_win"), polymarketCompactUSD(position.currentSize, decimals: 2))
+      }
     }.contentShape(Rectangle())
+  }
+
+  private var outcomeBadge: some View {
+    let binary = ["yes", "no", "over", "under"].contains(position.outcome.lowercased())
+    let color: Color = binary ? ((position.outcomeIndex ?? 0) == 0 ? (colorScheme == .dark ? Color.green50 : Color.green60) : (colorScheme == .dark ? Color(hex: 0xFF655A) : Color(hex: 0xFF584D))) : accent
+    return RText(position.outcome.uppercased(), RainbowType(size: 11, lineHeight: 11, tracking: 0, weight: .heavy), weight: .heavy, color: color)
+      .padding(.horizontal, 6).frame(height: 18)
+      .background(color.opacity(0.12), in: Capsule())
+      .overlay(Capsule().stroke(color.opacity(0.08), lineWidth: 1))
+      .shadow(color: color.opacity(0.24), radius: 12)
+  }
+
+  private var positionOutcomeTitle: String {
+    guard let market = position.market else { return position.outcome }
+    if let line = market.line, line != 0 {
+      if line > 0 { return "\(position.outcome) \(line.formatted())" }
+      return "\(position.outcome) \((position.outcomeIndex ?? 0) == 0 ? "-" : "+")\(abs(line).formatted())"
+    }
+    return market.groupItemTitle ?? position.outcome
+  }
+
+  private func metric(_ title: String, _ value: String) -> some View {
+    HStack(spacing: 3) {
+      RText(title, .sub15, weight: .bold, token: .labelQuaternary)
+      RText(value, .sub15, weight: .bold, token: .labelSecondary)
+    }
   }
 }

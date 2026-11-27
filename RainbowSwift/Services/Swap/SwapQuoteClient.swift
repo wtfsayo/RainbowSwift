@@ -73,6 +73,8 @@ struct SwapQuote: Decodable {
   let fee: String?
   let feePercentageBasisPoints: String?
   let feeTokenAsset: FeeTokenAsset?
+  let sellTokenAsset: QuoteAsset?
+  let buyTokenAsset: QuoteAsset?
   let chainId: Int
   let allowanceTarget: String?
   let allowanceNeeded: Bool?
@@ -80,6 +82,12 @@ struct SwapQuote: Decodable {
   let swapType: String?
   let defaultGasLimit: String?
   let routes: [Route]?
+
+  struct QuoteAsset: Decodable {
+    struct Network: Decodable { let address: String }
+    let chainId: LossyInt?
+    let networks: [String: Network]?
+  }
 
   struct Route: Decodable {
     struct UserTransaction: Decodable {
@@ -96,6 +104,7 @@ struct SwapQuote: Decodable {
       let gasFees: GasFees?
     }
     let recipient: String?
+    let serviceTime: Double?
     let userTxs: [UserTransaction]?
   }
 
@@ -110,6 +119,8 @@ struct SwapQuote: Decodable {
   }
 
   struct FeeTokenAsset: Decodable {
+    let chainId: LossyInt?
+    let networks: [String: QuoteAsset.Network]?
     let decimals: Int?
     let symbol: String?
   }
@@ -127,7 +138,7 @@ struct SwapQuoteClient {
     return try JSONDecoder().decode(SwapQuote.self, from: data)
   }
 
-  private struct QuoteFailure: Decodable, LocalizedError {
+  struct QuoteFailure: Decodable, LocalizedError {
     let error: Bool
     let message: String?
     let error_code: Int?

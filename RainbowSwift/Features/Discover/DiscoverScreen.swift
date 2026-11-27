@@ -18,6 +18,8 @@ struct DiscoverScreen: View {
   @State private var searching = false
   @State private var query = ""
   @State private var selectedAsset: WalletAsset?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var spinnerRotating = false
   @FocusState private var searchFocused: Bool
 
   var body: some View {
@@ -141,7 +143,27 @@ struct DiscoverScreen: View {
   private var searchHeader: some View {
     HStack(spacing: 16) {
       HStack(spacing: 4) {
-        RText("􀊫", RainbowType(size: 18, lineHeight: 23, tracking: 0, weight: .semibold), color: RColor.Legacy.blueGreyDark.opacity(0.6))
+        ZStack {
+          RText("􀊫", RainbowType(size: 18, lineHeight: 23, tracking: 0, weight: .semibold), color: RColor.Legacy.blueGreyDark.opacity(0.6))
+            .opacity(store.isLoading && !query.isEmpty ? 0 : 1)
+            .scaleEffect(reduceMotion || !(store.isLoading && !query.isEmpty) ? 1 : 0.01)
+          Image("DiscoverSearchSpinner")
+            .renderingMode(.template)
+            .resizable()
+            .foregroundStyle(RColor.Legacy.blueGreyDark.opacity(0.6))
+            .frame(width: 20, height: 20)
+            .rotationEffect(.degrees(spinnerRotating && !reduceMotion ? 360 : 0))
+            .opacity(store.isLoading && !query.isEmpty ? 1 : 0)
+            .scaleEffect(reduceMotion || (store.isLoading && !query.isEmpty) ? 1 : 0.01)
+        }
+        .frame(width: 20, height: 20)
+        .animation(.easeInOut(duration: reduceMotion ? 0.2 : 0.3), value: store.isLoading && !query.isEmpty)
+        .onAppear {
+          withAnimation(.linear(duration: 0.5).repeatForever(autoreverses: false)) {
+            spinnerRotating = true
+          }
+        }
+        .onDisappear { spinnerRotating = false }
         TextField("", text: $query, prompt: Text(L.t("discover.search.search_ethereum")).foregroundStyle(RColor.Legacy.blueGreyDark.opacity(0.6)))
           .font(.custom(RainbowWeight.semibold.rawValue, size: 18))
           .foregroundStyle(RColor.secondary80)

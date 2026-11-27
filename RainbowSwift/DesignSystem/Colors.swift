@@ -69,6 +69,7 @@ extension Color {
   static let yellow70 = Color(hex: 0xEBAF09)
   // misc
   static let swapPurple = Color(hex: 0x575CFF)
+  static let white10 = Color(hex: 0x1B1C1E)
   static let white20 = Color(hex: 0xF5F8FF).opacity(0.12)
 }
 
@@ -174,6 +175,14 @@ enum RColor {
     static let orange = themed(0xFF801F, 0xFF983D)
     static let red = themed(0xFA423C, 0xFF584D)
     static let yellowFavorite = themed(0xFFB200, 0xFFB200)
+    /// colors.ts:160 yellowOrange; no dark override.
+    static let yellowOrange = Color(hex: 0xFFC400)
+    /// colors.ts:36,121 lightOrange; same in both themes.
+    static let lightOrange = Color(hex: 0xFFA64D)
+    /// colors.ts:158 yellow; no dark override.
+    static let yellow = Color(hex: 0xFFD657)
+    /// colors.ts:104 (light) / :24 (dark) brightRed.
+    static let brightRed = themed(0xFF7171, 0xFF5252)
     static let blueGreyDark = themed(0x3C4252, 0xE0E8FF)
     static let blueGreyDarkLight = themed(0xF3F4F5, 0x1E2027)
     static let skeleton = themed(0xF6F7F8, 0x191B21)

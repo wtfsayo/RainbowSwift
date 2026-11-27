@@ -169,7 +169,20 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     let params = body["params"] ?? []
     Task {
       do {
-        let result = try await handle(method: method, params: params, origin: url)
+        let metadata = try? await message.webView?.evaluateJavaScript("""
+          (() => {
+            const icons = [...document.querySelectorAll("link[rel='apple-touch-icon'], link[rel='shortcut icon'], link[rel='icon']")];
+            let best = null, bestSize = -1;
+            for (const icon of icons) {
+              const size = icon.type === 'image/svg+xml' ? 1000 : icon.sizes.length ? Math.max(...[...icon.sizes].map(s => parseInt(s, 10) || 0)) : icon.rel === 'apple-touch-icon' ? 180 : 0;
+              if (size > bestSize) { best = icon.href; bestSize = size; }
+              if (size >= 180) break;
+            }
+            return { title: document.title, icon: best };
+          })()
+          """) as? [String: Any]
+        guard message.webView?.url.flatMap(originKey) == originKey(url) else { throw error(4100, "The requesting page has changed.") }
+        let result = try await handle(method: method, params: params, origin: url, dappName: metadata?["title"] as? String, dappImageURL: (metadata?["icon"] as? String).flatMap(URL.init(string:)))
         replyHandler(["result": result], nil)
       } catch {
         let failure = error as? ProviderError
@@ -194,9 +207,9 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     return connected
   }
 
-  private func requestApproval(origin: URL, kind: DappRequest.Kind, queue: DappRequestQueue? = nil, chainID: Int = 1, proposedAddress: String? = nil, connectionSelection: DappConnectionSelection? = nil, action: @escaping (TransferSigner.Fee?) async throws -> Any) async throws -> Any {
+  private func requestApproval(origin: URL, kind: DappRequest.Kind, queue: DappRequestQueue? = nil, chainID: Int = 1, dappName: String? = nil, dappImageURL: URL? = nil, proposedAddress: String? = nil, connectionSelection: DappConnectionSelection? = nil, action: @escaping (TransferSigner.Fee?) async throws -> Any) async throws -> Any {
     try await withCheckedThrowingContinuation { continuation in
-      (queue ?? self.queue).enqueue(DappRequest(origin: origin, kind: kind, chainID: chainID, proposedAddress: proposedAddress, connectionSelection: connectionSelection, approve: { fee in
+      (queue ?? self.queue).enqueue(DappRequest(origin: origin, kind: kind, chainID: chainID, isBrowser: queue == nil, dappName: dappName, dappImageURL: dappImageURL, proposedAddress: proposedAddress, connectionSelection: connectionSelection, approve: { fee in
         do {
           let result = try await action(fee)
           continuation.resume(returning: result)
@@ -209,18 +222,18 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     }
   }
 
-  func handle(method: String, params: Any, origin: URL) async throws -> Any {
+  func handle(method: String, params: Any, origin: URL, dappName: String? = nil, dappImageURL: URL? = nil) async throws -> Any {
     let chainID = panelChainID(for: origin)
     guard let network = TransferNetwork.broadcasting(chainId: chainID) else { throw error(4902, "Unrecognized chain ID.") }
-    return try await handleRequest(method: method, params: params, origin: origin, sessionAddress: nil, requestQueue: nil, network: network, authorize: { true })
+    return try await handleRequest(method: method, params: params, origin: origin, sessionAddress: nil, requestQueue: nil, network: network, dappName: dappName, dappImageURL: dappImageURL, authorize: { true })
   }
 
-  func handleWalletConnect(method: String, params: Any, origin: URL, address: String, chainID: Int, queue: DappRequestQueue, authorize: @escaping () -> Bool) async throws -> Any {
+  func handleWalletConnect(method: String, params: Any, origin: URL, address: String, chainID: Int, queue: DappRequestQueue, dappName: String?, dappImageURL: URL?, authorize: @escaping () -> Bool) async throws -> Any {
     guard let network = TransferNetwork.broadcasting(chainId: chainID) else { throw error(4902, "Unrecognized chain ID.") }
-    return try await handleRequest(method: method, params: params, origin: origin, sessionAddress: address, requestQueue: queue, network: network, authorize: authorize)
+    return try await handleRequest(method: method, params: params, origin: origin, sessionAddress: address, requestQueue: queue, network: network, dappName: dappName, dappImageURL: dappImageURL, authorize: authorize)
   }
 
-  private func handleRequest(method: String, params: Any, origin: URL, sessionAddress: String?, requestQueue: DappRequestQueue?, network: TransferNetwork, authorize: @escaping () -> Bool) async throws -> Any {
+  private func handleRequest(method: String, params: Any, origin: URL, sessionAddress: String?, requestQueue: DappRequestQueue?, network: TransferNetwork, dappName: String?, dappImageURL: URL?, authorize: @escaping () -> Bool) async throws -> Any {
     let args = params as? [Any] ?? []
     switch Self.route(method) {
     case .connect:
@@ -233,7 +246,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
         proposedChain = (proposed as? NSNumber)?.intValue
       }
       let selection = DappConnectionSelection()
-      return try await requestApproval(origin: origin, kind: .connect, chainID: proposedChain ?? network.chainID, proposedAddress: connectedAddress(for: origin), connectionSelection: selection) { _ in
+      return try await requestApproval(origin: origin, kind: .connect, chainID: proposedChain ?? network.chainID, dappName: dappName, dappImageURL: dappImageURL, proposedAddress: connectedAddress(for: origin), connectionSelection: selection) { _ in
         guard let selected = selection.account, let chainID = selection.chainID,
               let key = self.originKey(origin) else { throw self.error(4100, "No account available.") }
         self.saveChainID(chainID, key: self.chainKey(key, address: selected.address))
@@ -251,7 +264,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
       guard TransferNetwork.broadcasting(chainId: id) != nil else { throw error(4902, "Unrecognized chain ID.") }
       guard id != network.chainID else { return NSNull() }
       let address = try requireAccount(origin, sessionAddress: sessionAddress)
-      return try await requestApproval(origin: origin, kind: .switchNetwork(address: address), queue: requestQueue, chainID: id) { _ in
+      return try await requestApproval(origin: origin, kind: .switchNetwork(address: address), queue: requestQueue, chainID: id, dappName: dappName, dappImageURL: dappImageURL) { _ in
         _ = try self.requireAccount(origin, requested: address, sessionAddress: sessionAddress)
         guard authorize(), let key = self.originKey(origin) else { throw self.error(4100, "The requested account is not authorized.") }
         self.saveChainID(id, key: self.chainKey(key, address: sessionAddress ?? self.connectedAddress(for: origin)))
@@ -269,7 +282,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
         guard let decoded = Data(hexString: String(message.dropFirst(2))) else { throw error(-32602, "Invalid message.") }
         bytes = decoded
       } else { bytes = Data(message.utf8) }
-      return try await requestApproval(origin: origin, kind: .personalSign(message: bytes, address: authorized), queue: requestQueue, chainID: network.chainID) { _ in
+      return try await requestApproval(origin: origin, kind: .personalSign(message: bytes, address: authorized), queue: requestQueue, chainID: network.chainID, dappName: dappName, dappImageURL: dappImageURL) { _ in
         guard authorize() else { throw self.error(4100, "The requested account is not authorized.") }
         _ = try self.requireAccount(origin, requested: authorized, sessionAddress: sessionAddress)
         guard let account = self.walletAccount(authorized) else { throw self.error(4100, "The requested account is not authorized.") }
@@ -285,7 +298,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
       if let string = payload as? String { json = string }
       else if JSONSerialization.isValidJSONObject(payload), let text = String(data: try JSONSerialization.data(withJSONObject: payload), encoding: .utf8) { json = text }
       else { throw error(-32602, "Invalid typed data.") }
-      return try await requestApproval(origin: origin, kind: .signTypedData(json: json, address: authorized), queue: requestQueue, chainID: network.chainID) { _ in
+      return try await requestApproval(origin: origin, kind: .signTypedData(json: json, address: authorized), queue: requestQueue, chainID: network.chainID, dappName: dappName, dappImageURL: dappImageURL) { _ in
         guard authorize() else { throw self.error(4100, "The requested account is not authorized.") }
         _ = try self.requireAccount(origin, requested: authorized, sessionAddress: sessionAddress)
         guard let account = self.walletAccount(authorized) else { throw self.error(4100, "The requested account is not authorized.") }
@@ -295,7 +308,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
       guard let tx = args.first as? [String: Any], let from = tx["from"] as? String else { throw error(-32602, "Invalid transaction.") }
       _ = try requireAccount(origin, requested: from, sessionAddress: sessionAddress)
       let transaction = DappTransaction(from: from, to: tx["to"] as? String, value: tx["value"] as? String, data: tx["data"] as? String, gas: tx["gas"] as? String)
-      return try await requestApproval(origin: origin, kind: .sendTransaction(transaction), queue: requestQueue, chainID: network.chainID) { fee in
+      return try await requestApproval(origin: origin, kind: .sendTransaction(transaction), queue: requestQueue, chainID: network.chainID, dappName: dappName, dappImageURL: dappImageURL) { fee in
         guard authorize() else { throw self.error(4100, "The requested account is not authorized.") }
         _ = try self.requireAccount(origin, requested: from, sessionAddress: sessionAddress)
         return try await self.send(transaction, origin: origin, selectedFee: fee, sessionAddress: sessionAddress, network: network, authorize: authorize)

@@ -16,6 +16,11 @@ struct PolymarketEventScreen: View {
   @State private var positions = PolymarketBrowseStore()
   @State private var selectedPosition: PolymarketPosition?
   @State private var store = PolymarketStore()
+  @State private var sports = SportsStore()
+  @State private var livePrices = PolymarketLivePrices()
+  @State private var visibleMarketTokens: [String: String] = [:]
+  @State private var selectedBetType = "moneyline"
+  @State private var selectedLines: [String: Double] = [:]
   @State private var metadata: [PolymarketMarketMetadata] = []
   @State private var selectedMarket: PolymarketMarket?
   @State private var selectedOutcome: Int?
@@ -26,44 +31,37 @@ struct PolymarketEventScreen: View {
   @State private var showResolved = false
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
     NavigationStack {
       ScrollView {
         VStack(alignment: .leading, spacing: 28) {
-          if let game {
-            sportsOverview(game)
+          if store.event?.closed != true, let currentGame = sports.eventGames[eventId] ?? game {
+            sportsOverview(currentGame)
           }
           if let event = store.event {
             if event.closed == true {
-              RText(L.t("predictions.event.market_resolved"), .caption13, weight: .heavy, token: .labelSecondary)
+              resolvedHeader(event)
+              if let currentGame = sports.eventGames[eventId] ?? game { sportsOverview(currentGame) }
             }
-            if game == nil { header(event) }
-            if event.closed != true && game == nil {
+            if game == nil && sports.eventGames[eventId] == nil { header(event) }
+            if event.closed != true && game == nil && !event.hasGame {
               PolymarketHistoryChart(tokenIDs: chartTokenIDs(event))
             }
-            markets(event)
             let eventPositions = positions.positions.filter { $0.eventId == eventId }
             if !eventPositions.isEmpty {
               VStack(alignment: .leading, spacing: 20) {
                 RText(L.t("predictions.event.open_positions"), .title20, weight: .heavy)
                 ForEach(eventPositions) { position in
-                  PolymarketPositionRow(position: position, onAction: { selectedPosition = position })
+                  PolymarketPositionRow(position: position, showEventTitle: false, onAction: { selectedPosition = position })
                 }
               }
               Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
             }
+            if game != nil || event.hasGame { sportsMarkets(event) } else { markets(event) }
             Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
-            if let description = event.description, !description.isEmpty {
-              RText(L.t("predictions.event.about"), .title20, weight: .heavy)
-              Button { showRules = true } label: {
-                VStack(alignment: .leading, spacing: 16) {
-                  RText(description, .body17, token: .labelSecondary, numberOfLines: 4)
-                  RText(L.t("predictions.event.show_rules"), .body17, weight: .bold)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
-                  .background(RColor.fill, in: RoundedRectangle(cornerRadius: 20))
-              }.buttonStyle(.pressAnimation(scaleTo: 0.95))
-            }
+            about(event)
           } else if store.isLoading {
             Skeleton { VStack(alignment: .leading, spacing: 16) { FakeText(width: 180, height: 20); FakeText(width: 120); FakeText(width: 220, height: 40) } }
               .frame(height: 100)
@@ -104,6 +102,17 @@ struct PolymarketEventScreen: View {
             entryError = true
           }
         }
+      }
+      .task(id: "\(eventId):\(scenePhase)") {
+        guard scenePhase == .active else { return }
+        while !Task.isCancelled {
+          await sports.refreshEvent(eventId)
+          do { try await Task.sleep(for: .seconds(60)) } catch { break }
+        }
+      }
+      .task(id: "\(visibleMarketTokens.values.sorted().joined(separator: ",")):\(scenePhase)") {
+        guard scenePhase == .active else { return }
+        await livePrices.poll(tokenIDs: Array(visibleMarketTokens.values), includeBuy: false)
       }
       .sheet(item: $selectedMarket, onDismiss: { initialTradeToken = nil }) { market in
         if let event = store.event {
@@ -151,7 +160,7 @@ struct PolymarketEventScreen: View {
 
   private func sportsOverview(_ game: SportsGame) -> some View {
     VStack(alignment: .leading, spacing: 24) {
-      if let competition {
+      if let competition = game.competitionIds.first.flatMap({ sports.catalog?.scope($0) }) ?? competition {
         HStack(spacing: 8) {
           SportsImage(url: competition.imageUrl, size: 28, name: competition.name)
           RText(competition.name, .title20, weight: .bold)
@@ -160,7 +169,7 @@ struct PolymarketEventScreen: View {
       VStack(alignment: .leading, spacing: 16) {
         RText(game.participants.map { sportsParticipantName($0).display }.joined(separator: " \(L.t("predictions.sports.vs")) "), .heading26, weight: .heavy)
         if let volume = store.event?.volume ?? game.volumeUsd.flatMap(Double.init) {
-          RText("\(volume.formatted(.currency(code: "USD").precision(.fractionLength(0)))) \(L.t("market_data.vol"))", .sub15, weight: .bold, token: .labelQuaternary)
+          RText("\(compactVolume(volume)) \(L.t("market_data.vol"))", .sub15, weight: .bold, token: .labelQuaternary)
         }
       }
       VStack(spacing: 12) {
@@ -222,6 +231,100 @@ struct PolymarketEventScreen: View {
     return markets.filter { $0.closed != true }.compactMap { market in metadata.first { $0.id == market.id }?.tokenIDs.first }
   }
 
+  private func sportsMarkets(_ event: PolymarketEvent) -> some View {
+    let order = ["moneyline", "tennis_first_set_winner", "first_half_moneyline", "child_moneyline", "both_teams_to_score", "spreads", "first_half_spreads", "totals", "first_half_totals", "tennis_match_totals", "tennis_set_handicap", "tennis_set_totals", "tennis_first_set_totals", "ufc_method_of_victory", "ufc_go_the_distance"]
+    let labels = ["moneyline": "Winner", "tennis_first_set_winner": "1st Set Winner", "first_half_moneyline": "First Half", "spreads": "Spreads: Full Match", "first_half_spreads": "Spreads: First Half", "totals": "Totals: Full Match", "first_half_totals": "Totals: First Half", "tennis_match_totals": "Total Games", "tennis_set_handicap": "Set Handicap", "tennis_set_totals": "Total Sets", "tennis_first_set_totals": "1st Set Total Games"]
+    let grouped = Dictionary(grouping: (event.markets ?? []).filter { order.contains($0.sportsMarketType ?? "") }, by: { $0.sportsMarketType ?? "" })
+    let types = ["moneyline", "spreads", "totals", "other"].filter { type in order.contains { grouped[$0] != nil && sportsBetType($0) == type } }
+    let selected = types.contains(selectedBetType) ? selectedBetType : types.first
+    let visibleGroups = order.filter { grouped[$0] != nil && sportsBetType($0) == selected }
+    return VStack(alignment: .leading, spacing: 24) {
+      if types.count > 1 {
+        HStack(spacing: 8) {
+          ForEach(types, id: \.self) { type in
+            Button { selectedBetType = type } label: {
+              VStack(spacing: 8) {
+                Text(type == "moneyline" ? "􀢊" : type == "spreads" ? "􀄭" : type == "totals" ? "􂝔" : "􀬎")
+                  .font(.system(size: 17, weight: .heavy))
+                RText(L.t("predictions.bet_types.\(type == "moneyline" ? "winner" : type)"), .sub15, weight: .bold)
+              }.frame(maxWidth: .infinity, minHeight: 64)
+            }
+            .background(type == selected ? (colorScheme == .dark ? Color.white : Color.black).opacity(0.06) : Color.clear, in: RoundedRectangle(cornerRadius: 17))
+          }
+        }
+      }
+      ForEach(visibleGroups, id: \.self) { type in
+        let items = grouped[type] ?? []
+        let lineBased = sportsBetType(type) == "spreads" || sportsBetType(type) == "totals"
+        let sorted = items.sorted { abs($0.line ?? 0) < abs($1.line ?? 0) }
+        let main = type == "spreads" ? event.spreadsMainLine : type == "totals" ? event.totalsMainLine : nil
+        let chosen = selectedLines[type] ?? abs(main ?? sorted.first?.line ?? 0)
+        let market = sorted.first { abs($0.line ?? 0) == chosen } ?? sorted.first
+        VStack(alignment: .leading, spacing: 24) {
+          if type != visibleGroups.first { Rectangle().fill(RColor.separatorSecondary).frame(height: 1) }
+          if sportsBetType(type) != "other" {
+            HStack(spacing: 10) {
+              if ["moneyline", "tennis_first_set_winner", "spreads", "totals"].contains(type) {
+                Text("􁙌").font(.system(size: 17, weight: .heavy)).foregroundStyle(RColor.labelQuaternary)
+              } else if ["first_half_moneyline", "first_half_spreads", "first_half_totals"].contains(type) {
+                Text("½").font(.system(size: 17, weight: .heavy)).foregroundStyle(RColor.labelQuaternary)
+              }
+              RText(labels[type] ?? type, .title20, weight: .heavy)
+            }
+          }
+          if lineBased, let market {
+            if sorted.count > 1 {
+              ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                  ForEach(sorted) { item in
+                    let line = abs(item.line ?? 0)
+                    Button(line.formatted()) { selectedLines[type] = line }
+                      .font(.custom(RainbowWeight.bold.rawValue, size: 15))
+                      .padding(.horizontal, 16).frame(height: 36)
+                      .background(line == chosen ? (colorScheme == .dark ? Color.white : Color.black).opacity(0.06) : Color.clear, in: RoundedRectangle(cornerRadius: 17))
+                      .overlay(RoundedRectangle(cornerRadius: 17).stroke(line == chosen ? (colorScheme == .dark ? Color.white : Color.black).opacity(colorScheme == .dark ? 0.06 : 0.03) : .clear, lineWidth: 2))
+                  }
+                }.padding(6)
+              }.overlay(RoundedRectangle(cornerRadius: 28).stroke(RColor.separatorSecondary, lineWidth: 4 / 3))
+            }
+            VStack(spacing: 8) {
+              ForEach(Array(market.outcomeNames.enumerated()), id: \.offset) { index, outcome in
+                outcomeRow(market: market, title: "\(outcome) \(sportsBetType(type) == "spreads" ? (index == 0 ? "-" : "+") : "")\(abs(market.line ?? 0).formatted())", index: index, single: true)
+              }
+            }
+          } else {
+            if type == "moneyline", items.count == 3, items.allSatisfy({ $0.outcomeNames == ["Yes", "No"] }) {
+              VStack(spacing: 8) {
+                ForEach(items) { market in
+                  outcomeRow(market: market, title: market.groupItemTitle ?? market.question, index: 0, single: false)
+                }
+              }
+            } else {
+              ForEach(items) { market in
+                if sportsBetType(type) == "other" {
+                  if market.id != items.first?.id { Rectangle().fill(RColor.separatorSecondary).frame(height: 1) }
+                  RText(market.groupItemTitle ?? market.question, .title20, weight: .heavy)
+                }
+                VStack(spacing: 8) {
+                  ForEach(Array(market.outcomeNames.enumerated()), id: \.offset) { index, outcome in
+                    outcomeRow(market: market, title: outcome, index: index, single: true)
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private func sportsBetType(_ type: String) -> String {
+    if ["moneyline", "first_half_moneyline", "tennis_first_set_winner"].contains(type) { return "moneyline" }
+    if ["spreads", "first_half_spreads"].contains(type) { return "spreads" }
+    if ["totals", "first_half_totals", "tennis_match_totals", "tennis_set_handicap", "tennis_set_totals", "tennis_first_set_totals"].contains(type) { return "totals" }
+    return "other"
+  }
+
   private func markets(_ event: PolymarketEvent) -> some View {
     let markets = event.markets ?? []
     let active = markets.filter { $0.closed != true }
@@ -262,38 +365,163 @@ struct PolymarketEventScreen: View {
   }
 
   private func outcomeRow(market: PolymarketMarket, title: String, index: Int, single: Bool) -> some View {
-    let price = index < market.prices.count ? Double(market.prices[index]) : nil
-    let resolved = market.closed == true && price != nil && (price == 0 || price == 1)
     let ids = metadata.first { $0.id == market.id }?.tokenIDs ?? []
+    let price = index < ids.count ? (livePrices.sell[ids[index]] ?? (index < market.prices.count ? Double(market.prices[index]) : nil)) : (index < market.prices.count ? Double(market.prices[index]) : nil)
+    let resolved = market.closed == true && price != nil && (price == 0 || price == 1)
+    let outcome = index < market.outcomeNames.count ? market.outcomeNames[index] : title
+    let threeWay = !single && market.sportsMarketType == "moneyline" && (game != nil || store.event?.hasGame == true)
+    let teamOutcome = threeWay ? title : outcome
+    let teamIndex = threeWay ? ((store.event?.markets ?? []).filter { $0.sportsMarketType == "moneyline" }.firstIndex { $0.id == market.id } ?? 0) : index
+    let team = PolymarketTeamColors.isTeamBasedOutcome(teamOutcome) && !(threeWay && teamIndex == 1) ? PolymarketTeamColors.team(outcome: teamOutcome, outcomeIndex: teamIndex, teams: store.teams) : nil
+    let participant = team.flatMap { team in (sports.eventGames[eventId] ?? game)?.participants.first { $0.id == String(team.id) } }
+    let teamImage = participant?.imageUrl ?? team?.logo
+    let accent = (threeWay ? PolymarketTeamColors.outcomeColors(market: market, outcome: title, outcomeIndex: teamIndex, teams: store.teams) : store.outcomeAccent(market: market, outcomeIndex: index)).color(isDark: colorScheme == .dark)
     return Button {
       selectedOutcome = single ? index : nil
       selectedMarket = market
     } label: {
       HStack(spacing: 12) {
-        RText(title, .body17, weight: .bold, numberOfLines: 1)
+        if outcome.lowercased() == "over" || outcome.lowercased() == "under" {
+          let over = outcome.lowercased() == "over"
+          let color = over ? Color(hex: 0x3ECF5B) : Color(hex: 0xFF584D)
+          Text(over ? "􀄨" : "􀄩").font(.system(size: 15, weight: .heavy)).foregroundStyle(color)
+            .shadow(color: color.opacity(0.6), radius: 40)
+            .frame(width: 32, height: 32)
+            .background(LinearGradient(colors: [color.opacity(0.12), .clear], startPoint: UnitPoint(x: 0.3, y: 0), endPoint: UnitPoint(x: 0.7, y: 1)), in: RoundedRectangle(cornerRadius: 10))
+        } else if let teamImage {
+          SportsImage(url: teamImage, size: 40, name: team?.name ?? outcome).clipShape(RoundedRectangle(cornerRadius: 9))
+        }
+        VStack(alignment: .leading, spacing: 12) {
+          RText(title, .body17, weight: .bold, numberOfLines: 1)
+          if market.isInReview { RText(L.t("predictions.in_review"), .sub15, weight: .bold, color: colorScheme == .dark ? .yellow50 : .yellow60) }
+        }
         Spacer()
         if resolved {
           RText(L.t(price == 1 ? "predictions.outcomes.yes_badge" : "predictions.outcomes.no_badge"), .sub15, weight: .heavy, color: .white)
             .padding(.horizontal, 12).frame(height: 36)
             .background(price == 1 ? RColor.positive : RColor.negative, in: Capsule())
         } else if let price, price.isFinite, (0...1).contains(price) {
-          RText("\(Int((price * 100).rounded()))%", .heading26, weight: .heavy, color: RColor.positive)
+          RText("\(formattedOutcomePrice(price, tick: market.orderPriceMinTickSize))%", .heading26, weight: .heavy, color: accent)
+            .shadow(color: accent.opacity(0.6), radius: 20)
             .padding(.horizontal, 12).frame(height: 46)
-            .background(RColor.positive.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+            .background {
+              RoundedRectangle(cornerRadius: 16)
+                .fill(colorScheme == .dark ? Color.clear : Color.white)
+                .overlay(RoundedRectangle(cornerRadius: 16).fill(
+                  LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.16), accent.opacity(0.08)] : [accent.opacity(0.14), accent.opacity(0.14)], startPoint: .top, endPoint: .bottom)))
+            }
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(accent.opacity(colorScheme == .dark ? 0.06 : 0.03), lineWidth: colorScheme == .dark ? 2.5 : 4 / 3))
         }
-      }.padding(.horizontal, 10).frame(height: 66)
-        .background(RColor.fill.opacity(0.6), in: RoundedRectangle(cornerRadius: 24))
+      }.padding(.trailing, 10).frame(height: 66)
+        .background(LinearGradient(colors: colorScheme == .dark ? [.clear, accent.opacity(0.14)] : [.clear, Color.white.opacity(0.89)], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24).stroke(LinearGradient(colors: colorScheme == .dark ? [.clear, accent.opacity(0.06)] : [.clear, .white], startPoint: .leading, endPoint: .trailing), lineWidth: colorScheme == .dark ? 2.5 : 4 / 3))
+        .padding(.trailing, -4)
     }.disabled(resolved || (single && index >= ids.count)).buttonStyle(.pressAnimation(scaleTo: 0.95))
+      .onAppear { visibleMarketTokens["\(market.id):\(index)"] = index < ids.count && !resolved ? ids[index] : "" }
+      .onChange(of: ids) { _, newIDs in
+        let key = "\(market.id):\(index)"
+        if visibleMarketTokens[key] != nil { visibleMarketTokens[key] = index < newIDs.count && !resolved ? newIDs[index] : "" }
+      }
+      .onDisappear { visibleMarketTokens.removeValue(forKey: "\(market.id):\(index)") }
+  }
+
+  private func formattedOutcomePrice(_ price: Double, tick: Double?) -> String {
+    let tick = tick.flatMap { $0 > 0 && $0.isFinite ? $0 : nil } ?? 0.01
+    let rounded = ceil(price / tick) * tick
+    return (rounded * 100).formatted(.number.precision(.fractionLength(0...3)))
   }
 
   private func header(_ event: PolymarketEvent) -> some View {
     HStack(alignment: .top, spacing: 16) {
       VStack(alignment: .leading, spacing: 20) {
         RText(event.title, .heading30, weight: .heavy)
-        if let volume = event.volume { RText("\(volume.formatted(.currency(code: "USD").precision(.fractionLength(0)))) \(L.t("market_data.vol"))", .caption13, weight: .bold, token: .labelSecondary) }
+        if let volume = event.volume { RText("\(compactVolume(volume)) \(L.t("market_data.vol"))", .sub15, weight: .bold, token: .labelQuaternary) }
       }.frame(maxWidth: .infinity, alignment: .leading)
       AsyncImage(url: event.icon.flatMap(URL.init(string:))) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
         .frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 9))
     }
   }
+
+  private func compactVolume(_ value: Double) -> String {
+    polymarketCompactUSD(value, decimals: 1)
+  }
+
+  private func resolvedHeader(_ event: PolymarketEvent) -> some View {
+    VStack(spacing: 20) {
+      VStack(spacing: 12) {
+        HStack(spacing: 4) {
+          Image(systemName: "checkmark.circle.fill").font(.system(size: 15, weight: .heavy))
+          RText(L.t("predictions.event.market_resolved"), .sub15, weight: .heavy)
+        }
+        if let raw = event.closedTime, let date = parseDate(raw) {
+          RText(date.formatted(date: .abbreviated, time: .shortened), .caption13, weight: .bold, token: .labelQuaternary)
+        }
+      }.frame(maxWidth: .infinity)
+      Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
+    }
+  }
+
+  private func parseDate(_ raw: String) -> Date? {
+    let formatter = ISO8601DateFormatter()
+    if let date = formatter.date(from: raw) { return date }
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    if let date = formatter.date(from: raw) { return date }
+    formatter.formatOptions = [.withFullDate]
+    return formatter.date(from: raw)
+  }
+
+  private func about(_ event: PolymarketEvent) -> some View {
+    let categories = ["trending": "Trending", "sports": "Sports", "politics": "Politics", "finance": "Finance", "crypto": "Crypto", "geopolitics": "Geopolitics", "earnings": "Earnings", "tech": "Tech", "pop-culture": "Culture", "world": "World", "economy": "Economy", "elections": "Elections", "mention-markets": "Mentions"]
+    let endDate = event.endDate.flatMap(parseDate)
+    let source = event.resolutionSource.flatMap(URL.init(string:)).flatMap { url in url.host == nil ? nil : url }
+    return VStack(alignment: .leading, spacing: 24) {
+      HStack(spacing: 10) {
+        Text("􀅴").font(.system(size: 17, weight: .bold))
+          .foregroundStyle(colorScheme == .dark ? RColor.label.opacity(0.4) : (store.eventColor ?? PolymarketTeamColors.colorBySeed(event.id)).color(isDark: false))
+        RText(L.t("predictions.event.about"), .title20, weight: .heavy)
+      }
+      if let description = event.description, !description.isEmpty {
+        Button { showRules = true } label: {
+          VStack(alignment: .leading, spacing: 16) {
+            RText(description, .body17, token: .labelSecondary, numberOfLines: 4)
+            RText(L.t("predictions.event.show_rules"), .body17, weight: .bold)
+          }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
+            .background(RColor.fill, in: RoundedRectangle(cornerRadius: 20))
+        }.buttonStyle(.pressAnimation(scaleTo: 0.95))
+      }
+      VStack(spacing: 4) {
+        if let date = endDate {
+          infoRow(L.t("predictions.event.end_date"), date.formatted(.dateTime.month(.abbreviated).day().year()), icon: "􀐫", highlighted: false)
+        }
+        if let url = source, let host = url.host {
+          Link(destination: url) { infoRow(L.t("predictions.event.resolution_source"), host.replacingOccurrences(of: "www.", with: ""), icon: "􀉣", highlighted: endDate != nil, external: true) }
+        }
+        if let slug = event.tags?.first?.slug, let label = categories[slug] {
+          infoRow(L.t("predictions.event.category"), label, icon: "􀋡", highlighted: ((endDate == nil ? 0 : 1) + (source == nil ? 0 : 1)) % 2 == 1)
+        }
+      }
+    }
+  }
+
+  private func infoRow(_ title: String, _ value: String, icon: String, highlighted: Bool, external: Bool = false) -> some View {
+    HStack(spacing: 12) {
+      Text(icon).font(.system(size: 15, weight: .medium)).foregroundStyle(RColor.labelSecondary).frame(width: 20)
+      RText(title, .body17, weight: .medium, token: .labelSecondary, numberOfLines: 1)
+      Spacer(minLength: 0)
+      HStack(spacing: 8) {
+        RText(value, .body17, weight: .semibold, numberOfLines: 1)
+        if external { Text("􀄯").font(.system(size: 15, weight: .medium)).foregroundStyle(RColor.labelSecondary).frame(width: 20) }
+      }
+    }.padding(.horizontal, 10).frame(height: 36)
+      .background(highlighted ? (colorScheme == .dark ? Color.white.opacity(0.04) : Color.black.opacity(0.03)) : .clear, in: RoundedRectangle(cornerRadius: 14))
+      .overlay(RoundedRectangle(cornerRadius: 14).stroke(highlighted ? (colorScheme == .dark ? Color.white : Color.black).opacity(0.02) : .clear, lineWidth: 1))
+  }
+}
+
+// formatNumber in src/helpers/strings.ts:32-69.
+func polymarketCompactUSD(_ value: Double, decimals: Int) -> String {
+  let magnitude = abs(value)
+  let divisor: Double = magnitude >= 1e12 ? 1e12 : magnitude >= 1e9 ? 1e9 : magnitude >= 1e6 ? 1e6 : magnitude >= 1e3 ? 1e3 : 1
+  let suffix = divisor == 1e12 ? "T" : divisor == 1e9 ? "B" : divisor == 1e6 ? "M" : divisor == 1e3 ? "K" : ""
+  return "$" + (value / divisor).formatted(.number.locale(Locale(identifier: "en_US")).precision(.fractionLength(decimals))) + suffix
 }

@@ -20,6 +20,9 @@ struct WalletAsset: Identifiable, Hashable, Codable {
   let chainBadgeURL: URL?
   let priceUSD: Double?
   var priceChangedAt: String?
+  var transferable: Bool? = nil
+  var creationDate: Date? = nil
+  var networks: [Int: String]? = nil
   /// Percent, e.g. -1.38 (asset.price.relativeChange24h).
   let relativeChange24h: Double?
   /// Decimal balance (convertRawAmountToDecimalFormat).
@@ -77,6 +80,11 @@ struct WalletAsset: Identifiable, Hashable, Codable {
     chainBadgeURL = network?.icons?.badgeURL.flatMap(URL.init(string:))
     priceUSD = asset.price?.value
     priceChangedAt = asset.price?.changedAt
+    transferable = asset.transferable
+    creationDate = Self.parseCreationDate(asset.creationDate)
+    self.networks = asset.networks.map { entries in
+      Dictionary(entries.compactMap { key, value in Int(key).map { ($0, value.address) } }, uniquingKeysWith: { first, _ in first })
+    }
     relativeChange24h = asset.price?.relativeChange24h
     self.amount = amount
     balanceDisplay = AmountFormatting.balanceDisplay(amount, decimals: displayDecimals, symbol: asset.symbol)
@@ -89,7 +97,8 @@ struct WalletAsset: Identifiable, Hashable, Codable {
   /// (buildSyntheticRnbwSourceAsset / navigateToBuyRnbw.ts:4-8 pass such assets to the swap screen).
   init(token address: String, chainId: Int, chainName: String?, symbol: String, name: String, decimals: Int,
        iconURL: URL?, primaryColor: String?, isNativeAsset: Bool = false, chainBadgeURL: URL? = nil,
-       priceUSD: Double? = nil, relativeChange24h: Double? = nil, type: String? = nil) {
+       priceUSD: Double? = nil, relativeChange24h: Double? = nil, type: String? = nil,
+       transferable: Bool? = nil, creationDate: Date? = nil, networks: [Int: String]? = nil) {
     id = "\(address)_\(chainId)"
     self.address = address
     self.chainId = chainId
@@ -98,6 +107,9 @@ struct WalletAsset: Identifiable, Hashable, Codable {
     self.name = name
     self.decimals = decimals
     self.type = type
+    self.transferable = transferable
+    self.creationDate = creationDate
+    self.networks = networks
     self.iconURL = iconURL
     self.primaryColor = primaryColor
     self.isNativeAsset = isNativeAsset
@@ -109,5 +121,14 @@ struct WalletAsset: Identifiable, Hashable, Codable {
     nativeValue = 0
     nativeDisplay = AmountFormatting.nativeDisplay(0)
     smallBalance = false
+  }
+
+  static func parseCreationDate(_ value: String?) -> Date? {
+    guard let value, !value.hasPrefix("0001-01-") else { return nil }
+    if let date = ISO8601DateFormatter().date(from: value) { return date }
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = "yyyy-MM-dd HH:mm:ss Z zzz"
+    return formatter.date(from: value)
   }
 }

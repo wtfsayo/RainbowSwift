@@ -97,6 +97,7 @@ struct PlatformAsset: Codable {
   let colors: Colors?
   let price: Price?
   let networks: [String: NetworkAddress]?
+  var creationDate: String? = nil
 }
 
 // MARK: - Transactions
@@ -126,6 +127,7 @@ struct PlatformTransaction: Codable, Identifiable {
   let nonce: LossyInt?
   let changes: [Change]?
   let fee: Fee?
+  let balance: TransactionBalance?
   let meta: Meta?
 
   struct Change: Codable {
@@ -138,12 +140,18 @@ struct PlatformTransaction: Codable, Identifiable {
     let value: String?
   }
 
+  struct TransactionBalance: Codable {
+    let display: String?
+  }
+
   struct ChangeAsset: Codable {
     let assetCode: String?
     let address: String?
     let chainId: LossyInt?
     let decimals: Int?
     let iconUrl: String?
+    let imageUrl: String?
+    let color: String?
     let name: String?
     let network: String?
     let symbol: String?
@@ -151,7 +159,12 @@ struct PlatformTransaction: Codable, Identifiable {
     let verified: Bool?
     let tokenId: String?
     let colors: PlatformAsset.Colors?
+    let balance: AssetBalance?
     let price: ChangePrice?
+  }
+
+  struct AssetBalance: Codable {
+    let amount: String?
   }
 
   struct ChangePrice: Codable {

@@ -70,19 +70,28 @@ struct RestoreSheet: View {
       }
     case .loaded(let files):
       VStack(alignment: .leading, spacing: 44) {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 0) {
           fileRow(files[0], title: L.t("back_up.cloud.most_recent_backup"), icon: "􀣔")
-          caption(L.t("back_up.cloud.latest_backup", ["date": Self.format(files[0].date, "M/d/yy 'at' h:mm a")]))
+          RText(L.t("back_up.cloud.latest_backup", ["date": files[0].lastModified.map { Self.format($0, "M/d/yy 'at' h:mm a") } ?? "Unknown Date"]),
+                RainbowType(size: 14, lineHeight: 19, tracking: 0, weight: .regular), token: .secondary60)
+            .padding(.horizontal, 16).padding(.top, 17)
         }
         VStack(alignment: .leading, spacing: 24) {
           VStack(alignment: .leading, spacing: 8) {
-            caption(L.t("back_up.cloud.older_backups"))
-            ForEach(files.dropFirst()) { file in
-              fileRow(file, title: L.t("back_up.cloud.older_backups_title", [
-                "date": Self.format(file.date, "M/d/yy"), "time": Self.time(file.date),
-              ]))
+            RText(L.t("back_up.cloud.older_backups"),
+                  RainbowType(size: 16, lineHeight: 22, tracking: 0, weight: .bold), token: .secondary60)
+              .padding(.horizontal, 16).padding(.bottom, 12)
+            VStack(spacing: 0) {
+              ForEach(Array(files.dropFirst().enumerated()), id: \.element.id) { index, file in
+                if index > 0 { Capsule().rainbowForeground(.divider60).frame(height: 2) }
+                fileRow(file, title: L.t("back_up.cloud.older_backups_title", [
+                  "date": Self.format(file.date, "M/d/yy"), "time": Self.time(file.date),
+                ]), surface: false)
+              }
+              if files.count == 1 { menuRow(L.t("back_up.cloud.no_older_backups"), surface: false) }
             }
-            if files.count == 1 { menuRow(L.t("back_up.cloud.no_older_backups")) }
+            .background(RColor.surfaceSecondaryElevated, in: RoundedRectangle(cornerRadius: 18))
+            .rainbowShadow(RShadow.s12)
           }
           refreshRow(L.t("back_up.cloud.refresh"))
         }
@@ -90,17 +99,12 @@ struct RestoreSheet: View {
     }
   }
 
-  private func caption(_ text: String) -> some View {
-    RText(text, RainbowType(size: 13, lineHeight: 18, tracking: 0.5, weight: .semibold), token: .labelTertiary)
-      .padding(.horizontal, 16)
-  }
-
   private func refreshRow(_ title: String) -> some View {
     Button { Task { await refresh() } } label: { menuRow(title) }
       .buttonStyle(.pressAnimation(scaleTo: 0.96))
   }
 
-  private func fileRow(_ file: CloudBackupFile, title: String, icon: String? = nil) -> some View {
+  private func fileRow(_ file: CloudBackupFile, title: String, icon: String? = nil, surface: Bool = true) -> some View {
     Button { path.append(file.name) } label: {
       HStack(spacing: 8) {
         if let icon { RText(icon, RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .semibold), token: .blue) }
@@ -108,19 +112,19 @@ struct RestoreSheet: View {
         Spacer(minLength: 0)
       }
       .padding(.horizontal, 16).frame(height: 52).contentShape(Rectangle())
-      .background(RColor.surfaceSecondaryElevated, in: RoundedRectangle(cornerRadius: 18))
-      .rainbowShadow(RShadow.s12)
+      .background(surface ? RColor.surfaceSecondaryElevated : .clear, in: RoundedRectangle(cornerRadius: 18))
+      .rainbowShadow(surface ? RShadow.s12 : [])
     }.buttonStyle(.pressAnimation(scaleTo: 0.96))
   }
 
-  private func menuRow(_ title: String, height: CGFloat = 52) -> some View {
+  private func menuRow(_ title: String, height: CGFloat = 52, surface: Bool = true) -> some View {
     HStack {
       RText(title, RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .semibold), token: .secondary60)
       Spacer()
     }
     .padding(.horizontal, 16).frame(height: height)
-    .background(RColor.surfaceSecondaryElevated, in: RoundedRectangle(cornerRadius: 18))
-    .rainbowShadow(RShadow.s12)
+    .background(surface ? RColor.surfaceSecondaryElevated : .clear, in: RoundedRectangle(cornerRadius: 18))
+    .rainbowShadow(surface ? RShadow.s12 : [])
     .contentShape(Rectangle())
   }
 
@@ -131,7 +135,16 @@ struct RestoreSheet: View {
       return Result { try CloudBackupService.list() }
     }.value
     switch result {
-    case .success(let files): phase = .loaded(files.sorted { $0.date > $1.date })
+    case .success(let files):
+      var sorted = files.sorted { $0.date > $1.date }
+      if let latest = sorted.indices.dropFirst().reduce(sorted.indices.first, { best, index in
+        guard let best else { return index }
+        return (sorted[index].lastModified ?? .distantPast) > (sorted[best].lastModified ?? .distantPast) ? index : best
+      }) {
+        let file = sorted.remove(at: latest)
+        sorted.insert(file, at: 0)
+      }
+      phase = .loaded(sorted)
     case .failure(let error): phase = .failed(error.localizedDescription)
     }
   }
@@ -151,9 +164,14 @@ struct RestoreSheet: View {
 }
 
 // RestoreCloudStep.tsx:107-267
-private struct RestorePasswordStep: View {
+struct RestorePasswordStep: View {
   let file: CloudBackupFile
   let onRestored: () -> Void
+
+  init(file: CloudBackupFile, onRestored: @escaping () -> Void) {
+    self.file = file
+    self.onRestored = onRestored
+  }
   @Environment(AppModel.self) private var app
   @State private var password = ""
   @State private var incorrectPassword = false
@@ -185,16 +203,10 @@ private struct RestorePasswordStep: View {
 
         BackupPasswordField(
           placeholder: L.t("back_up.restore_cloud.backup_password_placeholder"), text: $password,
-          isInvalid: incorrectPassword, isEditable: !isRestoring, contentType: .password, submitLabel: .done
+          isInvalid: incorrectPassword, isEditable: !isRestoring, contentType: .password, submitLabel: .next
         ) { if validPassword { restore() } }
           .focused($focused)
           .onChange(of: password) { incorrectPassword = false }
-        if incorrectPassword {
-          Text(L.t("back_up.restore_cloud.incorrect_password"))
-            .font(.custom(RainbowWeight.medium.rawValue, size: 16))
-            .foregroundStyle(RColor.Legacy.red)
-            .padding(.top, 4)
-        }
 
         BackupRainbowButton(
           label: isRestoring ? L.t("back_up.cloud.restoration_in_progress")
