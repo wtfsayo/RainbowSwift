@@ -62,6 +62,24 @@ struct EthereumRPC {
     try await intQuantity("eth_getTransactionCount", [address.lowercased(), "pending"])
   }
 
+  func confirmedNonce(address: String) async throws -> Int {
+    try await intQuantity("eth_getTransactionCount", [address.lowercased(), "latest"])
+  }
+
+  func transactionExists(hash: String) async throws -> Bool {
+    var request = URLRequest(url: endpoint)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try JSONSerialization.data(withJSONObject: [
+      "jsonrpc": "2.0", "id": 1, "method": "eth_getTransactionByHash", "params": [hash]
+    ])
+    struct Transaction: Decodable { let hash: String }
+    let (data, _) = try await session.data(for: request)
+    let response = try JSONDecoder().decode(JSONRPCResponse<Transaction>.self, from: data)
+    if let error = response.error { throw RPCError.node(error.message) }
+    return response.result != nil
+  }
+
   /// Gas price in wei.
   func gasPrice() async throws -> Decimal {
     try await quantity("eth_gasPrice", [String]())
@@ -113,6 +131,24 @@ struct EthereumRPC {
   /// `eth_call` at the latest block. `data` and the result are 0x-prefixed hex.
   func ethCall(to: String, data: String) async throws -> String {
     try await call("eth_call", [["to": to, "data": data], "latest"])
+  }
+
+  func traceApprovalSlot(from: String, token: String, data: Data) async throws -> String {
+    struct Ignored: Decodable { init(from decoder: Decoder) throws {} }
+    struct Account: Decodable { let storage: [String: Ignored]? }
+    struct Trace: Decodable { let stateDiff: [String: Account]? }
+    let block = try await intQuantity("eth_blockNumber", [String]())
+    guard block >= 20 else { throw RPCError.badResponse }
+    let transaction = ["from": from, "to": token, "data": "0x" + data.hexString, "value": "0x0"]
+    let trace: Trace = try await call("trace_call", [transaction, ["stateDiff"], "0x" + String(block - 20, radix: 16)])
+    guard let account = trace.stateDiff?.first(where: { $0.key.lowercased() == token.lowercased() }),
+          let slot = account.value.storage?.keys.first else { throw RPCError.badResponse }
+    return slot
+  }
+
+  func callWithStateOverride(transaction: [String: String], token: String, slot: String, value: String) async throws {
+    let override = [token: ["stateDiff": [slot: value]]]
+    let _: String = try await call("eth_call", [transaction, "latest", override])
   }
 
   func transactionReceipt(hash: String) async throws -> TransactionReceipt? {

@@ -5,8 +5,7 @@
 // market icon 40, amount and leverage cards 106, details rows 36, footer 48.
 import SwiftUI
 
-private enum MarketSort: CaseIterable {
-  case volume, change, price
+private extension PerpsMarketSortOrder {
   var label: String {
     switch self {
     case .volume: L.t("perps.sort.by_volume")
@@ -42,6 +41,15 @@ private func volume(_ value: String) -> String {
 struct PerpsMarketRow: View {
   let market: PerpsMarket
   var verticalPadding: CGFloat = 10
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var liveTokens = LiveTokenStore()
+
+  private var liveChange: Double { liveTokens.quote?.dayChange ?? change(market) }
+  init(market: PerpsMarket, verticalPadding: CGFloat = 10) {
+    self.market = market
+    self.verticalPadding = verticalPadding
+  }
+
 
   var body: some View {
       HStack(spacing: 12) {
@@ -50,7 +58,7 @@ struct PerpsMarketRow: View {
           HStack {
             RText(market.symbol.components(separatedBy: ":").last ?? market.symbol, .body17, weight: .bold)
             Spacer()
-            RText(price(market.price), .body17, weight: .bold)
+            RText(price(liveTokens.quote?.midPrice ?? liveTokens.quote?.price ?? market.price), .body17, weight: .bold)
           }
           HStack(spacing: 7) {
             RText(L.t("perps.up_to").uppercased(), .mini11, weight: .bold, token: .labelQuaternary)
@@ -59,11 +67,18 @@ struct PerpsMarketRow: View {
             RText(L.t("market_data.vol"), .mini11, weight: .bold, token: .labelQuaternary)
             RText(volume(market.context.dayNtlVlm), .mini11, weight: .heavy, token: .labelTertiary)
             Spacer(minLength: 0)
-            RText(String(format: "%+.2f%%", change(market)), .mini11, weight: .heavy,
-                  color: change(market) >= 0 ? RColor.positive : RColor.negative)
+            RText(String(format: "%+.2f%%", liveChange), .mini11, weight: .heavy,
+                  color: liveChange >= 0 ? RColor.positive : RColor.negative)
           }
         }
       }.padding(.vertical, verticalPadding).contentShape(Rectangle())
+      .task(id: "\(market.symbol)-\(scenePhase)") {
+        guard scenePhase == .active else { return }
+        while !Task.isCancelled {
+          try? await liveTokens.refresh(address: market.symbol, chainId: 1337, currency: "USD")
+          do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
+        }
+      }
     
   }
 }
@@ -79,14 +94,13 @@ struct PerpsSearchScreen: View {
   var onSelectMarket: ((String) -> Void)? = nil
   var hideFooter = false
   @State private var query = ""
-  @State private var sort: MarketSort = .volume
   private let accent = perpsGreen
 
   private var markets: [PerpsMarket] {
-    let search = externalQuery?.wrappedValue ?? query
-    let filtered = store.markets.filter { search.isEmpty || $0.symbol.localizedCaseInsensitiveContains(search) || ($0.metadata?.name.localizedCaseInsensitiveContains(search) ?? false) }
+    let search = (externalQuery?.wrappedValue ?? query).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    let filtered = store.markets.filter { search.isEmpty || $0.symbol.lowercased().contains(search) }
     return filtered.sorted { a, b in
-      switch sort {
+      switch store.marketSortOrder {
       case .volume: return numeric(a.context.dayNtlVlm) > numeric(b.context.dayNtlVlm)
       case .change: return change(a) > change(b)
       case .price: return numeric(a.price) > numeric(b.price)
@@ -106,27 +120,29 @@ struct PerpsSearchScreen: View {
             }
             ForEach(markets) { market in
               let alreadyOpen = store.accounts.values.contains { $0.assetPositions.contains { $0.position.coin == market.symbol && numeric($0.position.szi) != 0 } }
-              if choosePosition, let onSelectMarket {
+              if alreadyOpen {
+                PerpsMarketDisabledRow(market: market)
+              } else if choosePosition, let onSelectMarket {
                 Button { onSelectMarket(market.symbol) } label: {
-                  PerpsMarketRowContent(market: market, alreadyOpen: alreadyOpen)
-                }.disabled(alreadyOpen).buttonStyle(.pressAnimation(scaleTo: 0.975))
+                  PerpsMarketRow(market: market, verticalPadding: 12)
+                }.buttonStyle(.pressAnimation(scaleTo: 0.975))
               } else {
                 NavigationLink {
                   if choosePosition { PerpsNewPositionScreen(symbol: market.symbol, onSuccess: onPositionCreated) }
                   else { PerpsDetailScreen(symbol: market.symbol) }
                 } label: {
-                  PerpsMarketRowContent(market: market, alreadyOpen: alreadyOpen && choosePosition)
-                }.disabled(alreadyOpen && choosePosition).buttonStyle(.pressAnimation(scaleTo: 0.975))
+                  PerpsMarketRow(market: market, verticalPadding: 12)
+                }.buttonStyle(.pressAnimation(scaleTo: 0.975))
               }
             }
           }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 80)
         }
         Menu {
-          ForEach(MarketSort.allCases, id: \.self) { value in Button(value.label) { sort = value } }
+          ForEach(PerpsMarketSortOrder.allCases, id: \.self) { value in Button(value.label) { store.marketSortOrder = value } }
         } label: {
           HStack(spacing: 6) {
-            RText(sort.glyph, .sub15, weight: .heavy, color: accent)
-            RText(sort.label, .body17, weight: .heavy)
+            RText(store.marketSortOrder.glyph, .sub15, weight: .heavy, color: accent)
+            RText(store.marketSortOrder.label, .body17, weight: .heavy)
             RText("\u{10018F}", .caption13, weight: .heavy, token: .labelTertiary)
           }.padding(.horizontal, 14).frame(height: 40).background(colorScheme == .dark ? Color(hex: 0x25292E) : Color(hex: 0xF0F1F1), in: Capsule())
         }.padding(.bottom, 24)
@@ -145,25 +161,17 @@ struct PerpsSearchScreen: View {
   }
 }
 
-private struct PerpsMarketRowContent: View {
+private struct PerpsMarketDisabledRow: View {
   let market: PerpsMarket
-  let alreadyOpen: Bool
   var body: some View {
     HStack(spacing: 12) {
-      RainbowCoinIcon(icon: market.metadata?.iconUrl.flatMap(URL.init(string:)), symbol: market.symbol, size: 40)
-      VStack(spacing: 12) {
-        HStack { RText(market.symbol.components(separatedBy: ":").last ?? market.symbol, .body17, weight: .bold); Spacer(); RText(price(market.price), .body17, weight: .bold) }
-        HStack(spacing: 7) {
-          RText(L.t("perps.up_to").uppercased(), .mini11, weight: .bold, token: .labelQuaternary)
-          RText("\(market.asset.maxLeverage)x", .mini11, weight: .heavy, token: .labelTertiary)
-          Rectangle().fill(RColor.separatorSecondary).frame(width: 1, height: 10)
-          RText(L.t("market_data.vol"), .mini11, weight: .bold, token: .labelQuaternary)
-          RText(volume(market.context.dayNtlVlm), .mini11, weight: .heavy, token: .labelTertiary)
-          Spacer(minLength: 0)
-          RText(alreadyOpen ? L.t("perps.markets.already_open") : String(format: "%+.2f%%", change(market)), .mini11, weight: .heavy, resolvedColor: { [self] mode, contextAccent in alreadyOpen ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : (change(market) >= 0 ? RColor.positive : RColor.negative) })
-        }
+      RainbowCoinIcon(icon: market.metadata?.iconUrl.flatMap(URL.init(string:)), symbol: market.symbol, size: 40).opacity(0.4)
+      VStack(alignment: .leading, spacing: 12) {
+        RText(market.symbol.components(separatedBy: ":").last ?? market.symbol, .body17, weight: .bold, token: .labelQuinary)
+        RText(L.t("perps.markets.already_open").uppercased(), .mini11, weight: .heavy, token: .labelQuinary)
       }
-    }.padding(.vertical, 12).opacity(alreadyOpen ? 0.4 : 1).contentShape(Rectangle())
+      Spacer()
+    }.padding(.vertical, 12)
   }
 }
 
@@ -237,7 +245,7 @@ struct PerpsNewPositionScreen: View {
                       }
                     }
                     Spacer()
-                    TextField("$0", text: $amount).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                    TextField("$0", text: amountInput).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                       .font(.custom(RainbowWeight.heavy.rawValue, size: 30)).foregroundStyle(accent)
                   }
                   let balance = store.availableBalance ?? 0
@@ -271,7 +279,10 @@ struct PerpsNewPositionScreen: View {
                       leverage = next
                     }
                   ), enabled: maximum > 1, snapPoints: leverageSnapPoints(maximum), accessibilityTitle: L.t("perps.leverage"))
-                }.padding(20).frame(height: 106).background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 28))
+                }.padding(20).frame(height: 106)
+                  .background(RColor.Perps.surfacePrimary, in: RoundedRectangle(cornerRadius: 28))
+                  .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(accent.opacity(colorScheme == .dark ? 0.08 : 0), lineWidth: 2))
+                  .rainbowShadow(RShadow.s18)
               }
               VStack(alignment: .leading, spacing: 16) {
                 if let liquidation = liquidationPrice(market), let current = Double(market.price), current > 0 {
@@ -332,12 +343,43 @@ struct PerpsNewPositionScreen: View {
             leverage = Double(min(max(1, data.leverage?.value ?? 1), max(1, market.asset.maxLeverage)))
           }
         }
-        .onChange(of: store.availableBalance) { _, _ in initializeAmount() }
+        .onChange(of: store.availableBalance) { _, balance in
+          if let balance, (Decimal(string: amount) ?? 0) > balance {
+            var raw = balance, rounded = Decimal()
+            NSDecimalRound(&rounded, &raw, 2, .plain)
+            amount = AmountFormatting.plainString(rounded)
+          } else {
+            initializeAmount()
+          }
+        }
+        .onChange(of: app.account?.address) { _, _ in
+          amount = ""
+          initializeAmount()
+        }
       } else { ProgressView() }
     }.frame(maxWidth: .infinity, maxHeight: .infinity).background(colorScheme == .dark ? Color(hex: 0x15171A) : Color(hex: 0xFAFAFA)).navigationTitle(L.t("perps.actions.new_position")).navigationBarTitleDisplayMode(.inline)
       .alert(L.t("perps.common.error_submitting_order"), isPresented: Binding(get: { submissionError != nil }, set: { if !$0 { submissionError = nil } })) {
         Button("OK", role: .cancel) { submissionError = nil }
       } message: { Text(submissionError ?? "") }
+  }
+
+  private var amountInput: Binding<String> {
+    Binding {
+      guard !amount.isEmpty else { return "" }
+      let parts = amount.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+      let digits = String(parts[0])
+      let grouped = String(digits.reversed().enumerated().flatMap { index, digit -> [Character] in
+        index > 0 && index % 3 == 0 ? [",", digit] : [digit]
+      }.reversed())
+      return "$" + grouped + (parts.count > 1 ? "." + String(parts[1]) : "")
+    } set: { text in
+      let cleaned = text.filter { $0.isNumber || $0 == "." }
+      let parts = cleaned.split(separator: ".", omittingEmptySubsequences: false)
+      guard let first = parts.first, !cleaned.isEmpty else { amount = ""; return }
+      let integer = String(first.drop(while: { $0 == "0" }))
+      let normalized = integer.isEmpty ? "0" : integer
+      amount = parts.count > 1 ? normalized + "." + String(parts.dropFirst().joined().prefix(2)) : normalized
+    }
   }
 
   private func initializeAmount() {

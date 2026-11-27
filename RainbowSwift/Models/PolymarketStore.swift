@@ -78,6 +78,7 @@ struct PolymarketEvent: Codable, Identifiable {
   let closed: Bool?
   let ended: Bool?
   let markets: [PolymarketMarket]?
+  let showMarketImages: Bool?
   /// Game events only (RawPolymarketEvent): the ticker encodes `league-away-home-date` and keys the team lookup.
   let ticker: String?
   let slug: String?

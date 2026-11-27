@@ -77,6 +77,7 @@ struct ExpandedAssetSheet: View {
             assetMenu
           }
           RText(asset.name, .heading22, weight: .heavy, color: accent, numberOfLines: 2)
+            .shadow(color: colorScheme == .dark ? accent.opacity(0.24) : .clear, radius: 12)
             .accessibilityIdentifier("chart-header-\(asset.name)")
           AssetChart(asset: asset, accent: accent) { price, change, inspecting, timeframe in
             AnyView(AssetCandlestickChart(asset: asset, accent: accent,

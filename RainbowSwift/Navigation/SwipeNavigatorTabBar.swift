@@ -117,11 +117,17 @@ struct SwipeNavigatorTabBar: View {
   let accent: Color
   @AppStorage("experimental.RNBW Rewards") private var rewards = false
   @AppStorage("experimental.RNBW Membership") private var membership = false
+  @AppStorage("experimental.Dapp Browser") private var dappBrowser = ExperimentalFlags.Flag.dappBrowser.defaultValue
+  @State private var browser = BrowserStore.shared
+  @State private var lastPress: Date?
 
   private var tabs: [RainbowTab] {
     let showRnbw = rewards || membership || remoteConfig.bool("rnbw_rewards_enabled") || remoteConfig.bool("rnbw_membership_enabled") || AppEnvironment.isTest
     let showSports = (remoteConfig.bool("polymarket_enabled") || ExperimentalFlags.isOn(.polymarket)) && !AppEnvironment.isTest
-    var routes: [RainbowTab] = [.wallet, .discover, .browser, showSports ? .sports : .activity]
+    var routes: [RainbowTab] = [.wallet]
+    if remoteConfig.bool("discover_enabled") { routes.append(.discover) }
+    if dappBrowser || remoteConfig.bool("dapp_browser") { routes.append(.browser) }
+    routes.append(showSports ? .sports : .activity)
     if showRnbw { routes.append(.rnbw) }
     return routes
   }
@@ -139,6 +145,8 @@ struct SwipeNavigatorTabBar: View {
     let pillX = (tabWidth - pillWidth) / 2 + TabBarMetrics.innerPadding + tabWidth * CGFloat(tabs.firstIndex(of: focused) ?? 0)
     let totalHeight = TabBarMetrics.baseHeight + safeBottom + 6
     let isDark = colorMode?.isDark ?? (scheme == .dark)
+    let showBrowserControls = focused == .browser && (browser.active.canGoBack || browser.active.canGoForward)
+    let expandedWidth = barWidth + (showBrowserControls ? TabBarMetrics.pillHeight * 2 - tabWidth : 0)
 
     ZStack(alignment: .bottom) {
       // Background fade
@@ -165,22 +173,52 @@ struct SwipeNavigatorTabBar: View {
         }
 
         RoundedRectangle(cornerRadius: TabBarMetrics.baseHeight / 2 - TabBarMetrics.innerPadding, style: .continuous)
-          .fill(accent.opacity(isDark ? 0.2 : 0.1))
+          .fill(accent.opacity(showBrowserControls ? 0 : (isDark ? 0.2 : 0.1)))
           .frame(width: pillWidth, height: TabBarMetrics.pillHeight)
           .offset(x: pillX, y: TabBarMetrics.innerPadding)
           .animation(AppEnvironment.isTest ? nil : .interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70), value: focused)
 
         HStack(spacing: 0) {
           ForEach(tabs) { tab in
-            BaseTabIcon(tab: tab, isFocused: tab == focused, accent: accent) {
-              router.press(tab)
+            if tab == .browser && showBrowserControls {
+              HStack(spacing: 0) {
+                browserButton("\u{100189}", enabled: browser.active.canGoBack, isDark: isDark) {
+                  browser.active.webView.goBack()
+                }
+                browserButton("\u{10018A}", enabled: browser.active.canGoForward, isDark: isDark) {
+                  browser.active.webView.goForward()
+                }
+              }
+              .background(accent.opacity(0.06), in: Capsule())
+              .overlay(Capsule().strokeBorder(accent.opacity(isDark ? 0.08 : 0.04), lineWidth: 4 / 3))
+              .frame(width: TabBarMetrics.pillHeight * 2)
+              .padding(.top, TabBarMetrics.innerPadding)
+              .frame(maxHeight: .infinity, alignment: .top)
+            } else {
+              BaseTabIcon(tab: tab, isFocused: tab == focused, accent: accent, onPress: {
+                let now = Date()
+                if tab == .discover, focused == .discover, let lastPress, now.timeIntervalSince(lastPress) < 0.4 {
+                  router.discoverSearchRequest += 1
+                  return
+                }
+                router.press(tab)
+                lastPress = now
+              }, onLongPress: {
+                if tab == .wallet {
+                  router.present(.changeWallet)
+                } else if tab == .discover {
+                  if focused != .discover { router.press(.discover) }
+                  router.discoverSearchRequest += 1
+                }
+              })
+              .frame(width: tabWidth)
             }
-            .frame(width: tabWidth)
           }
         }
         .padding(.horizontal, TabBarMetrics.innerPadding)
       }
-      .frame(width: barWidth, height: TabBarMetrics.baseHeight)
+      .frame(width: expandedWidth, height: TabBarMetrics.baseHeight)
+      .animation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70), value: showBrowserControls)
       .clipShape(RoundedRectangle(cornerRadius: TabBarMetrics.baseHeight / 2, style: .continuous))
       .overlay {
         RoundedRectangle(cornerRadius: TabBarMetrics.baseHeight / 2, style: .continuous)
@@ -192,6 +230,17 @@ struct SwipeNavigatorTabBar: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     .ignoresSafeArea(edges: .bottom)
   }
+
+  private func browserButton(_ icon: String, enabled: Bool, isDark: Bool, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      RText(icon, RainbowType(size: 18, lineHeight: 22, tracking: 0, weight: .bold), weight: .bold, color: accent, align: .center)
+        .frame(width: 44, height: 44)
+        .opacity(enabled ? 1 : (isDark ? 0.2 : 0.28))
+    }
+    .buttonStyle(.pressAnimation(scaleTo: 0.75))
+    .disabled(!enabled)
+    .accessibilityLabel(icon == "\u{100189}" ? "Back" : "Forward")
+  }
 }
 
 // MARK: - BaseTabIcon
@@ -202,6 +251,7 @@ private struct BaseTabIcon: View {
   let isFocused: Bool
   let accent: Color
   let onPress: () -> Void
+  let onLongPress: () -> Void
 
   var body: some View {
     VStack(spacing: 0) {
@@ -219,6 +269,7 @@ private struct BaseTabIcon: View {
         .contentShape(Rectangle())
       }
       .buttonStyle(.pressAnimation(scaleTo: 0.75))
+      .onLongPressGesture(perform: onLongPress)
       .accessibilityLabel(tab.accessibilityName)
       .accessibilityIdentifier("tab-bar-icon-\(tab.routeName)")
       .accessibilityValue(AppEnvironment.isTest ? tab.icon : "")

@@ -23,6 +23,7 @@ struct WalletAsset: Identifiable, Hashable, Codable {
   var priceChangedAt: String?
   var transferable: Bool? = nil
   var creationDate: Date? = nil
+  var mainnetAddress: String? = nil
   var networks: [Int: String]? = nil
   /// Percent, e.g. -1.38 (asset.price.relativeChange24h).
   let relativeChange24h: Double?
@@ -83,6 +84,7 @@ struct WalletAsset: Identifiable, Hashable, Codable {
     nativePrice = asset.price?.value.map { Decimal($0) }
     priceChangedAt = asset.price?.changedAt
     transferable = asset.transferable
+    mainnetAddress = asset.mainnetAddress
     creationDate = Self.parseCreationDate(asset.creationDate)
     self.networks = asset.networks.map { entries in
       Dictionary(entries.compactMap { key, value in Int(key).map { ($0, value.address) } }, uniquingKeysWith: { first, _ in first })

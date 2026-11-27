@@ -22,6 +22,7 @@ struct PolymarketNavigator: View {
   @State private var showingWithdrawal = false
   @State private var page: Page = .browse
   @State private var category = "trending"
+  @State private var sportsScope = "live"
   @State private var searchText = ""
   @State private var selectedEvent: EventLink?
   @State private var selectedPosition: PolymarketPosition?
@@ -64,7 +65,9 @@ struct PolymarketNavigator: View {
       if page == .browse { categorySelector }
       Group {
         switch page {
-        case .browse: eventList(store.events, loading: store.loading, error: store.error, loadMore: { await store.loadMore() })
+        case .browse:
+          if category == "sports" { SportsScreen(initialScope: sportsScope, predictionsHost: true).id(sportsScope) }
+          else { eventList(store.events, loading: store.loading, error: store.error, loadMore: { await store.loadMore() }) }
         case .search:
           if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             emptyMessage(L.t("predictions.search.placeholder"))
@@ -79,7 +82,15 @@ struct PolymarketNavigator: View {
       footer
     }
     .background(background.ignoresSafeArea())
-    .task { await store.selectCategory(category) }
+    .task {
+      if let requested = router.polymarketCategory, categories.contains(where: { $0.id == requested }) {
+        category = requested
+      }
+      sportsScope = router.polymarketSportsScope ?? "live"
+      router.polymarketCategory = nil
+      router.polymarketSportsScope = nil
+      await store.selectCategory(category)
+    }
     .task(id: wallet.walletAddress) { await store.loadPositions(address: wallet.walletAddress) }
     .task(id: "\(visibleEventTokens.values.flatMap { $0 }.sorted().joined(separator: ",")):\(scenePhase):\(page)") {
       guard scenePhase == .active && page != .portfolio else { return }

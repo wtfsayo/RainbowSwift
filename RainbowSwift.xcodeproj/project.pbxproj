@@ -98,6 +98,7 @@
 		300585D27BC255D34EE71D80 /* PerpsPortfolio.json in Resources */ = {isa = PBXBuildFile; fileRef = 41898D1F170519D2644FB2DE /* PerpsPortfolio.json */; };
 		311C1EB9CA3D5E8152884398 /* NFTStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6EAAA96A406608E81B9C682 /* NFTStoreTests.swift */; };
 		31888921D744379074125101 /* LedgerEthereum.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69FDB6CFFEDCB7BC77AD554A /* LedgerEthereum.swift */; };
+		31A25F41C0D86319FB5A87D5 /* Markdown in Frameworks */ = {isa = PBXBuildFile; productRef = 943847AC2C1EB7D68E180271 /* Markdown */; };
 		322261A2F153954AE236591F /* SwapAtomicCalls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63B3908B437FAD5EEF1BFAB4 /* SwapAtomicCalls.swift */; };
 		330904098174699701824DA5 /* MembershipDecodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4713DE55A7984DFC161FE2C8 /* MembershipDecodeTests.swift */; };
 		3370BB6D9D730DF42FFC9DE3 /* RDivider.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8FEF7242BC98F6F453416B9 /* RDivider.swift */; };
@@ -937,6 +938,7 @@
 				9A2BB5B543DA1C35DE59E079 /* ReownWalletKit in Frameworks */,
 				62876D2077A69D151C79459C /* FirebaseMessaging in Frameworks */,
 				B95A0C14FF75EE18D402710D /* ENSNormalize in Frameworks */,
+				31A25F41C0D86319FB5A87D5 /* Markdown in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2311,6 +2313,7 @@
 				9DC09D1B7AF1E82F06A8B4D1 /* ReownWalletKit */,
 				C2216A14237FEA25C59D2055 /* FirebaseMessaging */,
 				B16299E9DF1A2CD1F3C43759 /* ENSNormalize */,
+				943847AC2C1EB7D68E180271 /* Markdown */,
 			);
 			productName = RainbowSwift;
 			productReference = F917D896D46964396433D707 /* RainbowSwift.app */;
@@ -2387,6 +2390,7 @@
 				0F4BA57E1564A3147BB3DDE7 /* XCRemoteSwiftPackageReference "ENSNormalize.swift" */,
 				0B64D6CB8FF3C7B1C6D09E34 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 				5E995E8FD9B9DBDEDF6AD746 /* XCRemoteSwiftPackageReference "reown-swift" */,
+				243BA8EBA8DA7B40024104F3 /* XCRemoteSwiftPackageReference "swift-markdown" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = FC5223A4BE0B5711D9EBA3B5 /* Products */;
@@ -3218,6 +3222,14 @@
 				version = 1.0.1;
 			};
 		};
+		243BA8EBA8DA7B40024104F3 /* XCRemoteSwiftPackageReference "swift-markdown" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/swiftlang/swift-markdown";
+			requirement = {
+				kind = exactVersion;
+				version = 0.7.3;
+			};
+		};
 		5E995E8FD9B9DBDEDF6AD746 /* XCRemoteSwiftPackageReference "reown-swift" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/reown-com/reown-swift.git";
@@ -3229,6 +3241,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		943847AC2C1EB7D68E180271 /* Markdown */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 243BA8EBA8DA7B40024104F3 /* XCRemoteSwiftPackageReference "swift-markdown" */;
+			productName = Markdown;
+		};
 		9DC09D1B7AF1E82F06A8B4D1 /* ReownWalletKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 5E995E8FD9B9DBDEDF6AD746 /* XCRemoteSwiftPackageReference "reown-swift" */;

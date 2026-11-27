@@ -282,6 +282,65 @@ enum SwapSigner {
     }
   }
 
+  static func estimateClaimSwapGasLimit(_ quote: SwapQuote, call: Call, owner: String,
+                                        network: TransferNetwork, networks: [BackendNetwork],
+                                        approval: Call?) async throws -> Int {
+    guard let approval, quote.swapType != "wrap", quote.swapType != "unwrap" else {
+      return try await estimateGasLimit(quote, call: call, owner: owner, network: network, networks: networks)
+    }
+    if network.chainID == 1, let target = quote.allowanceTarget {
+      do {
+        let slot = try await network.rpc.traceApprovalSlot(from: owner, token: approval.to, data: approval.data)
+        let amount = "0x" + Data.bigEndianDecimal(quote.sellAmount).hexString
+        var start = 0
+        var end = 16
+        var guess = (end - start) / 2
+        var highestFailed: Int?
+        var lowestSuccess: Int?
+        var lowestFailure: Int?
+        while end > start {
+          let gas = (guess + 4) * 50_000
+          let transaction = ["from": owner, "to": target, "data": "0x" + call.data.hexString,
+                             "value": "0x0", "gas": "0x" + String(gas, radix: 16),
+                             "gasPrice": "0x" + String(100_000_000_000 as UInt64, radix: 16)]
+          let succeeded: Bool
+          do {
+            try await network.rpc.callWithStateOverride(transaction: transaction, token: approval.to, slot: slot, value: amount)
+            succeeded = true
+          } catch is CancellationError {
+            throw CancellationError()
+          } catch {
+            succeeded = false
+          }
+          if succeeded {
+            lowestSuccess = min(lowestSuccess ?? guess, guess)
+            end = guess
+            guess = max((end + start) / 2 - 1, highestFailed ?? 0)
+          } else {
+            highestFailed = max(highestFailed ?? guess, guess)
+            lowestFailure = min(lowestFailure ?? guess, guess)
+            start = guess
+            guess = (end + start + 1) / 2
+          }
+          if let success = lowestSuccess,
+             highestFailed.map({ $0 + 1 == success }) == true || success == 0 ||
+              lowestFailure.map({ $0 == success - 1 }) == true {
+            let estimate = (success + 4) * 50_000
+            if estimate > 200_000 { return estimate }
+            break
+          }
+          if highestFailed == 16 { break }
+        }
+      } catch is CancellationError {
+        throw CancellationError()
+      } catch {}
+    }
+    let units = networks.first { $0.id == quote.chainId }?.gasUnits?.basic?.swap
+      ?? networks.first { $0.id == 1 }?.gasUnits?.basic?.swap
+    let basic = units.flatMap(Int.init).flatMap { $0 > 0 && $0 <= Int.max / 3 ? $0 : nil } ?? 200_000
+    return Int(quote.defaultGasLimit ?? "").flatMap { $0 > 0 ? $0 : nil } ?? basic * 3 / 2
+  }
+
   private static func address(_ value: String) throws -> Data {
     guard AddressValidation.looksLikeAddress(value), let data = Data(hexString: String(value.dropFirst(2))), data.count == 20 else { throw SwapExecutionError.invalidQuote }
     return data

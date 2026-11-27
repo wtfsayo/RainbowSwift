@@ -24,6 +24,13 @@ private struct ClaimSwapRecovery: Codable {
   let sequence: SwapSigner.SequentialState
 }
 
+private struct DirectClaimRecovery: Codable {
+  var completed: Int
+  var hash: String?
+  var signed: String?
+  var nonce: Int?
+}
+
 struct ClaimClaimablePanel: View {
   let claimable: AddysClaimable
   let address: String
@@ -36,6 +43,8 @@ struct ClaimClaimablePanel: View {
   @State private var submitted = false
   @State private var sponsoredPending = false
   @State private var pendingHash: String?
+  @State private var pendingSigned: String?
+  @State private var pendingNonce: Int?
   @State private var completedActions = 0
   @Environment(\.colorScheme) private var colorScheme
   @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
@@ -53,6 +62,12 @@ struct ClaimClaimablePanel: View {
   @State private var sequence: SwapSigner.SequentialState?
   @State private var gasFeeDisplay: String?
   @State private var error: String?
+  @State private var swapFailed = false
+
+  private var gasRefreshKey: String {
+    let asset = model.userAssets?.first { $0.chainId == claimable.network && $0.isNativeAsset }
+    return "\(outputKey):\(asset?.amount.description ?? ""):\(asset?.priceUSD?.description ?? ""):\(currencyCode):\(busy)"
+  }
 
   private var canClaim: Bool {
     (claimable.actionType == "sponsored" ||
@@ -110,6 +125,17 @@ struct ClaimClaimablePanel: View {
   }
 
   private var recoveryKey: String { "claimSwap.\(address.lowercased()).\(claimable.network).\(claimable.uniqueID)" }
+
+  private var directRecoveryKey: String { "claimTransaction.\(address.lowercased()).\(claimable.network).\(claimable.uniqueID)" }
+
+  private func saveDirectRecovery() {
+    if completedActions == 0 && pendingHash == nil {
+      UserDefaults.standard.removeObject(forKey: directRecoveryKey)
+    } else if let data = try? JSONEncoder().encode(DirectClaimRecovery(
+      completed: completedActions, hash: pendingHash, signed: pendingSigned, nonce: pendingNonce)) {
+      UserDefaults.standard.set(data, forKey: directRecoveryKey)
+    }
+  }
 
   private func saveRecovery(_ state: SwapSigner.SequentialState) {
     guard let outputSymbol, let outputChain else { return }
@@ -192,7 +218,7 @@ struct ClaimClaimablePanel: View {
         } else {
           VStack(spacing: 12) {
             if let error { RText(error, .caption13, color: RColor.negative) }
-            if submitted {
+            if submitted || swapFailed {
               Button(L.t("button.done")) { dismiss() }
             } else {
               DelegationHoldToActivateButton(backgroundColor: Color.blue50,
@@ -224,6 +250,20 @@ struct ClaimClaimablePanel: View {
       }
     }
     .task(id: claimable.uniqueID) {
+      if let data = UserDefaults.standard.data(forKey: directRecoveryKey),
+         let recovery = try? JSONDecoder().decode(DirectClaimRecovery.self, from: data),
+         recovery.completed <= (claimable.actions?.count ?? 0) {
+        completedActions = recovery.completed
+        pendingHash = recovery.hash
+        pendingSigned = recovery.signed
+        pendingNonce = recovery.nonce
+        if recovery.hash != nil { gasStatus = .ready }
+        if recovery.completed == (claimable.actions?.count ?? 0) {
+          submitted = true
+          UserDefaults.standard.removeObject(forKey: directRecoveryKey)
+          onClaimed()
+        }
+      }
       if let data = UserDefaults.standard.data(forKey: recoveryKey),
          let recovery = try? JSONDecoder().decode(ClaimSwapRecovery.self, from: data),
          recovery.sequence.completed < recovery.sequence.calls.count {
@@ -237,10 +277,16 @@ struct ClaimClaimablePanel: View {
       }
       outputInitialized = true
     }
-    .task(id: outputKey) {
-      guard outputInitialized, claimable.actionType != "sponsored", !busy,
-            (sequence?.completed ?? 0) == 0, sequence?.pendingHash == nil else { return }
+    .task(id: gasRefreshKey) {
+      guard outputInitialized, claimable.actionType != "sponsored", !busy, !submitted, !swapFailed,
+            pendingHash == nil, (sequence?.completed ?? 0) == 0, sequence?.pendingHash == nil else { return }
       await updateQuoteAndGas()
+      while !Task.isCancelled {
+        do { try await Task.sleep(for: .seconds(10)) } catch { return }
+        guard !busy, !submitted, !swapFailed, (sequence?.completed ?? 0) == 0,
+              sequence?.pendingHash == nil, !requiresSwap || quote != nil else { continue }
+        await estimateGas()
+      }
     }
     .overlay {
       Toast(text: submitted ? headerTitle : (error ?? L.t("claimables.panel.claim_in_progress")),
@@ -327,7 +373,7 @@ struct ClaimClaimablePanel: View {
         }.padding(.horizontal, 7).frame(minHeight: 44)
       }
     }
-    .disabled(busy || submitted || pendingHash != nil || (sequence?.completed ?? 0) > 0 || sequence?.pendingHash != nil)
+    .disabled(busy || submitted || swapFailed || pendingHash != nil || (sequence?.completed ?? 0) > 0 || sequence?.pendingHash != nil)
   }
 
   @MainActor private func updateQuoteAndGas() async {
@@ -414,7 +460,8 @@ struct ClaimClaimablePanel: View {
       if requiresSwap {
         guard let quote else { throw SwapExecutionError.invalidQuote }
         let prepared = try await SwapSigner.prepareSequential(claims: claimCalls, quote: quote, owner: address, network: network)
-        guard !Task.isCancelled, outputKey == key else { return }
+        guard !Task.isCancelled, outputKey == key, !busy, !submitted, !swapFailed,
+              (sequence?.completed ?? 0) == 0, sequence?.pendingHash == nil else { return }
         sequence = prepared
         allCalls = prepared.calls
       } else {
@@ -425,12 +472,32 @@ struct ClaimClaimablePanel: View {
         return ["from": address, "to": call.to, "data": "0x" + call.data.hexString,
                 "value": digits.isEmpty ? "0x0" : "0x" + String(digits)]
       }
-      async let limit = TransactionSimulationClient.estimate(chainID: network.chainID, transactions: calls,
+      async let limits = TransactionSimulationClient.estimates(chainID: network.chainID, transactions: calls,
         support: networks.first { $0.id == network.chainID }?.enabledServices?.simulation)
       async let settings = SendGasSuggestions.fetch(network: network)
       async let balance = network.rpc.balance(address: address)
-      let (gas, prices, funds) = try await (limit, settings, balance)
-      guard !Task.isCancelled, outputKey == key else { return }
+      let (estimates, prices, funds) = try await (limits, settings, balance)
+      var gas = Decimal.zero
+      for (index, estimate) in estimates.enumerated() {
+        if let estimate, estimate > 0 {
+          gas += estimate
+        } else if requiresSwap, index >= claimCalls.count, let quote {
+          let call = allCalls[index]
+          if index == allCalls.count - 1 {
+            gas += Decimal(try await SwapSigner.estimateClaimSwapGasLimit(quote, call: call, owner: address,
+              network: network, networks: networks,
+              approval: allCalls.count > claimCalls.count + 1 ? allCalls[claimCalls.count] : nil))
+          } else {
+            var data = call.data
+            data.replaceSubrange((data.count - 32)..<data.count, with: Data(repeating: 0xff, count: 32))
+            gas += (try? await network.rpc.estimateGas(from: address, to: call.to, value: 0, data: data)) ?? 55_000
+          }
+        } else {
+          throw RPCError.badResponse
+        }
+      }
+      guard !Task.isCancelled, outputKey == key, !busy, !submitted, !swapFailed,
+            (sequence?.completed ?? 0) == 0, sequence?.pendingHash == nil else { return }
       let fee = gas * prices.maxFee(for: .fast)
       let native = networks.first { $0.id == network.chainID }?.nativeAsset
       if let native, let asset = model.userAssets?.first(where: { $0.chainId == network.chainID && $0.isNativeAsset }),
@@ -441,7 +508,7 @@ struct ClaimClaimablePanel: View {
       }
       gasStatus = funds >= fee ? .ready : .insufficient
     } catch {
-      guard !Task.isCancelled, outputKey == key else { return }
+      guard !Task.isCancelled, outputKey == key, !busy, !submitted, !swapFailed else { return }
       gasStatus = .error
     }
   }
@@ -495,7 +562,12 @@ struct ClaimClaimablePanel: View {
           UserDefaults.standard.removeObject(forKey: recoveryKey)
         } catch {
           sequence = running
-          saveRecovery(running)
+          if running.completed >= actions.count {
+            swapFailed = true
+            UserDefaults.standard.removeObject(forKey: recoveryKey)
+          } else {
+            saveRecovery(running)
+          }
           throw error
         }
         submitted = true
@@ -529,27 +601,55 @@ struct ClaimClaimablePanel: View {
           }
           let expectedHash = "0x" + Hash.keccak256(data: bytes).hexString
           pendingHash = expectedHash
+          pendingSigned = signed
+          pendingNonce = nonce
+          saveDirectRecovery()
+        }
+        guard let hash = pendingHash, let signed = pendingSigned, let nonce = pendingNonce else { throw RPCError.badResponse }
+        if try await network.rpc.transactionReceipt(hash: hash) == nil {
           do {
-            let hash = try await network.rpc.sendRawTransaction(signedHex: signed)
-            guard hash.lowercased() == expectedHash.lowercased() else { throw RPCError.badResponse }
+            let returned = try await network.rpc.sendRawTransaction(signedHex: signed)
+            guard returned.lowercased() == hash.lowercased() else { throw RPCError.badResponse }
           } catch RPCError.node(let message) {
             let reason = message.lowercased()
-            if ["insufficient funds", "intrinsic gas too low", "invalid sender", "exceeds block gas limit"].contains(where: reason.contains) {
-              pendingHash = nil
+            if !reason.contains("already known") && !reason.contains("known transaction") {
+              let rejected = ["insufficient funds", "intrinsic gas too low", "invalid sender", "exceeds block gas limit"]
+                .contains(where: reason.contains)
+              var displaced = false
+              if reason.contains("nonce too low") || reason.contains("replacement transaction underpriced") || reason.contains("replacement underpriced") {
+                if try await network.rpc.transactionExists(hash: hash) == false {
+                  let current = reason.contains("nonce too low")
+                    ? try await network.rpc.confirmedNonce(address: address)
+                    : try await network.rpc.nonce(address: address)
+                  displaced = current > nonce
+                }
+              }
+              if rejected || displaced {
+                pendingHash = nil
+                pendingSigned = nil
+                pendingNonce = nil
+                saveDirectRecovery()
+              }
+              throw RPCError.node(message)
             }
-            throw RPCError.node(message)
           }
         }
-        guard let hash = pendingHash else { throw RPCError.badResponse }
         do {
           try await SwapSigner.waitForReceipt(hash, rpc: network.rpc)
         } catch SwapExecutionError.reverted {
           pendingHash = nil
+          pendingSigned = nil
+          pendingNonce = nil
+          saveDirectRecovery()
           throw SwapExecutionError.reverted
         }
         completedActions += 1
         pendingHash = nil
+        pendingSigned = nil
+        pendingNonce = nil
+        saveDirectRecovery()
       }
+      UserDefaults.standard.removeObject(forKey: directRecoveryKey)
       submitted = true
       onClaimed()
     } catch {

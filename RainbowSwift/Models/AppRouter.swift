@@ -146,6 +146,15 @@ final class AppRouter {
   /// navigates to a tab route (e.g. "Discover more") all observe one value.
   var selectedTab: RainbowTab = .wallet
 
+  var discoverSearchRequest = 0
+  enum PerpsDestination {
+    case search
+    case market(String)
+  }
+  var perpsDestination: PerpsDestination?
+  var polymarketCategory: String?
+  var polymarketSportsScope: String?
+
   /// Bumped when the focused tab is pressed again (RN tabPress on the active route → scroll to top / reset).
   private(set) var reselections: [RainbowTab: Int] = [:]
 

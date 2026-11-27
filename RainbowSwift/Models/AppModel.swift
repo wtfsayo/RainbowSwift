@@ -277,6 +277,32 @@ final class AppModel {
     try adoptSigningAccount(imported: true)
   }
 
+  @MainActor
+  func addSigningWallet(_ source: WalletService.PendingSecret, imported: Bool) async throws {
+    let prepared = try await walletService.prepareSecret(source)
+    let existing = wallets.first { $0.address.caseInsensitiveCompare(prepared.address) == .orderedSame }
+    let newWallet = existing ?? Account(address: prepared.address)
+    let id = newWallet.id
+    try await walletService.savePreparedSecret(prepared, for: id)
+    let current = wallets.first { $0.address.caseInsensitiveCompare(prepared.address) == .orderedSame }
+    guard current?.id == existing?.id else { throw WalletError.keychain }
+    var wallet = current ?? newWallet
+    wallet.imported = imported
+    wallet.isReadOnly = false
+    wallet.ledgerDeviceID = nil
+    wallet.ledgerDerivationPath = nil
+    if prepared.hasMnemonic {
+      wallet.groupID = wallet.groupID ?? wallet.id
+      wallet.derivationIndex = wallet.derivationIndex ?? 0
+    }
+    if let index = wallets.firstIndex(where: { $0.id == wallet.id }) {
+      wallets[index] = wallet
+      select(wallet)
+    } else {
+      appendAndSelect(wallet)
+    }
+  }
+
   private func adoptSigningAccount(imported: Bool = false) throws {
     let address = try walletService.ethereumAddress()
     let existing = wallets.first { $0.address.caseInsensitiveCompare(address) == .orderedSame }

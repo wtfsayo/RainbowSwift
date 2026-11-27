@@ -28,11 +28,11 @@ enum RewardsClaim {
     return Prepared(address: address, intentID: intent.intentId, signature: signature)
   }
 
-  static func submit(address: String, currency: String, toStaking: Bool = false) async throws {
+  @discardableResult static func submit(address: String, currency: String, toStaking: Bool = false) async throws -> ClaimResult {
     try await submit(prepared: prepare(address: address), currency: currency, toStaking: toStaking)
   }
 
-  static func submit(prepared: Prepared, currency: String, toStaking: Bool = false) async throws {
+  @discardableResult static func submit(prepared: Prepared, currency: String, toStaking: Bool = false) async throws -> ClaimResult {
     let client = PlatformClient()
     let address = prepared.address
     guard try WalletService.shared.ethereumAddress().lowercased() == address.lowercased() else { throw WalletError.invalidAddress }
@@ -56,7 +56,7 @@ enum RewardsClaim {
         URLQueryItem(name: "chainId", value: "8453"), URLQueryItem(name: "currency", value: currency),
       ])
       switch status.result.status {
-      case "CLAIM_STATUS_CONFIRMED": return
+      case "CLAIM_STATUS_CONFIRMED": return status.result
       case "CLAIM_STATUS_PENDING", "CLAIM_STATUS_UNSPECIFIED":
         guard Date().timeIntervalSince(start) <= 60 else { throw URLError(.timedOut) }
         try await Task.sleep(for: .seconds(1))
@@ -66,9 +66,11 @@ enum RewardsClaim {
   }
 }
 
-private struct ClaimResult: Decodable {
+struct ClaimResult: Decodable {
   let claimId: String
   let status: String
+  let claimedRnbw: String?
+  let decimals: Int?
 }
 
 private struct ClaimIntent: Decodable {

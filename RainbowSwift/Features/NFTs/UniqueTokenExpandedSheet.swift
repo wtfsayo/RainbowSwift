@@ -10,6 +10,7 @@ import AVFoundation
 import ImageIO
 import Photos
 import CryptoKit
+import Markdown
 import WebKit
 
 struct UniqueTokenExpandedSheet: View {
@@ -43,6 +44,7 @@ struct UniqueTokenExpandedSheet: View {
   @State private var zoomStart: CGFloat = 1
   @State private var pan: CGSize = .zero
   @State private var panStart: CGSize = .zero
+  @State private var pinchBlocksExit = false
   @State private var photoError: String?
   @State private var explanation: ExplainType?
   @State private var imageAspectRatio: CGFloat = 1
@@ -55,6 +57,12 @@ struct UniqueTokenExpandedSheet: View {
     token.type == "ens" && app.account?.isReadOnly == false && ExperimentalFlags.isOn(.profiles) &&
       app.account?.address.caseInsensitiveCompare(ownerAddress) == .orderedSame &&
       ensConfiguration?.owner?.caseInsensitiveCompare(app.account?.address ?? "") == .orderedSame
+  }
+  private var canSetPrimaryName: Bool {
+    guard ExperimentalFlags.isOn(.profiles), let account = app.account, !account.isReadOnly else { return false }
+    guard account.address.caseInsensitiveCompare(ownerAddress) == .orderedSame else { return false }
+    let ethRecord: String? = ensCoins.first(where: { $0.0 == "ETH" })?.1
+    return ethRecord?.caseInsensitiveCompare(account.address) == .orderedSame
   }
   /// UniqueTokenExpandedState.tsx:307 `usePersistentDominantColorFromImage(...) ?? colors.paleBlue` (colors.ts:131, '#579DFF').
   private var actionColor: Color { dominantColor ?? Color(hex: 0x579DFF) }
@@ -151,7 +159,7 @@ struct UniqueTokenExpandedSheet: View {
       case .bool(let value): text = String(value)
       default: return nil
       }
-      guard !text.isEmpty, !text.lowercased().hasPrefix("http://"), !text.lowercased().hasPrefix("https://") else { return nil }
+      guard !text.isEmpty, !text.hasPrefix("http://") else { return nil }
       let original = text
       let parser = DateFormatter()
       parser.locale = Locale(identifier: "en_US_POSIX")
@@ -162,6 +170,8 @@ struct UniqueTokenExpandedSheet: View {
         text = "+\(text)%"
       } else if name == "boost_number" {
         text = "+\(text)"
+      } else if text.lowercased().hasPrefix("https://") {
+        text = String(text.lowercased().dropFirst(8))
       }
       return (name, text, original)
     }.sorted {
@@ -218,19 +228,130 @@ struct UniqueTokenExpandedSheet: View {
       VStack(alignment: .leading, spacing: 30) {
         Capsule().fill(Color.white.opacity(0.24)).frame(width: 36, height: 5)
           .frame(maxWidth: .infinity).padding(.top, 10)
+        media
+        VStack(alignment: .leading, spacing: 30) {
+          header
+          actions
+          networkAndExpiry
+          descriptionSection
+          traitsSection
+          ensProfileSection
+          ensConfigurationSection
+          aboutSection
+        }
+        .padding(.bottom, 42)
+      }
+      .padding(.horizontal, 24)
+    }
+    .overlay {
+      artworkOverlay
+    }
+    .rainbowColorMode(.darkTinted)
+    .rainbowAccentColor(actionColor)
+    .background {
+      GeometryReader { geometry in
+        NFTArtworkImage(uri: token.images.highResUrl ?? token.images.lowResUrl) {
+          $0.resizable().scaledToFill().frame(width: geometry.size.width, height: geometry.size.height).clipped()
+        } placeholder: { _ in RColor.surfacePrimary }
+        .blur(radius: 35)
+        .overlay(Color.black.opacity(0.6))
+      }.ignoresSafeArea()
+    }
+    .preferredColorScheme(.dark)
+    .alert(L.t("expanded_state.unique.save.failed_to_save_image"), isPresented: Binding(get: { photoError != nil }, set: { if !$0 { photoError = nil } })) {
+      Button(L.t("button.ok"), role: .cancel) { photoError = nil }
+    } message: { SwiftUI.Text(photoError ?? "") }
+    .sheet(isPresented: $editingENS) {
+      if let name = token.name { RegisterENSFlow(editing: name, focus: editingRecord) }
+    }
+    .sheet(isPresented: $confirmingPrimary) {
+      if let name = token.name {
+        RegisterENSFlow(settingPrimary: name, avatarURL: token.images.lowResUrl.flatMap(URL.init(string:))) { primaryName = name }
+          .presentationDetents([.height(token.images.lowResUrl == nil ? 290 : 360)])
+      }
+    }
+    .sheet(isPresented: $showingHeader) {
+      if let headerImage {
+        AsyncImage(url: headerImage) { $0.resizable().scaledToFit() } placeholder: { ProgressView() }
+          .background(Color.black.ignoresSafeArea())
+      }
+    }
+    .onChange(of: editingENS) { _, isEditing in
+      if !isEditing, token.type == "ens", let name = token.name {
+        Task {
+          ensRecordsLoading = true
+          if let records = try? await ENSRecordsService.fetch(name: name) { await applyENSRecords(records) }
+          ensRecordsLoading = false
+        }
+      }
+    }
+    .explainSheet(item: $explanation)
+    .accessibilityIdentifier("unique-token-expanded-state")
+    .onDisappear {
+      if sendAfterDismiss { router.presentSend(SendPrefill(nft: token)) }
+    }
+    .task {
+      if let raw = token.images.lowResUrl, let url = URL(string: raw) {
+        dominantColor = await AssetColor.persistentDominantColor(imageURL: url)
+      }
+    }
+    .task(id: token.images.lowResUrl) {
+      if let raw = token.images.lowResUrl, let url = URL(string: raw),
+         let data = try? await URLSession.shared.data(from: url).0,
+         let image = UIImage(data: data), image.size.height > 0 {
+        imageAspectRatio = image.size.width / image.size.height
+      }
+    }
+    .task {
+      networks = (try? await BackendNetworksClient().fetchNetworks()) ?? []
+      if token.type == "ens", let name = token.name {
+        ensConfigurationLoading = true
+        ensRecordsLoading = true
+        async let configuration = try? EnsResolver().configuration(forName: name)
+        async let records = try? ENSRecordsService.fetch(name: name)
+        ensConfiguration = await configuration
+        ensConfigurationLoading = false
+        if let address = app.account?.address { primaryName = try? await EnsResolver().name(forAddress: address) }
+        if let owner = ensConfiguration?.owner { ownerName = try? await EnsResolver().name(forAddress: owner) }
+        if let registrant = ensConfiguration?.registrant { registrantName = try? await EnsResolver().name(forAddress: registrant) }
+        if let records = await records { await applyENSRecords(records) }
+        ensRecordsLoading = false
+      }
+    }
+  }
+
+  private var media: some View {
         GeometryReader { geometry in
-          let width = artworkAspectRatio < 1 ? min(geometry.size.width, UIScreen.main.bounds.height / 2 * artworkAspectRatio) : geometry.size.width
+          let width: CGFloat = artworkAspectRatio < 1 ? min(geometry.size.width, UIScreen.main.bounds.height / 2 * artworkAspectRatio) : geometry.size.width
           NFTExpandedMedia(token: token)
             .frame(width: width, height: width / artworkAspectRatio)
             .clipShape(RoundedRectangle(cornerRadius: 20))
+            .scaleEffect(focusedArtwork ? 1 : zoom)
+            .offset(focusedArtwork ? .zero : pan)
             .opacity(focusedArtwork ? 0 : 1)
             .contentShape(Rectangle())
             .onTapGesture { if token.images.animatedMimeType?.lowercased().contains("video") != true { enterArtworkFocus() } }
             .simultaneousGesture(MagnifyGesture()
-              .onEnded { value in
-                if width * value.magnification >= UIScreen.main.bounds.width,
+              .onChanged { value in
+                guard token.images.animatedMimeType?.lowercased().contains("video") != true else { return }
+                zoom = min(4, value.magnification)
+                let x: CGFloat = (0.5 - value.startAnchor.x) * width * (zoom - 1)
+                let y: CGFloat = (0.5 - value.startAnchor.y) * width / artworkAspectRatio * (zoom - 1)
+                pan = CGSize(width: x, height: y)
+              }
+              .onEnded { _ in
+                if width * zoom >= UIScreen.main.bounds.width,
                    token.images.animatedMimeType?.lowercased().contains("video") != true {
+                  let fullWidth = min(UIScreen.main.bounds.width, UIScreen.main.bounds.height * artworkAspectRatio)
+                  zoom = zoom * width / fullWidth
+                  zoomStart = zoom
+                  panStart = pan
                   enterArtworkFocus()
+                } else {
+                  withAnimation(.interpolatingSpring(mass: 2, stiffness: 800, damping: 68)) {
+                    zoom = 1
+                    pan = .zero
+                  }
                 }
               })
             .frame(maxWidth: .infinity)
@@ -238,7 +359,9 @@ struct UniqueTokenExpandedSheet: View {
         .frame(height: artworkAspectRatio < 1
           ? min((UIScreen.main.bounds.width - 48) / artworkAspectRatio, UIScreen.main.bounds.height / 2)
           : (UIScreen.main.bounds.width - 48) / artworkAspectRatio)
-        VStack(alignment: .leading, spacing: 30) {
+  }
+
+  private var header: some View {
           VStack(alignment: .leading, spacing: 42) {
           HStack {
             if app.account?.address.caseInsensitiveCompare(ownerAddress) == .orderedSame, app.account?.isReadOnly == false {
@@ -318,6 +441,9 @@ struct UniqueTokenExpandedSheet: View {
             }
           }
           }
+  }
+
+  private var actions: some View {
           HStack(spacing: 15) {
             if token.type == "nft" || token.type == "ens" {
             if canEditENS {
@@ -354,6 +480,9 @@ struct UniqueTokenExpandedSheet: View {
             }
             }
           }
+  }
+
+  @ViewBuilder private var networkAndExpiry: some View {
           if !isMainnet {
             Button {
               explanation = .network(name: network?.label ?? token.network ?? "", icon: network?.icons?.badgeURL.flatMap(URL.init(string:)))
@@ -379,17 +508,28 @@ struct UniqueTokenExpandedSheet: View {
               RText(expiry.formatted(date: .abbreviated, time: .omitted), .sub15Semibold)
             }
           }
+  }
+
+  @ViewBuilder private var descriptionSection: some View {
           if token.type != "ens", let description = token.description, !description.isEmpty {
             section(L.t("expanded_state.unique_expanded.description"), emoji: "📖") { markdown(description) }
           }
+  }
+
+  @ViewBuilder private var traitsSection: some View {
           if token.type != "ens", !traits.isEmpty {
             if token.description?.isEmpty == false { sectionDivider }
             section(L.t("expanded_state.unique_expanded.properties"), emoji: "🎨") {
               NFTTraitFlow(spacing: 10) {
                 ForEach(Array(traits.enumerated()), id: \.offset) { _, trait in
-                  if trait.name != "date", let url = traitURL(trait) {
+                  if trait.name != "date", traitURL(trait) != nil || trait.original.lowercased().hasPrefix("https://") {
                     Menu {
-                      Button(L.t("expanded_state.unique_expanded.view_all_with_property"), systemImage: "magnifyingglass.circle.fill") { openURL(url) }
+                      if let url = traitURL(trait) {
+                        Button(L.t("expanded_state.unique_expanded.view_all_with_property"), systemImage: "magnifyingglass.circle.fill") { openURL(url) }
+                      }
+                      if trait.original.lowercased().hasPrefix("https://"), let url = URL(string: trait.original) {
+                        Button(L.t("expanded_state.unique_expanded.open_in_web_browser"), systemImage: "safari.fill") { openURL(url) }
+                      }
                     } label: { traitTag(trait) }
                   } else {
                     traitTag(trait)
@@ -398,6 +538,9 @@ struct UniqueTokenExpandedSheet: View {
               }
             }
           }
+  }
+
+  @ViewBuilder private var ensProfileSection: some View {
           if token.type == "ens", hasENSProfileRecords {
             if ensConfiguration?.expiry != nil { sectionDivider }
             section(L.t("expanded_state.unique_expanded.profile_info"), emoji: "🤿", showEdit: canEditENS) {
@@ -418,6 +561,9 @@ struct UniqueTokenExpandedSheet: View {
               }
             }
           }
+  }
+
+  @ViewBuilder private var ensConfigurationSection: some View {
           if token.type == "ens" {
             if hasENSProfileRecords || ensConfiguration?.expiry != nil { sectionDivider }
             section(L.t("expanded_state.unique_expanded.configuration"), emoji: "⚙️") {
@@ -425,9 +571,7 @@ struct UniqueTokenExpandedSheet: View {
                 if ensConfigurationLoading {
                   ForEach(0..<2, id: \.self) { _ in ensRowSkeleton }
                 } else if let config = ensConfiguration {
-                  if ExperimentalFlags.isOn(.profiles), app.account?.isReadOnly == false,
-                     app.account?.address.caseInsensitiveCompare(ownerAddress) == .orderedSame,
-                     ensCoins.first(where: { $0.0 == "ETH" })?.1.caseInsensitiveCompare(app.account?.address ?? "") == .orderedSame {
+                  if canSetPrimaryName {
                     HStack {
                       Button { explanation = .ensPrimaryName } label: {
                         HStack(spacing: 4) {
@@ -453,6 +597,9 @@ struct UniqueTokenExpandedSheet: View {
               }
             }
           }
+  }
+
+  @ViewBuilder private var aboutSection: some View {
           if let description = token.collectionDescription, !description.isEmpty {
             if (token.type != "ens" && (token.description?.isEmpty == false || !traits.isEmpty)) || token.type == "ens" { sectionDivider }
             section(L.t("expanded_state.unique_expanded.about", ["assetFamilyName": token.collectionName ?? ""]), emoji: "", imageURL: token.collectionImageUrl) {
@@ -462,16 +609,13 @@ struct UniqueTokenExpandedSheet: View {
               }
             }
           }
-        }
-        .padding(.bottom, 42)
-      }
-      .padding(.horizontal, 24)
-    }
-    .overlay {
+  }
+
+  @ViewBuilder private var artworkOverlay: some View {
       if focusedArtwork {
         GeometryReader { geometry in
-          let width = min(geometry.size.width, geometry.size.height * artworkAspectRatio)
-          let height = width / artworkAspectRatio
+          let width: CGFloat = min(geometry.size.width, geometry.size.height * artworkAspectRatio)
+          let height: CGFloat = width / artworkAspectRatio
           ZStack {
             Color.black.opacity(0.9).ignoresSafeArea().onTapGesture { exitArtworkFocus() }
             NFTExpandedMedia(token: token)
@@ -479,20 +623,40 @@ struct UniqueTokenExpandedSheet: View {
               .scaleEffect(zoom)
               .offset(pan)
               .gesture(MagnifyGesture()
-                .onChanged { zoom = min(4, max(1, zoomStart * $0.magnification)) }
-                .onEnded { _ in zoomStart = zoom; constrainArtworkPan(width: width, height: height, viewport: geometry.size) })
+                .onChanged { value in
+                  if zoomStart <= 1 && value.magnification > 1 { pinchBlocksExit = true }
+                  zoom = min(4, zoomStart * value.magnification)
+                  let growth: CGFloat = zoomStart * (value.magnification - 1)
+                  let dx: CGFloat = (0.5 - value.startAnchor.x) * width * growth
+                  let dy: CGFloat = (0.5 - value.startAnchor.y) * height * growth
+                  pan = CGSize(width: panStart.width + dx, height: panStart.height + dy)
+                }
+                .onEnded { _ in
+                  if zoom < 1 && zoomStart <= 1 && !pinchBlocksExit {
+                    exitArtworkFocus()
+                  } else {
+                    zoom = max(1, zoom)
+                    zoomStart = zoom
+                    constrainArtworkPan(width: width, height: height, viewport: geometry.size)
+                  }
+                  pinchBlocksExit = false
+                })
               .simultaneousGesture(DragGesture()
                 .onChanged { pan = CGSize(width: panStart.width + $0.translation.width, height: panStart.height + $0.translation.height) }
                 .onEnded {
                   if zoom == 1 && abs($0.predictedEndTranslation.height) > 250 { exitArtworkFocus() }
                   else { constrainArtworkPan(width: width, height: height, viewport: geometry.size) }
                 })
-              .onTapGesture(count: 2) {
+              .onTapGesture(count: 2, coordinateSpace: .local) { location in
                 withAnimation(.timingCurve(0.4, 0, 0.22, 1, duration: 0.3)) {
                   zoom = zoom > 1 ? 1 : min(4, max(2.5, geometry.size.height / height))
                   zoomStart = zoom
-                  pan = .zero
-                  panStart = .zero
+                  let x: CGFloat = max(0, (width * zoom - geometry.size.width) / 2)
+                  let y: CGFloat = max(0, (height * zoom - geometry.size.height) / 2)
+                  pan = zoom == 1 ? .zero : CGSize(
+                    width: min(x, max(-x, (width / 2 - location.x) * zoom)),
+                    height: min(y, max(-y, (height / 2 - location.y) * zoom)))
+                  panStart = pan
                 }
               }
           }
@@ -500,75 +664,6 @@ struct UniqueTokenExpandedSheet: View {
         }
         .ignoresSafeArea()
       }
-    }
-    .rainbowColorMode(.darkTinted)
-    .rainbowAccentColor(actionColor)
-    .background {
-      GeometryReader { geometry in
-        NFTArtworkImage(uri: token.images.highResUrl ?? token.images.lowResUrl) {
-          $0.resizable().scaledToFill().frame(width: geometry.size.width, height: geometry.size.height).clipped()
-        } placeholder: { _ in RColor.surfacePrimary }
-        .blur(radius: 35)
-        .overlay(Color.black.opacity(0.6))
-      }.ignoresSafeArea()
-    }
-    .preferredColorScheme(.dark)
-    .alert(L.t("expanded_state.unique.save.failed_to_save_image"), isPresented: Binding(get: { photoError != nil }, set: { if !$0 { photoError = nil } })) {
-      Button(L.t("button.ok"), role: .cancel) { photoError = nil }
-    } message: { Text(photoError ?? "") }
-    .sheet(isPresented: $editingENS) {
-      if let name = token.name { RegisterENSFlow(editing: name, focus: editingRecord) }
-    }
-    .sheet(isPresented: $confirmingPrimary) {
-      if let name = token.name {
-        RegisterENSFlow(settingPrimary: name, avatarURL: token.images.lowResUrl.flatMap(URL.init(string:))) { primaryName = name }
-          .presentationDetents([.height(token.images.lowResUrl == nil ? 290 : 360)])
-      }
-    }
-    .sheet(isPresented: $showingHeader) {
-      if let headerImage {
-        AsyncImage(url: headerImage) { $0.resizable().scaledToFit() } placeholder: { ProgressView() }
-          .background(Color.black.ignoresSafeArea())
-      }
-    }
-    .onChange(of: editingENS) { _, isEditing in
-      if !isEditing, token.type == "ens", let name = token.name {
-        Task {
-          ensRecordsLoading = true
-          if let records = try? await ENSRecordsService.fetch(name: name) { await applyENSRecords(records) }
-          ensRecordsLoading = false
-        }
-      }
-    }
-    .explainSheet(item: $explanation)
-    .accessibilityIdentifier("unique-token-expanded-state")
-    .onDisappear {
-      if sendAfterDismiss { router.presentSend(SendPrefill(nft: token)) }
-    }
-    .task {
-      networks = (try? await BackendNetworksClient().fetchNetworks()) ?? []
-      if let raw = token.images.lowResUrl, let url = URL(string: raw),
-         let data = try? await URLSession.shared.data(from: url).0,
-         let image = UIImage(data: data), image.size.height > 0 {
-        imageAspectRatio = image.size.width / image.size.height
-      }
-      if let raw = token.images.lowResUrl, let url = URL(string: raw) {
-        dominantColor = await AssetColor.persistentDominantColor(imageURL: url)
-      }
-      if token.type == "ens", let name = token.name {
-        ensConfigurationLoading = true
-        ensRecordsLoading = true
-        async let configuration = try? EnsResolver().configuration(forName: name)
-        async let records = try? ENSRecordsService.fetch(name: name)
-        ensConfiguration = await configuration
-        ensConfigurationLoading = false
-        if let address = app.account?.address { primaryName = try? await EnsResolver().name(forAddress: address) }
-        if let owner = ensConfiguration?.owner { ownerName = try? await EnsResolver().name(forAddress: owner) }
-        if let registrant = ensConfiguration?.registrant { registrantName = try? await EnsResolver().name(forAddress: registrant) }
-        if let records = await records { await applyENSRecords(records) }
-        ensRecordsLoading = false
-      }
-    }
   }
 
   private func applyENSRecords(_ records: ENSRecords) async {
@@ -661,9 +756,9 @@ struct UniqueTokenExpandedSheet: View {
 
   private func traitTag(_ trait: (name: String, text: String, original: String)) -> some View {
     VStack(alignment: .leading, spacing: 1) {
-      Text(trait.name.uppercased()).font(.custom(RainbowWeight.heavy.rawValue, size: 10))
+      SwiftUI.Text(trait.name.uppercased()).font(.custom(RainbowWeight.heavy.rawValue, size: 10))
         .foregroundStyle(actionColor)
-      Text(trait.text.prefix(1).uppercased() + String(trait.text.dropFirst()))
+      SwiftUI.Text(trait.text.prefix(1).uppercased() + String(trait.text.dropFirst()))
         .font(.custom(RainbowWeight.semibold.rawValue, size: 15))
     }
     .padding(.vertical, 8).padding(.horizontal, 10)
@@ -733,32 +828,58 @@ private struct NFTMarkdown: View {
   let text: String
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 22) {
-      ForEach(Array(text.components(separatedBy: "\n\n").enumerated()), id: \.offset) { _, paragraph in
-        let lines = paragraph.components(separatedBy: "\n")
-        if lines.allSatisfy({ $0.hasPrefix("- ") || $0.hasPrefix("* ") || $0.range(of: #"^\d+\. "#, options: .regularExpression) != nil }) {
-          VStack(alignment: .leading, spacing: 19) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-              let markerEnd = line.firstIndex(of: " ") ?? line.startIndex
-              let marker = line.hasPrefix("- ") || line.hasPrefix("* ") ? "·" : String(line[..<markerEnd])
-              HStack(alignment: .top, spacing: 4) {
-                Text(marker)
-                inline(String(line[line.index(after: markerEnd)...]))
-              }
-            }
-          }
-        } else {
-          inline(paragraph)
-        }
+    NFTMarkdownBlocks(nodes: Array(Document(parsing: text).children), spacing: 22)
+      .font(.custom(RainbowWeight.medium.rawValue, size: 18))
+      .foregroundStyle(RColor.labelSecondary)
+      .lineSpacing(9)
+  }
+}
+
+private struct NFTMarkdownBlocks: View {
+  let nodes: [any Markup]
+  let spacing: CGFloat
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: spacing) {
+      ForEach(Array(nodes.enumerated()), id: \.offset) { _, node in
+        NFTMarkdownBlock(node: node)
       }
     }
-    .font(.custom(RainbowWeight.medium.rawValue, size: 18))
-    .foregroundStyle(RColor.labelSecondary)
-    .lineSpacing(9)
+  }
+}
+
+private struct NFTMarkdownBlock: View {
+  let node: any Markup
+
+  var body: some View {
+    if let heading = node as? Heading {
+      inline(heading.children.map { $0.format() }.joined())
+        .font(.custom((heading.level % 3 == 1 ? RainbowWeight.heavy : heading.level % 3 == 2 ? RainbowWeight.bold : RainbowWeight.semibold).rawValue, size: 18))
+    } else if node is Paragraph {
+      inline(node.children.map { $0.format() }.joined())
+    } else if node is UnorderedList || node is OrderedList {
+      let ordered = node is OrderedList
+      let first = node.format().trimmingCharacters(in: .whitespacesAndNewlines)
+      let start = Int(first.prefix { $0.isNumber }) ?? 1
+      VStack(alignment: .leading, spacing: 19) {
+        ForEach(Array(node.children.enumerated()), id: \.offset) { index, item in
+          HStack(alignment: .top, spacing: 4) {
+            SwiftUI.Text(ordered ? "\(start + index)." : "·").monospacedDigit()
+            AnyView(NFTMarkdownBlocks(nodes: Array(item.children), spacing: 19))
+          }
+        }
+      }
+    } else if let code = node as? CodeBlock {
+      SwiftUI.Text(code.code.trimmingCharacters(in: .newlines)).font(.system(size: 18, design: .monospaced))
+    } else if node is ThematicBreak {
+      EmptyView()
+    } else {
+      AnyView(NFTMarkdownBlocks(nodes: Array(node.children), spacing: 19))
+    }
   }
 
-  private func inline(_ text: String) -> Text {
-    Text((try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text))
+  private func inline(_ text: String) -> SwiftUI.Text {
+    SwiftUI.Text((try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text))
   }
 }
 

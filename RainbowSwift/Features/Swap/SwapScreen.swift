@@ -77,6 +77,7 @@ struct SwapScreen: View {
   @State private var sliderDragging = false
   @State private var holdingSwap = false
   @GestureState private var dismissDragOffset: CGFloat = 0
+  @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.35, dampingFraction: 0.8))) private var panelDragOffset: CGFloat = 0
   @State private var slippageTenths = AppEnvironment.isTest ? 1000 : 10
   @State private var quote: SwapQuote?
   @State private var quoteRequestID = ""
@@ -278,6 +279,40 @@ struct SwapScreen: View {
 
   private var sellColor: Color { assetColor(sell) }
   private var buyColor: Color { assetColor(buy, fallback: extractedBuyColor) }
+  /// FlipButton.tsx:190 — 32pt output-colored spinner while a quote is fetching.
+  @ViewBuilder private var flipSpinner: some View {
+    if quoteFetchID != nil {
+      TimelineView(.animation) { context in
+        let angle: Double = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.5) * 720
+        Image("SwapSpinner").renderingMode(.template).resizable()
+          .foregroundStyle(buyColor).frame(width: 32, height: 32)
+          .rotationEffect(.degrees(angle))
+      }
+      .frame(width: 32, height: 32)
+      .transition(.opacity)
+      .allowsHitTesting(false)
+    }
+  }
+  private var reviewActionTitle: String {
+    if sell == nil || buy == nil { return L.t("swap.actions.select_token") }
+    if (sellAmount ?? 0) <= 0 { return L.t("swap.actions.enter_amount") }
+    if !hasEnoughBalance { return L.t("swap.actions.insufficient_funds") }
+    if error != nil { return L.t("swap.actions.quote_error") }
+    if quote == nil || quoteFetchID != nil { return L.t("swap.actions.fetching_prices") }
+    return L.t("swap.actions.review")
+  }
+  private var reviewButtonLabel: some View {
+    let dark = colorScheme == .dark
+    return ZStack(alignment: .leading) {
+      RText(reviewActionTitle, .title20, weight: .heavy, color: buyActionTextColor)
+        .frame(maxWidth: .infinity)
+      if quote != nil && quoteFetchID == nil {
+        RText("􀕹", RainbowType(size: 20, lineHeight: 24, tracking: 0, weight: .heavy), color: buyActionTextColor).padding(.leading, 20)
+      }
+    }
+    .frame(height: 48).background(buyColor, in: Capsule())
+    .shadow(color: buyColor.opacity(dark ? 0.2 : 0.36), radius: dark ? 26 : 15, y: dark ? 13 : 10)
+  }
 
   // swaps.ts:69-101; tokens without metadata use their image's dominant color.
   private func assetColor(_ asset: SwapAsset?, fallback: Color? = nil) -> Color {
@@ -313,9 +348,7 @@ struct SwapScreen: View {
     return Color(.displayP3, red: r, green: g, blue: b)
   }
 
-  var body: some View {
-    VStack(spacing: 12) {
-      if !searchFocused {
+  private var swapHeader: some View {
       HStack {
         Button { showingWallets = true } label: {
           ZStack {
@@ -354,18 +387,11 @@ struct SwapScreen: View {
         .compactMap { $0 as? UIWindowScene }
         .flatMap(\.windows)
         .first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0) + 2)
-      }
-      if searchingSell != nil || !searchFocused {
-      VStack(spacing: 0) {
-      if searchingSell == true {
-        tokenSearch(isSell: true)
-      } else if !searchFocused {
-        assetPanel(sell, isSell: true).padding(.top, 10)
-          .matchedGeometryEffect(id: sell?.id ?? "sell", in: panelNamespace)
-      }
-      if searchingSell != true && !searchFocused {
+  }
+
+  private var flipButton: some View {
       Button {
-        let output = quote.flatMap { q in buy.map { AmountFormatting.decimalAmount(raw: q.buyAmount, decimals: $0.decimals) } }
+        let output: Decimal? = quote.flatMap { q in buy.map { AmountFormatting.decimalAmount(raw: q.buyAmount, decimals: $0.decimals) } }
         withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
           let previous = sell
           sell = buy
@@ -388,18 +414,7 @@ struct SwapScreen: View {
           .frame(width: 30, height: 30)
           .background { RainbowBlurView(style: colorScheme == .dark ? .regular : .light, intensity: 10).clipShape(Circle()) }
           .overlay(Circle().stroke(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0xFFFFFF).opacity(colorScheme == .dark ? 0.03 : 0.5), lineWidth: 4.0 / 3.0))
-          .overlay {
-            if quoteFetchID != nil {
-              TimelineView(.animation) { context in
-                Image("SwapSpinner").renderingMode(.template).resizable()
-                  .foregroundStyle(buyColor).frame(width: 32, height: 32)
-                  .rotationEffect(.degrees(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.5) * 720))
-              }
-              .frame(width: 32, height: 32)
-                .transition(.opacity)
-                .allowsHitTesting(false)
-            }
-          }
+          .overlay { flipSpinner }
           .animation(.easeInOut(duration: 0.3), value: quoteFetchID != nil)
       }.buttonStyle(.pressAnimation())
       .frame(height: 12)
@@ -407,17 +422,9 @@ struct SwapScreen: View {
       .accessibilityElement(children: .ignore)
       .accessibilityLabel("Flip assets")
       .accessibilityIdentifier("flip-button")
-      }
-      if searchingSell == false {
-        tokenSearch(isSell: false)
-      } else if !searchFocused {
-        assetPanel(buy, isSell: false)
-          .matchedGeometryEffect(id: buy?.id ?? "buy", in: panelNamespace)
-      }
-      }
-      }
-      if searchFocused { Spacer(minLength: 0) }
-      if searchingSell == nil && !showingSettings && !reviewing {
+  }
+
+  private var warningRow: some View {
       HStack {
         if let warning = swapWarning {
           VStack(alignment: degenMode ? .leading : .center, spacing: 12) {
@@ -453,7 +460,9 @@ struct SwapScreen: View {
           .opacity(!quoteIsCurrent || !hasEnoughBalance ? 0.4 : 1)
         }
       }.padding(.horizontal, 24).frame(height: 30)
-      Spacer(minLength: 0)
+  }
+
+  private var amountSlider: some View {
       SwapAmountSlider(
         fraction: maxSwappable.flatMap { $0 > 0 ? min(1, max(0, NSDecimalNumber(decimal: (sellAmount ?? 0) / $0).doubleValue)) : nil } ?? 0,
         hasBalance: (maxSwappable ?? 0) > 0,
@@ -490,9 +499,10 @@ struct SwapScreen: View {
       }
       .padding(.bottom, -20)
       .offset(y: 14)
-      if let error { RText(error, .caption13, color: RColor.negative).padding(.horizontal, 20) }
-      numberPad
-      Spacer().frame(height: 24)
+  }
+
+  @ViewBuilder
+  private var bottomBar: some View {
       if let transactionHash {
         RText("Transaction submitted", .sub15, color: RColor.positive)
         RText(transactionHash, .caption13, token: .labelSecondary, numberOfLines: 1).padding(.horizontal, 20)
@@ -514,17 +524,7 @@ struct SwapScreen: View {
           HStack(spacing: 12) {
             bottomGasControl
             Rectangle().fill(RColor.separatorTertiary).frame(width: 1, height: 32)
-            Button { reviewing = true } label: {
-              ZStack(alignment: .leading) {
-                RText(sell == nil || buy == nil ? L.t("swap.actions.select_token") : (sellAmount ?? 0) <= 0 ? L.t("swap.actions.enter_amount") : !hasEnoughBalance ? L.t("swap.actions.insufficient_funds") : error != nil ? L.t("swap.actions.quote_error") : quote == nil || quoteFetchID != nil ? L.t("swap.actions.fetching_prices") : L.t("swap.actions.review"), .title20, weight: .heavy, color: buyActionTextColor)
-                  .frame(maxWidth: .infinity)
-                if quote != nil && quoteFetchID == nil {
-                  RText("􀕹", RainbowType(size: 20, lineHeight: 24, tracking: 0, weight: .heavy), color: buyActionTextColor).padding(.leading, 20)
-                }
-              }
-              .frame(height: 48).background(buyColor, in: Capsule())
-              .shadow(color: buyColor.opacity(colorScheme == .dark ? 0.2 : 0.36), radius: colorScheme == .dark ? 26 : 15, y: colorScheme == .dark ? 13 : 10)
-            }
+            Button { reviewing = true } label: { reviewButtonLabel }
             .buttonStyle(.pressAnimation(scaleTo: 0.9))
             .disabled(!canOpenReview)
             .opacity(canOpenReview ? 1 : 0.6)
@@ -533,11 +533,54 @@ struct SwapScreen: View {
           .padding(.horizontal, 20)
         }
       }
+  }
+
+  private var topPanels: some View {
+      VStack(spacing: 0) {
+      if searchingSell == true {
+        tokenSearch(isSell: true)
+      } else if !searchFocused {
+        assetPanel(sell, isSell: true).padding(.top, 10)
+          .matchedGeometryEffect(id: sell?.id ?? "sell", in: panelNamespace)
+      }
+      if searchingSell != true && !searchFocused {
+      flipButton
+      }
+      if searchingSell == false {
+        tokenSearch(isSell: false)
+      } else if !searchFocused {
+        assetPanel(buy, isSell: false)
+          .matchedGeometryEffect(id: buy?.id ?? "buy", in: panelNamespace)
+      }
+      }
+  }
+
+  private var swapContent: some View {
+    VStack(spacing: 12) {
+      if !searchFocused {
+      swapHeader
+      }
+      if searchingSell != nil || !searchFocused {
+      topPanels
+      }
+      if searchFocused { Spacer(minLength: 0) }
+      if searchingSell == nil && !showingSettings && !reviewing {
+      warningRow
+      Spacer(minLength: 0)
+      amountSlider
+      if let error { RText(error, .caption13, color: RColor.negative).padding(.horizontal, 20) }
+      numberPad
+      Spacer().frame(height: 24)
+      bottomBar
       activationCallout
       Spacer().frame(height: 22)
       }
       if showingSettings || reviewing { Spacer(minLength: 0) }
     }
+  }
+
+  var body: some View {
+    swapContent
     .padding(.vertical, 12)
     // SwapBackground.tsx:18-30,52-54 and swaps.ts:124-131 (test mode uses the input color).
     .background {
@@ -560,10 +603,13 @@ struct SwapScreen: View {
     .overlay(alignment: .bottom) {
       if editingGas {
         gasPanel.padding(.horizontal, 12).padding(.bottom, 34)
+          .offset(y: panelDragOffset).simultaneousGesture(panelDismissGesture)
       } else if showingSettings {
         settings.padding(.horizontal, 12).padding(.bottom, 34)
+          .offset(y: panelDragOffset).simultaneousGesture(panelDismissGesture)
       } else if reviewing {
         review.padding(.horizontal, 12).padding(.bottom, 34)
+          .offset(y: panelDragOffset).simultaneousGesture(panelDismissGesture)
       }
     }
     .overlay {
@@ -638,6 +684,12 @@ struct SwapScreen: View {
     .task(id: sell?.chainId ?? (preferredNetwork == 0 ? 1 : preferredNetwork)) {
       await SwapVerifiedTokens.shared.refresh(chainId: sell?.chainId ?? (preferredNetwork == 0 ? 1 : preferredNetwork))
     }
+    .onChange(of: sell?.chainId) { oldChain, newChain in
+      guard initialized, oldChain != newChain else { return }
+      if slippageTenths == defaultSlippageTenths(for: oldChain ?? 1) {
+        slippageTenths = defaultSlippageTenths(for: newChain ?? 1)
+      }
+    }
     .onChange(of: quoteInputsID) { _, _ in quoteRequestID = "" }
     .task(id: requestID) { await refreshQuote() }
     .task(id: quoteUpdatedAt) { await updateQuoteGasLimit() }
@@ -689,18 +741,21 @@ struct SwapScreen: View {
       amount = AmountFormatting.plainString(asset.amount / 2)
       sliderDerivedAmount = amount
       amountFromSlider = true
-      if !AppEnvironment.isTest {
-        let configured = (remoteConfig.value("default_slippage_bips_chainId") as? [String: Any])?[String(asset.chainId)] as? Int
-        let chainFallback = asset.chainId == 1 ? 100 : [56, 137].contains(asset.chainId) ? 200 : 500
-        let bips: Int = (configured ?? 0) > 0 ? configured! : chainFallback
-        slippageTenths = (bips + 5) / 10
-      }
+      slippageTenths = defaultSlippageTenths(for: asset.chainId)
     }
     let output: SwapAsset? = initial?.outputAsset.map(SwapAsset.init)
     buy = output
     if output == nil { searchingSell = false } else { searchingSell = sell == nil ? true : nil }
     initialized = true
     router.clearSwapPrefill()
+  }
+
+  private func defaultSlippageTenths(for chainId: Int) -> Int {
+    if AppEnvironment.isTest { return 1000 }
+    let configured = (remoteConfig.value("default_slippage_bips_chainId") as? [String: Any])?[String(chainId)] as? Int
+    let fallback = chainId == 1 ? 100 : [56, 137].contains(chainId) ? 200 : 500
+    let bips = (configured ?? 0) > 0 ? configured! : fallback
+    return (bips + 5) / 10
   }
 
   private func updateQuoteGasLimit() async {
@@ -1019,6 +1074,34 @@ struct SwapScreen: View {
     editingGas = true
   }
 
+  private func closeGasPanel() {
+    if gasPanelEdited {
+      customFee = draftCustomFee
+      legacyGasPrice = draftLegacyGasPrice
+      gasSpeed = .custom
+    }
+    editingGas = false
+  }
+
+  private var panelDismissGesture: some Gesture {
+    DragGesture(minimumDistance: 12)
+      .updating($panelDragOffset) { value, offset, transaction in
+        guard (editingGas || showingSettings || reviewing), !holdingSwap,
+              abs(value.translation.height) > abs(value.translation.width) else { return }
+        transaction.animation = nil
+        let y = value.translation.height
+        let upward = max(-200, min(0, y))
+        offset = max(0, y) + upward / (1 - upward * 9 / 200)
+      }
+      .onEnded { value in
+        guard !holdingSwap, value.translation.height > abs(value.translation.width),
+              (value.velocity.height >= 0 && value.translation.height > 80) || value.velocity.height > 500 else { return }
+        if editingGas { closeGasPanel() }
+        else if showingSettings { showingSettings = false }
+        else if reviewing { reviewing = false }
+      }
+  }
+
   @ViewBuilder private var gasPanel: some View {
     if let gasSuggestions {
       VStack(spacing: 0) {
@@ -1028,12 +1111,7 @@ struct SwapScreen: View {
           gasLimit: gasLimit, ethPrice: app.nativeAssetPrice(chainId: sell?.chainId ?? 1),
           isEIP1559: gasSuggestions.isEIP1559, supportsPriorityFee: gasSuggestions.supportsPriorityFee)
         Button {
-          if gasPanelEdited {
-            customFee = draftCustomFee
-            legacyGasPrice = draftLegacyGasPrice
-            gasSpeed = .custom
-          }
-          editingGas = false
+          closeGasPanel()
         } label: {
           RText(L.t("button.done"), .body17, weight: .heavy, color: buyActionTextColor)
             .frame(maxWidth: .infinity).frame(height: 48)
@@ -1089,12 +1167,6 @@ struct SwapScreen: View {
         .fill(buyColor.opacity(0.06))
     }
     .overlay(RoundedRectangle(cornerRadius: 40, style: .continuous).stroke(buyColor.opacity(0.2), lineWidth: 4.0 / 3.0))
-    .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { value in
-      guard !holdingSwap, value.translation.height > abs(value.translation.width) else { return }
-      if value.translation.height > 60 || value.predictedEndTranslation.height > 200 {
-        reviewing = false
-      }
-    })
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("review-panel")
   }

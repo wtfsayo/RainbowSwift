@@ -70,6 +70,8 @@ struct RainbowToastDisplay: View {
   @State private var retrySwapAfterDismiss = false
   @State private var verticalOffset: CGFloat = 0
   @State private var verticalOpacity = 1.0
+  @State private var verticalGestureActive = false
+  @State private var verticalGestureFailed = false
   @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
 
   var body: some View {
@@ -144,12 +146,23 @@ struct RainbowToastDisplay: View {
   private func verticalDismiss(height: CGFloat, sensitivity: CGFloat, upwardMultiplier: CGFloat, dismiss: @escaping () -> Void) -> some Gesture {
     DragGesture(minimumDistance: 10)
       .onChanged { value in
-        guard abs(value.translation.width) < 30, abs(value.translation.height) > abs(value.translation.width) else { return }
+        if !verticalGestureActive {
+          guard !verticalGestureFailed else { return }
+          if abs(value.translation.width) > 30 {
+            verticalGestureFailed = true
+            return
+          }
+          guard abs(value.translation.height) > 10 else { return }
+          verticalGestureActive = true
+        }
         let y = value.translation.height
         verticalOffset = y > 0 ? y * 0.05 + y * 0.95 / (1 + y * 0.01) : y
       }
       .onEnded { value in
-        guard abs(value.translation.width) < 30, abs(value.translation.height) > abs(value.translation.width) else {
+        let activated = verticalGestureActive
+        verticalGestureActive = false
+        verticalGestureFailed = false
+        guard activated else {
           withAnimation(.interpolatingSpring(mass: 1, stiffness: 121.6, damping: 14)) { verticalOffset = 0 }
           return
         }
@@ -285,6 +298,7 @@ private struct ToastIcon: View {
   let row: PlatformActivityRowModel?
   let network: BackendNetwork?
   let size: CGFloat
+  @Environment(\.colorScheme) private var colorScheme
   @State private var shimmer = false
 
   var body: some View {
@@ -295,7 +309,7 @@ private struct ToastIcon: View {
       let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
       RText(resolution == "failed" ? "􀅎" : "􀆅",
             RainbowType(size: 12, lineHeight: 16, tracking: 0, weight: .bold), color: .white)
-        .frame(width: size, height: size)
+        .frame(width: base ? 28 : size, height: base ? 28 : size)
         .background(color.opacity(0.85), in: shape)
         .overlay(shape.strokeBorder(color, lineWidth: 2))
         .shadow(color: color.opacity(0.4), radius: 8, x: 0, y: 3)
@@ -337,10 +351,17 @@ private struct ToastIcon: View {
   }
 
   private func chainImage(_ url: URL, size: CGFloat) -> some View {
-    AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+    let image = AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
       .frame(width: size * 1.6, height: size * 1.6)
       .offset(x: -size * 0.3, y: -size * 0.2)
       .frame(width: size, height: size, alignment: .topLeading)
+    return Group {
+      if colorScheme == .dark {
+        image.clipShape(Circle())
+      } else {
+        image
+      }
+    }
   }
 }
 
@@ -353,7 +374,9 @@ private struct ToastExpandedRow: View {
     let values = row?.values ?? toast.transaction.activityValues(assets: assets)
     let bottomValue = values.1.split(separator: " ").filter { part in !part.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation }) }.joined(separator: " ")
     HStack(spacing: 18) {
-      ToastIcon(transaction: toast.transaction, row: row, network: network, size: 34)
+      ToastIcon(transaction: toast.transaction, row: row, network: network,
+                size: toast.transaction.action == "swap" && toast.transaction.resolution == nil ? 25 : 34)
+        .frame(width: 34, height: 34)
       VStack(alignment: .leading, spacing: 2) {
         HStack(spacing: 4) {
           if toast.transaction.resolution == nil {

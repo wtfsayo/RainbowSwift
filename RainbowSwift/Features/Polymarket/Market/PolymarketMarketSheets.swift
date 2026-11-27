@@ -385,7 +385,7 @@ private struct NewPositionForm: View {
       var initial = min(balance, max(10, balance / 2))
       var rounded = Decimal()
       NSDecimalRound(&rounded, &initial, 2, .plain)
-      amount = NSDecimalNumber(decimal: rounded).stringValue
+      amount = rounded == 0 ? "0" : newPositionFormattedAmount(rounded)
       initializedAmount = true
     }
     .task(id: tokenID) {
@@ -597,6 +597,10 @@ private struct NewPositionAmountCard: View {
   }
 }
 
+private func newPositionFormattedAmount(_ amount: Decimal) -> String {
+  amount.formatted(.number.precision(.fractionLength(2)).grouping(.never).locale(Locale(identifier: "en_US_POSIX")))
+}
+
 /// Amount track: AmountSlider colors (AmountInputCard.tsx:74-81), 10pt tall as in the skeleton (PolymarketNewPositionSheet.tsx:399).
 private struct NewPositionAmountSlider: View {
   let mode: RColorMode
@@ -623,7 +627,7 @@ private struct NewPositionAmountSlider: View {
         var raw = balance * fraction
         var rounded = Decimal()
         NSDecimalRound(&rounded, &raw, 2, .plain)
-        amount = rounded == 0 ? "" : "\(rounded)"
+        amount = rounded == 0 ? "" : newPositionFormattedAmount(rounded)
       })
     }
     .frame(height: 10)
@@ -636,7 +640,7 @@ private struct NewPositionAmountSlider: View {
       var raw = min(balance, max(0, (Decimal(string: amount) ?? 0) + balance * step))
       var rounded = Decimal()
       NSDecimalRound(&rounded, &raw, 2, .plain)
-      amount = rounded == 0 ? "" : "\(rounded)"
+      amount = rounded == 0 ? "" : newPositionFormattedAmount(rounded)
     }
   }
 }

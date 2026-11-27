@@ -222,9 +222,16 @@ struct HyperliquidInfoClient {
   }
 }
 
+enum PerpsMarketSortOrder: String, CaseIterable {
+  case volume, change, price
+}
+
 @MainActor @Observable final class PerpsStore {
   static let shared = PerpsStore()
   private(set) var markets: [PerpsMarket] = []
+  var marketSortOrder = PerpsMarketSortOrder(rawValue: UserDefaults.standard.string(forKey: "perpsMarketSortOrder") ?? "") ?? .volume {
+    didSet { UserDefaults.standard.set(marketSortOrder.rawValue, forKey: "perpsMarketSortOrder") }
+  }
   private(set) var accounts: [String: PerpsClearinghouse] = [:]
   private(set) var dexNames: [String: String] = [:]
   private(set) var spot: PerpsSpotState?

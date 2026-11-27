@@ -28,14 +28,18 @@ struct NetworkSelector: View {
 
   private var showBanner: Bool { Date().timeIntervalSince1970 - bannerDismissedAt > 14 * 24 * 60 * 60 }
 
-  private var sorted: [BackendNetwork] { networks.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
+  private var sorted: [BackendNetwork] { networks.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending } }
   private var pinnedNetworks: [BackendNetwork] { pinned.compactMap { id in networks.first { $0.id == id } } }
   private var unpinnedNetworks: [BackendNetwork] { sorted.filter { !pinned.contains($0.id) } }
   private var searchResults: [BackendNetwork] {
     guard !search.isEmpty else { return pinnedNetworks + unpinnedNetworks }
     let query = search.lowercased()
     return sorted.filter { $0.label.lowercased().contains(query) }.sorted {
-      $0.label.lowercased().hasPrefix(query) && !$1.label.lowercased().hasPrefix(query)
+      let firstPrefix = $0.label.lowercased().hasPrefix(query)
+      let secondPrefix = $1.label.lowercased().hasPrefix(query)
+      return firstPrefix == secondPrefix
+        ? $0.label.localizedStandardCompare($1.label) == .orderedAscending
+        : firstPrefix
     }
   }
   private var chipBackground: Color { colorScheme == .dark ? Color.white.opacity(0.1) : RColor.fill.opacity(0.1) }
@@ -47,18 +51,39 @@ struct NetworkSelector: View {
   private func networkColor(_ network: BackendNetwork) -> Color {
     let hex = colorScheme == .dark ? network.colors?.dark : network.colors?.light
     return hex.flatMap { UInt32($0.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) }
-      .map(Color.init(hex:)) ?? (colorScheme == .dark ? .white : .black)
+      .map(Color.init(hex:)) ?? RColor.labelTertiary
+  }
+  private func selectedBackground(_ tint: Color) -> Color {
+    let traits = UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
+    let surface = UIColor(colorScheme == .dark ? Color(hex: 0x191A1C) : RColor.surfacePrimary).resolvedColor(with: traits)
+    let foreground = UIColor(tint).resolvedColor(with: traits)
+    var sr: CGFloat = 0, sg: CGFloat = 0, sb: CGFloat = 0, sa: CGFloat = 0
+    var fr: CGFloat = 0, fg: CGFloat = 0, fb: CGFloat = 0, fa: CGFloat = 0
+    surface.getRed(&sr, green: &sg, blue: &sb, alpha: &sa)
+    foreground.getRed(&fr, green: &fg, blue: &fb, alpha: &fa)
+    return Color(red: sr * 0.84 + fr * 0.16, green: sg * 0.84 + fg * 0.16, blue: sb * 0.84 + fb * 0.16)
   }
   private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
   var body: some View {
     if let allowedNetworks {
+      let favorites = pinnedNetworks.filter { allowedNetworks.contains($0.id) }
+      let remainder = unpinnedNetworks.filter { allowedNetworks.contains($0.id) }
+      let ordered = favorites + remainder
+      let capacity = max(0, Int((panelHeight - 66 - 68) / 60)) * 2
+      let initial = Array(ordered.prefix(capacity))
+      let excess = Array(ordered.dropFirst(capacity))
       VStack(spacing: 0) {
         RText(selectorTitle ?? L.t("network_selector.network"), .title20, weight: .heavy)
           .frame(maxWidth: .infinity).frame(height: 66)
         ScrollView {
-          grid(networks.filter { allowedNetworks.contains($0.id) })
-            .padding(.bottom, 18)
+          VStack(spacing: 0) {
+            grid(initial, showMoreChip: !expanded && !excess.isEmpty && initial.count % 2 != 0, moreCount: excess.count)
+            if !excess.isEmpty {
+              if expanded || initial.count % 2 == 0 { moreButton(asChip: false, count: excess.count) }
+              if expanded { grid(excess) }
+            }
+          }.padding(.top, 14).padding(.bottom, 18)
         }.scrollIndicators(.hidden)
       }
       .padding(.horizontal, 18)
@@ -109,7 +134,7 @@ struct NetworkSelector: View {
                     }
                   }.padding(.leading, 12)
                 }
-                .background(selected == nil ? RColor.blue.opacity(0.16) : chipBackground, in: Capsule())
+                .background(selected == nil ? selectedBackground(RColor.blue) : chipBackground, in: Capsule())
                 .overlay(Capsule().stroke(selected == nil ? RColor.blue.opacity(0.16) : RColor.separatorSecondary, lineWidth: 4.0 / 3.0))
             }.buttonStyle(.pressAnimation(scaleTo: 0.96))
           }
@@ -178,7 +203,7 @@ struct NetworkSelector: View {
     let supported = available.filter { !$0.isInternal }
     let favorites = pinned.compactMap { id in supported.first { $0.id == id } }
     let remainder = supported.filter { !pinned.contains($0.id) }
-      .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+      .sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     let ordered = favorites + remainder
     let height = UIScreen.main.bounds.height
     let topInset = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -239,7 +264,7 @@ struct NetworkSelector: View {
     grid(items)
   }
 
-  private func grid(_ items: [BackendNetwork], showMoreChip: Bool = false) -> some View {
+  private func grid(_ items: [BackendNetwork], showMoreChip: Bool = false, moreCount: Int? = nil) -> some View {
     LazyVGrid(columns: columns, spacing: 12) {
       ForEach(items, id: \.id) { network in
         Button {
@@ -253,7 +278,7 @@ struct NetworkSelector: View {
           }
           .padding(.horizontal, 12).frame(height: 48)
           .foregroundStyle(RColor.label)
-          .background(selected == network.id ? networkColor(network).opacity(0.16) : chipBackground, in: Capsule())
+          .background(selected == network.id ? selectedBackground(networkColor(network)) : chipBackground, in: Capsule())
           .overlay(Capsule().stroke(selected == network.id ? networkColor(network).opacity(0.16) : RColor.separatorSecondary.opacity(colorScheme == .dark ? 0.02 : 1), lineWidth: 4.0 / 3.0))
         }
         .disabled(allowedNetworks != nil)
@@ -265,14 +290,14 @@ struct NetworkSelector: View {
         }
         .onDrop(of: [.plainText], delegate: NetworkDropDelegate(target: network.id, pinnedSection: pinned.contains(network.id), pinned: $pinned, dragging: $dragging))
       }
-      if showMoreChip { moreButton(asChip: true) }
+      if showMoreChip { moreButton(asChip: true, count: moreCount) }
     }
   }
-  private func moreButton(asChip: Bool) -> some View {
+  private func moreButton(asChip: Bool, count: Int? = nil) -> some View {
     Button { withAnimation { expanded.toggle() } } label: {
       HStack(spacing: 8) {
         if !expanded {
-          RText("\(unpinnedNetworks.count)", .sub15, weight: .bold, token: .labelQuaternary)
+          RText("\(count ?? unpinnedNetworks.count)", .sub15, weight: .bold, token: .labelQuaternary)
             .frame(minWidth: 24).frame(height: 24).background(RColor.fill.opacity(0.1), in: Capsule())
         }
         RText(L.t(asChip ? "network_selector.more" : expanded ? "network_selector.show_less" : "network_selector.show_more"), .body17, weight: .bold, token: .labelQuaternary)

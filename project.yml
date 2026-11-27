@@ -24,6 +24,9 @@ packages:
   ENSNormalize:
     url: https://github.com/adraffy/ENSNormalize.swift
     exactVersion: 1.0.1
+  SwiftMarkdown:
+    url: https://github.com/swiftlang/swift-markdown
+    exactVersion: 0.7.3
 
 targets:
   RainbowSwift:
@@ -116,6 +119,8 @@ targets:
         product: FirebaseMessaging
       - package: ENSNormalize
         product: ENSNormalize
+      - package: SwiftMarkdown
+        product: Markdown
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: me.rainbowswift.app

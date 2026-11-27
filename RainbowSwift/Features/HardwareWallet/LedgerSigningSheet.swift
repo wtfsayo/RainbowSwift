@@ -11,9 +11,7 @@ struct LedgerSigningSheet: View {
     let title = state.phase == .rejected ? "hardware_wallets.transaction_rejected" : state.phase == .confirming ? "hardware_wallets.confirm_on_device" : "hardware_wallets.looking_for_devices"
     let subtitle = state.phase == .rejected ? "hardware_wallets.please_try_again" : state.phase == .confirming ? "hardware_wallets.connected_and_ready" : "hardware_wallets.make_sure_bluetooth_enabled"
     Group {
-      if state.phase == .blindSigning {
-        LedgerBlindSigningInstructions(label: "hardware_wallets.blind_signing_enabled", disabled: false) { state.retry() }
-      } else if state.phase == .openApp || state.phase == .unlock {
+      if state.phase == .openApp || state.phase == .unlock {
         LedgerDeviceError(openApp: state.phase == .openApp)
       } else {
         GeometryReader { geometry in
@@ -46,7 +44,7 @@ struct LedgerSigningSheet: View {
                     .offset(y: 292 * scale / 2 + 80)
                   }
               }
-              .position(x: geometry.size.width / 2, y: geometry.size.height / 2 - 70)
+              .position(x: geometry.size.width / 2, y: geometry.size.height - 54 - geometry.size.width * scale / 2)
             VStack(spacing: 20) {
               RText(L.t(title), .heading26, weight: .bold, align: .center)
               RText(L.t(subtitle), RainbowType(size: 15, lineHeight: 20.25, tracking: 0.44, weight: .semibold), token: .labelTertiary, align: .center)
@@ -65,10 +63,17 @@ struct LedgerSigningSheet: View {
       }
     }
     .rainbowBackgroundMode(.surfaceSecondary)
+    .panModalSheet(isPresented: Binding(
+      get: { state.phase == .blindSigning },
+      set: { if !$0 && state.phase == .blindSigning { state.retry() } }
+    ), longFormHeight: .full, backdropOpacity: 1, background: RColor.surfaceSecondary,
+       transitionDuration: 0.2, springDamping: 1) {
+      LedgerBlindSigningInstructions(label: "hardware_wallets.blind_signing_enabled", disabled: false) { state.retry() }
+    }
     .onAppear {
       withAnimation(.linear(duration: 1).delay(1).repeatForever(autoreverses: true)) { indicatorVisible = false }
     }
-    .onDisappear { if state.presented { state.cancel() } }
+    .onDisappear { if state.presented && state.phase != .blindSigning { state.cancel() } }
   }
 }
 

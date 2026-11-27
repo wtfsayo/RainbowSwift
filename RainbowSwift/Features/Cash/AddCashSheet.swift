@@ -101,6 +101,10 @@ struct AddCashSheet: View {
           }
         }
       case "success": onClose()
+      case "failed":
+        if case .failed(let rejected) = orders.state {
+          presentError("cash.add_cash_screen.buy_error_title", rejected ? "cash.add_cash_screen.payment_rejected" : "cash.add_cash_screen.buy_error_generic")
+        }
       default: break
       }
     }
@@ -118,9 +122,6 @@ struct AddCashSheet: View {
         showPending = activeSpec.map { Date().timeIntervalSince($0.submittedAt) * 1000 >= delay } ?? false
         if authenticated, case .polling(let spec) = orders.state, Date() >= nextPoll {
           await orders.resume(activity: activity)
-          if case .failed(let rejected) = orders.state {
-            presentError("cash.add_cash_screen.buy_error_title", rejected ? "cash.add_cash_screen.payment_rejected" : "cash.add_cash_screen.buy_error_generic")
-          }
           nextPoll = Date().addingTimeInterval(Date().timeIntervalSince(spec.submittedAt) < 300 ? 2 : 15)
         }
         try? await Task.sleep(for: .seconds(1))

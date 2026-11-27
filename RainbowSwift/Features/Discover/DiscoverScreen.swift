@@ -13,8 +13,11 @@ struct DiscoverScreen: View {
   @State private var store = DiscoverStore()
   @State private var surface = DiscoverSurfaceStore()
   @State private var activeTab = "for_you"
-  @State private var scrollToTop = 0
-  @State private var scrollOffset: CGFloat = 0
+  @State private var scrollToTop: [String: Int] = [:]
+  @State private var scrollOffsets: [String: CGFloat] = [:]
+  @State private var visitedTabs: Set<String> = ["for_you"]
+  @State private var tabFrames: [String: CGRect] = [:]
+  @State private var headerWidth: CGFloat = 0
   @State private var searching = false
   @State private var query = ""
   @State private var selectedAsset: WalletAsset?
@@ -26,21 +29,34 @@ struct DiscoverScreen: View {
     VStack(spacing: 0) {
       if searching { searchHeader } else { header }
       VStack(spacing: 0) {
-        if searching {
-          DiscoverSearchResults(store: store, query: query) { token in
-            searchFocused = false
-            selectedAsset = app.userAssets?.first { $0.chainId == token.chainId && $0.address.lowercased() == token.address.lowercased() }
-              ?? token.walletAsset(networks: store.networks)
+        ZStack {
+          if surface.tabs.isEmpty {
+            DiscoverSections(surface: surface, tab: activeTab, scrollToTop: 0, scrollOffset: .constant(0), onSelect: { _ in }, onTapSearch: {})
+          } else {
+            ForEach(surface.tabs) { tab in
+              if visitedTabs.contains(tab.id) {
+                DiscoverSections(surface: surface, tab: tab.id, scrollToTop: scrollToTop[tab.id, default: 0], isActive: !searching && activeTab == tab.id,
+                  scrollOffset: Binding(get: { scrollOffsets[tab.id, default: 0] }, set: { scrollOffsets[tab.id] = $0 }), onSelect: { token in
+                    selectedAsset = app.userAssets?.first { $0.chainId == token.chainId && $0.address.lowercased() == token.address.lowercased() }
+                      ?? token.walletAsset(networks: store.networks)
+                  }, onTapSearch: {
+                    searching = true
+                    searchFocused = true
+                  })
+                  .opacity(!searching && activeTab == tab.id ? 1 : 0)
+                  .allowsHitTesting(!searching && activeTab == tab.id)
+                  .accessibilityHidden(searching || activeTab != tab.id)
+              }
+            }
           }
-          .task(id: query) { await store.search(query) }
-        } else {
-          DiscoverSections(surface: surface, tab: activeTab, scrollToTop: scrollToTop, scrollOffset: $scrollOffset, onSelect: { token in
-            selectedAsset = app.userAssets?.first { $0.chainId == token.chainId && $0.address.lowercased() == token.address.lowercased() }
-              ?? token.walletAsset(networks: store.networks)
-          }, onTapSearch: {
-            searching = true
-            searchFocused = true
-          })
+          if searching {
+            DiscoverSearchResults(store: store, query: query) { token in
+              searchFocused = false
+              selectedAsset = app.userAssets?.first { $0.chainId == token.chainId && $0.address.lowercased() == token.address.lowercased() }
+                ?? token.walletAsset(networks: store.networks)
+            }
+            .task(id: query) { await store.search(query) }
+          }
         }
       }
       // DiscoverScreenContent.tsx:27-28: the sections pager keeps its own testID inside discover-home.
@@ -50,7 +66,7 @@ struct DiscoverScreen: View {
         if !searching {
           LinearGradient(colors: [dark ? .black : .white, .clear], startPoint: .top, endPoint: .bottom)
             .frame(height: 32)
-            .opacity(min(max(scrollOffset / 8, 0), 1))
+            .opacity(min(max(scrollOffsets[activeTab, default: 0] / 8, 0), 1))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
@@ -61,6 +77,17 @@ struct DiscoverScreen: View {
     .accessibilityIdentifier("discover-home")
     .rainbowColorMode(dark ? .dark : .light)
     .background((dark ? Color.black : Color.white).ignoresSafeArea())
+    .onChange(of: surface.tabs.map(\.id), initial: true) { _, ids in
+      if !ids.contains(activeTab), let first = ids.first { activeTab = first }
+      visitedTabs.insert(activeTab)
+    }
+    .onChange(of: activeTab) { _, tab in visitedTabs.insert(tab) }
+    .onChange(of: router.discoverSearchRequest, initial: true) { _, request in
+      guard request > 0 else { return }
+      router.discoverSearchRequest = 0
+      searching = true
+      searchFocused = true
+    }
     .task {
       async let networks: Void = store.loadNetworks()
       async let favorites: Void = store.favoritesStore.loadDefaults()
@@ -86,25 +113,57 @@ struct DiscoverScreen: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
       } else {
-        ScrollView(.horizontal) {
-          HStack(spacing: 16) {
-            ForEach(surface.tabs) { tab in
-              Button {
-                if activeTab == tab.id { scrollToTop += 1 }
-                else { activeTab = tab.id; scrollOffset = 0 }
-              } label: {
-                RText(tabTitle(tab), .heading22, weight: .heavy,
-                  resolvedColor: { [self] mode, contextAccent in activeTab == tab.id ? RForeground.label.resolve(mode: mode, accent: contextAccent) : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
+        ScrollViewReader { proxy in
+          ScrollView(.horizontal) {
+            HStack(spacing: 16) {
+              ForEach(surface.tabs) { tab in
+                Button {
+                  if activeTab == tab.id { scrollToTop[tab.id, default: 0] += 1 }
+                  else { activeTab = tab.id }
+                } label: {
+                  RText(tabTitle(tab), .heading22, weight: .heavy,
+                    resolvedColor: { [self] mode, contextAccent in activeTab == tab.id ? RForeground.label.resolve(mode: mode, accent: contextAccent) : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
+                }
+                .buttonStyle(.plain)
+                .background {
+                  GeometryReader { geometry in
+                    Color.clear.preference(key: DiscoverTabFramesKey.self,
+                      value: [tab.id: geometry.frame(in: .named("discover-header"))])
+                  }
+                }
+                .accessibilityIdentifier("discover-section-tab-\(tab.id)")
+                .id(tab.id)
               }
-              .buttonStyle(.plain)
-              .accessibilityIdentifier("discover-section-tab-\(tab.id)")
+            }
+            .padding(.leading, 24)
+            .padding(.trailing, 80)
+            .padding(.top, 40)
+          }
+          .coordinateSpace(name: "discover-header")
+          .background {
+            GeometryReader { geometry in
+              Color.clear.preference(key: DiscoverHeaderWidthKey.self, value: geometry.size.width)
             }
           }
-          .padding(.leading, 24)
-          .padding(.trailing, 80)
-          .padding(.top, 40)
+          .scrollIndicators(.hidden)
+          .onPreferenceChange(DiscoverTabFramesKey.self) { frames in
+            let layoutChanged = frames[activeTab]?.size != tabFrames[activeTab]?.size
+            tabFrames = frames
+            if layoutChanged { revealTab(activeTab, proxy: proxy, animated: false) }
+          }
+          .onPreferenceChange(DiscoverHeaderWidthKey.self) { width in
+            if width != headerWidth {
+              headerWidth = width
+              revealTab(activeTab, proxy: proxy, animated: false)
+            }
+          }
+          .onChange(of: activeTab) { _, tab in
+            revealTab(tab, proxy: proxy, animated: true)
+          }
+          .onChange(of: surface.tabs.map(\.id)) { _, _ in
+            revealTab(activeTab, proxy: proxy, animated: false)
+          }
         }
-        .scrollIndicators(.hidden)
       }
       if !surface.tabs.isEmpty {
         HStack(spacing: 0) {
@@ -132,6 +191,23 @@ struct DiscoverScreen: View {
     }
     .frame(height: 80)
     .overlay(alignment: .bottom) { RColor.separator.frame(height: 1) }
+  }
+
+  private func revealTab(_ id: String, proxy: ScrollViewProxy, animated: Bool) {
+    guard let frame = tabFrames[id], headerWidth > 0, headerWidth > frame.width else { return }
+    let anchor: CGFloat
+    if frame.minX < 0 {
+      anchor = 24 / (headerWidth - frame.width)
+    } else if frame.maxX > headerWidth - 67 {
+      anchor = 1 - 83 / (headerWidth - frame.width)
+    } else {
+      return
+    }
+    if animated {
+      withAnimation { proxy.scrollTo(id, anchor: UnitPoint(x: anchor, y: 0.5)) }
+    } else {
+      proxy.scrollTo(id, anchor: UnitPoint(x: anchor, y: 0.5))
+    }
   }
 
   private func tabTitle(_ tab: DiscoverSurfaceNode) -> String {
@@ -202,4 +278,16 @@ struct DiscoverScreen: View {
     .padding(.horizontal, 20)
     .frame(height: 80)
   }
+}
+
+private struct DiscoverTabFramesKey: PreferenceKey {
+  static var defaultValue: [String: CGRect] = [:]
+  static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+    value.merge(nextValue(), uniquingKeysWith: { _, next in next })
+  }
+}
+
+private struct DiscoverHeaderWidthKey: PreferenceKey {
+  static var defaultValue: CGFloat = 0
+  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }

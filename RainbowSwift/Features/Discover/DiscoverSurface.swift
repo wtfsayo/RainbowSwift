@@ -135,7 +135,7 @@ struct DiscoverMarketToken: Identifiable, Sendable {
            tokens[placement] == nil, perps[placement] == nil {
           if placementSources[placement] == "hyperliquid" { perps[placement] = [] }
           else { tokens[placement] = [] }
-        } else if section.display == "prediction_tile_widget.carousel", predictions[placement] == nil {
+        } else if ["prediction_tile_widget.carousel", "prediction_tile.carousel", "prediction_tile.grid", "prediction_event_card.carousel", "prediction_event_card.list"].contains(section.display ?? ""), predictions[placement] == nil {
           predictions[placement] = []
         }
       }
@@ -158,8 +158,7 @@ struct DiscoverMarketToken: Identifiable, Sendable {
       perps.removeValue(forKey: placement)
       var seen = Set<String>()
       let unique = refs.filter { seen.insert($0).inserted }
-      let limited = Array(unique.prefix(section.limit ?? unique.count))
-      let cached = limited.compactMap { ref -> DiscoverMarketToken? in
+      let cached = unique.compactMap { ref -> DiscoverMarketToken? in
         let parts = ref.split(separator: ":")
         guard parts.count == 2, let chain = Int(parts[1]),
               let token = ExternalTokenCache.cached(address: String(parts[0]), chainID: chain, currency: NativeCurrency.selected.code, query: Self.tokenQuery) else { return nil }
@@ -167,7 +166,7 @@ struct DiscoverMarketToken: Identifiable, Sendable {
       }
       if !cached.isEmpty { tokens[placement] = cached }
       await withTaskGroup(of: (Int, DiscoverMarketToken?).self) { group in
-        for (index, ref) in limited.enumerated() {
+        for (index, ref) in unique.enumerated() {
           group.addTask { (index, await Self.fetchToken(ref)) }
         }
         var values: [(Int, DiscoverMarketToken)] = []
@@ -203,16 +202,19 @@ struct DiscoverMarketToken: Identifiable, Sendable {
         PerpsMarket(dex: market.dex, asset: market.asset, context: market.context,
                     metadata: response?.result[market.symbol.lowercased() + ":1337"])
       }
-    } else if source == "polymarket", section.display == "prediction_tile_widget.carousel" {
+    } else if source == "polymarket", ["prediction_tile_widget.carousel", "prediction_tile.carousel", "prediction_tile.grid", "prediction_event_card.carousel", "prediction_event_card.list"].contains(section.display ?? "") {
       var components = URLComponents(string: "https://gamma-api.polymarket.com/events")
-      components?.queryItems = [URLQueryItem(name: "limit", value: String(refs.count))] + refs.map { URLQueryItem(name: "id", value: $0) }
+      components?.queryItems = [URLQueryItem(name: "version", value: "v1"), URLQueryItem(name: "version", value: "v2"), URLQueryItem(name: "limit", value: String(refs.count))] + refs.map { URLQueryItem(name: "id", value: $0) }
       guard let url = components?.url,
             let (data, response) = try? await URLSession.shared.data(from: url),
             (response as? HTTPURLResponse)?.statusCode == 200,
             let events = try? JSONDecoder().decode([PolymarketEvent].self, from: data) else { return }
       let byID = Dictionary(events.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
       predictions[placement] = refs.compactMap { byID[$0] }.filter {
-        $0.closed != true && $0.ended != true && ($0.markets ?? []).contains { $0.active != false && $0.closed != true }
+        $0.closed != true && $0.ended != true && ($0.markets ?? []).contains {
+          let resolution = $0.version == "v2" ? $0.resolutionStatus : (($0.version == nil || $0.version == "v1") && $0.umaResolutionStatus == "resolved" ? "resolved" : nil)
+          return $0.active != false && $0.closed != true && resolution != "resolved" && resolution != "inactive"
+        }
       }
     }
   }

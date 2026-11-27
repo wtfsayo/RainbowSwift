@@ -200,6 +200,52 @@ final class WalletService {
     secret = .privateKey(key)
   }
 
+  enum PendingSecret: Sendable {
+    case create
+    case mnemonic(String)
+    case privateKey(String)
+  }
+
+  struct PreparedSecret: Sendable {
+    let source: PendingSecret
+    let address: String
+    let hasMnemonic: Bool
+  }
+
+  func prepareSecret(_ source: PendingSecret) async throws -> PreparedSecret {
+    let service = keychainService
+    return try await Task.detached {
+      let wallet = WalletService(keychainService: service)
+      let preparedSource: PendingSecret
+      switch source {
+      case .create:
+        try wallet.createWallet()
+        guard case .hd(let hd, _) = wallet.secret else { throw WalletError.noWallet }
+        preparedSource = .mnemonic(hd.mnemonic)
+      case .mnemonic(let phrase):
+        try wallet.importWallet(mnemonic: phrase)
+        preparedSource = source
+      case .privateKey(let key):
+        try wallet.importPrivateKey(hex: key)
+        preparedSource = source
+      }
+      return PreparedSecret(source: preparedSource, address: try wallet.ethereumAddress(), hasMnemonic: wallet.hasMnemonic)
+    }.value
+  }
+
+  func savePreparedSecret(_ prepared: PreparedSecret, for id: UUID) async throws {
+    let service = keychainService
+    try await Task.detached {
+      let wallet = WalletService(keychainService: service)
+      switch prepared.source {
+      case .create: throw WalletError.noWallet
+      case .mnemonic(let phrase): try wallet.importWallet(mnemonic: phrase)
+      case .privateKey(let key): try wallet.importPrivateKey(hex: key)
+      }
+      try wallet.saveSelectedSecret(for: id)
+    }.value
+  }
+
   func clear() {
     secret = nil
     selectedID = nil

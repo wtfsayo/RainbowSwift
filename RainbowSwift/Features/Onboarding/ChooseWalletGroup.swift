@@ -191,7 +191,7 @@ struct ChooseWalletGroup: View {
     do {
       if creatingNew {
         let defaultName = L.t("wallet.action.create_wallet_group_placeholder", ["numWalletGroups": groups.count + 1])
-        try app.createWallet()
+        try await app.addSigningWallet(.create, imported: false)
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         app.account?.groupName = trimmed.isEmpty ? defaultName : trimmed
         backupGroup = app.account?.groupID

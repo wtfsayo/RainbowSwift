@@ -126,7 +126,9 @@ struct ImportOrWatchWalletSheet: View {
           }
         }
         .padding(.top, 19).padding(.horizontal, 19).padding(.bottom, 22)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+        .background(.ultraThinMaterial)
+        .background(RColor.Legacy.blueGreyDark.opacity(0.15))
+        .clipShape(RoundedRectangle(cornerRadius: 20))
       }
     }
     }
@@ -256,8 +258,8 @@ struct ImportOrWatchWalletSheet: View {
       do {
         switch profile.source {
         case .address(let address): app.watch(address: address, name: name.isEmpty ? nil : name)
-        case .mnemonic(let phrase): try app.importWallet(mnemonic: phrase)
-        case .privateKey(let key): try app.importPrivateKey(key)
+        case .mnemonic(let phrase): try await app.addSigningWallet(.mnemonic(phrase), imported: true)
+        case .privateKey(let key): try await app.addSigningWallet(.privateKey(key), imported: true)
         }
         if !name.isEmpty { app.account?.label = name }
         if let pendingAvatar {

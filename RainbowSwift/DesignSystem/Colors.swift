@@ -136,6 +136,11 @@ enum RColor {
   /// Ethereum brand color used by the rewards ETH card.
   static let ethereumBrand = Color(hex: 0x627EEA)
 
+  /// features/perps/context/PerpsAccentColorContext.tsx:98 perps surfacePrimary.
+  enum Perps {
+    static let surfacePrimary = themed(0xFFFFFF, 0x171E20)
+  }
+
   /// palettes.ts globalColors grey60 / grey80 (light-only literals, used by FeatureHintTooltip).
   static let grey60 = Color(rnRed: 26, green: 28, blue: 31, opacity: 0.36)
   static let grey80 = Color(rnRed: 27, green: 29, blue: 31, opacity: 0.7)

@@ -153,18 +153,20 @@ final class StakingStore {
     if walletStake == 0 { return }
     if let sponsoredReview, let remoteConfig {
       let expected = try await stakeCalls(amount: walletStake, address: address)
-      guard sponsoredReview.sourceCalls.count == expected.count,
-            zip(sponsoredReview.sourceCalls, expected).allSatisfy({ actual, intended in
-              actual.to.lowercased() == intended.to.lowercased() &&
-              actual.data.lowercased() == intended.data.lowercased() && Decimal(hexQuantity: actual.value) == 0
-            }),
-            try WalletService.shared.ethereumAddress().lowercased() == address.lowercased() else { throw RPCError.badResponse }
-      let service = DelegationExecutionService(remoteConfig: remoteConfig)
-      let status = try await service.execute(sponsoredReview, wallet: WalletService.shared)
-      pendingTransactionHash = status.executionId
-      defer { pendingTransactionHash = nil }
-      try await service.waitForConfirmation(executionId: status.executionId)
-      return
+      let matches = sponsoredReview.sourceCalls.count == expected.count &&
+        zip(sponsoredReview.sourceCalls, expected).allSatisfy { actual, intended in
+          actual.to.lowercased() == intended.to.lowercased() &&
+          actual.data.lowercased() == intended.data.lowercased() && Decimal(hexQuantity: actual.value) == 0
+        }
+      if matches {
+        guard try WalletService.shared.ethereumAddress().lowercased() == address.lowercased() else { throw RPCError.badResponse }
+        let service = DelegationExecutionService(remoteConfig: remoteConfig)
+        let status = try await service.execute(sponsoredReview, wallet: WalletService.shared)
+        pendingTransactionHash = status.executionId
+        defer { pendingTransactionHash = nil }
+        try await service.waitForConfirmation(executionId: status.executionId)
+        return
+      }
     }
     let raw = Units.baseUnits(walletStake, decimals: 18)
     let units = Data.bigEndianDecimal(raw)

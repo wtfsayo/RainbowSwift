@@ -124,6 +124,16 @@ struct RnbwStakingScreen: View {
           let raw = Decimal(string: balance.claimableRnbw) else { return 0 }
     return raw / pow(Decimal(10), balance.decimals)
   }
+  private var source: WalletAsset {
+    let rewardValue = rewards.balance.flatMap { Decimal(string: $0.claimableValueInCurrency) } ?? 0
+    let price = rewardAmount > 0 && rewardValue > 0 ? rewardValue / rewardAmount : nil
+    var source = WalletAsset(token: StakingStore.token, chainId: StakingStore.chainID,
+      chainName: asset?.chainName ?? "Base", symbol: asset?.symbol ?? "RNBW", name: asset?.name ?? "RNBW",
+      decimals: asset?.decimals ?? 18, iconURL: asset?.iconURL ?? StakingStore.iconURL,
+      primaryColor: asset?.primaryColor, priceUSD: (price ?? asset?.priceUSD.map { Decimal($0) } ?? asset?.nativePrice).map { NSDecimalNumber(decimal: $0).doubleValue })
+    source.nativePrice = price ?? asset?.nativePrice
+    return source
+  }
   private var stakeable: Decimal { (asset?.amount ?? 0) + rewardAmount }
   private var parsedAmount: Decimal? { flow.amount }
   private var available: Bool { TransferNetwork.broadcasting(chainId: StakingStore.chainID) != nil && model.account?.isReadOnly == false }
@@ -207,14 +217,13 @@ struct RnbwStakingScreen: View {
         flow.resetForAccountChange()
         await rewards.load(address: address, currency: NativeCurrency.selected.code)
         guard model.account?.address == address else { return }
-        let source = asset ?? WalletAsset(token: StakingStore.token, chainId: StakingStore.chainID,
-          chainName: "Base", symbol: "RNBW", name: "RNBW", decimals: 18, iconURL: StakingStore.iconURL, primaryColor: nil)
         flow.configureFixedSource(source, balance: stakeable)
       }
       .onChange(of: stakeable) { _, balance in
-        let source = asset ?? WalletAsset(token: StakingStore.token, chainId: StakingStore.chainID,
-          chainName: "Base", symbol: "RNBW", name: "RNBW", decimals: 18, iconURL: StakingStore.iconURL, primaryColor: nil)
         flow.configureFixedSource(source, balance: balance)
+      }
+      .onChange(of: source) { _, source in
+        flow.configureFixedSource(source, balance: stakeable)
       }
       .task(id: flow.asset?.chainId) { await flow.refreshGas(app: model) }
       .task(id: "\(model.account?.address ?? "")|\(flow.amount)|\(stakeable)") {

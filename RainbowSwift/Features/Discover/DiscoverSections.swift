@@ -10,8 +10,11 @@ struct DiscoverSections: View {
   @State private var selectedEvent: PolymarketEvent?
   @AppStorage("hasSeenPerpsExplainSheet") private var hasSeenPerpsExplainSheet = false
   @State private var showingPerpsExplain = false
+  @State private var pendingPerpsDestination: AppRouter.PerpsDestination?
+  @State private var expandedPredictionSections: Set<String> = []
   let tab: String
   let scrollToTop: Int
+  var isActive = true
   @Binding var scrollOffset: CGFloat
   let onSelect: (DiscoverMarketToken) -> Void
   let onTapSearch: () -> Void
@@ -40,13 +43,13 @@ struct DiscoverSections: View {
                   if isGrid {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                       if let tokenItems {
-                        ForEach(tokenItems) { token in
+                        ForEach(Array(tokenItems.prefix(section.limit ?? tokenItems.count))) { token in
                           Button { onSelect(token) } label: { DiscoverTokenCard(token: token, tile: true, flexible: true) }
                             .buttonStyle(.pressAnimation(scaleTo: 0.96))
                         }
                       } else if let perpItems {
                         ForEach(Array(perpItems.prefix(section.limit ?? perpItems.count))) { market in
-                          Button { router.present(.perps) } label: { DiscoverPerpCard(market: market, tile: true, flexible: true) }
+                          Button { navigateToPerps(.market(market.symbol)) } label: { DiscoverPerpCard(market: market, tile: true, flexible: true) }
                             .buttonStyle(.pressAnimation(scaleTo: 0.96))
                         }
                       } else {
@@ -57,13 +60,13 @@ struct DiscoverSections: View {
                     ScrollView(.horizontal) {
                       HStack(spacing: 12) {
                         if let tokenItems {
-                          ForEach(tokenItems) { token in
+                          ForEach(Array(tokenItems.prefix(section.limit ?? tokenItems.count))) { token in
                             Button { onSelect(token) } label: { DiscoverTokenCard(token: token, tile: isTile) }
                               .buttonStyle(.pressAnimation(scaleTo: 0.96))
                           }
                         } else if let perpItems {
-                          ForEach(perpItems) { market in
-                            Button { router.present(.perps) } label: { DiscoverPerpCard(market: market, tile: isTile) }
+                          ForEach(Array(perpItems.prefix(section.limit ?? perpItems.count))) { market in
+                            Button { navigateToPerps(.market(market.symbol)) } label: { DiscoverPerpCard(market: market, tile: isTile) }
                               .buttonStyle(.plain)
                           }
                         } else {
@@ -87,13 +90,13 @@ struct DiscoverSections: View {
                         loaded: !(items?.isEmpty ?? true) || !(perpItems?.isEmpty ?? true))
                   VStack(spacing: 8) {
                     if let items {
-                      ForEach(items) { token in
+                      ForEach(Array(items.prefix(section.limit ?? items.count))) { token in
                         Button { onSelect(token) } label: { DiscoverMarketRow(token: token) }
                           .buttonStyle(.pressAnimation(scaleTo: 0.96))
                       }
                     } else if let perpItems {
                       ForEach(Array(perpItems.prefix(section.limit ?? perpItems.count))) { market in
-                        Button { router.present(.perps) } label: {
+                        Button { navigateToPerps(.market(market.symbol)) } label: {
                           DiscoverPerpRow(market: market)
                         }.buttonStyle(.plain)
                       }
@@ -113,16 +116,67 @@ struct DiscoverSections: View {
                 VStack(alignment: .leading, spacing: 20) {
                   title(section, root: "predictions", loaded: items?.isEmpty == false)
                   ScrollView(.horizontal) {
-                    HStack(spacing: 12) {
+                    LazyHStack(spacing: 12) {
                       if let items {
-                        ForEach(items) { event in
-                          DiscoverPredictionCard(event: event) { selectedEvent = event }
+                        ForEach(Array(items.prefix(section.limit ?? items.count))) { event in
+                          DiscoverPredictionCard(event: event, isActive: isActive) { selectedEvent = event }
                         }
                       } else {
                         ForEach(0..<5) { _ in BlockSkeleton(borderRadius: 30).frame(width: 280, height: 280) }
                       }
                     }.padding(.horizontal, 12)
                   }.scrollIndicators(.hidden)
+                }
+              }
+            } else if ["prediction_tile.carousel", "prediction_tile.grid", "prediction_event_card.carousel", "prediction_event_card.list"].contains(section.display ?? ""),
+                      remoteConfig.bool("polymarket_enabled") || ExperimentalFlags.isOn(.polymarket),
+                      let placement = section.placement {
+              let items = surface.predictions[placement]
+              let isList = section.display == "prediction_event_card.list"
+              let isGrid = section.display == "prediction_tile.grid"
+              let isEvent = section.display?.hasPrefix("prediction_event_card.") == true
+              if items == nil || !(items?.isEmpty ?? true) {
+                VStack(alignment: .leading, spacing: 20) {
+                  title(section, root: "predictions", loaded: items?.isEmpty == false)
+                  if let items {
+                    let visible = expandedPredictionSections.contains(section.id) ? items : Array(items.prefix(section.limit ?? items.count))
+                    if isList {
+                      VStack(spacing: 8) {
+                        ForEach(visible) { event in
+                          Button { selectedEvent = event } label: { DiscoverPredictionEventCard(event: event, isActive: isActive) }
+                            .buttonStyle(.pressAnimation(scaleTo: 0.96))
+                        }
+                        if visible.count < items.count {
+                          Button { expandedPredictionSections.insert(section.id) } label: {
+                            HStack(spacing: 8) {
+                              RText("\u{100188}", .mini11, weight: .black, token: .labelQuaternary)
+                                .frame(width: 20, height: 20).background(RColor.fill, in: Circle())
+                              RText(L.t("discover.show_more"), .body17, weight: .bold, token: .labelTertiary)
+                            }.frame(height: 44)
+                          }.buttonStyle(.plain)
+                        }
+                      }.padding(.horizontal, 12)
+                    } else if isGrid {
+                      LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                        ForEach(visible) { event in
+                          Button { selectedEvent = event } label: { DiscoverPredictionEventCard(event: event, isActive: isActive) }
+                            .buttonStyle(.pressAnimation(scaleTo: 0.96))
+                        }
+                      }.padding(.horizontal, 12)
+                    } else {
+                      ScrollView(.horizontal) {
+                        LazyHStack(spacing: isEvent ? 8 : 12) {
+                          ForEach(visible) { event in
+                            Button { selectedEvent = event } label: { DiscoverPredictionEventCard(event: event, isActive: isActive) }
+                              .buttonStyle(.pressAnimation(scaleTo: 0.96))
+                              .frame(width: isEvent ? UIScreen.main.bounds.width - (visible.count == 1 ? 24 : 30) : (UIScreen.main.bounds.width - 48) / 2)
+                          }
+                        }.padding(.horizontal, 12)
+                      }.scrollIndicators(.hidden)
+                    }
+                  } else {
+                    BlockSkeleton(borderRadius: 26).frame(height: 224).padding(.horizontal, 12)
+                  }
                 }
               }
             }
@@ -163,6 +217,8 @@ struct DiscoverSections: View {
     }
     .sheet(isPresented: $showingPerpsExplain, onDismiss: {
       hasSeenPerpsExplainSheet = true
+      router.perpsDestination = pendingPerpsDestination
+      pendingPerpsDestination = nil
       router.present(.perps)
     }) {
       PerpsExplainSheet()
@@ -177,8 +233,12 @@ struct DiscoverSections: View {
     return Button {
       switch root {
       case "tokens": onTapSearch()
-      case "predictions": router.present(.polymarket)
-      default: navigateToPerps()
+      case "predictions":
+        let segments = Array((section.destination ?? []).dropFirst())
+        router.polymarketCategory = segments.first
+        router.polymarketSportsScope = segments.first == "sports" ? (segments.dropFirst().first ?? "live") : nil
+        router.present(.polymarket)
+      default: navigateToPerps((section.destination?.count ?? 0) > 1 ? .search : nil)
       }
     } label: {
       HStack(spacing: 4) {
@@ -193,10 +253,12 @@ struct DiscoverSections: View {
     .padding(.leading, 24)
   }
 
-  private func navigateToPerps() {
+  private func navigateToPerps(_ destination: AppRouter.PerpsDestination? = nil) {
     if hasSeenPerpsExplainSheet {
+      router.perpsDestination = destination
       router.present(.perps)
     } else {
+      pendingPerpsDestination = destination
       showingPerpsExplain = true
     }
   }
@@ -361,9 +423,12 @@ private struct DiscoverPerpRow: View {
 // PredictionMarketTileCard.tsx:37-40,63-168.
 private struct DiscoverPredictionCard: View {
   let event: PolymarketEvent
+  let isActive: Bool
   let onPress: () -> Void
   @State private var trade: PredictionTrade?
   @State private var accent = RColor.blue
+  @State private var livePrices = PolymarketLivePrices()
+  @Environment(\.scenePhase) private var scenePhase
 
   private struct PredictionTrade: Identifiable {
     let market: PolymarketMarket
@@ -372,11 +437,15 @@ private struct DiscoverPredictionCard: View {
   }
 
   private var outcomes: [(PolymarketMarket, Int, String, Double)] {
-    let markets = (event.markets ?? []).filter { $0.active != false && $0.closed != true }
+    let markets = (event.markets ?? []).filter {
+      let resolution = $0.version == "v2" ? $0.resolutionStatus : (($0.version == nil || $0.version == "v1") && $0.umaResolutionStatus == "resolved" ? "resolved" : nil)
+      return $0.active != false && $0.closed != true && resolution != "resolved" && resolution != "inactive"
+    }
     guard let first = markets.first else { return [] }
     if markets.count == 1 {
-      return Array(first.outcomeNames.prefix(2).enumerated()).map { index, title in
-        (first, index, title, index < first.prices.count ? (Double(first.prices[index]) ?? 0) : 0)
+      return Array(first.outcomeNames.prefix(2).enumerated()).compactMap { index, title in
+        guard index < first.tokenIDs.count else { return nil }
+        return (first, index, title, index < first.prices.count ? (Double(first.prices[index]) ?? 0) : 0)
       }
     }
     func odds(_ market: PolymarketMarket) -> Double {
@@ -387,8 +456,9 @@ private struct DiscoverPredictionCard: View {
     let aboveFive = markets.filter { odds($0) >= 0.05 }
     let aboveOne = markets.filter { odds($0) >= 0.01 }
     let selected = aboveFive.count >= 2 ? aboveFive : aboveOne.count >= 2 ? aboveOne : markets
-    return selected.prefix(2).map { market in
-      (market, 0, market.groupItemTitle ?? market.outcomeNames.first ?? market.question, market.prices.first.flatMap(Double.init) ?? odds(market))
+    return selected.prefix(2).compactMap { market in
+      guard !market.tokenIDs.isEmpty else { return nil }
+      return (market, 0, market.groupItemTitle ?? market.outcomeNames.first ?? market.question, market.prices.first.flatMap(Double.init) ?? odds(market))
     }
   }
 
@@ -401,19 +471,26 @@ private struct DiscoverPredictionCard: View {
         .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10))
         VStack(alignment: .leading, spacing: 16) {
           RText(event.title, .title20, weight: .heavy, numberOfLines: 2)
-          if let volume = event.volume {
-            RText("\(AmountFormatting.nativeDisplay(Decimal(volume))) \(L.t("market_data.vol"))", .caption13, weight: .bold, token: .labelTertiary)
+          HStack(spacing: 8) {
+            if let volume = event.volume {
+              RText("\(AmountFormatting.nativeDisplay(Decimal(volume))) \(L.t("market_data.vol"))", .caption13, weight: .bold, token: .labelTertiary)
+            }
+            if let change = outcomes.first?.0.oneDayPriceChange, (abs(change) * 1000).rounded() > 0 {
+              let color = change > 0 ? RColor.positive : RColor.negative
+              RText("\(change > 0 ? "􀄨" : "􀄩") \(((abs(change) * 1000).rounded() / 10).formatted())%", .caption13, weight: .bold, color: color)
+            }
           }
         }
       }.padding(.horizontal, 10)
       Spacer(minLength: 0)
       VStack(spacing: 4) {
         ForEach(Array(outcomes.enumerated()), id: \.offset) { _, row in
+          let price = livePrices.sell[row.0.tokenIDs[row.1]] ?? row.3
           HStack(spacing: 10) {
             Button { trade = PredictionTrade(market: row.0, index: row.1) } label: {
               VStack(spacing: 2) {
-                RText(String(format: "%.0f%%", row.3 * 100), .caption13, weight: .heavy, color: .white)
-                if row.3 > 0 { RText(String(format: "%.1fx", 1 / row.3), .mini11, weight: .bold, color: .white.opacity(0.8)) }
+                RText(String(format: "%.0f%%", price * 100), .caption13, weight: .heavy, color: .white)
+                if price > 0 { RText(String(format: "%.1fx", 1 / price), .mini11, weight: .bold, color: .white.opacity(0.8)) }
               }
               .frame(width: 60, height: 40)
               .background(accent.opacity(0.7), in: RoundedRectangle(cornerRadius: 14))
@@ -436,7 +513,11 @@ private struct DiscoverPredictionCard: View {
     .contentShape(RoundedRectangle(cornerRadius: 30))
     .onTapGesture(perform: onPress)
     .sheet(item: $trade) { selected in
-      PolymarketTradeSheet(market: selected.market, event: event, outcomeIndex: selected.index, tokenID: nil)
+      PolymarketTradeSheet(market: selected.market, event: event, outcomeIndex: selected.index, tokenID: selected.market.tokenIDs[selected.index])
+    }
+    .task(id: "\(isActive):\(scenePhase):\(outcomes.map { $0.0.tokenIDs[$0.1] }.joined(separator: ","))") {
+      guard isActive && scenePhase == .active else { return }
+      await livePrices.poll(tokenIDs: outcomes.map { $0.0.tokenIDs[$0.1] }, includeBuy: false)
     }
     .task(id: event.id) {
       if let url = (event.icon ?? event.image).flatMap(URL.init(string:)),
@@ -772,6 +853,71 @@ private struct DiscoverTokenCard: View {
         }
         do { try await Task.sleep(for: .seconds(120)) } catch { return }
       }
+    }
+  }
+}
+
+private struct DiscoverPredictionEventCard: View {
+  let event: PolymarketEvent
+  let isActive: Bool
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var livePrices = PolymarketLivePrices()
+  @State private var imageColor: PolymarketThemeColor?
+
+  private var outcomes: [(String, Double, String?)] {
+    let markets = (event.markets ?? []).filter {
+      let resolution = $0.version == "v2" ? $0.resolutionStatus : (($0.version == nil || $0.version == "v1") && $0.umaResolutionStatus == "resolved" ? "resolved" : nil)
+      return $0.active != false && $0.closed != true && resolution != "resolved" && resolution != "inactive"
+    }
+    guard let first = markets.first else { return [(L.t("predictions.outcomes.yes"), 0, nil)] }
+    if markets.count == 1 || (first.sportsMarketType == "moneyline" && first.outcomeNames.first != "Yes" && first.outcomeNames.dropFirst().first != "No") {
+      return Array(first.outcomeNames.prefix(2).enumerated()).map { index, name in
+        (name, index < first.prices.count ? (Double(first.prices[index]) ?? 0) : 0,
+         index < first.tokenIDs.count ? first.tokenIDs[index] : nil)
+      }
+    }
+    func odds(_ market: PolymarketMarket) -> Double {
+      market.lastTradePrice ?? ((market.bestAsk != nil && market.bestBid != nil)
+        ? ((market.bestAsk ?? 0) + (market.bestBid ?? 0)) / 2 : (market.prices.first.flatMap(Double.init) ?? 0))
+    }
+    let filtered = [0.05, 0.01].map { threshold in markets.filter { ($0.lastTradePrice ?? 0) >= threshold } }.first { $0.count >= 2 } ?? markets
+    return filtered.prefix(2).map { ($0.groupItemTitle ?? $0.outcomeNames.first ?? $0.question, odds($0), $0.tokenIDs.first) }
+  }
+
+  var body: some View {
+    let accent = (imageColor ?? PolymarketTeamColors.colorBySeed(event.id)).color(isDark: colorScheme == .dark)
+    VStack(alignment: .leading, spacing: 0) {
+      AsyncImage(url: (event.icon ?? event.image).flatMap(URL.init(string:))) { image in image.resizable().scaledToFill() } placeholder: { RColor.fill }
+        .frame(width: 32, height: 32).clipShape(RoundedRectangle(cornerRadius: 9)).padding(.bottom, 16)
+      RText(event.title, .body17, weight: .heavy, numberOfLines: outcomes.count > 1 ? 3 : 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      Spacer(minLength: 4)
+      VStack(spacing: 0) {
+        ForEach(Array(outcomes.enumerated()), id: \.offset) { index, outcome in
+          if index > 0 { Rectangle().fill(accent.opacity(0.03)).frame(height: 1).padding(.leading, 10).padding(.trailing, 16) }
+          HStack(spacing: 5) {
+            let price = outcome.2.flatMap { livePrices.sell[$0] } ?? outcome.1
+            RText("\(Int((price * 100).rounded()))%", .caption13, weight: .heavy, color: accent)
+            RText(outcome.0, .caption13, weight: index == 0 ? .heavy : .bold, token: index == 0 ? .label : .labelSecondary, numberOfLines: 1)
+            Spacer(minLength: 0)
+          }.padding(.horizontal, 12).frame(height: 32)
+        }
+      }
+      .background(LinearGradient(gradient: Gradient(stops: [.init(color: accent.opacity(0.14), location: 0.06), .init(color: .clear, location: 1)]), startPoint: UnitPoint(x: -0.06, y: 0), endPoint: UnitPoint(x: 0.76, y: 0)), in: RoundedRectangle(cornerRadius: 14))
+      .overlay(RoundedRectangle(cornerRadius: 14).stroke(LinearGradient(colors: [accent.opacity(0.16), .clear], startPoint: UnitPoint(x: -1, y: 0), endPoint: UnitPoint(x: 0.8, y: 0)), lineWidth: 2))
+      .padding(.leading, -8).padding(.trailing, -16)
+    }
+    .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 12)
+    .frame(maxWidth: .infinity, minHeight: 224, maxHeight: 224, alignment: .topLeading)
+    .background(colorScheme == .dark ? AnyShapeStyle(LinearGradient(colors: [accent.opacity(0.24), .clear], startPoint: UnitPoint(x: -0.08, y: -0.08), endPoint: UnitPoint(x: 0.64, y: 0.68))) : AnyShapeStyle(Color.white.opacity(0.89)), in: RoundedRectangle(cornerRadius: 26))
+    .overlay(RoundedRectangle(cornerRadius: 26).stroke(LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.16), .clear] : [.white, .white], startPoint: UnitPoint(x: -0.08, y: -0.08), endPoint: UnitPoint(x: 0.64, y: 0.68)), lineWidth: 2))
+    .task(id: event.id) {
+      imageColor = await PolymarketRedeemImageColor.card(url: (event.image ?? event.icon).flatMap(URL.init(string:)))
+    }
+    .task(id: "\(isActive):\(scenePhase):\(outcomes.compactMap { $0.2 }.joined(separator: ","))") {
+      guard isActive && scenePhase == .active else { return }
+      await livePrices.poll(tokenIDs: outcomes.compactMap { $0.2 }, interval: .seconds(5), includeBuy: false)
     }
   }
 }

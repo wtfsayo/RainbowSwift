@@ -61,7 +61,7 @@ struct SwapReviewPanel: View {
     .padding(.horizontal, 12)
   }
 
-  private var separator: some View { Rectangle().fill(RColor.separator.opacity(0.03)).frame(height: 1) }
+  private var separator: some View { Rectangle().fill(RColor.separator.opacity(0.03)).frame(height: 4.0 / 3.0) }
 
   private func label(_ title: String, icon: String) -> some View {
     HStack(spacing: 12) {
@@ -179,7 +179,11 @@ struct SwapGasPanel: View {
     if base < suggestions.maxBaseFee(for: .normal) * Decimal(string: "0.9")! { return L.t("gas.lower_than_suggested") }
     return nil
   }
-  private var maxFee: Decimal { isEIP1559 ? base + priority : (speed == .custom ? legacyGasPrice ?? suggestions.maxFee(for: .normal) : suggestions.maxFee(for: speed)) }
+  private var maxFee: Decimal {
+    isEIP1559
+      ? min(Decimal(string: suggestions.data.currentBaseFee) ?? base, base) + priority
+      : (speed == .custom ? legacyGasPrice ?? suggestions.maxFee(for: .normal) : suggestions.maxFee(for: speed))
+  }
 
   var body: some View {
     VStack(spacing: 28) {

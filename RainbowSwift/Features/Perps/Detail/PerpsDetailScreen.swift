@@ -45,6 +45,7 @@ struct PerpsDetailScreen: View {
   @State private var orderError: String?
   @State private var annotation: PerpsAnnotation?
   @State private var showAbout = false
+  @State private var descriptionHasThreeLines = false
 
   private var market: PerpsMarket? { store.markets.first { $0.symbol == symbol } }
   private var position: PerpsClearinghouse.PositionEntry.Position? {
@@ -141,13 +142,41 @@ struct PerpsDetailScreen: View {
             if aboutExpanded {
               VStack(spacing: 16) {
                 if let description = annotation?.description, !description.isEmpty {
-                  Button { showAbout = true } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                      RText(description, RainbowType(size: 17, lineHeight: 25.5, tracking: 0.37, weight: .medium), token: .labelTertiary).lineLimit(3)
-                      HStack { Spacer(); RText(L.t("perps.about.read_more") + " 􀯻", .sub15, weight: .bold, color: perpsGreen) }
-                    }.padding(20).background(perpsGreen.opacity(0.03), in: RoundedRectangle(cornerRadius: 26))
+                  Button { if descriptionHasThreeLines { showAbout = true } } label: {
+                    RText(description, RainbowType(size: 17, lineHeight: 25.5, tracking: 0.37, weight: .medium), token: .labelTertiary, numberOfLines: 3)
+                      .frame(maxWidth: .infinity, alignment: .leading)
+                      .background(alignment: .topLeading) {
+                        RText(description, RainbowType(size: 17, lineHeight: 25.5, tracking: 0.37, weight: .medium), token: .labelTertiary)
+                          .fixedSize(horizontal: false, vertical: true)
+                          .hidden()
+                          .background(GeometryReader { proxy in
+                            Color.clear.onAppear { descriptionHasThreeLines = proxy.size.height > FontMetrics.capHeight(17) + 1.5 * 25.5 }
+                              .onChange(of: proxy.size.height) { _, height in
+                                descriptionHasThreeLines = height > FontMetrics.capHeight(17) + 1.5 * 25.5
+                              }
+                          })
+                      }
+                      .padding(20)
+                      .background {
+                        RoundedRectangle(cornerRadius: 26).fill(perpsBackground)
+                          .overlay(RoundedRectangle(cornerRadius: 26).fill(perpsGreen.opacity(0.03)))
+                      }
                       .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(perpsGreen.opacity(0.02), lineWidth: 5 / 3))
-                  }.buttonStyle(.pressAnimation(scaleTo: 0.97))
+                      .overlay(alignment: .bottomTrailing) {
+                        if descriptionHasThreeLines {
+                          let background = perpsBackground.overlay(perpsGreen.opacity(0.03))
+                          HStack(spacing: 0) {
+                            LinearGradient(colors: [.clear, perpsBackground], startPoint: .leading, endPoint: .trailing)
+                              .overlay(LinearGradient(colors: [.clear, perpsGreen.opacity(0.03)], startPoint: .leading, endPoint: .trailing))
+                              .frame(width: 100, height: 26)
+                            HStack(spacing: 4) {
+                              RText(L.t("perps.about.read_more"), .sub15, weight: .bold, color: perpsGreen)
+                              RText("􀯻", RainbowType(size: 12, lineHeight: 16, tracking: 0, weight: .heavy), color: perpsGreen)
+                            }.frame(height: 26).background(background)
+                          }.padding(.trailing, 14).padding(.bottom, 12)
+                        }
+                      }
+                  }.buttonStyle(.pressAnimation(scaleTo: 0.97)).disabled(!descriptionHasThreeLines)
                 }
                 VStack(spacing: 4) {
                   aboutStat("􀬎", L.t("perps.about.asset_type"), L.t("perps.about.perp"), highlighted: true)
@@ -301,12 +330,12 @@ struct PerpsDetailScreen: View {
             }
           }
           Spacer()
-          RText(position.liquidationPx.map(usd) ?? L.t("perps.common.not_available"), .body17, weight: .bold)
+          RText(position.liquidationPx.map(perpsAssetPrice) ?? L.t("perps.common.not_available"), .body17, weight: .bold)
         }
         separator
-        positionDetailRow(L.t("perps.positions.mark_price_full"), usd(market.price))
+        positionDetailRow(L.t("perps.positions.mark_price_full"), perpsAssetPrice(market.price))
         separator
-        positionDetailRow(L.t("perps.positions.entry_price"), position.entryPx.map(usd) ?? L.t("perps.common.not_available"))
+        positionDetailRow(L.t("perps.positions.entry_price"), position.entryPx.map(perpsAssetPrice) ?? L.t("perps.common.not_available"))
         separator
         positionDetailRow(L.t("perps.positions.funding"), (perpsDecimal(position.cumFunding.sinceOpen) > 0 ? "-" : "") + AmountFormatting.nativeDisplay(abs(perpsDecimal(position.cumFunding.sinceOpen))))
       }.padding(20)
@@ -632,9 +661,11 @@ private func aboutStat(_ icon: String, _ title: String, _ value: String, highlig
 private func compactUSD(_ value: Decimal) -> String {
   let number = NSDecimalNumber(decimal: value).doubleValue
   let magnitude = abs(number)
-  let divisor: Double = magnitude >= 1_000_000_000 ? 1_000_000_000 : magnitude >= 1_000_000 ? 1_000_000 : magnitude >= 1_000 ? 1_000 : 1
-  let suffix = divisor == 1_000_000_000 ? "B" : divisor == 1_000_000 ? "M" : divisor == 1_000 ? "K" : ""
-  return String(format: "$%.2f%@", number / divisor, suffix)
+  let divisor: Double = magnitude >= 1_000_000_000_000 ? 1_000_000_000_000 : magnitude >= 1_000_000_000 ? 1_000_000_000 : magnitude >= 1_000_000 ? 1_000_000 : magnitude >= 1_000 ? 1_000 : 1
+  let suffix = divisor == 1_000_000_000_000 ? "T" : divisor == 1_000_000_000 ? "B" : divisor == 1_000_000 ? "M" : divisor == 1_000 ? "K" : ""
+  let formatted = String(format: "%.2f", magnitude / divisor)
+  let trimmed = suffix.isEmpty ? formatted : formatted.replacingOccurrences(of: "\\.?0+$", with: "", options: .regularExpression)
+  return "\(number < 0 ? "-" : "")$\(trimmed)\(suffix)"
 }
 private func usd(_ value: String) -> String { AmountFormatting.nativeDisplay(perpsDecimal(value)) }
 private func usdProduct(_ a: String, _ b: String) -> String { AmountFormatting.nativeDisplay(perpsDecimal(a) * perpsDecimal(b)) }

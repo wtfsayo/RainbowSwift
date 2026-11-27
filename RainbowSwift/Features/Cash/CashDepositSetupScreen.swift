@@ -90,6 +90,10 @@ struct CashDepositSetupScreen: View {
           Color.black.opacity(0.44).ignoresSafeArea()
           cardStatusSheet
             .background(RColor.listPanelBackground, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
+            .overlay(alignment: .top) {
+              Capsule().fill(colorScheme == .dark ? Color(red: 245 / 255, green: 248 / 255, blue: 1).opacity(0.3) : Color(red: 59 / 255, green: 66 / 255, blue: 83 / 255).opacity(0.3)).frame(width: 36, height: 5).padding(.top, 8)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 42, style: .continuous))
             .padding(.horizontal, 8)
         }
       } else if let notice = noticeBinding.wrappedValue {
@@ -124,7 +128,7 @@ struct CashDepositSetupScreen: View {
       Button(L.t("cash.access_unavailable.got_it"), role: .cancel) {}
     } message: { Text(L.t("cash.access_unavailable.description")) }
     .onChange(of: cardError) { _, value in
-      if value { focusedField = nil }
+      if value { focusedField = nil; UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
     }
     .onChange(of: setup.code) { _, value in
       let digits = String(value.filter(\.isNumber).prefix(6))
@@ -402,6 +406,8 @@ struct CashDepositSetupScreen: View {
   }
   private func submitCard() {
     guard !cardBusy else { return }
+    focusedField = nil
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     cardBusy = true
     Task { @MainActor in
       defer { cardBusy = false }
@@ -421,7 +427,7 @@ struct CashDepositSetupScreen: View {
   private var cardStatusSheet: some View {
     VStack(alignment: .leading, spacing: 0) {
       if cardBusy {
-        ProgressView().tint(RColor.blue).frame(width: 64, height: 64)
+        RText("􀖇", .heading44, weight: .heavy, token: .blue).frame(height: 64)
       } else {
         RText("􀁠", .heading44, weight: .heavy, token: .red).frame(height: 64)
       }
@@ -438,7 +444,7 @@ struct CashDepositSetupScreen: View {
           RText(L.t("button.cancel"), .heading22, weight: .heavy, token: .blue).frame(maxWidth: .infinity).frame(height: 48)
         }.padding(.top, 16).accessibilityIdentifier("cash-setup-card-error-cancel")
       }
-    }.padding(.horizontal, 32).padding(.top, 52).padding(.bottom, 20)
+    }.padding(.horizontal, 32).padding(.top, 52).padding(.bottom, cardBusy ? 32 : 20)
       .accessibilityIdentifier(cardBusy ? "cash-setup-card-adding" : "cash-setup-card-error")
   }
   private var noticeBinding: Binding<CashSetupSession.Notice?> {
@@ -517,8 +523,10 @@ struct CashDepositSetupScreen: View {
     case .reviewing: return L.t("cash.deposit_setup.kyc.reviewing_title")
     case .rejected: return L.t("cash.deposit_setup.kyc.rejected_title")
     case .unsupportedState:
-      return setup.rejection?.regionName.map { L.t("cash.deposit_setup.kyc.state_not_supported_title", ["regionName": $0]) }
-        ?? L.t("cash.deposit_setup.kyc.state_not_supported_title_fallback")
+      if let regionName = setup.rejection?.regionName, !regionName.isEmpty {
+        return L.t("cash.deposit_setup.kyc.state_not_supported_title", ["regionName": regionName])
+      }
+      return L.t("cash.deposit_setup.kyc.state_not_supported_title_fallback")
     case .passkeyError: return L.t("cash.deposit_setup.passkey.error_title")
     case .existingAccount: return L.t("cash.deposit_setup.phone.existing_account.title")
     case .identityMismatch: return L.t("cash.deposit_setup.review.error_title")
@@ -532,8 +540,10 @@ struct CashDepositSetupScreen: View {
     case .reviewing: return L.t("cash.deposit_setup.kyc.reviewing_description")
     case .rejected: return L.t("cash.deposit_setup.kyc.rejected_description")
     case .unsupportedState:
-      return setup.rejection?.regionCode.map { L.t("cash.deposit_setup.kyc.state_not_supported_description", ["regionCode": $0]) }
-        ?? L.t("cash.deposit_setup.kyc.state_not_supported_description_fallback")
+      if let regionCode = setup.rejection?.regionCode, !regionCode.isEmpty {
+        return L.t("cash.deposit_setup.kyc.state_not_supported_description", ["regionCode": regionCode])
+      }
+      return L.t("cash.deposit_setup.kyc.state_not_supported_description_fallback")
     case .passkeyError: return L.t("cash.deposit_setup.passkey.error_description")
     case .existingAccount: return L.t("cash.deposit_setup.phone.existing_account.description")
     case .identityMismatch: return L.t("cash.deposit_setup.review.error_description")

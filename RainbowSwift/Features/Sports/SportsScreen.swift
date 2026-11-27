@@ -9,6 +9,8 @@ struct SportsScreen: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
   @Environment(\.colorScheme) private var colorScheme
+  var initialScope = "live"
+  var predictionsHost = false
   @State private var store = SportsStore()
   @State private var expanded: Set<String> = []
   @State private var category = "live"
@@ -37,10 +39,12 @@ struct SportsScreen: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      if searching { searchBar } else { header }
+      if !predictionsHost {
+        if searching { searchBar } else { header }
+      }
       sportsContent
     }
-    .background((colorScheme == .dark ? Color(hex: 0x0B0B0B) : Color(hex: 0xFEFFFF)).ignoresSafeArea())
+    .background((predictionsHost ? (colorScheme == .dark ? Color(hex: 0x0C060D) : RColor.surfaceSecondary) : (colorScheme == .dark ? Color(hex: 0x0B0B0B) : Color(hex: 0xFEFFFF))).ignoresSafeArea())
     .sheet(item: $selectedGame) { game in
       PolymarketEventScreen(eventId: game.id, game: game, competition: game.competitionIds.first.flatMap { store.catalog?.scope($0) })
     }
@@ -48,7 +52,13 @@ struct SportsScreen: View {
       SportsOutcomeTradeSheet(outcome: selection.outcome)
     }
     .task {
-      await store.load("live")
+      await store.load(initialScope)
+      if initialScope != "live" {
+        let prominent = store.catalog?.prominentScopeIds ?? []
+        let parent = store.catalog?.parent(initialScope)?.id
+        category = prominent.contains(initialScope) ? initialScope : (parent.flatMap { prominent.contains($0) ? $0 : nil } ?? "all")
+        path = category == initialScope ? [] : [parent ?? category]
+      }
       while !Task.isCancelled {
         try? await Task.sleep(for: .seconds(60))
         guard !Task.isCancelled else { break }
@@ -61,11 +71,14 @@ struct SportsScreen: View {
     ScrollViewReader { proxy in
       GeometryReader { geometry in
         ScrollView {
+          if predictionsHost {
+            if searching { searchBar } else { header }
+          }
           sportsList(height: geometry.size.height)
         }
         .refreshable { if searching { await store.search(query) } else { await store.load(store.destination) } }
         .overlay(alignment: .bottom) {
-          if !searching { categories.padding(.bottom, TabBarMetrics.height + 20).ignoresSafeArea(.container, edges: .bottom) }
+          if !searching { categories.padding(.bottom, (predictionsHost ? 0 : TabBarMetrics.height) + 20).ignoresSafeArea(.container, edges: .bottom) }
         }
         .onChange(of: router.reselections[.sports]) { _, _ in
           withAnimation { proxy.scrollTo("sports-top", anchor: .top) }

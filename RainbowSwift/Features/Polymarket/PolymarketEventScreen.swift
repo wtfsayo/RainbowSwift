@@ -383,7 +383,7 @@ struct PolymarketEventScreen: View {
     let ids = market.tokenIDs
     let fallback = single || game != nil || store.event?.hasGame == true ? (index < market.prices.count ? Double(market.prices[index]) : nil) : (market.lastTradePrice ?? 0)
     let price = index < ids.count ? (livePrices.sell[ids[index]] ?? fallback) : fallback
-    let resolved = single ? (market.version == "v2" ? market.resolutionStatus == "resolved" : ((market.version == nil || market.version == "v1") && market.umaResolutionStatus == "resolved")) : market.closed == true
+    let resolved = single ? (market.version == "v2" ? market.resolutionStatus == "resolved" : ((market.version == nil || market.version == "v1") && market.umaResolutionStatus == "resolved")) : (game == nil && store.event?.hasGame != true && market.closed == true)
     let won = market.prices.firstIndex(of: "1") == index
     let outcome = index < market.outcomeNames.count ? market.outcomeNames[index] : title
     let threeWay = !single && market.sportsMarketType == "moneyline" && (game != nil || store.event?.hasGame == true)
@@ -399,14 +399,16 @@ struct PolymarketEventScreen: View {
       selectedMarket = market
     } label: {
       HStack(spacing: 12) {
-        if outcome.lowercased() == "over" || outcome.lowercased() == "under" {
+        if resolved && !single, store.event?.showMarketImages == true, let icon = market.icon {
+          SportsImage(url: icon, size: 40, name: title).clipShape(RoundedRectangle(cornerRadius: 9))
+        } else if !(resolved && !single) && (outcome.lowercased() == "over" || outcome.lowercased() == "under") {
           let over = outcome.lowercased() == "over"
           let color = over ? Color(hex: 0x3ECF5B) : Color(hex: 0xFF584D)
           Text(over ? "􀄨" : "􀄩").font(.system(size: 15, weight: .heavy)).foregroundStyle(color)
             .shadow(color: color.opacity(0.6), radius: 40)
             .frame(width: 32, height: 32)
             .background(LinearGradient(colors: [color.opacity(0.12), .clear], startPoint: UnitPoint(x: 0.3, y: 0), endPoint: UnitPoint(x: 0.7, y: 1)), in: RoundedRectangle(cornerRadius: 10))
-        } else if let teamImage {
+        } else if !(resolved && !single), let teamImage {
           SportsImage(url: teamImage, size: 40, name: team?.name ?? outcome).clipShape(RoundedRectangle(cornerRadius: 9))
         }
         VStack(alignment: .leading, spacing: 12) {
@@ -421,12 +423,13 @@ struct PolymarketEventScreen: View {
               }.foregroundStyle(color)
             }
           }
-          if ((multiMarket || (resolved && !single)) && market.volume != nil) || market.isInReview {
+          if ((multiMarket || (resolved && !single)) && market.volume != nil) || (market.isInReview && !(resolved && !single)) {
             HStack(spacing: 8) {
               if (multiMarket || (resolved && !single)), let volume = market.volume, let value = Double(volume) {
                 RText(compactVolume(value), .sub15, weight: .bold, token: .labelSecondary)
+                  .opacity(resolved && !single ? 0.7 : 1)
               }
-              if market.isInReview {
+              if market.isInReview && !(resolved && !single) {
                 if multiMarket && market.volume != nil { Circle().fill(RColor.labelSecondary).frame(width: 4, height: 4) }
                 RText(L.t("predictions.in_review"), .sub15, weight: .bold, color: colorScheme == .dark ? .yellow50 : .yellow60)
               }
@@ -442,7 +445,16 @@ struct PolymarketEventScreen: View {
             RText(L.t(won ? "predictions.outcomes.yes_badge" : "predictions.outcomes.no_badge"), .sub15, weight: .heavy, color: .white)
           }
           .padding(.horizontal, 12).frame(height: 36)
-          .background(won ? RColor.positive : RColor.negative, in: Capsule())
+          .background {
+            if !single {
+              Capsule().fill((colorScheme == .dark ? Color(hex: won ? 0x1F9E39 : 0xD53F35) : (won ? RColor.positive : RColor.negative)).shadow(.inner(color: accent.opacity(0.24), radius: 2.5, x: 0, y: 1)))
+            } else {
+              Capsule().fill(won ? RColor.positive : RColor.negative)
+            }
+          }
+          .overlay {
+            if !single { Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 2) }
+          }
         } else if let price, price.isFinite, (0...1).contains(price) {
           RText("\(formattedOutcomePrice(price, tick: market.orderPriceMinTickSize))%", .heading26, weight: .heavy, color: accent)
             .shadow(color: accent.opacity(0.6), radius: 20)
@@ -455,9 +467,9 @@ struct PolymarketEventScreen: View {
             }
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(accent.opacity(colorScheme == .dark ? 0.06 : 0.03), lineWidth: colorScheme == .dark ? 2.5 : 4 / 3))
         }
-      }.padding(.trailing, 10).frame(height: 66)
-        .background(LinearGradient(colors: colorScheme == .dark ? [.clear, accent.opacity(0.14)] : [.clear, Color.white.opacity(0.89)], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 24))
-        .overlay(RoundedRectangle(cornerRadius: 24).stroke(LinearGradient(colors: colorScheme == .dark ? [.clear, accent.opacity(0.06)] : [.clear, .white], startPoint: .leading, endPoint: .trailing), lineWidth: colorScheme == .dark ? 2.5 : 4 / 3))
+      }.padding(.trailing, resolved && !single ? 15 : 10).frame(height: 66)
+        .background(LinearGradient(stops: resolved && !single ? [.init(color: .clear, location: 0.06), .init(color: .white.opacity(colorScheme == .dark ? 0.1 : 0.89), location: 1)] : [.init(color: .clear, location: 0), .init(color: colorScheme == .dark ? accent.opacity(0.14) : Color.white.opacity(0.89), location: 1)], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24).stroke(LinearGradient(stops: resolved && !single ? [.init(color: .clear, location: 0.06), .init(color: .white.opacity(0.02), location: 1)] : [.init(color: .clear, location: 0), .init(color: colorScheme == .dark ? accent.opacity(0.06) : .white, location: 1)], startPoint: .leading, endPoint: .trailing), lineWidth: resolved && !single || colorScheme == .dark ? 2.5 : 4 / 3))
         .padding(.trailing, -4)
     }.disabled(resolved || (single && index >= ids.count)).buttonStyle(.pressAnimation(scaleTo: 0.95))
       .onAppear { visibleMarketTokens["\(market.id):\(index)"] = index < ids.count && !resolved ? ids[index] : "" }

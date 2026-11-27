@@ -20,6 +20,7 @@ struct PairHardwareWalletSheet: View {
   @State private var errorMessage: String?
   @State private var deviceError: Bool?
   @State private var errorDeviceID: UUID?
+  @State private var selectedDeviceID: UUID?
   @State private var profile: LedgerProfile?
   @State private var pendingAvatar: (emoji: String, colorIndex: Int)?
   @State private var completedImport = false
@@ -39,9 +40,7 @@ struct PairHardwareWalletSheet: View {
     GeometryReader { geometry in
       let scale: CGFloat = UIScreen.main.bounds.height <= 667 ? 0.9 : 1
       ZStack {
-        if let deviceError {
-          LedgerDeviceError(openApp: deviceError)
-        } else if signingSetup {
+        if signingSetup {
           LedgerBlindSigningInstructions(label: "hardware_wallets.finish_importing", disabled: busy) { beginImport() }
         } else {
         RColor.surfaceSecondary.ignoresSafeArea()
@@ -78,7 +77,7 @@ struct PairHardwareWalletSheet: View {
           if searching {
             VStack(spacing: 16) {
               if ledger.state == .ready {
-                Button { signingSetup = true } label: {
+                Button { selectedDeviceID = ledger.deviceID; signingSetup = true } label: {
                   RText(L.t("button.next"), .title20, weight: .heavy, align: .center)
                     .frame(maxWidth: .infinity).frame(height: 56).rainbowBackground(.purple, in: Capsule())
                 }.buttonStyle(.pressAnimation(scaleTo: 0.9)).padding(.horizontal, 20)
@@ -107,6 +106,13 @@ struct PairHardwareWalletSheet: View {
         wasOnboarding = !app.onboardingComplete
         capturedContext = true
       }
+    }
+    .panModalSheet(isPresented: Binding(
+      get: { deviceError != nil },
+      set: { if !$0 { deviceError = nil; errorDeviceID = nil } }
+    ), longFormHeight: .content, backdropOpacity: 1, background: RColor.surfaceSecondary,
+       transitionDuration: 0.2, springDamping: 1) {
+      LedgerDeviceError(openApp: deviceError ?? false).frame(height: 534).panModalContent()
     }
     .task(id: deviceError) {
       guard deviceError != nil, let id = errorDeviceID else { return }
@@ -160,7 +166,7 @@ struct PairHardwareWalletSheet: View {
       }
       .presentationBackground(.clear)
     }
-    .onDisappear { if profile == nil { ledger.disconnect() } }
+    .onDisappear { if profile == nil && deviceError == nil { ledger.disconnect() } }
     .alert(L.t("hardware_wallets.pairing_error_alert.title"), isPresented: Binding(
       get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
     )) {
@@ -169,13 +175,24 @@ struct PairHardwareWalletSheet: View {
   }
 
   private func beginImport() {
-    guard !busy, let deviceID = ledger.deviceID else { return }
+    guard !busy, let deviceID = selectedDeviceID else { return }
     busy = true
     Task {
       defer { busy = false }
       do {
         let path = "m/44'/60'/0'/0/0"
-        let address = try await LedgerEthereum(path: path).address()
+        let address: String
+        do {
+          address = try await LedgerEthereum(path: path).address()
+        } catch LedgerError.disconnected {
+          do {
+            try await ledger.connect(deviceID: deviceID)
+            address = try await LedgerEthereum(path: path).address()
+          } catch {
+            errorMessage = error.localizedDescription
+            return
+          }
+        }
         let name = (try? await EnsResolver().name(forAddress: address)) ?? ""
         var avatarURL: URL?
         if profilesEnabled, !name.isEmpty, let record = try? await EnsResolver().text(forName: name, key: "avatar") {

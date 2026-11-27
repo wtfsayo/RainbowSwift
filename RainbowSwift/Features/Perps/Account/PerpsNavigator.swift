@@ -4,6 +4,9 @@ import SwiftUI
 
 struct PerpsNavigator: View {
   @Environment(AppModel.self) private var app
+  @Environment(AppRouter.self) private var router
+  @State private var initialMarket: String?
+  @State private var initialSearch = false
   @State private var store = PerpsStore.shared
 
   var body: some View {
@@ -11,8 +14,20 @@ struct PerpsNavigator: View {
       PerpsPager()
       .background(perpsBackground.ignoresSafeArea())
       .toolbar(.hidden, for: .navigationBar)
+      .navigationDestination(isPresented: $initialSearch) { PerpsSearchScreen() }
+      .navigationDestination(isPresented: Binding(get: { initialMarket != nil }, set: { if !$0 { initialMarket = nil } })) {
+        if let initialMarket { PerpsDetailScreen(symbol: initialMarket) }
+      }
     }
     .environment(store)
+    .onAppear {
+      switch router.perpsDestination {
+      case .search: initialSearch = true
+      case .market(let symbol): initialMarket = symbol
+      case nil: break
+      }
+      router.perpsDestination = nil
+    }
     .task(id: app.account?.address) {
       if let address = app.account?.address { await store.refresh(address: address) }
     }
@@ -24,7 +39,6 @@ struct PerpsAccountScreen: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
   @Environment(\.colorScheme) private var colorScheme
-  @State private var sort = 0
   @State private var showingExplain = false
   @State private var showingDeposit = false
   @State private var showingWithdrawal = false
@@ -41,12 +55,12 @@ struct PerpsAccountScreen: View {
   }
   private var markets: [PerpsMarket] {
     store.markets.sorted { a, b in
-      switch sort {
-      case 1:
+      switch store.marketSortOrder {
+      case .change:
         let ap = Double(a.context.prevDayPx) ?? 0, bp = Double(b.context.prevDayPx) ?? 0
         return (ap > 0 ? (Double(a.price) ?? 0) / ap : 0) > (bp > 0 ? (Double(b.price) ?? 0) / bp : 0)
-      case 2: return (Double(a.price) ?? 0) > (Double(b.price) ?? 0)
-      default: return (Double(a.context.dayNtlVlm) ?? 0) > (Double(b.context.dayNtlVlm) ?? 0)
+      case .price: return (Double(a.price) ?? 0) > (Double(b.price) ?? 0)
+      case .volume: return (Double(a.context.dayNtlVlm) ?? 0) > (Double(b.context.dayNtlVlm) ?? 0)
       }
     }
   }
@@ -133,7 +147,7 @@ struct PerpsAccountScreen: View {
         }
       }
     }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-      .background(colorScheme == .dark ? Color(hex: 0x171E20) : .white, in: Capsule())
+      .background(RColor.Perps.surfacePrimary, in: Capsule())
       .overlay(Capsule().strokeBorder(colorScheme == .dark ? accent.opacity(0.06) : .clear, lineWidth: 2))
       .rainbowShadow(RShadow.s18)
   }
@@ -145,17 +159,20 @@ struct PerpsAccountScreen: View {
           RText(L.t("perps.positions.open_positions"), .body17, weight: .heavy, resolvedColor: { [self] mode, contextAccent in positions.isEmpty ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
           Spacer()
           if !positions.isEmpty {
-            let margin = positions.reduce(Decimal.zero) { $0 + (Decimal(string: $1.marginUsed) ?? 0) }
-            if margin != 0 {
-              let percentage = NSDecimalNumber(decimal: pnl / margin * 100).doubleValue
-              RText(String(format: "%+.2f%%", percentage), .body17, weight: .heavy, color: pnl >= 0 ? RColor.positive : RColor.negative)
+            let initialMargin = equity - pnl
+            let percentage = initialMargin == 0 ? 0 : NSDecimalNumber(decimal: pnl / initialMargin * 100).doubleValue
+            HStack(spacing: 2) {
+              RText(pnl > 0 ? "􀄨" : "􀄩", RainbowType(size: 12, lineHeight: 12, tracking: 0, weight: .heavy), weight: .heavy, resolvedColor: { [self] mode, contextAccent in pnl > 0 ? RColor.positive : pnl < 0 ? RColor.negative : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
+              RText(String(format: "%.2f%%", abs(percentage)), .body17, weight: .heavy, resolvedColor: { [self] mode, contextAccent in pnl > 0 ? RColor.positive : pnl < 0 ? RColor.negative : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
             }
           }
         }
         HStack {
           RText(AmountFormatting.nativeDisplay(equity), .heading30, weight: .heavy, resolvedColor: { [self] mode, contextAccent in positions.isEmpty ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : RForeground.label.resolve(mode: mode, accent: contextAccent) })
           Spacer()
-          if !positions.isEmpty { RText(AmountFormatting.nativeDisplay(pnl), .heading22, weight: .heavy, color: pnl >= 0 ? RColor.positive : RColor.negative) }
+          if !positions.isEmpty {
+            RText((pnl > 0 ? "+" : "-") + AmountFormatting.nativeDisplay(abs(pnl)), .heading22, weight: .heavy, resolvedColor: { [self] mode, contextAccent in pnl > 0 ? RColor.positive : pnl < 0 ? RColor.negative : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
+          }
         }
       }.padding(.horizontal, 4)
       if positions.isEmpty {
@@ -250,9 +267,11 @@ struct PerpsAccountScreen: View {
           RText("\u{1002AB}", RainbowType(size: 12, lineHeight: 12, tracking: 0, weight: .heavy), weight: .heavy, token: .labelTertiary).frame(width: 28, height: 28).rainbowBackground(.fillTertiary, in: Circle())
         }.buttonStyle(.pressAnimation())
         Menu {
-          Button(L.t("perps.sort.by_volume")) { sort = 0 }; Button(L.t("perps.sort.by_change")) { sort = 1 }; Button(L.t("perps.sort.by_price")) { sort = 2 }
+          ForEach(PerpsMarketSortOrder.allCases, id: \.self) { value in
+            Button(L.t("perps.sort.by_\(value.rawValue)")) { store.marketSortOrder = value }
+          }
         } label: {
-          HStack(spacing: 5) { RText(L.t(["perps.sort.by_volume", "perps.sort.by_change", "perps.sort.by_price"][sort]), .sub15, weight: .heavy, token: .labelTertiary); RText("\u{10018F}", RainbowType(size: 12, lineHeight: 12, tracking: 0, weight: .bold), weight: .bold, token: .labelQuaternary) }
+          HStack(spacing: 5) { RText(L.t("perps.sort.by_\(store.marketSortOrder.rawValue)"), .sub15, weight: .heavy, token: .labelTertiary); RText("\u{10018F}", RainbowType(size: 12, lineHeight: 12, tracking: 0, weight: .bold), weight: .bold, token: .labelQuaternary) }
             .padding(.horizontal, 11).frame(height: 28).overlay(Capsule().strokeBorder(RColor.separatorSecondary, lineWidth: 2))
         }
       }.padding(.leading, 4)

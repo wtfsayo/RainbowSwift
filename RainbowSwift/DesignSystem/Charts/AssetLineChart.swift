@@ -26,6 +26,7 @@ struct AssetChart: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.colorMode) private var colorMode
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(RemoteConfigStore.self) private var remoteConfig
   @AppStorage("nativeCurrency") private var currencyCode = "USD"
   @State private var liveTokens = LiveTokenStore()
   let asset: WalletAsset
@@ -37,7 +38,11 @@ struct AssetChart: View {
   @State private var chartFailed = false
   @State private var chartLoading = true
   @State private var selectedPoint: AssetChartPoint?
-  @AppStorage("chartSettings.showCandles") private var showCandles = true
+  @AppStorage("chartSettings.showCandles") private var storedShowCandles = true
+  @AppStorage("experimental.Candlestick Charts") private var experimentalCandles = ExperimentalFlags.Flag.candlestickCharts.defaultValue
+  private var showCandles: Bool {
+    (experimentalCandles || remoteConfig.bool("candlestick_charts_enabled")) && storedShowCandles
+  }
   @State private var candlePrice: Double?
   @State private var candleChange: Double?
   @State private var candleInspecting = false
@@ -52,12 +57,11 @@ struct AssetChart: View {
         do {
           let result = try await AssetChartAPI.chart(asset: asset, period: period)
           guard !Task.isCancelled else { return }
-          points = result
+          if !result.isEmpty { points = result }
           chartFailed = false
         } catch {
           guard !Task.isCancelled else { return }
-          chartFailed = true
-          points = []
+          chartFailed = points.isEmpty
         }
         chartLoading = false
         try? await Task.sleep(for: .seconds(30))
@@ -156,7 +160,7 @@ struct AssetChart: View {
   private var chartTypeToggle: some View {
     Button {
       UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-      showCandles.toggle()
+      storedShowCandles.toggle()
     } label: {
       HStack(spacing: 2) {
         candleIcon(color: RColor.negative, height: 8)
@@ -180,7 +184,7 @@ struct AssetChart: View {
     let date = Date(timeIntervalSince1970: timestamp)
     let calendar = Calendar.current
     let timeFormatter = DateFormatter()
-    timeFormatter.locale = Locale(identifier: "en_US")
+    timeFormatter.locale = Locale.current
     timeFormatter.dateFormat = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") == true ? "hh:mm a" : "HH:mm"
     let day: String
     if calendar.isDateInToday(date) {
@@ -188,10 +192,10 @@ struct AssetChart: View {
     } else if calendar.isDateInYesterday(date) {
       day = L.t("time.yesterday_caps")
     } else {
-      let formatter = DateFormatter()
-      formatter.locale = Locale(identifier: "en_US")
-      formatter.dateFormat = calendar.component(.year, from: date) == calendar.component(.year, from: Date()) ? "MMM dd" : "MMM dd, yyyy"
-      day = formatter.string(from: date)
+      let month = L.t("expanded_state.chart.date.months.month_\(String(format: "%02d", calendar.component(.month, from: date) - 1))")
+      let dateNumber = String(format: "%02d", calendar.component(.day, from: date))
+      let year = calendar.component(.year, from: date)
+      day = "\(month) \(dateNumber)" + (year == calendar.component(.year, from: Date()) ? "" : ", \(year)")
     }
     return "\(timeFormatter.string(from: date)) \(day)"
   }
@@ -215,10 +219,18 @@ struct AssetChart: View {
       let places = max(4, Int(ceil(-log10(magnitude))) + 3)
       return "\(symbol)\(sign)" + String(format: "%.*f", places, magnitude)
     }
-    let exponent = Int(floor(-log10(magnitude)))
-    let fraction = String(format: "%.*f", min(exponent + 6, 340), magnitude).dropFirst(2)
-    let zeros = fraction.prefix { $0 == "0" }.count
-    let significant = fraction.dropFirst(zeros).prefix(4)
+    let parts = String(magnitude).lowercased().split(separator: "e")
+    let mantissa = String(parts[0])
+    let significant: Substring
+    let zeros: Int
+    if parts.count == 2, let exponent = Int(parts[1]) {
+      zeros = -exponent - 1
+      significant = mantissa.replacingOccurrences(of: ".", with: "").prefix(4)
+    } else {
+      let fraction = mantissa.dropFirst(2)
+      zeros = fraction.prefix { $0 == "0" }.count
+      significant = fraction.dropFirst(zeros).prefix(4)
+    }
     let subscriptDigits = Array("₀₁₂₃₄₅₆₇₈₉")
     let zeroCount = String(zeros).compactMap(\.wholeNumberValue).map { String(subscriptDigits[$0]) }.joined()
     return "\(symbol)\(sign)0.0\(zeroCount)\(significant)"
@@ -263,6 +275,8 @@ struct AssetLineChart: View {
   var excludeZero = true
   var lineWidth: CGFloat = 3.5
   @State private var scrubPosition: CGFloat?
+  @State private var showLoadingSpinner = false
+  @State private var spinnerRotating = false
 
   init(points: [ChartPoint], color: Color, background: Color,
        valueFormatter: @escaping (Double) -> String, selectedPoint: Binding<ChartPoint?>,
@@ -354,11 +368,32 @@ struct AssetLineChart: View {
           }
         }
       } else if loading {
-        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        Color.clear
       } else {
         RText("􀋪  " + L.t("expanded_state.chart.no_chart_data"), .body17, weight: .heavy, token: .labelQuaternary)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
+    }
+    .overlay {
+      if loading && showLoadingSpinner {
+        Image("DiscoverSearchSpinner")
+          .resizable()
+          .renderingMode(.template)
+          .foregroundStyle(color)
+          .frame(width: 30, height: 30)
+          .rotationEffect(.degrees(spinnerRotating ? 360 : 0))
+          .onAppear {
+            withAnimation(.linear(duration: 0.5).repeatForever(autoreverses: false)) { spinnerRotating = true }
+          }
+          .allowsHitTesting(false)
+      }
+    }
+    .task(id: loading) {
+      showLoadingSpinner = false
+      spinnerRotating = false
+      guard loading else { return }
+      do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+      showLoadingSpinner = true
     }
   }
 }
@@ -711,14 +746,18 @@ private enum AssetChartAPI {
 
   static func chart(asset: WalletAsset, period: AssetChartPeriod) async throws -> [AssetChartPoint] {
     let query = "query priceChart($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { priceCharts { \(period.rawValue) { points } } } }"
-    let response: Envelope<ChartToken> = try await request(query: query, operation: "priceChart", asset: asset)
-    let series = response.data?.token?.priceCharts?[period.rawValue] ?? nil
+    let response: Envelope<ChartToken> = try await request(query: query, operation: "priceChart", address: asset.address, chainId: asset.chainId)
+    var series = response.data?.token?.priceCharts?[period.rawValue] ?? nil
+    if series?.points == nil, let mainnetAddress = asset.mainnetAddress {
+      let fallback: Envelope<ChartToken> = try await request(query: query, operation: "priceChart", address: mainnetAddress, chainId: 1)
+      series = fallback.data?.token?.priceCharts?[period.rawValue] ?? nil
+    }
     return (series?.points ?? []).compactMap { pair in
       guard pair.count >= 2, pair[0].isFinite, pair[1].isFinite else { return nil }
       return AssetChartPoint(timestamp: pair[0], price: pair[1])
     }
   }
-  private static func request<T: Decodable>(query: String, operation: String, asset: WalletAsset) async throws -> T {
+  private static func request<T: Decodable>(query: String, operation: String, address: String, chainId: Int) async throws -> T {
     guard let url = URL(string: Env.metadataGraphQLURL) else { throw URLError(.badURL) }
     var request = URLRequest(url: url)
     request.httpMethod = "POST"
@@ -726,7 +765,7 @@ private enum AssetChartAPI {
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.httpBody = try JSONSerialization.data(withJSONObject: [
       "query": query, "operationName": operation,
-      "variables": ["address": asset.address, "chainId": asset.chainId, "currency": NativeCurrency.selected.code]
+      "variables": ["address": address, "chainId": chainId, "currency": NativeCurrency.selected.code]
     ])
     return try await decodeSuccessfulResponse(request)
   }

@@ -18,6 +18,7 @@ struct RewardsScreen: View {
   @State private var store = RewardsStore()
   @State private var floating = false
   @State private var statusIndex = 0
+  @State private var scrollOffset: CGFloat = 0
   @State private var statusLongWait = false
   private var isStatusScene: Bool { scene == .eligibility || scene == .airdropClaiming || scene == .rewardsClaiming }
   private var statusLabels: [String] {
@@ -53,7 +54,7 @@ struct RewardsScreen: View {
       if scene == .overview, let balance = store.balance {
         ScrollView {
           VStack(spacing: 0) {
-            Image("RnbwCoin").resizable().frame(width: 108, height: 108)
+            Color.clear.frame(width: 108, height: 108)
               .padding(.top, 24).padding(.bottom, 20)
             VStack(spacing: 24) {
               VStack(spacing: 16) {
@@ -64,11 +65,12 @@ struct RewardsScreen: View {
               }
               if balance.hasClaimableRewards {
                 DelegationHoldToActivateButton(backgroundColor: .white, disabledBackgroundColor: .white,
-                  disabled: app.account?.isReadOnly != false, isProcessing: preparing,
+                  disabled: false, isProcessing: preparing,
                   label: L.t("button.hold_to_authorize.hold_to_claim"),
                   processingLabel: L.t("button.hold_to_authorize.claiming"), showBiometryIcon: true,
                   isHardwareWallet: app.account?.ledgerDeviceID != nil, height: 56,
                   textColor: .black, progressColor: .black) {
+                    guard router.allowsWalletAction(inSheet: router.sheet == .rewards, isReadOnly: app.account?.isReadOnly) else { return }
                     Task { await claimRewards() }
                   }
               }
@@ -83,14 +85,16 @@ struct RewardsScreen: View {
             }
             Spacer(minLength: 80)
             if let airdrop, hasClaimableAirdrop {
-              Button { if app.account?.isReadOnly == false { scene = .airdropPrompt } } label: {
+              Button {
+                if router.allowsWalletAction(inSheet: router.sheet == .rewards, isReadOnly: app.account?.isReadOnly) { scene = .airdropPrompt }
+              } label: {
                 VStack(alignment: .leading, spacing: 20) {
                   RText(L.t("rnbw_rewards.airdrop_card.your_airdrop").uppercased(), RainbowType(size: 15, lineHeight: 20, tracking: 0, weight: .heavy), weight: .heavy, token: .labelTertiary)
                   HStack(spacing: 12) {
                     Image("RnbwCoin").resizable().frame(width: 52, height: 52)
                     VStack(alignment: .leading, spacing: 12) {
                       RText(AmountFormatting.nativeDisplay(Decimal(string: airdrop.available.value) ?? 0), .heading26, weight: .heavy)
-                      RText("\(airdrop.available.amountInDecimal) RNBW", .body17, weight: .semibold, token: .labelTertiary)
+                      RText("\(formattedTokenAmount(airdrop.available.amountInDecimal)) RNBW", .body17, weight: .semibold, token: .labelTertiary)
                     }
                   }
                 }.padding(.vertical, 24).padding(.horizontal, 20).frame(maxWidth: .infinity, alignment: .leading)
@@ -155,7 +159,14 @@ struct RewardsScreen: View {
             }
           }
           .padding(.horizontal, 20)
+          .background {
+            GeometryReader { proxy in
+              Color.clear.preference(key: RewardsScrollOffsetKey.self, value: proxy.frame(in: .named("rewardsScroll")).minY)
+            }
+          }
         }
+        .coordinateSpace(name: "rewardsScroll")
+        .onPreferenceChange(RewardsScrollOffsetKey.self) { scrollOffset = $0 }
         .refreshable { await load() }
       } else if scene != .overview && scene != .loading {
         flowScene
@@ -173,6 +184,15 @@ struct RewardsScreen: View {
     }
     .rainbowColorMode(.dark)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .overlay(alignment: .top) {
+      if scene != .loading && (scene != .overview || store.balance != nil) {
+        Image("RnbwCoin").resizable().frame(width: 160, height: 160)
+          .scaleEffect(heroSize / 160, anchor: .top)
+          .offset(y: 44 + heroTop + (scene == .overview ? scrollOffset : 0))
+          .animation(.timingCurve(0.2, 0.9, 0.2, 1, duration: 1).delay(0.1), value: scene)
+          .allowsHitTesting(false)
+      }
+    }
     .background {
       GeometryReader { geometry in
         ZStack(alignment: .topLeading) {
@@ -200,6 +220,12 @@ struct RewardsScreen: View {
         statusLongWait = Date().timeIntervalSince(started) >= 10
       }
     }
+    .task(id: scene) {
+      guard scene == .rewardsClaimed else { return }
+      try? await Task.sleep(for: .seconds(2))
+      guard !Task.isCancelled, scene == .rewardsClaimed else { return }
+      scene = .overview
+    }
     .alert(L.t("rnbw_rewards.claim.claim_failed_title"), isPresented: $showError) {
       Button("OK", role: .cancel) { }
     } message: {
@@ -207,67 +233,116 @@ struct RewardsScreen: View {
     }
   }
 
-  @ViewBuilder private var flowScene: some View {
-    if isStatusScene {
-      VStack(spacing: 0) {
-        ZStack {
-          Circle().stroke(RColor.labelQuaternary.opacity(0.25), lineWidth: 3).frame(width: 112, height: 112)
-          ProgressView().scaleEffect(3).frame(width: 112, height: 112)
-          Image("RnbwCoin").resizable().frame(width: 90, height: 90)
-        }.padding(.top, 191)
-        RText(L.t("rnbw_rewards.loading_labels." + statusLabels[min(statusIndex, statusLabels.count - 1)]),
-              .title20, weight: .heavy, token: .labelTertiary, align: .center)
-          .padding(.top, 21)
-        Spacer()
-        if statusLongWait {
-          HStack(spacing: 12) {
-            Image(systemName: "clock").foregroundStyle(RColor.labelQuaternary)
-            RText(L.t("rnbw_rewards.longer_than_usual"), .sub15, weight: .bold, token: .labelQuaternary)
-          }.frame(maxWidth: .infinity).frame(height: 100)
-            .background(RColor.ethereumBrand.opacity(0.06), in: RoundedRectangle(cornerRadius: 32))
+  private var heroSize: CGFloat {
+    if isStatusScene { return 90 }
+    return scene == .intro || scene == .airdropPrompt ? 160 : 108
+  }
+
+  private var heroTop: CGFloat {
+    if isStatusScene { return 202 }
+    return scene == .overview ? 24 : (scene == .intro || scene == .airdropPrompt ? 15 : 186)
+  }
+
+  private var flowScene: some View {
+    ZStack(alignment: .top) {
+      Group {
+        if isStatusScene {
+          VStack(spacing: 0) {
+            ZStack {
+              Circle().stroke(RColor.labelQuaternary.opacity(0.25), lineWidth: 3).frame(width: 112, height: 112)
+              ProgressView().scaleEffect(3).frame(width: 112, height: 112)
+            }.padding(.top, 191)
+            RText(L.t("rnbw_rewards.loading_labels." + statusLabels[min(statusIndex, statusLabels.count - 1)]),
+                  .title20, weight: .heavy, token: .labelTertiary, align: .center)
+              .padding(.top, 21)
+            Spacer()
+            if statusLongWait {
+              HStack(spacing: 12) {
+                Image(systemName: "clock").foregroundStyle(RColor.labelQuaternary)
+                RText(L.t("rnbw_rewards.longer_than_usual"), .sub15, weight: .bold, token: .labelQuaternary)
+              }.frame(maxWidth: .infinity).frame(height: 100)
+                .background(RColor.ethereumBrand.opacity(0.06), in: RoundedRectangle(cornerRadius: 32))
+            }
+          }.padding(.horizontal, 24).padding(.bottom, 32)
+        } else {
+          flowContent
+            .id(scene)
+            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: scene == .intro || scene == .airdropPrompt ? 24 : -24)).combined(with: .scale(scale: 0.96)),
+                                    removal: .opacity.combined(with: .offset(y: 24)).combined(with: .scale(scale: 0.96))))
         }
-      }.padding(.horizontal, 24).padding(.bottom, 32).frame(maxWidth: .infinity, maxHeight: .infinity)
-    } else {
-    VStack(spacing: 24) {
-      Spacer()
-      Image("RnbwCoin").resizable().frame(width: 108, height: 108)
-      switch scene {
-      case .intro:
-        RText(L.t("rnbw_rewards.introduction.introducing"), .heading22, weight: .heavy, token: .labelQuaternary, align: .center)
-        RText(L.t("rnbw_rewards.introduction.rainbow_token"), .heading34, weight: .heavy, align: .center)
-        RText(L.t("rnbw_rewards.introduction.description_prefix") + "$RNBW." + L.t("rnbw_rewards.introduction.description_suffix"), .body17, weight: .semibold, token: .labelTertiary, align: .center)
-        Button(L.t("rnbw_rewards.introduction.check_eligibility")) {
-          if app.account?.isReadOnly == false { Task { await checkEligibility() } }
-        }.font(RainbowType.body17Semibold.font).foregroundStyle(.black).frame(width: 250, height: 51).background(.white, in: Capsule())
-      case .unavailable:
-        let wasAirdropped = airdrop?.airdropped.amountInDecimal != "0"
-        RText(L.t(wasAirdropped ? "rnbw_rewards.airdrop.already_claimed" : "rnbw_rewards.airdrop.no_airdrop"), .heading26, weight: .heavy, align: .center)
-        RText(L.t(wasAirdropped ? "rnbw_rewards.airdrop.already_claimed_description" : "rnbw_rewards.airdrop.no_airdrop_description"), .body17, weight: .semibold, token: .labelTertiary, align: .center)
-        continueButton
-      case .airdropPrompt:
-        RText(L.t("rnbw_rewards.claim.your_airdrop").uppercased(), .heading22, weight: .heavy, token: .labelQuaternary, align: .center)
-        RText(AmountFormatting.nativeDisplay(Decimal(string: airdrop?.available.value ?? "0") ?? 0), .heading64, weight: .heavy, align: .center)
-        RText("\(airdrop?.available.amountInDecimal ?? "0") RNBW", .title20, weight: .bold, align: .center)
-        RText(L.t("rnbw_rewards.claim.your_airdrop_description"), .body17, weight: .semibold, token: .labelTertiary, align: .center)
-        DelegationHoldToActivateButton(backgroundColor: .white, disabledBackgroundColor: .white.opacity(0.3),
-          disabled: false, isProcessing: preparing, label: L.t("button.hold_to_authorize.hold_to_claim"),
-          processingLabel: L.t("button.hold_to_authorize.claiming"), showBiometryIcon: false,
-          height: 51, textColor: .black, progressColor: .black) { Task { await claimAirdrop() } }.frame(width: 260)
-        Button { showOverview() } label: {
-          HStack(spacing: 8) {
-            RText(L.t("rnbw_rewards.claim.claim_later"), .body17, weight: .bold, token: .labelTertiary)
-            RText("􀆊", .caption13, weight: .bold, token: .labelQuaternary)
-          }
-        }.padding(.top, 4)
-      case .airdropClaimed, .rewardsClaimed:
-        RText(L.t(scene == .airdropClaimed ? "rnbw_rewards.airdrop_claim_finished.airdrop_claimed" : "rnbw_rewards.rewards_claim_finished.rewards_claimed"), .heading26, weight: .heavy, align: .center)
-        RText(L.t(scene == .airdropClaimed ? "rnbw_rewards.airdrop_claim_finished.you_claimed" : "rnbw_rewards.rewards_claim_finished.you_claimed") + " \(claimedAmount) RNBW", .body17, weight: .semibold, align: .center)
-        if scene == .airdropClaimed { continueButton }
-      default: EmptyView()
-      }
-      Spacer()
-    }.padding(.horizontal, 40).frame(maxWidth: .infinity, maxHeight: .infinity)
+      }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .animation(.timingCurve(0.2, 0.9, 0.2, 1, duration: 1).delay(0.1), value: scene)
+  }
+
+  @ViewBuilder private var flowContent: some View {
+    switch scene {
+    case .intro:
+      VStack(spacing: 24) {
+        Spacer()
+        VStack(spacing: 20) {
+          RText(L.t("rnbw_rewards.introduction.introducing"), .heading22, weight: .heavy, token: .labelQuaternary, align: .center)
+          RText(L.t("rnbw_rewards.introduction.rainbow_token"), .heading34, weight: .heavy, align: .center)
+        }
+        RText(L.t("rnbw_rewards.introduction.description_prefix") + "$RNBW." + L.t("rnbw_rewards.introduction.description_suffix"), .body17, weight: .semibold, token: .labelTertiary, align: .center)
+        Button {
+          if router.allowsWalletAction(inSheet: router.sheet == .rewards, isReadOnly: app.account?.isReadOnly) { Task { await checkEligibility() } }
+        } label: {
+          RText(L.t("rnbw_rewards.introduction.check_eligibility"), .heading22, weight: .heavy, color: .black)
+            .frame(width: 250, height: 51).background(.white, in: Capsule())
+        }
+      }.padding(.horizontal, 40).padding(.bottom, 32)
+    case .airdropPrompt:
+      ZStack(alignment: .top) {
+        VStack(spacing: 16) {
+          RText(L.t("rnbw_rewards.claim.your_airdrop").uppercased(), .heading22, weight: .heavy, token: .labelQuaternary, align: .center)
+          RText(AmountFormatting.nativeDisplay(Decimal(string: airdrop?.available.value ?? "0") ?? 0), .heading64, weight: .heavy, align: .center)
+          RText("\(formattedTokenAmount(airdrop?.available.amountInDecimal ?? "0")) RNBW", .title20, weight: .bold, align: .center)
+        }.padding(.top, 207)
+        VStack(spacing: 24) {
+          Spacer()
+          RText(L.t("rnbw_rewards.claim.your_airdrop_description"), .body17, weight: .semibold, token: .labelTertiary, align: .center)
+          VStack(spacing: 28) {
+            DelegationHoldToActivateButton(backgroundColor: .white, disabledBackgroundColor: .white.opacity(0.3),
+              disabled: false, isProcessing: preparing, label: L.t("button.hold_to_authorize.hold_to_claim"),
+              processingLabel: L.t("button.hold_to_authorize.claiming"), showBiometryIcon: false,
+              height: 51, textColor: .black, progressColor: .black) { Task { await claimAirdrop() } }.frame(width: 260)
+            Button { showOverview() } label: {
+              HStack(spacing: 8) {
+                RText(L.t("rnbw_rewards.claim.claim_later"), .body17, weight: .bold, token: .labelTertiary)
+                RText("􀆊", .caption13, weight: .bold, token: .labelQuaternary)
+              }
+            }
+          }
+        }.padding(.horizontal, 40).padding(.bottom, 32)
+      }
+    case .unavailable, .airdropClaimed, .rewardsClaimed:
+      ZStack(alignment: .top) {
+        VStack(spacing: 24) {
+          if scene == .unavailable {
+            let wasAirdropped = airdrop?.airdropped.amountInDecimal != "0"
+            RText(L.t(wasAirdropped ? "rnbw_rewards.airdrop.already_claimed" : "rnbw_rewards.airdrop.no_airdrop"), RainbowType(size: 30, lineHeight: 36, tracking: 0, weight: .heavy), weight: .heavy, align: .center)
+            RText(L.t(wasAirdropped ? "rnbw_rewards.airdrop.already_claimed_description" : "rnbw_rewards.airdrop.no_airdrop_description"), .body17, weight: .semibold, token: .labelTertiary, align: .center)
+          } else {
+            RText(L.t(scene == .airdropClaimed ? "rnbw_rewards.airdrop_claim_finished.airdrop_claimed" : "rnbw_rewards.rewards_claim_finished.rewards_claimed"), RainbowType(size: 30, lineHeight: 36, tracking: 0, weight: .heavy), weight: .heavy, align: .center)
+            RText(L.t(scene == .airdropClaimed ? "rnbw_rewards.airdrop_claim_finished.you_claimed" : "rnbw_rewards.rewards_claim_finished.you_claimed") + " \(claimedAmount) RNBW", .body17, weight: .semibold, align: .center)
+          }
+        }.padding(.horizontal, 40).padding(.top, scene == .rewardsClaimed ? 314 : 312)
+        if scene != .rewardsClaimed {
+          VStack { Spacer(); continueButton.padding(.horizontal, 42).padding(.bottom, 24) }
+        }
+      }
+    default: EmptyView()
+    }
+  }
+
+  private func formattedTokenAmount(_ raw: String) -> String {
+    guard var value = Decimal(string: raw), value != 0 else { return "0" }
+    var truncated = Decimal()
+    NSDecimalRound(&truncated, &value, 1, .down)
+    guard truncated >= Decimal(string: "0.01")! else { return "< 0.01" }
+    return AmountFormatting.grouped(truncated, fractionDigits: AmountFormatting.decimalPlaces(truncated))
   }
 
   private var continueButton: some View {
@@ -295,7 +370,12 @@ struct RewardsScreen: View {
       await load()
     } catch {
       guard app.account?.address == address else { return }
-      scene = .intro
+      if UserDefaults.standard.bool(forKey: "rnbwRewardsAirdropFlow." + address.lowercased()) {
+        scene = .overview
+        await load()
+      } else {
+        scene = .intro
+      }
     }
   }
 
@@ -344,7 +424,7 @@ struct RewardsScreen: View {
         signature = try await WalletService.shared.signPersonalMessage(prepareMessage())
       }
       guard app.account?.address == address else { return }
-      claimedAmount = airdrop?.available.amountInDecimal ?? "0"
+      claimedAmount = formattedTokenAmount(airdrop?.airdropped.amountInDecimal ?? "0")
       scene = .airdropClaiming
       let started = Date()
       statusStarted = started
@@ -367,9 +447,8 @@ struct RewardsScreen: View {
   }
 
   @MainActor private func claimRewards() async {
-    guard !preparing, let address = app.account?.address, let balance = store.balance else { return }
+    guard !preparing, let address = app.account?.address, store.balance != nil else { return }
     preparing = true
-    claimedAmount = balance.tokenAmount
     defer { preparing = false }
     var statusStarted: Date?
     do {
@@ -378,15 +457,17 @@ struct RewardsScreen: View {
       scene = .rewardsClaiming
       let started = Date()
       statusStarted = started
-      try await RewardsClaim.submit(prepared: prepared, currency: NativeCurrency.selected.code)
+      let result = try await RewardsClaim.submit(prepared: prepared, currency: NativeCurrency.selected.code)
+      guard let raw = result.claimedRnbw, let decimals = result.decimals else { throw URLError(.badServerResponse) }
+      claimedAmount = formattedTokenAmount(AmountFormatting.plainString(AmountFormatting.decimalAmount(raw: raw, decimals: decimals)))
       await finishStatus(started: started, labelCount: 2)
       guard app.account?.address == address else { return }
       scene = .rewardsClaimed
-      await app.refreshUserAssets()
-      try await Task.sleep(for: .seconds(2))
-      guard app.account?.address == address else { return }
-      await load()
-      scene = .overview
+      Task {
+        await app.refreshUserAssets()
+        guard app.account?.address == address else { return }
+        await load()
+      }
     } catch {
       if let statusStarted { await finishStatus(started: statusStarted, labelCount: 2) }
       guard app.account?.address == address else { return }
@@ -423,10 +504,16 @@ struct RewardsScreen: View {
 }
 
 
+private struct RewardsScrollOffsetKey: PreferenceKey {
+  static var defaultValue: CGFloat { 0 }
+  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 // Port of src/features/rnbw-rewards/screens/rnbw-rewards-claim-sheet/RnbwRewardsClaimSheet.tsx
 struct RewardsClaimSheet: View {
   let balance: RewardsBalance
   @Environment(AppModel.self) private var app
+  @Environment(AppRouter.self) private var router
   @Environment(\.dismiss) private var dismiss
   @State private var processing = false
   @State private var showError = false
@@ -442,10 +529,11 @@ struct RewardsClaimSheet: View {
         }
       }
       DelegationHoldToActivateButton(backgroundColor: RColor.RnbwButton.text[0], disabledBackgroundColor: RColor.RnbwButton.text[0],
-        disabled: app.account?.isReadOnly != false, isProcessing: processing,
+        disabled: false, isProcessing: processing,
         label: L.t("button.hold_to_authorize.hold_to_claim"), processingLabel: L.t("button.hold_to_authorize.claiming"),
         showBiometryIcon: false, isHardwareWallet: app.account?.ledgerDeviceID != nil,
         height: 48, textColor: RColor.surfacePrimary, progressColor: RColor.surfacePrimary) {
+          guard router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) else { return }
           Task { await claim() }
         }
     }.padding(.top, 36).padding(.horizontal, 24).padding(.bottom, 20)

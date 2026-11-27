@@ -70,7 +70,11 @@ struct RainbowSwiftApp: App {
         }
         .sheet(item: Binding(get: {
           walletConnect.proposals.isEmpty && walletConnect.requestQueue.current == nil ? walletConnect.notice : nil
-        }, set: { walletConnect.notice = $0 })) { notice in
+        }, set: { value in
+          if value == nil && walletConnect.proposals.isEmpty && walletConnect.requestQueue.current == nil {
+            walletConnect.dismissNotice()
+          }
+        }), onDismiss: { walletConnect.noticeDidDismiss() }) { notice in
           WalletConnectNoticeSheet(notice: notice)
         }
         .alert("WalletConnect", isPresented: Binding(get: { walletConnect.errorMessage != nil }, set: { if !$0 { walletConnect.errorMessage = nil } })) {

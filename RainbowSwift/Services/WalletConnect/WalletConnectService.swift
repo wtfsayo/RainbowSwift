@@ -39,9 +39,32 @@ final class WalletConnectService {
   let requestQueue = DappRequestQueue()
   private var processing = Set<String>()
   var errorMessage: String?
-  var notice: Notice?
+  private(set) var notice: Notice?
+  private var queuedNotices: [Notice] = []
+  private var noticeDismissalPending = false
   private var subscriptions = Set<AnyCancellable>()
   private var configured = false
+
+  private func enqueueNotice(_ notice: Notice) {
+    queuedNotices.append(notice)
+    presentNextNotice()
+  }
+
+  func dismissNotice() {
+    guard notice != nil else { return }
+    notice = nil
+    noticeDismissalPending = true
+  }
+
+  func presentNextNotice() {
+    guard notice == nil, !noticeDismissalPending, !queuedNotices.isEmpty else { return }
+    notice = queuedNotices.removeFirst()
+  }
+
+  func noticeDidDismiss() {
+    noticeDismissalPending = false
+    presentNextNotice()
+  }
 
   func configure() throws {
     guard !configured else { return }
@@ -95,7 +118,7 @@ final class WalletConnectService {
     let namespaces = try namespacesResult.get()
     _ = try await WalletKit.instance.approve(proposalId: proposal.id, namespaces: namespaces)
     proposals.removeAll { $0.id == proposal.id }
-    notice = .connect
+    enqueueNotice(.connect)
   }
   func finishInvalidProposal(_ proposal: Proposal) {
     proposals.removeAll { $0.id == proposal.id }
@@ -216,9 +239,9 @@ final class WalletConnectService {
         } catch {
           response = .error(JSONRPCError(code: -32603, message: error.localizedDescription))
         }
+        if let notice { enqueueNotice(notice) }
         do {
           try await respond(pending, result: response)
-          if let notice { self.notice = notice }
         }
         catch { errorMessage = error.localizedDescription }
         processing.remove(pending.id)

@@ -70,11 +70,9 @@ struct PerpsSlider: View {
             withAnimation(.interpolatingSpring(mass: 1.25, stiffness: 450, damping: 40)) { active = false; overshoot = 0 }
           default: break
           }
-        } onTap: { location in
-          guard enabled else { UINotificationFeedbackGenerator().notificationOccurred(.error); return }
-          let target = min(1, max(0, Double(location / width)))
-          withAnimation(.interpolatingSpring(mass: 0.8, stiffness: 800, damping: 42)) { value = target }
-          onSettle?(target)
+        } onTap: { pressed in
+          if pressed { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
+          withAnimation(.interpolatingSpring(mass: 1.25, stiffness: 450, damping: 40)) { active = pressed }
         }.frame(height: 80)
       }
       .accessibilityElement()
@@ -96,7 +94,7 @@ struct PerpsSlider: View {
 
 private struct PerpsSliderGesture: UIViewRepresentable {
   let action: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
-  let onTap: (CGFloat) -> Void
+  let onTap: (Bool) -> Void
 
   func makeCoordinator() -> Coordinator { Coordinator(action: action, onTap: onTap) }
 
@@ -105,7 +103,9 @@ private struct PerpsSliderGesture: UIViewRepresentable {
     let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan(_:)))
     pan.delegate = context.coordinator
     view.addGestureRecognizer(pan)
-    let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
+    let tap = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
+    tap.minimumPressDuration = 0
+    tap.allowableMovement = .greatestFiniteMagnitude
     tap.delegate = context.coordinator
     view.addGestureRecognizer(tap)
     return view
@@ -115,15 +115,16 @@ private struct PerpsSliderGesture: UIViewRepresentable {
 
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
     var action: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
-    var onTap: (CGFloat) -> Void
-    init(action: @escaping (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void, onTap: @escaping (CGFloat) -> Void) { self.action = action; self.onTap = onTap }
+    var onTap: (Bool) -> Void
+    init(action: @escaping (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void, onTap: @escaping (Bool) -> Void) { self.action = action; self.onTap = onTap }
 
     @objc func handlePan(_ pan: UIPanGestureRecognizer) {
       action(pan.state, pan.translation(in: pan.view).x, pan.velocity(in: pan.view).x)
     }
 
-    @objc func handleTap(_ tap: UITapGestureRecognizer) {
-      if tap.state == .ended { UIImpactFeedbackGenerator(style: .soft).impactOccurred(); onTap(tap.location(in: tap.view).x) }
+    @objc func handleTap(_ tap: UILongPressGestureRecognizer) {
+      if tap.state == .began { onTap(true) }
+      else if tap.state == .ended || tap.state == .cancelled || tap.state == .failed { onTap(false) }
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool { true }

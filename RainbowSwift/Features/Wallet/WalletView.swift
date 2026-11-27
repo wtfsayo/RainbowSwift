@@ -165,7 +165,7 @@ struct WalletView: View {
 
         NavbarOverlay(
           accent: accent,
-          name: app.account?.displayName ?? "",
+          name: profileName,
           scrollY: scrollY,
           yOffset: safeTop,
           safeTop: safeTop,
@@ -174,7 +174,8 @@ struct WalletView: View {
           onPressActivity: onOpenActivity,
           onPressSettings: { router.presentSettings() },
           onPressConnectedApps: { router.present(.connectedApps) },
-          onPressProfile: { router.present(.changeWallet) }
+          onPressProfile: { router.present(.changeWallet) },
+          onLongPressProfile: copyAddress
         )
 
         Toast(text: "\u{100063} Address Copied", isVisible: toastVisible)
@@ -356,6 +357,27 @@ struct WalletView: View {
   }
 
   // MARK: - Profile header
+  private var profileName: String {
+    guard let account = app.account else { return "" }
+    let customLabel = account.label != account.ens && account.label != account.address ? account.label : nil
+    var label = customLabel ?? account.ens ?? ""
+    if let first = label.first, first.unicodeScalars.contains(where: { scalar in
+      let value = scalar.value
+      return value > 0xFFFF || (0x2700...0x27BF).contains(value) ||
+        (0x2600...0x26FF).contains(value) || (0x2190...0x21FF).contains(value) ||
+        [0x3299, 0x3297, 0x303D, 0x3030, 0x24C2, 0x203C, 0x2049, 0x25B6, 0x25C0,
+         0x00A9, 0x00AE, 0x2122, 0x2139, 0x2B05, 0x2B06, 0x2B07, 0x2B1B, 0x2B1C,
+         0x2B50, 0x2B55, 0x231A, 0x231B, 0x2328, 0x23CF, 0x2934, 0x2935, 0x20E3].contains(value) ||
+        (0x25AA...0x25AB).contains(value) || (0x25FB...0x25FE).contains(value) ||
+        (0x23E9...0x23F3).contains(value) || (0x23F8...0x23FA).contains(value)
+    }) {
+      label = String(label.dropFirst(2))
+    }
+    if !label.isEmpty && label != account.address { return label }
+    if let ens = account.ens, !ens.isEmpty { return ens }
+    return AccountProfile.abbreviateAddress(account.address, truncationLength: 4, firstSectionLength: 4)
+  }
+
 
   @ViewBuilder
   private func profileHeader(safeTop: CGFloat) -> some View {
@@ -375,7 +397,7 @@ struct WalletView: View {
       .offset(y: 12 * collapse)
       .frame(height: 80)
       Color.clear.frame(height: 15)
-      ProfileNameRow(name: app.account?.displayName ?? "", onPress: { router.present(.changeWallet) }, onLongPress: copyAddress)
+      ProfileNameRow(name: profileName, onPress: { router.present(.changeWallet) }, onLongPress: copyAddress)
         .frame(height: 16)
       Color.clear.frame(height: 19)
       if showsBalanceRow {
@@ -954,6 +976,8 @@ private struct WalletFlickMomentum: ScrollTargetBehavior {
 // Press: ButtonPressAnimation (default 0.86) → profile/change wallet (single-wallet build: no-op).
 
 struct ProfileAvatarRow: View {
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.colorMode) private var colorMode
   let accent: Color
   let emoji: String
   var imageURL: URL? = nil
@@ -973,7 +997,7 @@ struct ProfileAvatarRow: View {
     .frame(width: 80, height: 80)
     .rainbowShadow([
       ShadowLayer(x: 0, y: 2, blur: 8, color: .black, opacity: 0.08),
-      ShadowLayer(x: 0, y: 8, blur: 24, color: .black, opacity: 0.3),
+      ShadowLayer(x: 0, y: 8, blur: 24, color: (colorMode?.isDark ?? (scheme == .dark)) ? .black : accent, opacity: 0.3),
     ])
     .accessibilityIdentifier("avatar-button")
   }
@@ -1102,6 +1126,8 @@ struct ProfileActionButtonsRow: View {
 }
 
 private struct ActionButton: View {
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.colorMode) private var colorMode
   let icon: String
   let title: String
   let accent: Color
@@ -1121,7 +1147,7 @@ private struct ActionButton: View {
         .rainbowColorMode(RAccentColor(accent).mode)
         .frame(width: 60, height: 60)
         .rainbowShadow([
-          ShadowLayer(x: 0, y: 8, blur: 24, color: .black, opacity: 0.3),
+          ShadowLayer(x: 0, y: 8, blur: 24, color: (colorMode?.isDark ?? (scheme == .dark)) ? .black : accent, opacity: 0.3),
           ShadowLayer(x: 0, y: 2, blur: 6, color: .black, opacity: 0.04),
         ])
         RText(title, Self.labelType, weight: .medium, token: .secondary80, align: .center)
@@ -1139,6 +1165,7 @@ private struct ActionButton: View {
 
 private struct NavbarOverlay: View {
   @Environment(RemoteConfigStore.self) private var remoteConfig
+  @AppStorage("experimental.Polymarket") private var polymarketEnabled = false
   let accent: Color
   let name: String
   let scrollY: CGFloat
@@ -1151,6 +1178,7 @@ private struct NavbarOverlay: View {
   let onPressSettings: () -> Void
   let onPressConnectedApps: () -> Void
   let onPressProfile: () -> Void
+  let onLongPressProfile: () -> Void
 
   var body: some View {
     let past = scrollY >= yOffset
@@ -1184,7 +1212,7 @@ private struct NavbarOverlay: View {
             .tint(RColor.label)
             .accessibilityIdentifier("settings-menu")
 
-            if !AppEnvironment.isTest && remoteConfig.bool("polymarket_enabled") {
+            if !AppEnvironment.isTest && (remoteConfig.bool("polymarket_enabled") || polymarketEnabled) {
               Button(action: onPressActivity) { NavbarTextIcon(icon: "\u{10042B}", color: accent) }
                 .buttonStyle(.pressAnimation())
                 .accessibilityLabel("Activity")
@@ -1194,7 +1222,7 @@ private struct NavbarOverlay: View {
         }
         .padding(.horizontal, 20)
 
-        ProfileNameRow(name: name, onPress: onPressProfile)
+        ProfileNameRow(name: name, onPress: onPressProfile, onLongPress: onLongPressProfile)
           .opacity(titleProgress)
           .allowsHitTesting(titleProgress >= 1)
           .offset(y: -2)
@@ -1207,14 +1235,16 @@ private struct NavbarOverlay: View {
 /// NavbarTextIcon: 36×36, radius 18, background accent @ 0.2 (dark); inner shadow black 0.3 radius 3 y 2;
 /// Text "icon 17px" bold, accent color, centered.
 private struct NavbarTextIcon: View {
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.colorMode) private var colorMode
   let icon: String
   let color: Color
 
   var body: some View {
     ZStack {
-      Circle().fill(color.opacity(0.2))
+      Circle().fill(color.opacity((colorMode?.isDark ?? (scheme == .dark)) ? 0.2 : 0.1))
       RText(icon, RainbowType(size: 17, lineHeight: 22, tracking: 0, weight: .bold), weight: .bold, color: color, align: .center)
-        .shadow(color: .black.opacity(0.3), radius: 3, x: 0, y: 2)
+        .shadow(color: ((colorMode?.isDark ?? (scheme == .dark)) ? Color.black : color).opacity(0.3), radius: 3, x: 0, y: 2)
     }
     .frame(width: 36, height: 36)
   }

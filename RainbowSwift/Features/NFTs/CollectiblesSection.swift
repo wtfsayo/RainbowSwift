@@ -262,6 +262,17 @@ private struct NFTCard: View {
     token.backgroundColor.flatMap { UInt32($0.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) }
       .map(Color.init(hex:)) ?? RColor.Legacy.lightestGrey
   }
+  private var fallbackTextColor: Color {
+    var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+    UIColor(background).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+    func linear(_ value: CGFloat) -> CGFloat {
+      value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+    }
+    let light = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue) > 0.5
+    return light
+      ? (colorScheme == .dark ? Color.white.opacity(0.25) : RColor.Legacy.blueGreyDark.opacity(0.5))
+      : (colorScheme == .dark ? RColor.Legacy.blueGreyDark.opacity(0.25) : Color.white)
+  }
 
 
   private var imageURI: String? {
@@ -287,11 +298,11 @@ private struct NFTCard: View {
         NFTArtworkImage(uri: imageURI) { image in
           image.resizable().scaledToFill().frame(width: geometry.size.width, height: geometry.size.width).clipped()
         } placeholder: { failed in
-          if failed { RText(title, .sub15, align: .center).padding(12) }
+          if failed && !hidden { RText(title, .sub15, color: fallbackTextColor, align: .center).padding(12) }
         }
         if hidden {
           RainbowBlurView(style: colorScheme == .dark ? .dark : .light, intensity: 40)
-          RText(title, .sub15, align: .center).padding(12)
+          RText(title, .sub15, color: fallbackTextColor, align: .center).padding(12)
         }
       }
       .frame(width: geometry.size.width, height: geometry.size.width)

@@ -17,6 +17,14 @@ enum TransactionSimulationClient {
   }
 
   static func estimate(chainID: Int, transactions: [[String: String]], support: BackendNetwork.EnabledServices.Simulation? = nil) async throws -> Decimal {
+    let results = try await estimates(chainID: chainID, transactions: transactions, support: support)
+    return try results.reduce(Decimal.zero) { total, value in
+      guard let value, value > 0 else { throw RPCError.badResponse }
+      return total + value
+    }
+  }
+
+  static func estimates(chainID: Int, transactions: [[String: String]], support: BackendNetwork.EnabledServices.Simulation? = nil) async throws -> [Decimal?] {
     guard !transactions.isEmpty, support.map({ $0.enabled && (transactions.count == 1 || $0.bulk) }) ?? true else {
       throw RPCError.badResponse
     }
@@ -60,9 +68,6 @@ enum TransactionSimulationClient {
     let data = try await request(query: query, operation: "simulateTransactions", variables: ["chainId": chainID, "transactions": transactions])
     guard let results = try JSONDecoder().decode(Envelope.self, from: data).data?.simulateTransactions,
           results.count == transactions.count, !results.isEmpty else { throw RPCError.badResponse }
-    return try results.reduce(Decimal.zero) { total, result in
-      guard let value = result?.gas?.estimate.flatMap({ Decimal(string: $0) }), value > 0 else { throw RPCError.badResponse }
-      return total + value
-    }
+    return results.map { $0?.gas?.estimate.flatMap { Decimal(string: $0) } }
   }
 }
