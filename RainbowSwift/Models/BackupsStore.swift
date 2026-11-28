@@ -69,6 +69,20 @@ final class CloudBackupsState {
   }
   private var refreshTask: Task<Void, Error>?
   private var refreshPending = false
+  private var listingSequence = 0
+  private var lastPublishedListing = 0
+
+  private func publish(_ fetched: [CloudBackupFile], sequence: Int) {
+    guard sequence > lastPublishedListing else { return }
+    lastPublishedListing = sequence
+    let latest = fetched.max { ($0.lastModified ?? .distantPast) < ($1.lastModified ?? .distantPast) }
+    files = fetched.sorted { left, right in
+      if left.id == latest?.id { return right.id != latest?.id }
+      if right.id == latest?.id { return false }
+      return left.date > right.date
+    }
+    status = .ready
+  }
 
   func refresh() async throws {
     if let refreshTask {
@@ -84,27 +98,30 @@ final class CloudBackupsState {
       repeat {
         status = .fetching
         refreshPending = false
+        let publishedAtStart = lastPublishedListing
         for attempt in 0...3 {
+          listingSequence += 1
+          let sequence = listingSequence
           do {
-            let fetched: [CloudBackupFile] = try await withCheckedThrowingContinuation { continuation in
+            _ = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[CloudBackupFile], Error>) in
               let listing = CloudBackupListing(continuation)
               DispatchQueue.global().async {
-                listing.finish(Result { try CloudBackupService.list() })
+                let result = Result { try CloudBackupService.list() }
+                Task { @MainActor in
+                  if case .success(let fetched) = result {
+                    self.publish(fetched, sequence: sequence)
+                  }
+                  listing.finish(result)
+                }
               }
               DispatchQueue.global().asyncAfter(deadline: .now() + 10) {
                 listing.finish(.failure(URLError(.timedOut)))
               }
             }
-            let latest = fetched.max { ($0.lastModified ?? .distantPast) < ($1.lastModified ?? .distantPast) }
-            files = fetched.sorted { left, right in
-              if left.id == latest?.id { return right.id != latest?.id }
-              if right.id == latest?.id { return false }
-              return left.date > right.date
-            }
-            status = .ready
             lastError = nil
             break
           } catch CloudBackupError.unavailable {
+            lastPublishedListing = sequence
             files = []
             BackupsStore.backupProvider = nil
             status = .notAvailable
@@ -112,7 +129,7 @@ final class CloudBackupsState {
             break
           } catch {
             lastError = error
-            if attempt == 3 {
+            if attempt == 3 && lastPublishedListing == publishedAtStart {
               status = .failedToInitialize(error.localizedDescription)
             }
           }
