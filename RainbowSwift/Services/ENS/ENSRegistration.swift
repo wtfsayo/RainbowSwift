@@ -144,7 +144,10 @@ struct ENSRegistration {
     guard !records.isEmpty else { return nil }
     let data = try Self.recordCall(name: name, records: records)
     let owner = try WalletService.shared.ethereumAddress()
-    return try await send(to: Self.resolver, data: data, value: 0, owner: owner)
+    guard let resolver = try await EnsResolver(rpc: network.rpc).configuration(forName: name)?.resolver else {
+      throw ENSRegistrationError.invalidResponse
+    }
+    return try await send(to: resolver, data: data, value: 0, owner: owner)
   }
 
   @discardableResult
@@ -237,10 +240,18 @@ struct ENSRegistration {
       guard amount > 0, amount <= Int.max / 12 else { throw ENSRegistrationError.invalidResponse }
       return (amount * 11 + 9) / 10
     }
-    func recordsLimit(senderless: Bool = false) async throws -> Int {
+    func recordsLimit(senderless: Bool = false, currentResolver: Bool = true) async throws -> Int {
       guard !records.isEmpty else { return 0 }
       let data = try Self.recordCall(name: name, records: records)
-      guard senderless else { return try await limit(Self.resolver, data) }
+      if !senderless {
+        if currentResolver {
+          guard let resolver = try await EnsResolver(rpc: rpc).configuration(forName: name)?.resolver else {
+            throw ENSRegistrationError.invalidResponse
+          }
+          return try await limit(resolver, data)
+        }
+        return try await limit(Self.resolver, data)
+      }
       let gas = try await estimateCommitRecordsGas(data)
       let amount = NSDecimalNumber(decimal: gas).intValue
       guard amount > 0, amount <= Int.max / 12 else { throw ENSRegistrationError.invalidResponse }
@@ -279,7 +290,7 @@ struct ENSRegistration {
       var value = Decimal()
       NSDecimalRound(&value, &buffered, 0, .up)
       let current = try await limit(Self.controller, data, value)
-      let recordGas = try await recordsLimit()
+      let recordGas = try await recordsLimit(currentResolver: false)
       let reverseGas: Int
       if reverse { reverseGas = try await reverseLimit() } else { reverseGas = 0 }
       return (current + recordGas + reverseGas, current + recordGas + reverseGas, value)

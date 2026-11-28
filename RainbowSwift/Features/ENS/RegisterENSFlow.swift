@@ -8,6 +8,7 @@
 // +-- confirm: height 600, top 19, avatar 60 (shadow 15px light), title 26/30, label 16/22, inset 30, 3 steps
 // All pages sit on the body background (ENSIntroSheet.tsx:159, ENSSearchSheet.tsx:88, ENSAssignRecordsSheet.tsx:143, ENSConfirmRegisterSheet.tsx:325)
 import SwiftUI
+import StoreKit
 
 struct RegisterENSFlow: View {
   var initialName: String? = nil
@@ -32,6 +33,10 @@ struct RegisterENSFlow: View {
     self.onPrimarySet = onComplete
   }
   @Environment(AppModel.self) private var app
+  @Environment(AppRouter.self) private var router
+  @Environment(\.requestReview) private var requestReview
+  @Environment(RemoteConfigStore.self) private var remoteConfig
+  @AppStorage("experimental.Polymarket") private var polymarketEnabled = false
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.colorMode) private var inheritedMode
@@ -123,8 +128,8 @@ struct RegisterENSFlow: View {
       if editName == nil, primaryNameToSet == nil, let initialName, query.isEmpty { query = initialName.replacingOccurrences(of: ".eth", with: ""); page = .search }
       refreshPending()
     }
-    .onChange(of: selected) { oldValue, newValue in
-      for key in oldValue.subtracting(newValue) { records.removeValue(forKey: key) }
+    .onChange(of: confirmation) { _, value in
+      if value == .complete { finishRegistration() }
     }
     .onChange(of: setReverseRecord) { _, value in
       if let commitment { UserDefaults.standard.set(value, forKey: reversePreferenceKey(commitment)) }
@@ -150,7 +155,7 @@ struct RegisterENSFlow: View {
       }
     }
     .sheet(isPresented: $showAdditional) {
-      ENSAdditionalRecordsSheet(selected: $selected)
+      ENSAdditionalRecordsSheet(selected: selectedBinding)
         .rainbowAccentColor(accent)
         .presentationDetents([.height(UIScreen.main.bounds.width > 400 ? 262 : UIScreen.main.bounds.width > 380 ? 292 : 322)])
     }
@@ -446,10 +451,16 @@ struct RegisterENSFlow: View {
               ForEach(ENSRecordField.all.filter { selected.contains($0.key) }) { field in
                 HStack(alignment: .top, spacing: 10) {
                   RText(field.label, .deprecated16, weight: .bold, token: .secondary80).frame(width: 92, alignment: .leading)
-                  TextField(field.placeholder, text: recordBinding(field), axis: field.key == "description" ? .vertical : .horizontal)
-                    .font(.custom(RainbowWeight.medium.rawValue, size: 16)).autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .focused($focusedField, equals: field.key)
+                  HStack(spacing: 0) {
+                    if ["com.twitter", "com.instagram", "com.discord", "com.github", "com.snapchat", "org.telegram", "com.reddit"].contains(field.key) {
+                      RText("@", .deprecated16, weight: .medium, token: .secondary30)
+                        .accessibilityHidden(true)
+                    }
+                    TextField(field.placeholder, text: recordBinding(field), axis: field.key == "description" ? .vertical : .horizontal)
+                      .font(.custom(RainbowWeight.medium.rawValue, size: 16)).autocorrectionDisabled()
+                      .textInputAutocapitalization(.never)
+                      .focused($focusedField, equals: field.key)
+                  }
                 }.padding(.vertical, 19)
                 if let message = field.validationError(records[field.key] ?? "") {
                   RText(message, .caption13, color: RColor.negative).frame(maxWidth: .infinity, alignment: .trailing)
@@ -466,7 +477,7 @@ struct RegisterENSFlow: View {
       // Bottom actions stay hidden until the edit-mode records exist (ENSAssignRecordsSheet.tsx:250-256, :275).
       if !recordsLoading {
         VStack(spacing: 19) {
-          ENSRecordChips(selected: $selected, showAdditional: $showAdditional)
+          ENSRecordChips(selected: selectedBinding, showAdditional: $showAdditional)
           HStack(spacing: 12) {
             action(L.t("profiles.create.back"), color: RColor.fill) { page = editing ? .intro : .search }
             // ENSAssignRecordsSheet.tsx:314-334: the skip button is disabled, and the review button replaced by cancel, while `disabled`.
@@ -598,11 +609,7 @@ struct RegisterENSFlow: View {
     gasBalance = nil
     estimatedFee = nil
     guard page == .confirm, let step = authorizationStep, let owner = app.account?.address else { return }
-    var values = records.filter { !$0.value.isEmpty }
-    if confirmation == .editing {
-      values = records.filter { initialRecords[$0.key] != $0.value }
-      for key in initialRecords.keys where records[key] == nil { values[key] = "" }
-    }
+    let values = confirmation == .editing ? changedRecords : records.filter { !$0.value.isEmpty }
     while !Task.isCancelled {
       do {
         async let fetched = SendGasSuggestions.fetch(network: .mainnet)
@@ -683,8 +690,36 @@ struct RegisterENSFlow: View {
     !uploading.isEmpty || (editing && !hasChanges)
   }
 
-  private var hasChanges: Bool {
-    records.contains { initialRecords[$0.key] != $0.value } || initialRecords.keys.contains { records[$0] == nil }
+  private var changedRecords: [String: String] {
+    var changes: [String: String] = [:]
+    for (key, value) in records where !value.isEmpty && initialRecords[key] != value { changes[key] = value }
+    for (key, value) in initialRecords where !value.isEmpty && (records[key] ?? "").isEmpty { changes[key] = "" }
+    return changes
+  }
+
+  private var hasChanges: Bool { !changedRecords.isEmpty }
+
+  private var selectedBinding: Binding<Set<String>> {
+    Binding(get: { selected }, set: { newValue in
+      for key in selected.subtracting(newValue) { records.removeValue(forKey: key) }
+      selected = newValue
+    })
+  }
+
+  private func finishRegistration() {
+    let showSports = !AppEnvironment.isTest && (remoteConfig.bool("polymarket_enabled") || polymarketEnabled)
+    app.nftRefreshRequest += 1
+    dismiss()
+    if showSports, router.sheet != nil {
+      router.presentAfterDismiss(.activity)
+    } else if !showSports {
+      router.selectedTab = .activity
+    }
+    Task {
+      try? await Task.sleep(for: .milliseconds(500))
+      if showSports, router.sheet == nil { router.present(.activity) }
+      ReviewPrompt.handle(.ensNameRegistration) { requestReview() }
+    }
   }
 
   /// The Review / Skip press of ENSAssignRecordsSheet.tsx:314-334.
@@ -777,8 +812,14 @@ struct RegisterENSFlow: View {
     case .editing:
       VStack(spacing: 24) {
         if app.account?.ens?.lowercased() != fullName.lowercased() {
-          Toggle(L.t("profiles.confirm.set_ens_name"), isOn: $setReverseRecord).tint(accent)
-            .disabled(!validGas || !sufficientGas)
+          Toggle(isOn: $setReverseRecord) {
+            HStack(spacing: 4) {
+              RText(L.t("profiles.confirm.set_ens_name"), .deprecated16, weight: .bold, token: .secondary80)
+              Button { explain = .ensPrimaryName } label: {
+                RText("􀅵", .deprecated16, weight: .bold, token: .secondary30)
+              }
+            }
+          }.tint(accent).disabled(!validGas || !sufficientGas)
         }
       }.padding(.top, 30)
     case .complete:
@@ -942,7 +983,7 @@ struct RegisterENSFlow: View {
     let resolver = EnsResolver(rpc: TransferNetwork.mainnet.rpc)
     var fetched: [String: String] = [:]
     do {
-      let keys = ENSRecordField.all.map(\.key).filter { !["BTC", "LTC", "DOGE", "contenthash"].contains($0) } + ["avatar", "header"]
+      let keys = ENSRecordField.all.map(\.key).filter { !["BTC", "LTC", "DOGE", "contenthash"].contains($0) } + ["avatar", "header", "me.rainbow.displayName", "content"]
       try await withThrowingTaskGroup(of: (String, String?).self) { group in
         for key in keys { group.addTask { (key, try await resolver.text(forName: name, key: key)) } }
         for key in ["BTC", "LTC", "DOGE"] { group.addTask { (key, try? await resolver.coinAddress(forName: name, key: key)) } }
@@ -950,9 +991,16 @@ struct RegisterENSFlow: View {
         for try await (key, value) in group { fetched[key] = value }
       }
       initialRecords = fetched
-      records = fetched
-      selected = Set(ENSRecordField.all.filter { fetched[$0.key] != nil }.map(\.key))
-        .union(["name", "description", "url", "com.twitter"])
+      var migrated = fetched
+      for (oldKey, key) in [("me.rainbow.displayName", "name"), ("content", "contenthash")] {
+        if let value = migrated[oldKey], !value.isEmpty {
+          if migrated[key] == nil { migrated[key] = value }
+          migrated[oldKey] = ""
+        }
+      }
+      records = migrated
+      let fields = Set(ENSRecordField.all.filter { migrated[$0.key] != nil }.map(\.key))
+      selected = fields.isEmpty ? ["name", "description", "url", "com.twitter"] : fields
       recordsLoading = false
     } catch {
       recordsLoading = false
@@ -978,9 +1026,7 @@ struct RegisterENSFlow: View {
   private func saveEdits() async {
     confirmation = .settingRecords
     error = nil
-    var changes: [String: String] = [:]
-    for (key, value) in records where initialRecords[key] != value { changes[key] = value }
-    for key in initialRecords.keys where records[key] == nil { changes[key] = "" }
+    let changes = changedRecords
     do {
       _ = try await service.setRecords(name: fullName, records: changes)
       if setReverseRecord { await writePrimary() } else { confirmation = .complete }

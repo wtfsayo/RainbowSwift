@@ -109,9 +109,6 @@ private struct PlatformTransactionRow: View {
         .resizable().scaledToFit().frame(width: 40, height: 40)
         .overlay(alignment: .bottomLeading) { chainBadge(badge) }
         .padding(.top, 9)
-    } else if let contractIcon, let url = URL(string: contractIcon) {
-      RainbowCoinIcon(icon: url, symbol: asset?.symbol ?? "", color: assetColor, size: 40, chainBadge: badge)
-        .padding(.top, 9)
     } else if ["swap", "wrap", "unwrap"].contains(row.type),
        let incoming = row.changes.first(where: { $0.direction == "in" })?.asset,
        let outgoing = row.changes.first(where: { $0.direction == "out" })?.asset,
@@ -123,6 +120,9 @@ private struct PlatformTransactionRow: View {
           .padding(2).background(RColor.surfacePrimary, in: Circle())
           .offset(x: 4, y: 4)
       }.frame(width: 40, height: 40).padding(.top, 9)
+    } else if let contractIcon, let url = URL(string: contractIcon) {
+      RainbowCoinIcon(icon: url, symbol: asset?.symbol ?? "", color: assetColor, size: 40)
+        .padding(.top, 9)
     } else if row.type == "contract_interaction" && contractIcon == nil {
       RoundedRectangle(cornerRadius: 10).fill(RColor.fillSecondary)
         .overlay(RText("􀎭", RainbowType(size: 16, lineHeight: 20, tracking: 0, weight: .bold), token: .labelQuaternary))

@@ -147,6 +147,7 @@ struct BrowserHomepage: View {
           }
           .buttonStyle(.pressAnimation(scaleTo: 0.94))
           .overlay(alignment: .topTrailing) {
+            if recent {
             Menu {
               let isFavorite = store.favorites.contains { $0.url == site.url }
               Button(L.t(isFavorite ? "dapp_browser.menus.undo_favorite" : "dapp_browser.menus.favorite"), systemImage: isFavorite ? "star.slash" : "star") { store.toggleFavorite(site) }
@@ -158,6 +159,7 @@ struct BrowserHomepage: View {
                 .frame(width: 48, height: 48)
             }
             .accessibilityLabel(L.t("dapp_browser.menus.remove"))
+            }
           }
         }
       }

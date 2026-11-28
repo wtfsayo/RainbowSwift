@@ -20,6 +20,7 @@ struct BrowserWebView: UIViewRepresentable {
     webView.allowsBackForwardNavigationGestures = true
     webView.navigationDelegate = context.coordinator
     webView.uiDelegate = context.coordinator
+    webView.scrollView.panGestureRecognizer.addTarget(context.coordinator, action: #selector(Coordinator.handlePan(_:)))
     context.coordinator.observe(webView)
     return webView
   }
@@ -31,6 +32,10 @@ struct BrowserWebView: UIViewRepresentable {
     let store: BrowserStore
     let onWalletConnectRedirect: (() -> Void)?
     private var observations: [NSKeyValueObservation] = []
+    private var startScrollY: CGFloat?
+    private var previousScrollY: CGFloat?
+    private var previousTouchY: CGFloat?
+    private var referredHosts = Set<String>()
 
     init(tab: BrowserTab, store: BrowserStore, onWalletConnectRedirect: (() -> Void)?) {
       self.tab = tab
@@ -52,10 +57,63 @@ struct BrowserWebView: UIViewRepresentable {
         webView.observe(\.isLoading, options: [.initial, .new]) { [weak self] view, _ in
           DispatchQueue.main.async { self?.tab.isLoading = view.isLoading }
         },
+        webView.scrollView.observe(\.contentOffset, options: [.new]) { [weak self, weak webView] scrollView, _ in
+          guard let self, let webView else { return }
+          self.handleScroll(scrollView, webView: webView)
+        },
       ]
     }
 
+    @objc func handlePan(_ gesture: UIPanGestureRecognizer) {
+      guard let scrollView = gesture.view as? UIScrollView else { return }
+      switch gesture.state {
+      case .began:
+        startScrollY = max(0, scrollView.contentOffset.y)
+        previousTouchY = gesture.translation(in: scrollView).y
+      case .changed:
+        let touchY = gesture.translation(in: scrollView).y
+        if startScrollY == nil { startScrollY = max(0, scrollView.contentOffset.y) }
+        previousTouchY = touchY
+      case .ended, .cancelled:
+        if let previousTouchY, gesture.translation(in: scrollView).y > previousTouchY,
+           scrollView.contentOffset.y <= 0 {
+          setToolbarCollapsed(false)
+        }
+        previousTouchY = nil
+      default: break
+      }
+    }
+
+    private func handleScroll(_ scrollView: UIScrollView, webView: WKWebView) {
+      let y = scrollView.contentOffset.y
+      let previous = previousScrollY
+      previousScrollY = y
+      guard scrollView.contentSize.height >= webView.bounds.height else {
+        setToolbarCollapsed(false)
+        return
+      }
+      guard let startScrollY else { return }
+      let clamped = min(max(y, 0), scrollView.contentSize.height)
+      let delta = clamped - min(startScrollY, scrollView.contentSize.height)
+      if delta > 10 {
+        setToolbarCollapsed(true)
+      } else if delta < -62 || (y < 0 && y < startScrollY) || (clamped == 0 && (previous ?? 0) > 0) {
+        setToolbarCollapsed(false)
+      }
+    }
+
+    private func setToolbarCollapsed(_ collapsed: Bool) {
+      guard tab.toolbarCollapsed != collapsed else { return }
+      withAnimation(.spring(response: 0.35, dampingFraction: 1)) {
+        tab.toolbarCollapsed = collapsed
+      }
+    }
+
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+      startScrollY = nil
+      previousScrollY = nil
+      previousTouchY = nil
+      setToolbarCollapsed(false)
       tab.error = nil
       tab.title = ""
       webView.backgroundColor = .clear
@@ -123,6 +181,19 @@ struct BrowserWebView: UIViewRepresentable {
         onWalletConnectRedirect()
         webView.reload()
         return
+      }
+      if navigationAction.targetFrame?.isMainFrame == true,
+         ["http", "https"].contains(scheme), let host = url.host?.lowercased(),
+         !referredHosts.contains(host) {
+        let referredURL = BrowserStore.referralURL(url)
+        if referredURL != url {
+          referredHosts.insert(host)
+          var request = navigationAction.request
+          request.url = referredURL
+          decisionHandler(.cancel)
+          webView.load(request)
+          return
+        }
       }
       if url.host?.lowercased() == "apps.apple.com", navigationAction.navigationType == .linkActivated {
         decisionHandler(.cancel)

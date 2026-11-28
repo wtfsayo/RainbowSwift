@@ -35,11 +35,15 @@ final class BrowserTab: Identifiable {
   var favicon: String?
   var screenshot: UIImage?
   var error: String?
+  var toolbarCollapsed = false
 
   init() {
     let configuration = WKWebViewConfiguration()
+    configuration.allowsInlineMediaPlayback = true
+    configuration.applicationNameForUserAgent = "Rainbow"
     DappProvider.shared.install(on: configuration)
     webView = WKWebView(frame: .zero, configuration: configuration)
+    webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4.1 Mobile/15E148 Safari/604.1"
     DappProvider.shared.register(webView)
   }
 }
@@ -98,13 +102,27 @@ final class BrowserStore {
       components.queryItems = [URLQueryItem(name: "q", value: text)]
       url = components.url
     }
-    guard let url else { return }
+    guard let resolvedURL = url else { return }
+    let targetURL = Self.referralURL(resolvedURL)
     active.isHome = false
     active.error = nil
     active.favicon = nil
     active.screenshot = nil
-    active.url = url
-    active.webView.load(URLRequest(url: url))
+    active.url = targetURL
+    active.webView.load(URLRequest(url: targetURL))
+  }
+
+  static func referralURL(_ url: URL) -> URL {
+    guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+    let referral: (String, String)?
+    switch url.host?.lowercased() {
+    case "polymarket.com", "www.polymarket.com": referral = ("r", "rnbw")
+    case "app.lighter.xyz", "lighter.xyz", "www.lighter.xyz": referral = ("referral", "7228476M")
+    default: referral = nil
+    }
+    guard let referral, !(components.queryItems ?? []).contains(where: { $0.name == referral.0 }) else { return url }
+    components.queryItems = (components.queryItems ?? []) + [URLQueryItem(name: referral.0, value: referral.1)]
+    return components.url ?? url
   }
 
   func record(url: URL, title: String?) {
@@ -136,8 +154,9 @@ final class BrowserStore {
   }
 
   func search(_ query: String) -> [BrowserSite] {
-    let text = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    guard !text.isEmpty, !searchableApps.isEmpty else { return [] }
+    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    let text = trimmed.lowercased()
+    guard !text.isEmpty else { return [] }
     let queryTokens = Set(text.split(separator: " ").map(String.init))
     let ranked = searchableApps.compactMap { site -> (BrowserSite, Double)? in
       let name = site.name.lowercased().split(separator: " ").joined(separator: " ")
@@ -160,13 +179,13 @@ final class BrowserStore {
       if left.1 != right.1 { return left.1 > right.1 }
       return left.0.name.split(separator: " ").count < right.0.name.split(separator: " ").count
     }.prefix(4).map(\.0))
-    let candidate = text.contains("://") ? text : "https://" + text
-    if !text.contains(where: { $0.isWhitespace }), let url = URL(string: candidate),
+    let candidate = trimmed.contains("://") ? trimmed : "https://" + trimmed
+    if !trimmed.contains(where: { $0.isWhitespace }), let url = URL(string: candidate),
        ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
        let host = url.host, host.contains(".") || host == "localhost",
-       !results.contains(where: { (URL(string: $0.url)?.host ?? "").lowercased().hasPrefix(host) }) {
+       !results.contains(where: { (URL(string: $0.url)?.host ?? "").lowercased().hasPrefix(host.lowercased()) }) {
       if results.count == 4 && UIScreen.main.bounds.height <= 852 { results.removeLast() }
-      results.insert(BrowserSite(name: query, url: candidate, image: nil), at: 0)
+      results.insert(BrowserSite(name: trimmed, url: candidate, image: nil), at: 0)
     }
     return results
   }

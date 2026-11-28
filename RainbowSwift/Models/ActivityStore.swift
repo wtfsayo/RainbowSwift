@@ -168,6 +168,7 @@ struct ActivitySection: Identifiable {
   private(set) var hasLoaded = false
   private(set) var error: String?
   private var cursor: String?
+  private var loadedPageCount = 0
   private var address: String?
   private var currency: String?
   private var networks: [BackendNetwork] = []
@@ -180,6 +181,7 @@ struct ActivitySection: Identifiable {
     let transactions: [PlatformTransaction]
     let cursor: String?
     let chainIDs: [Int]
+    let pageCount: Int?
   }
 
   private struct TransactionStatusResponse: Decodable {
@@ -222,17 +224,19 @@ struct ActivitySection: Identifiable {
     guard let cached, cached.chainIDs == networks.map(\.id) else {
       rows = []
       cursor = nil
+      loadedPageCount = 0
       hasLoaded = false
       return
     }
     cursor = cached.cursor
+    loadedPageCount = cached.pageCount ?? max(1, (cached.transactions.count + 29) / 30)
     hasLoaded = true
     mergePending(platform: cached.transactions)
   }
 
   private func persistActivity() {
     guard let address else { return }
-    WalletDataCache.save(CachedActivity(transactions: platformTransactions, cursor: cursor, chainIDs: networks.map(\.id)), name: "activity", address: address, currency: NativeCurrency.selected.code, version: 2)
+    WalletDataCache.save(CachedActivity(transactions: platformTransactions, cursor: cursor, chainIDs: networks.map(\.id), pageCount: loadedPageCount), name: "activity", address: address, currency: NativeCurrency.selected.code, version: 2)
   }
 
   var hasNextPage: Bool { cursor?.isEmpty == false }
@@ -283,11 +287,24 @@ struct ActivitySection: Identifiable {
     mergePending(platform: platformTransactions)
     do {
       let fetchedNetworks = try await BackendNetworksClient().fetchNetworks()
-      let response = try await PlatformClient().fetchTransactions(address: address, currency: selectedCurrency, chainIds: fetchedNetworks.map(\.id), cursor: nil)
-      guard generation == requestGeneration, NativeCurrency.selected.code == selectedCurrency else { return }
+      let pageLimit = fetchedNetworks.map(\.id) == networks.map(\.id) ? max(1, loadedPageCount) : 1
+      var transactions: [PlatformTransaction] = []
+      var seen: Set<String> = []
+      var nextCursor: String?
+      var pageCount = 0
+      repeat {
+        let response = try await PlatformClient().fetchTransactions(address: address, currency: selectedCurrency, chainIds: fetchedNetworks.map(\.id), cursor: nextCursor)
+        guard generation == requestGeneration, NativeCurrency.selected.code == selectedCurrency else { return }
+        transactions += (response.result ?? []).filter { seen.insert("\($0.chainId.value)-\($0.hash.lowercased())").inserted }
+        let previousCursor = nextCursor
+        nextCursor = response.pagination?.cursor
+        if nextCursor == previousCursor { nextCursor = nil }
+        pageCount += 1
+      } while pageCount < pageLimit && nextCursor?.isEmpty == false
       networks = fetchedNetworks
-      mergePending(platform: response.result ?? [])
-      cursor = response.pagination?.cursor
+      mergePending(platform: transactions)
+      cursor = nextCursor
+      loadedPageCount = pageCount
       persistActivity()
       hasLoaded = true
       isLoading = false
@@ -314,6 +331,7 @@ struct ActivitySection: Identifiable {
       let added = (response.result ?? []).filter { seen.insert("\($0.chainId.value)-\($0.hash.lowercased())").inserted }
       mergePending(platform: existing + added)
       self.cursor = response.pagination?.cursor == cursor ? nil : response.pagination?.cursor
+      loadedPageCount += 1
       persistActivity()
       isLoading = false
     } catch {
@@ -339,6 +357,7 @@ struct ActivitySection: Identifiable {
     hasLoaded = false
     isLoading = false
     cursor = nil
+    loadedPageCount = 0
     minedPendingIDs = []
     RainbowToastStore.shared.removeAll()
   }

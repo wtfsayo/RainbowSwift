@@ -614,6 +614,14 @@ struct SendAssetRow: View {
   let asset: WalletAsset
   let action: () -> Void
 
+  private var bubbleValue: String {
+    let display = asset.nativeDisplay
+    let integer = display.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)[0]
+    let digits = integer.filter { $0.isASCII && $0.isNumber }
+    guard let value = Decimal(string: String(digits)), value > 100 else { return display }
+    return display.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
+  }
+
   var body: some View {
     Button(action: action) {
       HStack(spacing: 10) {
@@ -623,7 +631,7 @@ struct SendAssetRow: View {
           RText(asset.balanceDisplay, .deprecated14, weight: .regular, token: .secondary60)
         }
         Spacer()
-        RText(asset.nativeDisplay, .deprecated16, weight: .bold, token: .secondary60)
+        RText(bubbleValue, .deprecated16, weight: .bold, token: .secondary60)
           .padding(.horizontal, 10).frame(height: 30)
           .background(RColor.fill, in: Capsule())
       }

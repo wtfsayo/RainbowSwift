@@ -67,6 +67,7 @@ final class AppModel {
   private(set) var selectedAccountID: UUID?
   var userAssets: [WalletAsset]?
   var userAssetsLoading = true
+  var nftRefreshRequest = 0
   private var imageAccentColor: Color?
 
   /// useAccountAccentColor.ts:14-25: image-derived accent takes precedence over the avatar palette.

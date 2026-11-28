@@ -42,7 +42,6 @@ struct ChangeWalletSheet: View {
   @State private var pinStore = WalletPinStore.shared
   @State private var draggingAddress: String?
   @State private var showEditHint = false
-  @State private var failedBalances: Set<UUID> = []
   @State private var dragOffset: CGFloat = 0
 
   var body: some View {
@@ -216,8 +215,9 @@ struct ChangeWalletSheet: View {
       } else {
         NativeContextMenu(title: walletMenuTitle(wallet), actions: { walletMenuActions(wallet) }) {
           Button {
+            guard !isSelected(wallet) || (watchOnly && onChangeWallet != nil) else { return }
             if let onChangeWallet { onChangeWallet(wallet) }
-            else if !isSelected(wallet) && !watchOnly { app.select(wallet) }
+            else if !watchOnly { app.select(wallet) }
             dismiss()
           } label: {
             rowContent(wallet)
@@ -258,7 +258,7 @@ struct ChangeWalletSheet: View {
           .accessibilityIdentifier("change-wallet-address-row-label-\(walletMenuTitle(wallet))")
         if let balance = balances[wallet.id] {
           RText(balance, .caption13, token: .labelSecondary, numberOfLines: 1)
-        } else if !failedBalances.contains(wallet.id) {
+        } else {
           RText(L.t("wallet.change_wallet.loading_balance"), .caption13, token: .labelSecondary, numberOfLines: 1)
         }
       }
@@ -338,8 +338,9 @@ struct ChangeWalletSheet: View {
     } else {
       NativeContextMenu(title: walletMenuTitle(wallet), actions: { walletMenuActions(wallet) }) {
         Button {
+          guard !isSelected(wallet) || (watchOnly && onChangeWallet != nil) else { return }
           if let onChangeWallet { onChangeWallet(wallet) }
-          else if !isSelected(wallet) && !watchOnly { app.select(wallet) }
+          else if !watchOnly { app.select(wallet) }
           dismiss()
         } label: {
           pinnedWalletContent(wallet, width: width)
@@ -389,7 +390,7 @@ struct ChangeWalletSheet: View {
       }
       if let balance = balances[wallet.id] {
         RText(balance, .caption13, token: .labelSecondary, numberOfLines: 1)
-      } else if !failedBalances.contains(wallet.id) {
+      } else {
         RText(L.t("wallet.change_wallet.loading_balance"), .caption13, token: .labelSecondary, numberOfLines: 1)
       }
     }.frame(maxWidth: .infinity).contentShape(Rectangle())
@@ -476,14 +477,8 @@ struct ChangeWalletSheet: View {
     }
     for wallet in wallets {
       guard !Task.isCancelled else { return }
-      do {
-        if let total = try await WalletSummaryClient().balance(address: wallet.address, addresses: wallets.map(\.address), currency: NativeCurrency.selected.code) {
-          balances[wallet.id] = AmountFormatting.nativeDisplay(total)
-        } else if balances[wallet.id] == nil {
-          failedBalances.insert(wallet.id)
-        }
-      } catch {
-        if balances[wallet.id] == nil { failedBalances.insert(wallet.id) }
+      if let total = try? await WalletSummaryClient().balance(address: wallet.address, addresses: wallets.map(\.address), currency: NativeCurrency.selected.code) {
+        balances[wallet.id] = AmountFormatting.nativeDisplay(total)
       }
     }
   }

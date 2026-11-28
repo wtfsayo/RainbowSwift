@@ -27,6 +27,13 @@ struct SendSheet: View {
   @State private var nftStore = NFTStore()
   @State private var amount = ""
   @State private var usd = ""
+  @State private var maxEnabled = false
+  @State private var showNativeBalance = true
+  @State private var showWalletError = false
+  @State private var showRestore = false
+  @State private var restoreAfterError = false
+  @State private var backupAfterRestore = false
+  @State private var showBackupPrompt = false
   @State private var gasSuggestions: SendGasSuggestions?
   @State private var gasSpeed: SendGasSpeed = .normal
   @State private var customFee: (base: Decimal, priority: Decimal)?
@@ -115,7 +122,9 @@ struct SendSheet: View {
   var body: some View {
     VStack(spacing: 0) {
       Capsule().fill(RColor.secondary60).frame(width: 36, height: 5).padding(.top, 8)
-      RText(L.t("contacts.send_header"), .body17, weight: .heavy, token: .label).padding(.top, 8)
+      if UIScreen.main.bounds.height > 568 {
+        RText(L.t("contacts.send_header"), .body17, weight: .heavy, token: .label).padding(.top, 8)
+      }
       HStack(spacing: 4) {
         Text(L.t("contacts.to_header") + ":")
           .font(.custom(RainbowWeight.bold.rawValue, size: 18))
@@ -191,7 +200,8 @@ struct SendSheet: View {
         RDivider(inset: EdgeInsets(top: 0, leading: 19, bottom: 0, trailing: 19), color: RColor.Legacy.rowDividerExtraLight)
       }
       if canSelectAsset, let nft = selectedNFT {
-        SendNFTFlow(token: nft, recipient: resolved, recipientLabel: recipient, clear: { selectedNFT = nil }) {
+        SendNFTFlow(token: nft, recipient: resolved, recipientLabel: recipient, clear: { selectedNFT = nil },
+                    validateRecipient: { validateRecipient(contract: nft.contractAddress) }) {
           if let address = app.account?.address { await nftStore.load(address: address) }
         }
       } else if canSelectAsset, let asset = selected {
@@ -201,7 +211,7 @@ struct SendSheet: View {
               RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: nil, size: 40, chainBadge: asset.chainId == 1 ? nil : asset.chainBadgeURL)
               VStack(alignment: .leading, spacing: 5) {
                 RText(asset.name, .deprecated16, weight: .semibold, token: focusedField == nil ? .label : .secondary60)
-                RText("\(asset.balanceDisplay) available", .deprecated14, weight: .bold, token: .secondary60)
+                RText("\(showNativeBalance ? asset.nativeDisplay : asset.balanceDisplay) available", .deprecated14, weight: .bold, token: .secondary60)
               }
               Spacer()
               RText("􀁴", RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), weight: .heavy, color: RColor.Legacy.appleBlue)
@@ -401,6 +411,13 @@ struct SendSheet: View {
         if !Task.isCancelled { tokenColor = color }
       }
     }
+    .onChange(of: selected?.id) { _, _ in
+      maxEnabled = false
+      showNativeBalance = true
+    }
+    .task(id: "\(maxEnabled)|\(selected?.id ?? "")|\(resolved ?? "")|\(gasEstimateID)") {
+      if maxEnabled { await setMax() }
+    }
     .task(id: selected?.id) {
       gasSuggestions = nil
       guard let asset = selected, let network = TransferNetwork.broadcasting(chainId: asset.chainId) else { return }
@@ -466,6 +483,25 @@ struct SendSheet: View {
       if let contact = removingContact { Text("Are you sure you want to delete \"\(contact.nickname)\" from your contacts?") }
     }
     .explainSheet(item: $explanation)
+    .sheet(isPresented: $showWalletError, onDismiss: {
+      if restoreAfterError { restoreAfterError = false; showRestore = true }
+    }) {
+      WalletErrorSheet(onRestore: { restoreAfterError = true })
+    }
+    .sheet(isPresented: $showRestore, onDismiss: {
+      if backupAfterRestore { backupAfterRestore = false; showBackupPrompt = true }
+    }) {
+      ImportOrWatchWalletSheet(type: .import) { completion in
+        backupAfterRestore = completion == .backupCloud
+        showRestore = false
+      }
+    }
+    .sheet(isPresented: $showBackupPrompt, onDismiss: {
+      BackupsStore.recordPromptDismissal()
+      router.sheetDidDismiss()
+    }) {
+      BackupPrompt(variant: .cloud) { showBackupPrompt = false }
+    }
     .panModalSheet(isPresented: $editingGas, longFormHeight: .content, backdropOpacity: 1,
                    background: .clear, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
       if let suggestions = gasSuggestions {
@@ -508,11 +544,15 @@ struct SendSheet: View {
   private func amountField(title: String, field: AmountField, value: Binding<String>, changed: @escaping (String) -> Void) -> some View {
     HStack {
       SendAmountTextField(
-        value: value,
+        value: Binding(get: { value.wrappedValue }, set: { newValue in
+          maxEnabled = false
+          value.wrappedValue = newValue
+          changed(newValue)
+        }),
         isFocused: Binding(
           get: { focusedField == field },
           set: { focused in
-            if focused { focusedField = field }
+            if focused { focusedField = field; showNativeBalance = field == .usd }
             else if focusedField == field { focusedField = nil }
           }
         ),
@@ -525,11 +565,8 @@ struct SendSheet: View {
         .frame(height: 40)
         .accessibilityLabel("Amount in \(title)")
         .accessibilityIdentifier(field == .usd ? "selected-asset-field-native-input" : "selected-asset-field-input")
-        .onChange(of: value.wrappedValue) { _, newValue in
-          if focusedField == field { changed(newValue) }
-        }
       if focusedField == field && confirmation == nil {
-        Button(L.t("wallet.transaction.max")) { Task { await setMax() } }
+        Button(L.t("wallet.transaction.max")) { maxEnabled = true }
           .font(.custom(RainbowWeight.heavy.rawValue, size: 14))
           .foregroundStyle(field == .usd ? RColor.Legacy.blueGreyDark.opacity(0.6) : tokenColor)
           .padding(.horizontal, 10).frame(height: 28)
@@ -555,9 +592,12 @@ struct SendSheet: View {
     if usd != next { usd = next }
   }
   private func updateAmount(_ text: String) {
-    guard let price = selected?.priceUSD, let value = Decimal(string: text.replacingOccurrences(of: ",", with: ".")), price > 0 else { amount = ""; return }
-    // Programmatic changes are ignored by the field's focus-aware handler.
-    let next = AmountFormatting.plainString(value / Decimal(price))
+    guard let asset = selected, let price = asset.priceUSD, let value = Decimal(string: text.replacingOccurrences(of: ",", with: ".")), price > 0,
+          (0...38).contains(asset.decimals) else { amount = ""; return }
+    var converted = value / Decimal(price)
+    var rounded = Decimal()
+    NSDecimalRound(&rounded, &converted, asset.decimals, .down)
+    let next = AmountFormatting.plainString(rounded)
     if amount != next { amount = next }
   }
 
@@ -657,25 +697,23 @@ struct SendSheet: View {
     }
     guard let address = resolved, let account = app.account else { error = "Enter a valid recipient first."; return }
     do {
-      guard let suggestions = gasSuggestions else { throw RPCError.badResponse }
+      guard let suggestions = gasSuggestions else { return }
       let price = gasSpeed == .custom ? (customFee.map { $0.base + $0.priority } ?? suggestions.maxFee(for: .normal)) : suggestions.maxFee(for: gasSpeed)
       let balance = try await network.rpc.balance(address: account.address)
       let estimate = try await estimateGas(rpc: network.rpc, from: account.address, to: address, value: 0, data: Data())
       let fee = try await Self.calculateL1Fee(network: network, from: account.address, to: address, value: balance, data: Data(), gasLimit: estimate)
+      guard !Task.isCancelled, maxEnabled, selected?.id == asset.id, resolved == address else { return }
       gasLimit = estimate; l1Fee = fee
       amount = AmountFormatting.plainString(max(0, balance - price * Decimal(estimate) - fee) / pow(10, 18))
       updateUSD(amount)
-    } catch { self.error = error.localizedDescription }
+    } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
   }
 
   @MainActor private func prepare() async {
     guard let account = app.account else { return }
     guard router.allowsWalletAction(inSheet: true) else { return }
     guard let asset = selected, let to = resolved else { error = "Enter a valid recipient and select an asset."; return }
-    if !asset.isNativeAsset && to.lowercased() == asset.address.lowercased() {
-      explanation = .sendingToContract
-      return
-    }
+    guard validateRecipient(contract: asset.isNativeAsset ? nil : asset.address) else { return }
     guard let network = TransferNetwork.broadcasting(chainId: asset.chainId) else { error = "The network specified in this request is not supported by Rainbow."; return }
     guard !amount.isEmpty, amount.allSatisfy({ ($0 >= "0" && $0 <= "9") || $0 == "." }),
           amount.filter({ $0 == "." }).count <= 1,
@@ -708,6 +746,35 @@ struct SendSheet: View {
                                isOwnWallet: app.wallets.contains { $0.address.caseInsensitiveCompare(to) == .orderedSame && !$0.isReadOnly },
                                gasPrice: p, gasLimit: l, priority: priority, l1Fee: fee)
     } catch { self.error = error.localizedDescription }
+  }
+
+  private static let knownTokenContracts: Set<String>? = {
+    guard let url = Bundle.main.url(forResource: "rainbow-token-list", withExtension: "json"),
+          let data = try? Data(contentsOf: url),
+          let list = try? JSONDecoder().decode(TokenList.self, from: data) else { return nil }
+    return Set(list.tokens.map { $0.address.lowercased() })
+  }()
+
+  private struct TokenList: Decodable {
+    struct Token: Decodable { let address: String }
+    let tokens: [Token]
+  }
+
+  private func validateRecipient(contract: String?) -> Bool {
+    guard let address = resolved, let knownContracts = Self.knownTokenContracts else {
+      error = "Unable to validate recipient."
+      return false
+    }
+    if address.caseInsensitiveCompare(contract ?? "") == .orderedSame || knownContracts.contains(address.lowercased()) {
+      explanation = .sendingToContract
+      return false
+    }
+    if let wallet = app.wallets.first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame }),
+       !wallet.isReadOnly, (try? WalletService.shared.hasSecret(for: wallet.id)) == false {
+      showWalletError = true
+      return false
+    }
+    return true
   }
 
   @MainActor private func validateConfirmationGas(_ quote: SendQuote) async {

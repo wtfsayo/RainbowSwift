@@ -49,7 +49,7 @@ struct ActivityScreen: View {
               Color.clear.frame(height: 68)
             }
             LazyVStack(spacing: 0) {
-            if store.sections.isEmpty && store.hasLoaded {
+            if isTab && store.sections.isEmpty && store.hasLoaded {
               emptyState
             }
             ForEach(store.sections) { section in
@@ -97,7 +97,6 @@ struct ActivityScreen: View {
         .coordinateSpace(name: "activity-scroll")
         .accessibilityIdentifier("wallet-activity-list")
         .onPreferenceChange(ActivityScrollOffsetKey.self) { scrollOffset = $0 }
-        .refreshable { if let address = app.account?.address { await store.refresh(address: address) } }
       }
     }
     .simultaneousGesture(

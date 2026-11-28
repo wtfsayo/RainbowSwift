@@ -14,6 +14,7 @@ struct DappControlPanel: View {
   @State private var selectedChainID = 1
   @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
   @State private var connectedAddress: String?
+  @State private var selectedAddress: String?
   @State private var balances: [String: Decimal] = [:]
   @State private var dragOffset: CGFloat = 0
   private var selectedNetwork: BackendNetwork? { networks.first { $0.id == selectedChainID } }
@@ -24,7 +25,7 @@ struct DappControlPanel: View {
   }
   private var favorite: Bool { browser.favorites.contains { $0.url == origin?.absoluteString } }
   private var selected: Account? {
-    app.wallets.first { $0.address.lowercased() == connectedAddress?.lowercased() } ?? app.account
+    app.wallets.first { $0.address.lowercased() == selectedAddress?.lowercased() } ?? app.account
   }
   private var accent: Color { selected?.id == app.account?.id ? app.accentColor : (selected?.accentColor ?? .blue50) }
   private var rowFill: Color { colorScheme == .dark ? Color(hex: 0x1B1C1E) : Color(hex: 0xF7F7F9) }
@@ -71,6 +72,7 @@ struct DappControlPanel: View {
     .accessibilityAction(.escape) { dismiss() }
     .onAppear {
       if let origin { connectedAddress = DappProvider.shared.connectedAddress(for: origin) }
+      selectedAddress = connectedAddress ?? app.account?.address
       selectedChainID = DappProvider.shared.panelChainID(for: origin)
     }
     .task { if let fetched = try? await BackendNetworksClient().fetchNetworks() { networks = fetched } }
@@ -127,7 +129,7 @@ struct DappControlPanel: View {
                 guard DappProvider.shared.setPanelConnection(wallet.address, origin: origin, tab: browser.active) else { return }
                 connectedAddress = wallet.address
               }
-              app.select(wallet)
+              selectedAddress = wallet.address
               showingWallets = false
             } label: {
               HStack(spacing: 12) {

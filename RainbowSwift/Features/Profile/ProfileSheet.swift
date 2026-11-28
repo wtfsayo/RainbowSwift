@@ -14,6 +14,7 @@ struct ProfileSheet: View {
 
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
+  @Environment(\.dismiss) private var dismiss
   @Environment(\.openURL) private var openURL
   @State private var name: String?
   @State private var address: String?
@@ -29,6 +30,9 @@ struct ProfileSheet: View {
   @State private var editingProfile = false
   @State private var avatarURL: URL?
   @State private var headerURL: URL?
+  @State private var contacts = ContactsStore()
+  @State private var showingContactEditor = false
+  @State private var removingContact: Contact?
 
   private var ownedWallet: Account? {
     app.wallets.first { !$0.isReadOnly && $0.address.caseInsensitiveCompare(address ?? "") == .orderedSame }
@@ -148,16 +152,55 @@ struct ProfileSheet: View {
     .sheet(isPresented: $editingProfile, onDismiss: { Task { await load() } }) {
       if let name { RegisterENSFlow(editing: name) }
     }
+    .accessibilityHidden(showingContactEditor)
+    .overlay {
+      if showingContactEditor, let address {
+        ZStack {
+          Color.black.opacity(0.7).ignoresSafeArea()
+            .onTapGesture { showingContactEditor = false }
+          ContactProfileSheet(address: address, ens: name, store: contacts, initialAvatarURL: avatarURL) { _ in
+            showingContactEditor = false
+          }
+          .frame(maxWidth: UIScreen.main.bounds.width - 110)
+          .clipShape(RoundedRectangle(cornerRadius: 20))
+          .padding(.top, 60)
+        }
+      }
+    }
+    .confirmationDialog(
+      "Are you sure you want to delete \"\(removingContact?.nickname ?? "")\" from your contacts?",
+      isPresented: Binding(get: { removingContact != nil }, set: { if !$0 { removingContact = nil } }),
+      titleVisibility: .visible
+    ) {
+      Button(L.t("contacts.options.delete"), role: .destructive) {
+        if let contact = removingContact { contacts.remove(address: contact.address) }
+        removingContact = nil
+      }
+      Button(L.t("contacts.options.cancel"), role: .cancel) { removingContact = nil }
+    }
   }
 
   private var actionButtons: some View {
     HStack(spacing: 8) {
       Menu {
         if let wallet = watchedWallet {
-          Button(L.t("profiles.details.open_wallet"), systemImage: "iphone.and.arrow.forward") { app.select(wallet) }
+          Button(L.t("profiles.details.open_wallet"), systemImage: "iphone.and.arrow.forward") {
+            app.select(wallet)
+            router.selectedTab = .wallet
+            dismiss()
+          }
         }
         if let address {
           Button(L.t("profiles.details.copy_address"), systemImage: "square.on.square") { UIPasteboard.general.string = address }
+          if let contact = contacts.contact(for: address) {
+            Button(L.t("profiles.details.remove_from_contacts"), systemImage: "person.crop.circle.badge.minus") {
+              removingContact = contact
+            }
+          } else {
+            Button(L.t("profiles.details.add_to_contacts"), systemImage: "person.crop.circle.badge.plus") {
+              showingContactEditor = true
+            }
+          }
           if let url = URL(string: "https://etherscan.io/address/\(address)") {
             Button(L.t("profiles.details.view_on_etherscan"), systemImage: "link") { openURL(url) }
           }
@@ -254,6 +297,11 @@ struct ProfileSheet: View {
 
   private func recordTag(key: String, value: String) -> some View {
     let url = recordURL(key: key, value: value)
+    let labels = [
+      "url": "website", "com.twitter": "twitter", "com.github": "github",
+      "com.instagram": "instagram", "com.reddit": "reddit", "org.telegram": "telegram"
+    ]
+    let platform = value.hasPrefix("http") ? "Web" : L.t("profiles.create.\(labels[key] ?? key)")
     let display: String = {
       if key == "url", let host = url?.host { return host.replacingOccurrences(of: "www.", with: "") }
       if value.hasPrefix("http"), let path = url?.path, path.count > 1 { return String(path.dropFirst()) }
@@ -283,7 +331,7 @@ struct ProfileSheet: View {
       .background(LinearGradient(colors: [RColor.Legacy.appleBlue.opacity(0.02), RColor.Legacy.appleBlue.opacity(0.06)], startPoint: .leading, endPoint: .trailing), in: Capsule())
       .contextMenu {
         if let url {
-          Button(L.t("expanded_state.unique_expanded.view_on_platform", ["platform": "Web"]), systemImage: "arrow.up.forward.app") { openURL(url) }
+          Button(L.t("expanded_state.unique_expanded.view_on_platform", ["platform": platform]), systemImage: "arrow.up.forward.app") { openURL(url) }
         }
         Button(L.t("expanded_state.unique_expanded.copy"), systemImage: "square.on.square") { UIPasteboard.general.string = value }
       }

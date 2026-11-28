@@ -293,6 +293,13 @@ struct WalletView: View {
     .onChange(of: app.account?.address, initial: true) { _, address in
       nftStore.restore(address: address ?? "")
     }
+    .onChange(of: app.nftRefreshRequest) { _, _ in
+      guard let address = app.account?.address else { return }
+      Task {
+        await nftStore.load(address: address, staleTime: 0)
+        await nftStore.loadCollection(id: "mainnet_0x57f1887a8bf19b14fc0df6fd9b2acc9af147ea85", force: true)
+      }
+    }
     .onChange(of: "\(app.account?.address ?? "")|\(currencyCode)", initial: true) { _, _ in
       accountGeneration += 1
       let address = app.account?.address ?? ""

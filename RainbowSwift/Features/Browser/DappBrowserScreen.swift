@@ -84,6 +84,16 @@ struct DappBrowserScreen: View {
             }.frame(height: 2).allowsHitTesting(false)
           }
         }
+        .overlay {
+          if store.active.toolbarCollapsed && !store.active.isHome && !addressFocused && !showingTabs {
+            Color.clear.contentShape(Rectangle()).onTapGesture {
+              withAnimation(.spring(response: 0.35, dampingFraction: 1)) {
+                store.active.toolbarCollapsed = false
+              }
+            }
+          }
+        }
+        .frame(height: store.active.toolbarCollapsed && !addressFocused && !showingTabs && !store.active.isHome ? 26 : 88, alignment: .top)
         .padding(.bottom, addressFocused ? max(0, keyboardHeight - TabBarMetrics.height) : 0)
         .opacity(showingTabs ? 0 : 1)
         .allowsHitTesting(!showingTabs)
@@ -122,7 +132,10 @@ struct DappBrowserScreen: View {
     .task(id: app.account?.address) {
       if let address = app.account?.address { await store.fetchFeatured(address: address) }
     }
-    .onChange(of: store.activeID) { _, _ in syncAddress() }
+    .onChange(of: store.activeID) { _, _ in
+      store.active.toolbarCollapsed = false
+      syncAddress()
+    }
     .onChange(of: store.active.url) { _, _ in if !addressFocused { syncAddress() } }
     .onChange(of: savedSession) { _, session in
       if BrowserSession.restored, let data = try? JSONEncoder().encode(session) {
@@ -134,6 +147,7 @@ struct DappBrowserScreen: View {
     }
     .onChange(of: addressFocused) { _, focused in
       if focused {
+        store.active.toolbarCollapsed = false
         if !store.active.isHome, let url = store.active.url { address = url.absoluteString }
         DispatchQueue.main.async { UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil) }
       } else { syncAddress() }
@@ -267,9 +281,10 @@ struct DappBrowserScreen: View {
       if let url = store.active.url {
         ShareLink(item: url) { Label(L.t("dapp_browser.menus.share"), systemImage: "square.and.arrow.up") }
         if !(url.host == "www.google.com" && url.path == "/search") {
-          let isFavorite = store.favorites.contains { $0.url == url.absoluteString }
+          let site = menuFavorite(url)
+          let isFavorite = store.favorites.contains { $0.url == site.url }
           Button(L.t(isFavorite ? "dapp_browser.menus.undo_favorite" : "dapp_browser.menus.favorite"), systemImage: isFavorite ? "star.slash" : "star") {
-            store.toggleFavorite(BrowserSite(name: store.active.title, url: url.absoluteString, image: store.active.favicon))
+            store.toggleFavorite(site)
           }
         }
       }
@@ -287,6 +302,24 @@ struct DappBrowserScreen: View {
     } label: {
       RText("􀍡", RainbowType(size: 17, lineHeight: 20, tracking: 0, weight: .heavy), token: .label, align: .center).frame(width: 40, height: 48)
     }.accessibilityLabel("Site menu")
+  }
+
+  private func menuFavorite(_ url: URL) -> BrowserSite {
+    let host = url.host ?? url.absoluteString
+    let formatted = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    let parts = formatted.split(separator: ".", omittingEmptySubsequences: false)
+    let name: String
+    if parts.count > 2 && parts[parts.count - 2].count <= 2 {
+      let part = String(parts[parts.count - 3])
+      name = part.prefix(1).uppercased() + part.dropFirst()
+    } else if parts.count >= 2 {
+      let part = String(parts[parts.count - 2])
+      name = part.prefix(1).uppercased() + part.dropFirst()
+    } else {
+      name = formatted
+    }
+    return BrowserSite(name: name, url: formatted,
+      image: store.active.favicon ?? "https://\(formatted)/apple-touch-icon.png")
   }
 
   private func iconButton(_ label: String, image: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
@@ -486,7 +519,7 @@ struct DappBrowserScreen: View {
         BrowserHomepage(store: store)
       } else if tab.id == store.activeID {
         BrowserWebView(tab: tab, store: store) { router.present(.noNeedWC) }
-          .frame(width: size.width, height: size.height + 62)
+          .frame(width: size.width, height: size.height + (tab.toolbarCollapsed && !showingTabs ? 0 : 62))
         if showingTabs, let screenshot = tab.screenshot,
            screenshotURLs[tab.id] == tab.url?.absoluteString,
            Date().timeIntervalSince(screenshotDates[tab.id] ?? .distantPast) < 60 {
@@ -494,15 +527,19 @@ struct DappBrowserScreen: View {
             .frame(width: size.width, height: size.height + 62, alignment: .top)
             .allowsHitTesting(false)
         }
-        if let error = tab.error {
-          VStack(spacing: 12) {
-            RText(L.t("dapp_browser.error.title"), .title20, weight: .heavy)
-            RText(error, .sub15, token: .labelSecondary, align: .center)
-            Button("Reload") { tab.webView.reload() }
+        if tab.error != nil {
+          VStack(spacing: 0) {
+            Text("🫠").font(.system(size: 28))
+            RText(L.t("dapp_browser.error.title"), .title20, weight: .bold)
+              .padding(.top, 9)
+            RText(L.t("dapp_browser.error.default_msg"), .sub15, token: .labelSecondary, align: .center)
+              .padding(.horizontal, 12)
+              .padding(.top, 16)
+              .padding(.bottom, 35)
           }
-          .padding(24)
+          .padding(40)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
-          .background(browserBackground)
+          .background(RColor.surfacePrimary)
         }
       } else if let screenshot = tab.screenshot, screenshotURLs[tab.id] == tab.url?.absoluteString {
         Image(uiImage: screenshot).resizable().scaledToFit()
@@ -658,19 +695,8 @@ struct DappBrowserScreen: View {
   private func openRequestedURL() {
     guard BrowserSession.restored, let requestedURL = store.requestedURL else { return }
     store.requestedURL = nil
-    var components = URLComponents(url: requestedURL, resolvingAgainstBaseURL: false)
-    let referral: (String, String)?
-    switch requestedURL.host?.lowercased() {
-    case "polymarket.com", "www.polymarket.com": referral = ("r", "rnbw")
-    case "app.lighter.xyz", "lighter.xyz", "www.lighter.xyz": referral = ("referral", "7228476M")
-    default: referral = nil
-    }
-    if let referral, !(components?.queryItems ?? []).contains(where: { $0.name == referral.0 }) {
-      let queryItems = components?.queryItems ?? []
-      components?.queryItems = queryItems + [URLQueryItem(name: referral.0, value: referral.1)]
-    }
     store.newTab()
-    store.open((components?.url ?? requestedURL).absoluteString)
+    store.open(requestedURL.absoluteString)
   }
 
   private func restoreTabs() {

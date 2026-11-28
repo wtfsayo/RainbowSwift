@@ -464,15 +464,15 @@ struct SettingsSheet: View {
           versionTapCount += 1
         } else {
           versionTapCount = 1
-          versionLastTap = now
         }
+        versionLastTap = now
         if versionTapCount == 15 {
           versionTapCount = 0
           versionLastTap = nil
           diagnosticsPresented = true
         }
       } label: {
-        RText("\(Self.appVersion) · internal", .deprecated14, weight: .bold, resolvedColor: { [self] mode, contextAccent in RForeground.secondary60.resolve(mode: mode, accent: contextAccent).opacity(0.5) })
+        RText("\(Self.appVersion) · \(Self.installType)", .deprecated14, weight: .bold, resolvedColor: { [self] mode, contextAccent in RForeground.secondary60.resolve(mode: mode, accent: contextAccent).opacity(0.5) })
           .padding(.horizontal, 40).contentShape(Rectangle())
       }.buttonStyle(.plain).padding(.top, 32).padding(.bottom, 14)
         .accessibilityIdentifier("app-version-stamp")
@@ -653,6 +653,7 @@ struct SettingsSheet: View {
               Image("SettingsCaret").resizable().renderingMode(.template).foregroundStyle(RColor.secondary60).frame(width: 7, height: 16)
             }.padding(.horizontal, 16).frame(height: 52).contentShape(Rectangle())
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+            .disabled(notificationLoadingKey == "group.\(readOnly)")
         }
       }
       if wallets.isEmpty {
@@ -837,7 +838,7 @@ struct SettingsSheet: View {
         if cloudLoading {
           ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
         } else if cloudFiles.isEmpty {
-          RText(L.t("back_up.cloud.most_recent_backup"), .caption14, weight: .bold, token: .secondary60).padding(.horizontal, 16)
+          RText(L.t("back_up.cloud.latest_backup"), .caption14, weight: .bold, token: .secondary60).padding(.horizontal, 16)
           group { row(L.t("back_up.cloud.no_backups"), height: 52) {}.disabled(true) }
         } else {
           if let latest = cloudFiles.first {
@@ -855,12 +856,17 @@ struct SettingsSheet: View {
             } else {
               ForEach(Array(cloudFiles.dropFirst().enumerated()), id: \.element.id) { index, file in
                 if index > 0 { separator }
-                backupAction(L.t("back_up.cloud.older_backups_title", ["date": file.date.formatted(date: .numeric, time: .omitted), "time": file.date.formatted(date: .omitted, time: .shortened)]), icon: "") { selectedCloudBackup = file }
+                Button { selectedCloudBackup = file } label: {
+                  HStack {
+                    RText(L.t("back_up.cloud.older_backups_title", ["date": file.date.formatted(date: .numeric, time: .omitted), "time": file.date.formatted(date: .omitted, time: .shortened)]), itemType, token: .action, numberOfLines: 1)
+                    Spacer(minLength: 0)
+                  }.padding(.horizontal, 16).frame(height: 52).contentShape(Rectangle())
+                }.buttonStyle(.pressAnimation(scaleTo: 0.96))
               }
             }
           }
+          group { row(L.t("back_up.cloud.refresh"), height: 52) { refreshCloudBackups() } }
         }
-        group { row(L.t("back_up.cloud.refresh"), height: 52) { refreshCloudBackups() } }
       }.padding(.horizontal, 19).padding(.top, 12)
     }.background(RColor.surfacePrimary)
       .onAppear { refreshCloudBackups() }
@@ -966,9 +972,9 @@ struct SettingsSheet: View {
           group {
             VStack(spacing: 0) {
               if backedUp {
-                Image(backupType == BackupProvider.cloud.rawValue ? "WalletsAndBackup" : "ManuallyBackedUp").resizable().frame(width: 72, height: 72)
+                Image(backupType == BackupProvider.cloud.rawValue ? "BackedUpCloud" : "ManuallyBackedUp").resizable().frame(width: 72, height: 72)
               } else {
-                Image("BackupWarning").resizable().scaledToFill().frame(width: 72, height: 72).clipped()
+                Image(BackupsStore.backupProvider == .cloud ? "CloudBackupWarning" : "BackupWarning").resizable().scaledToFill().frame(width: 72, height: 72).clipped()
               }
               RText(L.t(backedUp ? (backupType == BackupProvider.cloud.rawValue ? "wallet.back_ups.backed_up" : "wallet.back_ups.backed_up_manually") : "wallet.back_ups.not_backed_up"), itemType, weight: .heavy, align: .center)
               RText(L.t(backedUp ? (backupType == BackupProvider.cloud.rawValue ? "wallet.back_ups.backed_up_to_cloud_message" : "wallet.back_ups.backed_up_message") : (BackupsStore.backupProvider == .cloud ? "wallet.back_ups.not_backed_up_to_cloud_message" : "wallet.back_ups.not_backed_up_message"), ["backupType": kind, "cloudPlatform": "iCloud"]),
@@ -977,24 +983,30 @@ struct SettingsSheet: View {
           }.padding(.horizontal, 19).padding(.top, 12)
         }
         if !account.isReadOnly && (!isBackedUp(account) || account.backupType == BackupProvider.manual.rawValue) {
-          group {
-            backupAction(L.t("back_up.cloud.back_up_all_wallets_to_cloud", ["cloudPlatformName": "iCloud"]), icon: "􀎽") {
-              beginCloudBackup(account: account, addToCurrentBackup: false)
-            }
-            .disabled(cloudLoading || cloudCreating)
-            if !isBackedUp(account) {
-            separator
-            backupAction(L.t("back_up.manual.backup_manually"), icon: "􀈊") {
-              secretAccount = nil
-              if hasPhrase {
-                path.append(.manualBackup)
-              } else {
-                secretKind = .key
-                isBackingUp = true
-                path.append(.warning)
+          VStack(alignment: .leading, spacing: 12) {
+            group {
+              backupAction(L.t("back_up.cloud.back_up_all_wallets_to_cloud", ["cloudPlatformName": "iCloud"]), icon: "􀎽") {
+                beginCloudBackup(account: account, addToCurrentBackup: false)
+              }
+              .disabled(cloudLoading || cloudCreating)
+              if !isBackedUp(account) {
+                separator
+                backupAction(L.t("back_up.manual.backup_manually"), icon: "􀈊") {
+                  secretAccount = nil
+                  if hasPhrase {
+                    path.append(.manualBackup)
+                  } else {
+                    secretKind = .key
+                    isBackingUp = true
+                    path.append(.warning)
+                  }
+                }
+                .accessibilityIdentifier("back-up-manually")
               }
             }
-            .accessibilityIdentifier("back-up-manually")
+            if !isBackedUp(account), BackupsStore.backupProvider == .cloud, let latest = cloudFiles.first {
+              RText(L.t("back_up.cloud.latest_backup", ["date": (latest.lastModified ?? latest.date).formatted(date: .abbreviated, time: .shortened)]), .caption14, token: .secondary60)
+                .padding(.horizontal, 16)
             }
           }.padding(.horizontal, 19).padding(.top, 36)
         }
@@ -1056,6 +1068,7 @@ struct SettingsSheet: View {
         }
       }
     }.background(RColor.surfacePrimary)
+      .onAppear { refreshCloudBackups() }
   }
 
   private var currency: some View {
@@ -1127,7 +1140,10 @@ struct SettingsSheet: View {
       VStack(alignment: .leading, spacing: 12) {
         group {
           Toggle(isOn: Binding(get: { !doNotTrack }, set: { doNotTrack = !$0 })) {
-            RText(L.t("settings.privacy_section.analytics_toggle"), itemType, token: .primary)
+            HStack(spacing: 0) {
+              RText("􀣉", RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .semibold), token: .action).frame(width: 28).frame(width: 34)
+              RText(L.t("settings.privacy_section.analytics_toggle"), itemType, token: .primary)
+            }
           }.tint(.green).padding(.horizontal, 16).frame(height: 52)
         }
         RText(L.t("settings.privacy_section.analytics_toggle_description"), .caption13, token: .labelSecondary)
@@ -1342,6 +1358,19 @@ struct SettingsSheet: View {
   private static var appVersion: String {
     let info = Bundle.main.infoDictionary
     return "\(info?["CFBundleShortVersionString"] as? String ?? "") (\(info?["CFBundleVersion"] as? String ?? ""))"
+  }
+
+  private static var installType: String {
+    #if DEBUG
+    return "dev"
+    #elseif targetEnvironment(simulator)
+    return "internal"
+    #else
+    if Bundle.main.path(forResource: "embedded", ofType: "mobileprovision") != nil {
+      return "internal"
+    }
+    return Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" ? "internal" : "store"
+    #endif
   }
 
   private func sendMail(category: String?) {

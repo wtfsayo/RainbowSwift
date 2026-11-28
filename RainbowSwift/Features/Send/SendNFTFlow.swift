@@ -59,6 +59,7 @@ struct SendNFTFlow: View {
   let recipient: String?
   let recipientLabel: String
   let clear: () -> Void
+  let validateRecipient: () -> Bool
   let refresh: () async -> Void
   @Environment(AppModel.self) private var app
   @Environment(\.dismiss) private var dismiss
@@ -152,7 +153,7 @@ struct SendNFTFlow: View {
         .clipShape(RoundedRectangle(cornerRadius: 20))
       Spacer(minLength: 20)
       Button {
-        if reviewState.enabled { quote = preparedQuote }
+        if reviewState.enabled && validateRecipient() { quote = preparedQuote }
       } label: {
         HStack(spacing: 4) {
           if reviewState.enabled {

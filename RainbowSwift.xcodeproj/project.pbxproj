@@ -339,6 +339,7 @@
 		BD770363068917F516135302 /* UserAssetsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBCFEEF0252EA8851C201FCB /* UserAssetsStore.swift */; };
 		BDB4624DC3C329A61C4245EC /* DiscoverStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38250882A85151770799BD15 /* DiscoverStore.swift */; };
 		BE4ED34AB00FE490D771F493 /* PositionsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1381B1692375057998242F2 /* PositionsStore.swift */; };
+		BE5F752061D8683D5B4F03F0 /* rainbow-token-list.json in Resources */ = {isa = PBXBuildFile; fileRef = CFC58214FDC08CC91BFC8A4D /* rainbow-token-list.json */; };
 		BEC91FD07EA974ABA8602B6F /* SessionEntryPromptSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23AFF56010C4B0FAF30D1129 /* SessionEntryPromptSync.swift */; };
 		BECB5440F1501803F1EAAE06 /* DappProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8342F84E1A0600499B1A32F4 /* DappProvider.swift */; };
 		BFDD4098F6D58220F62E7343 /* FiatOnRampClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABCCC34DD234BB1C24671124 /* FiatOnRampClient.swift */; };
@@ -845,6 +846,7 @@
 		CF263FC70DB17E893D461E4E /* PolymarketRedeemPositionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolymarketRedeemPositionSheet.swift; sourceTree = "<group>"; };
 		CF3043DB3F70968C37BD10E9 /* WalletConnectNoticeSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletConnectNoticeSheet.swift; sourceTree = "<group>"; };
 		CF5ACEB4E4B368E9A36E77E4 /* WalletGroupAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = WalletGroupAssets.xcassets; sourceTree = "<group>"; };
+		CFC58214FDC08CC91BFC8A4D /* rainbow-token-list.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "rainbow-token-list.json"; sourceTree = "<group>"; };
 		CFDCABF98D52E2365985088A /* ScreenWalkerUITest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenWalkerUITest.swift; sourceTree = "<group>"; };
 		D0B1BB578F0F37A860BE5E71 /* RelayResponseSignature.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayResponseSignature.swift; sourceTree = "<group>"; };
 		D20F06F543B5799B1B3BCDDE /* ExternalTokenCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalTokenCache.swift; sourceTree = "<group>"; };
@@ -1226,6 +1228,7 @@
 			isa = PBXGroup;
 			children = (
 				F0CFDC19CD85B3972A2FE46D /* Assets.xcassets */,
+				CFC58214FDC08CC91BFC8A4D /* rainbow-token-list.json */,
 				8095B948361E7056A8DE9810 /* rainbowTextLogo.png */,
 				E3D82215EF059FEA31658D0D /* AppIcons */,
 				53DC0A1B9DF527685E16A0F1 /* AvatarBuilder */,
@@ -2481,6 +2484,7 @@
 				EDE516EEF777B440E40EA08B /* pooly@3x.png in Resources */,
 				704B1CADD38E2EBAFEBFABFB /* provider.js in Resources */,
 				BFF44EE740AF9FE4F0706F50 /* pt_BR.json in Resources */,
+				BE5F752061D8683D5B4F03F0 /* rainbow-token-list.json in Resources */,
 				E7649291DA4E02CC55DFB67D /* rainbowTextLogo.png in Resources */,
 				E6D67667E95BC55DD19C01C2 /* raindoge@2x.png in Resources */,
 				4096B15AEDB1D9635CBF64CB /* raindoge@3x.png in Resources */,

@@ -376,14 +376,18 @@ final class NFTStore {
   }
 
   func loadCollection(_ collection: NFTCollection) async {
-    let key = collection.id.lowercased()
-    guard !loadingCollections.contains(key), !address.isEmpty else { return }
+    await loadCollection(id: collection.id, force: true)
+  }
+
+  func loadCollection(id: String, force: Bool = false) async {
+    let key = id.lowercased()
+    guard (force || tokens[key] == nil), !loadingCollections.contains(key), !address.isEmpty else { return }
     let requestedAddress = address
     let currentAccount = accountGeneration
     loadingCollections.insert(key)
     defer { if accountGeneration == currentAccount { loadingCollections.remove(key) } }
     do {
-      let result = try await client.tokens(address: requestedAddress, collectionID: collection.id)
+      let result = try await client.tokens(address: requestedAddress, collectionID: id)
       guard accountGeneration == currentAccount, !Task.isCancelled else { return }
       tokens[key] = result
       persist()
