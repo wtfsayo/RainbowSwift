@@ -289,6 +289,8 @@ private struct NFTCard: View {
         artwork.accessibilityLabel(title)
       }
     }
+    // WrappedNFT.tsx:64 testID={`wrapped-nft-${asset.name}`} (a missing name renders as "undefined").
+    .accessibilityIdentifier("wrapped-nft-\(token.name ?? "undefined")")
   }
 
   private var artwork: some View {

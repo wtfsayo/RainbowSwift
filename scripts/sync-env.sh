@@ -69,7 +69,12 @@ TMP="$(mktemp)"
   echo "enum Env {"
   for pair in "${KEYS[@]}"; do
     name="${pair%%:*}"; key="${pair##*:}"
-    echo "  static let $name = \"$(swift_escape "$(firebase_value "$key")")\""
+    if [ "$name" = arcGraphQLURL ]; then
+      echo "  // E2E seam matching rn-build/e2e/nft-proxy."
+      echo "  static let $name = AppEnvironment.isTest ? \"http://127.0.0.1:5003/graphql\" : \"$(swift_escape "$(firebase_value "$key")")\""
+    else
+      echo "  static let $name = \"$(swift_escape "$(firebase_value "$key")")\""
+    fi
   done
   echo "}"
 } > "$TMP"
