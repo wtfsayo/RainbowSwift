@@ -33,6 +33,8 @@ struct SendSheet: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(AppRouter.self) private var router
   @Environment(RemoteConfigStore.self) private var remoteConfig
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   private let prefill: SendPrefill?
 
   init(prefill: SendPrefill? = nil) { self.prefill = prefill }
@@ -252,7 +254,7 @@ struct SendSheet: View {
               RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: nil, size: 40, chainBadge: asset.chainId == 1 ? nil : asset.chainBadgeURL)
               VStack(alignment: .leading, spacing: 5) {
                 RText(asset.name, .deprecated16, weight: .semibold, token: focusedField == nil ? .label : .secondary60)
-                RText("\(showNativeBalance ? asset.nativeDisplay : asset.balanceDisplay) available", .deprecated14, weight: .bold, token: .secondary60)
+                RText("\(showNativeBalance ? AmountFormatting.nativeDisplay(asset.nativeValue, currency: currency) : asset.balanceDisplay) available", .deprecated14, weight: .bold, token: .secondary60)
               }
               Spacer()
               RText("􀁴", RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), weight: .heavy, color: RColor.Legacy.appleBlue)
@@ -423,7 +425,7 @@ struct SendSheet: View {
     .overlay {
       if showingContactProfile, let address = editingContact?.address ?? resolved {
         ZStack {
-          Color.black.opacity(0.7).ignoresSafeArea()
+          RColor.Wallet.black70.ignoresSafeArea()
             .onTapGesture { showingContactProfile = false }
           ContactProfileSheet(address: address, ens: editingContact?.ens ?? (AddressValidation.getNameService(recipient) == .ens ? recipient : nil),
                               existing: editingContact, store: contacts, initialAvatarURL: recipientAvatarURL) { contact in

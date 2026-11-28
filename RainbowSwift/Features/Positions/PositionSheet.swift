@@ -120,7 +120,7 @@ struct PositionSheet: View {
               .padding(.horizontal, 5).frame(height: 18).background(color.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
           }
           Spacer(minLength: 0)
-          RText(AmountFormatting.percentChange(asset.price?.relativeChange24h ?? 0), .caption13, weight: .medium, color: (asset.price?.relativeChange24h ?? 0) < 0 ? Color(hex: 0x898D97) : RColor.Legacy.green)
+          RText(AmountFormatting.percentChange(asset.price?.relativeChange24h ?? 0), .caption13, weight: .medium, color: (asset.price?.relativeChange24h ?? 0) < 0 ? RColor.Wallet.positionLoss : RColor.Legacy.green)
         }
       }
     }
@@ -167,7 +167,7 @@ struct PositionSheet: View {
         }
         HStack(spacing: 6) {
           Circle().fill(item.rangeStatus == "out_of_range" ? RColor.Legacy.red : RColor.Legacy.green)
-            .overlay(Circle().stroke(Color.black.opacity(0.02), lineWidth: 1))
+            .overlay(Circle().stroke(RColor.Wallet.black02, lineWidth: 1))
             .shadow(color: (item.rangeStatus == "out_of_range" ? RColor.Legacy.red : RColor.Legacy.green).opacity(0.2), radius: 6, x: 0, y: 2)
             .frame(width: 7, height: 7)
           RText(range, .caption13, weight: .semibold, token: .labelTertiary)
@@ -196,8 +196,8 @@ struct PositionSheet: View {
                                            bottomTrailingRadius: last || fullRadius ? 4 : 2,
                                            topTrailingRadius: last || fullRadius ? 4 : 2)
         let gradient = !first && !last
-          ? [Color.white.opacity(0.1), .clear, Color.white.opacity(0.1)]
-          : [Color.clear, Color.white.opacity(0.15), Color.white.opacity(0.3)]
+          ? [RColor.Wallet.white10, .clear, RColor.Wallet.white10]
+          : [Color.clear, RColor.Wallet.white15, RColor.Wallet.white30]
         shape.fill(badgeColor)
           .overlay(shape.fill(LinearGradient(colors: gradient, startPoint: first ? .leading : .trailing, endPoint: first ? .trailing : .leading)))
           .frame(width: percentage == 1 ? 32 : percentage == 0 ? 0 : min(24, max(8, percentage * 32)), height: 10)

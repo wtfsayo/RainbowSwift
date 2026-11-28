@@ -121,7 +121,7 @@ struct UniqueTokenExpandedSheet: View {
     return ethRecord?.caseInsensitiveCompare(account.address) == .orderedSame
   }
   /// UniqueTokenExpandedState.tsx:307 `usePersistentDominantColorFromImage(...) ?? colors.paleBlue` (colors.ts:131, '#579DFF').
-  private var actionColor: Color { dominantColor ?? Color(hex: 0x579DFF) }
+  private var actionColor: Color { dominantColor ?? RColor.welcomeLink }
   private var actionTextColor: Color {
     let space = CGColorSpace(name: CGColorSpace.displayP3)!
     let components = UIColor(actionColor).cgColor.converted(to: space, intent: .defaultIntent, options: nil)?.components ?? [0, 0, 0, 1]
@@ -130,7 +130,7 @@ struct UniqueTokenExpandedSheet: View {
       component <= 0.04045 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
     }
     let luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
-    return 1.05 / (luminance + 0.05) < 2.125 ? Color(hex: 0x25292E) : .white
+    return 1.05 / (luminance + 0.05) < 2.125 ? RColor.Wallet.darkSlate : .white
   }
 
   private var title: String {
@@ -292,13 +292,13 @@ struct UniqueTokenExpandedSheet: View {
 
 
   private var sectionDivider: some View {
-    Color.white.opacity(0.01).frame(height: 1)
+    RColor.Wallet.white01.frame(height: 1)
   }
 
   var body: some View {
     PanModalScrollView {
       VStack(alignment: .leading, spacing: 30) {
-        Capsule().fill(Color.white.opacity(0.24)).frame(width: 36, height: 5)
+        Capsule().fill(RColor.Wallet.white24).frame(width: 36, height: 5)
           .frame(maxWidth: .infinity)
           .padding(.top, (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.safeAreaInsets.top ?? 0) + 17)
         media
@@ -562,7 +562,7 @@ struct UniqueTokenExpandedSheet: View {
               Button { editingRecord = nil; editingENS = true } label: {
                 RText("􀉮 \(L.t("expanded_state.unique_expanded.edit"))", .title20, weight: .heavy, color: actionTextColor)
                   .frame(maxWidth: .infinity).frame(height: 46).background(actionColor, in: Capsule())
-                  .shadow(color: .black.opacity(0.3), radius: 30, x: 0, y: 10)
+                  .shadow(color: RColor.Wallet.black30, radius: 30, x: 0, y: 10)
               }.buttonStyle(.pressAnimation(scaleTo: 0.96))
             } else if let raw = token.websiteUrl, raw.contains("party.app"), let url = URL(string: raw) {
               Button { openURL(url) } label: {
@@ -571,13 +571,13 @@ struct UniqueTokenExpandedSheet: View {
                   RText("Party", .title20, weight: .heavy, color: actionTextColor)
                 }
                 .frame(maxWidth: .infinity).frame(height: 46).background(actionColor, in: Capsule())
-                .shadow(color: .black.opacity(0.3), radius: 30, x: 0, y: 10)
+                .shadow(color: RColor.Wallet.black30, radius: 30, x: 0, y: 10)
               }.buttonStyle(.pressAnimation(scaleTo: 0.96))
             } else if let marketplace {
               Button { openURL(marketplace.url) } label: {
                 RText("􀮶 \(token.isSendable == true ? marketplace.name : L.t("expanded_state.unique_expanded.view_on_marketplace_name", ["marketplaceName": marketplace.name]))", .title20, weight: .heavy, color: actionTextColor)
                   .frame(maxWidth: .infinity).frame(height: 46).background(actionColor, in: Capsule())
-                  .shadow(color: .black.opacity(0.3), radius: 30, x: 0, y: 10)
+                  .shadow(color: RColor.Wallet.black30, radius: 30, x: 0, y: 10)
               }.buttonStyle(.pressAnimation(scaleTo: 0.96))
             }
             if token.isSendable == true {
@@ -588,7 +588,7 @@ struct UniqueTokenExpandedSheet: View {
               } label: {
                 RText(L.t("button.send"), .title20, weight: .heavy, color: actionTextColor)
                   .frame(maxWidth: .infinity).frame(height: 46).background(actionColor, in: Capsule())
-                  .shadow(color: .black.opacity(0.4), radius: 30, x: 0, y: 10)
+                  .shadow(color: RColor.Wallet.black40, radius: 30, x: 0, y: 10)
               }.buttonStyle(.pressAnimation(scaleTo: 0.96))
               .accessibilityIdentifier("send-action-button")
             }
@@ -792,7 +792,7 @@ struct UniqueTokenExpandedSheet: View {
           let width: CGFloat = min(geometry.size.width, geometry.size.height * artworkAspectRatio)
           let height: CGFloat = width / artworkAspectRatio
           ZStack {
-            Color.black.opacity(0.9).ignoresSafeArea().onTapGesture { exitArtworkFocus() }
+            RColor.Wallet.black90.ignoresSafeArea().onTapGesture { exitArtworkFocus() }
             NFTExpandedMedia(token: token, imageURLs: imageURLs, imageColor: actionColor)
               .frame(width: width, height: height)
               .scaleEffect(zoom)
@@ -1122,7 +1122,7 @@ private struct NFTExpandedMedia: View {
     }
     let light = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue) > 0.5
     if colorScheme == .dark {
-      return light ? Color.white.opacity(0.25) : RColor.Legacy.blueGreyDark.opacity(0.25)
+      return light ? RColor.Wallet.white25 : RColor.Legacy.blueGreyDark.opacity(0.25)
     }
     return light ? RColor.Legacy.blueGreyDark.opacity(0.5) : Color.white
   }

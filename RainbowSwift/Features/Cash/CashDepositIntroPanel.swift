@@ -38,10 +38,10 @@ struct CashDepositIntroPanel: View {
         Text("$")
           .font(.custom(RainbowWeight.black.rawValue, size: 118))
           .tracking(0.37)
-          .foregroundStyle(Color(hex: 0x0086FF))
+          .foregroundStyle(RColor.cashIntroBlue)
           .frame(height: 120)
           .rotationEffect(.degrees(-4.7), anchor: .center)
-          .shadow(color: Color(hex: 0x0086FF).opacity(colorScheme == .dark ? 0.2 : 0), radius: 36)
+          .shadow(color: RColor.cashIntroBlue.opacity(colorScheme == .dark ? 0.2 : 0), radius: 36)
           .padding(.top, -47.0 / 3.0)
           .padding(.bottom, -46.0 / 3.0)
         VStack(spacing: 24) {

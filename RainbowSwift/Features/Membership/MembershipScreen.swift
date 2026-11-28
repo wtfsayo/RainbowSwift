@@ -14,6 +14,8 @@ struct MembershipScreen: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
   @Environment(\.colorScheme) private var colorScheme
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var store = MembershipStore()
   @State private var showTiers = false
   @State private var showUnstake = false
@@ -69,7 +71,7 @@ struct MembershipScreen: View {
       }
       .padding(.horizontal, 20).padding(.bottom, 80)
     }
-    .background(colorScheme == .dark ? Color(hex: 0x090909) : Color(hex: 0xF5F5F7))
+    .background(colorScheme == .dark ? RColor.Rnbw.darkBackground : RColor.Polymarket.fundingBackgroundLight)
     .accessibilityIdentifier("rnbw-membership-screen")
     .onAppear {
       switch destination {
@@ -122,7 +124,7 @@ struct MembershipScreen: View {
       HStack(spacing: 10) {
         Image("RnbwCoin").resizable().frame(width: 48, height: 48)
         VStack(alignment: .leading, spacing: 10) {
-          RText(AmountFormatting.nativeDisplay(Decimal(string: value) ?? 0), .heading22, weight: .heavy)
+          RText(AmountFormatting.nativeDisplay(Decimal(string: value) ?? 0, currency: currency), .heading22, weight: .heavy)
           RText("\(amount) RNBW", .body17, weight: .bold, token: .labelTertiary)
         }
         Spacer()
@@ -134,7 +136,7 @@ struct MembershipScreen: View {
                 .mask(RText(label, .heading22, weight: .heavy))
             }
             .padding(.horizontal, 16).frame(height: 44)
-            .background(Capsule().fill(LinearGradient(colors: [Color(hex: 0xFFE380), Color(hex: 0xE3A700)], startPoint: .top, endPoint: .bottom)))
+            .background(Capsule().fill(LinearGradient(colors: RColor.RnbwButton.fill, startPoint: .top, endPoint: .bottom)))
         }.buttonStyle(.pressAnimation(scaleTo: 0.96))
       }
     }.membershipCard(horizontal: 20, vertical: 20)
@@ -149,7 +151,7 @@ struct MembershipScreen: View {
     let wallet = app.assetStore.userAssets?.first {
       $0.chainId == StakingStore.chainID && $0.address.lowercased() == StakingStore.token
     }?.amount ?? 0
-    return wallet + AmountFormatting.decimalAmount(raw: store.rewards?.claimableRnbw ?? "0", decimals: 18)
+    return wallet + (AmountFormatting.decimalAmount(raw: store.rewards?.claimableRnbw ?? "0", decimals: 18) ?? 0)
   }
 
   private func stakingCard(_ position: StakingPosition?) -> some View {
@@ -161,8 +163,8 @@ struct MembershipScreen: View {
         VStack(spacing: 20) {
           Image("RnbwCoin").resizable().frame(width: 80, height: 80)
           VStack(spacing: 16) {
-            RText(AmountFormatting.nativeDisplay(Decimal(string: position?.stakedValueInCurrency ?? "0") ?? 0), .heading44, weight: .heavy)
-            RText("\(stakingAmount(AmountFormatting.decimalAmount(raw: position?.stakedRnbw ?? "0", decimals: position?.decimals ?? 18), decimals: 1)) RNBW", .body17, weight: .bold, token: .labelTertiary)
+            RText(AmountFormatting.nativeDisplay(Decimal(string: position?.stakedValueInCurrency ?? "0") ?? 0, currency: currency), .heading44, weight: .heavy)
+            RText("\(stakingAmount(AmountFormatting.decimalAmount(raw: position?.stakedRnbw ?? "0", decimals: position?.decimals ?? 18) ?? 0, decimals: 1)) RNBW", .body17, weight: .bold, token: .labelTertiary)
           }
         }.frame(maxWidth: .infinity)
         VStack(spacing: 12) {
@@ -181,7 +183,7 @@ struct MembershipScreen: View {
                 guard router.allowsWalletAction(inSheet: router.sheet == .membership(nil), isReadOnly: app.account?.isReadOnly) else { return }
                 if hasPosition { router.present(.staking) } else { showStakingLearn = true }
               } else {
-                let asset = app.assetStore.userAssets?.first { $0.chainId == StakingStore.chainID && $0.address.lowercased() == StakingStore.token } ?? WalletAsset(token: StakingStore.token, chainId: StakingStore.chainID, chainName: "Base", symbol: "RNBW", name: "Rainbow", decimals: 18, iconURL: StakingStore.iconURL, primaryColor: "#F2C745")
+                let asset = app.assetStore.userAssets?.first { $0.chainId == StakingStore.chainID && $0.address.lowercased() == StakingStore.token } ?? WalletAsset(token: StakingStore.token, chainId: StakingStore.chainID, chainName: "Base", symbol: "RNBW", name: "Rainbow", decimals: 18, iconURL: StakingStore.iconURL, primaryColor: RColor.Rnbw.assetPrimaryColor)
                 router.presentSwap(SwapPrefill(inputAsset: nil, outputAsset: asset))
               }
             } label: {
@@ -193,13 +195,13 @@ struct MembershipScreen: View {
                 }
                 .frame(maxWidth: .infinity).frame(height: 44)
                 .background {
-                  Capsule().fill(LinearGradient(colors: [Color(hex: 0xFFE380), Color(hex: 0xE3A700)], startPoint: .top, endPoint: .bottom))
+                  Capsule().fill(LinearGradient(colors: RColor.RnbwButton.fill, startPoint: .top, endPoint: .bottom))
                     .overlay {
-                      Capsule().fill(LinearGradient(colors: [.clear, Color(hex: 0xFFE67E).opacity(0.5), .clear], startPoint: UnitPoint(x: 0.25, y: 0.5), endPoint: UnitPoint(x: 0.75, y: 0.5)))
+                      Capsule().fill(LinearGradient(colors: [.clear, RColor.RnbwButton.highlight[1], .clear], startPoint: UnitPoint(x: 0.25, y: 0.5), endPoint: UnitPoint(x: 0.75, y: 0.5)))
                     }
                 }
-                .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color(hex: 0xB5910D).opacity(0.1125), Color(hex: 0xB5910D).opacity(0.15)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
-                .shadow(color: colorScheme == .dark ? Color(hex: 0xFFDD20).opacity(0.3) : .clear, radius: 15)
+                .overlay(Capsule().strokeBorder(LinearGradient(colors: RColor.RnbwButton.border, startPoint: .top, endPoint: .bottom), lineWidth: 1))
+                .shadow(color: colorScheme == .dark ? RColor.RnbwButton.glowDark : .clear, radius: 15)
             }.buttonStyle(.pressAnimation(scaleTo: 0.96))
           }
           HStack(spacing: 4) {
@@ -217,12 +219,12 @@ struct MembershipScreen: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .background {
       MembershipNotchedCard(notchWidth: badgeWidth + 24)
-        .fill(colorScheme == .dark ? Color(hex: 0x121416) : .white, style: FillStyle(eoFill: true))
+        .fill(colorScheme == .dark ? RColor.Rnbw.membershipCardDark : .white, style: FillStyle(eoFill: true))
         .clipped()
     }
     .overlay {
       MembershipNotchedCard(notchWidth: badgeWidth + 24)
-        .stroke(.white.opacity(colorScheme == .dark ? 0.03 : 0), lineWidth: 1)
+        .stroke(colorScheme == .dark ? RColor.Rnbw.membershipCardBorder : RColor.Rnbw.white00, lineWidth: 1)
         .clipped()
     }
     .overlay(alignment: .top) {
@@ -243,8 +245,8 @@ struct MembershipScreen: View {
   }
 
   private func earningsCard(_ position: StakingPosition?) -> some View {
-    let cashback = AmountFormatting.decimalAmount(raw: position?.pnl?.totalCashbackReceived ?? "0", decimals: position?.decimals ?? 18)
-    let exit = AmountFormatting.decimalAmount(raw: position?.pnl?.exchangeRateGain ?? "0", decimals: position?.decimals ?? 18)
+    let cashback = AmountFormatting.decimalAmount(raw: position?.pnl?.totalCashbackReceived ?? "0", decimals: position?.decimals ?? 18) ?? 0
+    let exit = AmountFormatting.decimalAmount(raw: position?.pnl?.exchangeRateGain ?? "0", decimals: position?.decimals ?? 18) ?? 0
     let total = cashback + exit
     let formatted = total == 0 ? "0" : AmountFormatting.grouped(total, fractionDigits: 5)
     let decimalIndex = formatted.lastIndex(of: ".") ?? formatted.endIndex
@@ -364,8 +366,8 @@ private struct MembershipCardModifier: ViewModifier {
   func body(content: Content) -> some View {
     content.padding(.horizontal, horizontal).padding(.vertical, vertical)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .background(colorScheme == .dark ? Color(hex: 0x121416) : .white, in: RoundedRectangle(cornerRadius: 32))
-      .overlay(RoundedRectangle(cornerRadius: 32).strokeBorder(.white.opacity(colorScheme == .dark ? 0.03 : 0), lineWidth: 1))
+      .background(colorScheme == .dark ? RColor.Rnbw.membershipCardDark : .white, in: RoundedRectangle(cornerRadius: 32))
+      .overlay(RoundedRectangle(cornerRadius: 32).strokeBorder(colorScheme == .dark ? RColor.Rnbw.membershipCardBorder : RColor.Rnbw.white00, lineWidth: 1))
   }
 }
 

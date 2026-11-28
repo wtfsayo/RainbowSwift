@@ -94,7 +94,7 @@ struct AssetChart: View {
             RText(candleTimeframe, .sub15, weight: .bold, token: .labelQuaternary, numberOfLines: 1)
               .padding(.horizontal, 7)
               .frame(height: 24)
-              .background(colorScheme == .dark ? Color.white.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 10))
+              .background(colorScheme == .dark ? RColor.Wallet.white08 : .clear, in: RoundedRectangle(cornerRadius: 10))
               .overlay(RoundedRectangle(cornerRadius: 10).stroke(accent.opacity(0.12), lineWidth: 2))
               .padding(.vertical, -6)
           } else {

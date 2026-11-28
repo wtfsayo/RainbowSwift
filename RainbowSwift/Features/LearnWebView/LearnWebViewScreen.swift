@@ -32,12 +32,12 @@ struct LearnWebViewScreen: View {
       guard store.active.url == nil else { return }
       let css = """
       .super-navbar.simple, .notion-header__icon-wrapper, .intercom-lightweight-app { display: none; }
-      body { background-color: #FFFFFF; }
+      body { background-color: \(RColor.shellWebSurfaceLight); }
       @media (prefers-color-scheme: dark) {
-        body { background-color: #12131A; }
+        body { background-color: \(RColor.shellWebSurfaceDark); }
         h1, h2, h3, h4, h5, p, li, .notion-callout__content { color: white; }
-        .bg-gray-light { background-color: rgba(245,248,255,0.16); }
-        .notion-callout.bg-gray-light.border { border-color: rgba(245,248,255,0.16); }
+        .bg-gray-light { background-color: \(RColor.shellWebFillDark); }
+        .notion-callout.bg-gray-light.border { border-color: \(RColor.shellWebFillDark); }
       }
       """
       let escaped = css.replacingOccurrences(of: "\n", with: " ")

@@ -64,12 +64,12 @@ struct RotatingLearnCard: View {
     /// constants.ts:5-66 `gradient: isDarkMode ? [dark…] : [light…]` per colorway.
     func gradient(isDark: Bool) -> [Color] {
       switch self {
-      case .essentials: return isDark ? [.purple70, .purple60] : [.purple60, Color(hex: 0x9585FF)]
-      case .stayingSafe: return isDark ? [.pink70, .pink60] : [.pink60, Color(hex: 0xFF70B3)]
-      case .web3: return isDark ? [.green70, .green60] : [.green60, Color(hex: 0x3ECF5B)]
-      case .apps: return isDark ? [.blue70, .blue60] : [.blue60, Color(hex: 0x268FFF)]
-      case .wallet: return isDark ? [Color(hex: 0x001E59), Color(hex: 0x053085)] : [Color(hex: 0x053085), .blue80]
-      case .beginners: return isDark ? [.yellow70, Color(hex: 0xFFCB0F)] : [Color(hex: 0xFFCB0F), Color(hex: 0xFFDA24)]
+      case .essentials: return isDark ? [.purple70, .purple60] : [.purple60, RColor.Wallet.learnPurple]
+      case .stayingSafe: return isDark ? [.pink70, .pink60] : [.pink60, RColor.Wallet.learnPink]
+      case .web3: return isDark ? [.green70, .green60] : [.green60, RColor.Wallet.learnGreen]
+      case .apps: return isDark ? [.blue70, .blue60] : [.blue60, RColor.FeatureHint.accent]
+      case .wallet: return isDark ? [RColor.Wallet.learnNavy, RColor.Wallet.learnBlue] : [RColor.Wallet.learnBlue, .blue80]
+      case .beginners: return isDark ? [.yellow70, RColor.tokenSearchFavorite] : [RColor.tokenSearchFavorite, RColor.tokenSearchWarning]
       }
     }
 
@@ -79,12 +79,12 @@ struct RotatingLearnCard: View {
       case .stayingSafe: return .pink60
       case .web3: return .green60
       case .apps: return .blue60
-      case .wallet: return Color(hex: 0x053085)
-      case .beginners: return Color(hex: 0xFFCB0F)
+      case .wallet: return RColor.Wallet.learnBlue
+      case .beginners: return RColor.tokenSearchFavorite
       }
     }
 
-    var primary: Color { self == .beginners ? Color(hex: 0x3D1E0A) : .white }
+    var primary: Color { self == .beginners ? RColor.Wallet.learnBrown : .white }
 
     var secondary: Color {
       switch self {
@@ -92,7 +92,7 @@ struct RotatingLearnCard: View {
       case .stayingSafe: return .pink20
       case .web3: return .green20
       case .apps, .wallet: return .blue20
-      case .beginners: return Color(hex: 0x7A600A)
+      case .beginners: return RColor.Wallet.learnGoldText
       }
     }
 

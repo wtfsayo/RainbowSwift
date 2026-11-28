@@ -27,9 +27,9 @@ struct PolymarketWithdrawalScreen: View {
   }
 
   private var dark: Bool { colorScheme == .dark }
-  private var accent: Color { Color(hex: PolymarketWithdrawalConfig.accentHex) }
+  private var accent: Color { RColor.Polymarket.fundingAccent }
   private var background: Color {
-    Color(hex: dark ? PolymarketWithdrawalConfig.backgroundDarkHex : PolymarketWithdrawalConfig.backgroundLightHex)
+    dark ? RColor.Polymarket.fundingBackgroundDark : RColor.Polymarket.fundingBackgroundLight
   }
   private var owner: String? { app.account?.address }
   private var isBalanceLoading: Bool { flow.balance == nil }

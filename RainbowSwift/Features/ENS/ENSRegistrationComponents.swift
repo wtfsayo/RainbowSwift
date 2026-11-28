@@ -534,17 +534,17 @@ private struct ENSSearchGradient: View {
     case rainbow, success, warning
 
     /// styles/colors.ts gradients (light :213-228 / dark :290-312): vividRainbow, success, warning and their tints.
-    func colors(tint: Bool, dark: Bool) -> [UInt32] {
+    func colors(tint: Bool, dark: Bool) -> [Color] {
       switch (self, tint, dark) {
-      case (.rainbow, false, _): [0xFFB114, 0xFF54BB, 0x00F0FF]
-      case (.rainbow, true, false): [0xFFFAF1, 0xFFF5FB, 0xF0FEFF]
-      case (.rainbow, true, true): [0x201C19, 0x201723, 0x112028]
-      case (.success, false, _): [0xFAFF00, 0x2CCC00]
-      case (.success, true, false): [0xFFFFF0, 0xFCFEFB]
-      case (.success, true, true): [0x202118, 0x141E18]
-      case (.warning, false, _): [0xFFD963, 0xFFB200]
-      case (.warning, true, false): [0xFFFDF6, 0xFFFBF2]
-      case (.warning, true, true): [0x201F1E, 0x201C18]
+      case (.rainbow, false, _): [RColor.shellRainbowOrange, RColor.shellRainbowPink, RColor.shellRainbowCyan]
+      case (.rainbow, true, false): RColor.shellEnsRainbowTintLight
+      case (.rainbow, true, true): RColor.shellEnsRainbowTintDark
+      case (.success, false, _): RColor.shellEnsSuccess
+      case (.success, true, false): RColor.shellEnsSuccessTintLight
+      case (.success, true, true): RColor.shellEnsSuccessTintDark
+      case (.warning, false, _): RColor.shellEnsWarning
+      case (.warning, true, false): RColor.shellEnsWarningTintLight
+      case (.warning, true, true): RColor.shellEnsWarningTintDark
       }
     }
 
@@ -566,7 +566,7 @@ private struct ENSSearchGradient: View {
       ZStack {
         ForEach(Layer.allCases, id: \.self) { layer in
           RadialGradient(
-            gradient: Gradient(stops: zip(layer.colors(tint: tint, dark: dark), layer.stops).map { Gradient.Stop(color: Color(hex: $0.0), location: $0.1) }),
+            gradient: Gradient(stops: zip(layer.colors(tint: tint, dark: dark), layer.stops).map { Gradient.Stop(color: $0.0, location: $0.1) }),
             center: UnitPoint(x: deviceWidth / max(geometry.size.width, 1), y: 0.5),
             startRadius: 0,
             endRadius: deviceWidth

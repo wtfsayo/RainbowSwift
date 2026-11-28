@@ -222,7 +222,7 @@ struct ProfileSheet: View {
     .overlay {
       if showingContactEditor {
         ZStack {
-          Color.black.opacity(0.7).ignoresSafeArea()
+          RColor.shellBlackAlpha0_7.ignoresSafeArea()
             .onTapGesture { showingContactEditor = false }
           ContactProfileSheet(address: headerAddress ?? "", ens: name, store: contacts, initialAvatarURL: avatarURL) { _ in
             showingContactEditor = false

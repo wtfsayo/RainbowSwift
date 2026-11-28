@@ -56,7 +56,7 @@ struct AddCashSheet: View {
         pendingContent
       } else {
         if keypad {
-          Capsule().fill(colorScheme == .dark ? Color(red: 245 / 255, green: 248 / 255, blue: 1).opacity(0.3) : Color(red: 59 / 255, green: 66 / 255, blue: 83 / 255).opacity(0.3))
+          Capsule().fill(colorScheme == .dark ? RColor.cashGrabberSRGBDark : RColor.cashGrabberSRGBLight)
             .frame(width: 36, height: 5).padding(.top, safeAreaInsets.top + 8).padding(.bottom, 8)
         }
         HStack {

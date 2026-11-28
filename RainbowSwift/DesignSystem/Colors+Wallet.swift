@@ -1,0 +1,70 @@
+import SwiftUI
+
+extension RColor {
+  enum Wallet {
+    /// components/cards/utils/constants.ts learn-card gradients.
+    static let learnPurple = Color(hex: 0x9585FF)
+    static let learnPink = Color(hex: 0xFF70B3)
+    static let learnGreen = Color(hex: 0x3ECF5B)
+    /// palettes.ts blue100, blue90, orange100 and yellow90.
+    static let learnNavy = Color(hex: 0x001E59)
+    static let learnBlue = Color(hex: 0x053085)
+    static let learnBrown = Color(hex: 0x3D1E0A)
+    static let learnGoldText = Color(hex: 0x7A600A)
+
+    static let mutedSlate = Color(hex: 0x677483)
+    static let darkSlate = Color(hex: 0x25292E)
+    static let rewardGold = Color(hex: 0xF5D66C)
+    /// features/perps/constants.ts green.
+    static let perpFallback = Color(hex: 0x3ECFAD)
+    static let p3White = Color(hex: 0xFFFFFF)
+    static let nearBlack = Color(hex: 0x09111F)
+    static let darkLabel = Color(hex: 0x1B1D1F)
+    static let paleLabel = Color(hex: 0xF5F8FF)
+    /// discover/components/markets/cards/MarketCell.tsx dark background.
+    static let discoverSurface = Color(hex: 0x202429)
+    static let discoverTint = Color(hex: 0x838E99)
+    static let discoverGrey = Color(hex: 0x9DA0A8)
+    /// components/ExchangeAssetList.tsx gradient.
+    static let discoverGradientBlue = Color(hex: 0x6AA2E3)
+    static let discoverGradientPink = Color(hex: 0xFF54BB)
+    static let discoverGradientOrange = Color(hex: 0xFFA230)
+    static let networkSelectedDark = Color(hex: 0x1E2E40)
+    static let networkSelectedLight = Color(hex: 0xD7E9FD)
+    static let networkUnselectedLight = Color(hex: 0xF2F3F4)
+    static let positionLoss = Color(hex: 0x898D97)
+    static let claimButton = Color(rnRed: 41, green: 90, blue: 247)
+    static let claimDivider = Color(rnRed: 26, green: 28, blue: 31, opacity: 0.1)
+    static let claimCardFill = Color(red: 7/255, green: 17/255, blue: 32/255).opacity(0.02)
+
+    static let white01 = Color.white.opacity(0.01)
+    static let white04 = Color.white.opacity(0.04)
+    static let white05 = Color.white.opacity(0.05)
+    static let white08 = Color.white.opacity(0.08)
+    static let white10 = Color.white.opacity(0.1)
+    static let white12 = Color.white.opacity(0.12)
+    static let white15 = Color.white.opacity(0.15)
+    static let white20 = Color.white.opacity(0.2)
+    static let white24 = Color.white.opacity(0.24)
+    static let white25 = Color.white.opacity(0.25)
+    static let white28 = Color.white.opacity(0.28)
+    static let white30 = Color.white.opacity(0.3)
+    static let white50 = Color.white.opacity(0.5)
+    static let white80 = Color.white.opacity(0.8)
+    static let white89 = Color.white.opacity(0.89)
+    static let white92 = Color.white.opacity(0.92)
+    static let black02 = Color.black.opacity(0.02)
+    static let black03 = Color.black.opacity(0.03)
+    static let black06 = Color.black.opacity(0.06)
+    static let black12 = Color.black.opacity(0.12)
+    static let black16 = Color.black.opacity(0.16)
+    static let black20 = Color.black.opacity(0.2)
+    static let black30 = Color.black.opacity(0.3)
+    static let black32 = Color.black.opacity(0.32)
+    static let black40 = Color.black.opacity(0.4)
+    static let black60 = Color.black.opacity(0.6)
+    static let black70 = Color.black.opacity(0.7)
+    static let black75 = Color.black.opacity(0.75)
+    static let black90 = Color.black.opacity(0.9)
+  }
+}

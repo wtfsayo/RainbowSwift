@@ -84,6 +84,7 @@ struct WalletView: View {
   @State private var learnURL: URL?
   @State private var showLearn = false
   @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @AppStorage(.experimental(.profiles)) private var profilesEnabled: Bool
   @AppStorage(.experimental(.rnbwRewards)) private var rewardsEnabled: Bool
   @AppStorage(.experimental(.rnbwMembership)) private var membershipEnabled: Bool
@@ -514,7 +515,7 @@ struct WalletView: View {
             .background(accent.opacity(0.16), in: Circle())
           Spacer()
           if let balance = polymarketWallet.collateralBalance, hasPolymarketContent {
-            RText(AmountFormatting.nativeDisplay(balance + Decimal(polymarket.positions.reduce(0) { $0 + $1.currentValue })), .title20, weight: .bold)
+            RText(AmountFormatting.nativeDisplay(balance + Decimal(polymarket.positions.reduce(0) { $0 + $1.currentValue }), currency: currency), .title20, weight: .bold)
           }
         }.padding(.horizontal, 20).frame(height: 48).contentShape(Rectangle())
       }.buttonStyle(.pressAnimation(scaleTo: 1.05))
@@ -537,7 +538,7 @@ struct WalletView: View {
             .frame(width: 28, height: 28)
             .background(accent.opacity(0.16), in: Circle())
           Spacer()
-          if let value = perps.accountValue { RText(AmountFormatting.nativeDisplay(value * usdToNativeRate), .title20, weight: .bold) }
+          if let value = perps.accountValue { RText(AmountFormatting.nativeDisplay(value * usdToNativeRate, currency: currency), .title20, weight: .bold) }
         }.padding(.horizontal, 20).frame(height: 48).contentShape(Rectangle())
       }.buttonStyle(.pressAnimation(scaleTo: 1.05))
       if hasPerpsContent {
@@ -572,7 +573,7 @@ struct WalletView: View {
               HStack(spacing: 6) {
                 RText(L.t("rnbw_rewards.introduction.rainbow_token"), .heading22, weight: .heavy)
                 Text("\u{100BFB}").font(.custom(RainbowWeight.heavy.rawValue, size: 13))
-                  .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.3) : RColor.labelQuaternary)
+                  .foregroundStyle(colorScheme == .dark ? RColor.Wallet.white30 : RColor.labelQuaternary)
               }
               RText(L.t("rnbw_rewards.feature_card.subtitle"), .sub15, weight: .semibold, resolvedColor: { [self] mode, contextAccent in colorScheme == .dark ? RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) : RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) })
             }.frame(maxWidth: 192, alignment: .leading)
@@ -582,15 +583,15 @@ struct WalletView: View {
               GeometryReader { geometry in
                 ZStack(alignment: .topLeading) {
                   RoundedRectangle(cornerRadius: 28)
-                    .fill(colorScheme == .dark ? Color(hex: 0x677483).opacity(0.06) : Color(hex: 0xF5D66C).opacity(0.6))
+                    .fill(colorScheme == .dark ? RColor.Wallet.mutedSlate.opacity(0.06) : RColor.Wallet.rewardGold.opacity(0.6))
                     .overlay {
                       if colorScheme == .dark {
                         RoundedRectangle(cornerRadius: 160)
                           .fill(LinearGradient(stops: [
-                            .init(color: Color(hex: 0x3887F2), location: 0.12),
-                            .init(color: Color(hex: 0x40F5CC), location: 0.4),
-                            .init(color: Color(hex: 0xFF9129), location: 0.68),
-                            .init(color: Color(hex: 0xFFE636), location: 0.92)
+                            .init(color: RColor.Gradients.rnbwAirdropSummary[0], location: 0.12),
+                            .init(color: RColor.Gradients.rnbwAirdropSummary[1], location: 0.4),
+                            .init(color: RColor.Gradients.rnbwAirdropSummary[2], location: 0.68),
+                            .init(color: RColor.Gradients.rnbwAirdropSummary[3], location: 0.92)
                           ], startPoint: .leading, endPoint: .trailing))
                           .frame(width: 340, height: 260).blur(radius: 40).opacity(0.12)
                           .offset(y: 88.5)
@@ -600,7 +601,7 @@ struct WalletView: View {
                     }
                     .overlay {
                       RoundedRectangle(cornerRadius: 28)
-                        .stroke(colorScheme == .dark ? Color(hex: 0x9CA4AD).opacity(0.06) : Color(hex: 0xF5D66C).opacity(0.2),
+                        .stroke(colorScheme == .dark ? RColor.PredictionAccent.ethereum.opacity(0.06) : RColor.Wallet.rewardGold.opacity(0.2),
                                 lineWidth: colorScheme == .dark ? 1 : 4.0 / 3.0)
                     }
                   ZStack(alignment: .topLeading) {
@@ -621,7 +622,7 @@ struct WalletView: View {
         Button { dismissedRnbwCard = true } label: {
           RText("􀆄", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .bold), color: .white, align: .center)
             .frame(width: 28, height: 28)
-            .background(Color.black.opacity(0.32), in: Circle())
+            .background(RColor.Wallet.black32, in: Circle())
             .frame(width: 44, height: 44)
         }.buttonStyle(.pressAnimation(scaleTo: 0.8)).accessibilityLabel(L.t("button.dismiss"))
           .padding(8)
@@ -672,7 +673,7 @@ struct WalletView: View {
 
   private var liveBalanceDisplay: String? {
     let initialAssets = ownedAssets.reduce(Decimal.zero) { $0 + $1.nativeValue }
-    if app.assetStore.userAssets == nil, let summary = currentSummary { return AmountFormatting.nativeDisplay(summary) }
+    if app.assetStore.userAssets == nil, let summary = currentSummary { return AmountFormatting.nativeDisplay(summary, currency: currency) }
     if initialAssets == 0 && isLoadingUserAssets { return nil }
     let assets = initialAssets == 0 ? Decimal.zero : ownedAssets.reduce(Decimal.zero) { total, asset in
       let quote = liveTokens.quotes["\(asset.address):\(asset.chainId)".lowercased()]
@@ -685,7 +686,7 @@ struct WalletView: View {
     let perpsValue = (perps.accountValue ?? 0) * usdToNativeRate
     let polymarketValue = (polymarketWallet.collateralBalance ?? 0) +
       Decimal(polymarket.positions.reduce(0) { $0 + $1.currentValue })
-    return AmountFormatting.nativeDisplay(assets + positions + claimables + perpsValue + polymarketValue)
+    return AmountFormatting.nativeDisplay(assets + positions + claimables + perpsValue + polymarketValue, currency: currency)
   }
 
   private var canEditProfile: Bool {
@@ -1171,7 +1172,7 @@ private struct NavbarOverlay: View {
     ZStack(alignment: .top) {
       RColor.surfacePrimary
         .frame(height: safeTop + 60)
-        .shadow(color: (isDark ? Color.black.opacity(0.2) : RColor.Legacy.rowDividerExtraLight).opacity(shadowProgress),
+        .shadow(color: (isDark ? RColor.Wallet.black20 : RColor.Legacy.rowDividerExtraLight).opacity(shadowProgress),
                 radius: isDark ? 20 : 0, x: 0, y: isDark ? 4 : 1)
         .opacity(past ? 1 : 0)
         .ignoresSafeArea(edges: .top)
@@ -1234,7 +1235,7 @@ private struct NavbarTextIcon: View {
     ZStack {
       Circle().fill(color.opacity((colorMode?.isDark ?? (scheme == .dark)) ? 0.2 : 0.1))
       RText(icon, RainbowType(size: 17, lineHeight: 22, tracking: 0, weight: .bold), weight: .bold, color: color, align: .center)
-        .shadow(color: ((colorMode?.isDark ?? (scheme == .dark)) ? Color.black : color).opacity(0.3), radius: 3, x: 0, y: 2)
+        .shadow(color: (colorMode?.isDark ?? (scheme == .dark)) ? RColor.Wallet.black30 : color.opacity(0.3), radius: 3, x: 0, y: 2)
     }
     .frame(width: 36, height: 36)
   }
@@ -1378,8 +1379,8 @@ private struct WalletPolymarketPositionRow: View {
               Image(systemName: won ? "checkmark" : "xmark")
                 .font(.system(size: 8, weight: .heavy)).foregroundStyle(.white)
                 .frame(width: 16, height: 16)
-                .background(Circle().fill(badgeColor.shadow(.inner(color: .white.opacity(0.28), radius: 2.5, x: 0, y: 1))))
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: scheme == .dark ? 1 : 2 / 3))
+                .background(Circle().fill(badgeColor.shadow(.inner(color: RColor.Wallet.white28, radius: 2.5, x: 0, y: 1))))
+                .overlay(Circle().strokeBorder(RColor.Wallet.white12, lineWidth: scheme == .dark ? 1 : 2 / 3))
             }
             RText((position.market?.groupItemTitle?.isEmpty == false ? position.market?.groupItemTitle : nil) ?? position.outcome, .sub15, weight: .bold, numberOfLines: 1)
             if position.market?.groupItemTitle?.isEmpty == false {
@@ -1393,8 +1394,8 @@ private struct WalletPolymarketPositionRow: View {
             if position.redeemable {
               RText(L.t(won ? "predictions.position.won_badge" : "predictions.position.lost_badge"), .mini11, weight: .heavy, color: .white)
                 .padding(.horizontal, 5).frame(height: 18)
-                .background(Capsule().fill(badgeColor.shadow(.inner(color: .white.opacity(0.28), radius: 2.5, x: 0, y: 1))))
-                .overlay(Capsule().strokeBorder((scheme == .dark ? Color.white : Color.black).opacity(0.12), lineWidth: scheme == .dark ? 2 : 2 / 3))
+                .background(Capsule().fill(badgeColor.shadow(.inner(color: RColor.Wallet.white28, radius: 2.5, x: 0, y: 1))))
+                .overlay(Capsule().strokeBorder(scheme == .dark ? RColor.Wallet.white12 : RColor.Wallet.black12, lineWidth: scheme == .dark ? 2 : 2 / 3))
             }
           }
           RText(position.event?.title ?? position.market?.question ?? "", .caption13, weight: .semibold, token: .labelSecondary, numberOfLines: 1)

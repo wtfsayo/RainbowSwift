@@ -228,11 +228,7 @@ private struct LedgerCircles: View {
     let yOffset = CGFloat.random(in: -48...48)
   }
 
-  @State private var particles: [Particle] = [
-    Particle(color: Color(hex: 0xFF0000)), Particle(color: Color(hex: 0x00FF00)), Particle(color: Color(hex: 0x0000FF)),
-    Particle(color: Color(hex: 0x00FFFF)), Particle(color: Color(hex: 0xFF00FF)), Particle(color: Color(hex: 0xFFFF00)),
-    Particle(color: Color(hex: 0xA020F0))
-  ]
+  @State private var particles: [Particle] = RColor.ledgerParticles.map { Particle(color: $0) }
   @State private var connection: Double = 0
   let connected: Bool
 

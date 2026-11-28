@@ -144,7 +144,7 @@ struct RainbowToastDisplay: View {
 
   private var expanded: some View {
     ZStack(alignment: .top) {
-      Color.black.opacity(0.7).ignoresSafeArea().onTapGesture { store.closeExpanded() }
+      RColor.shellBlackAlpha0_7.ignoresSafeArea().onTapGesture { store.closeExpanded() }
       VStack(spacing: 0) {
         ForEach(store.toasts) { toast in
           Button {
@@ -242,9 +242,9 @@ private struct ToastCapsule: View {
         ToastIcon(transaction: toast.transaction, row: row, network: network, size: 28)
         VStack(alignment: .leading, spacing: 4) {
           RText(toast.title, RainbowType(size: 15, lineHeight: 20, tracking: 0.44, weight: .heavy),
-                color: colorScheme == .dark ? .white : Color(hex: 0x25292E), numberOfLines: 1)
+                color: colorScheme == .dark ? .white : RColor.shellShadowGrey, numberOfLines: 1)
           RText(subtitle, RainbowType(size: 13, lineHeight: 18, tracking: 0.51, weight: .bold),
-                color: toast.transaction.resolution == "failed" ? RColor.Legacy.red : (colorScheme == .dark ? Color.white : Color(hex: 0x25292E)).opacity(0.5),
+                color: toast.transaction.resolution == "failed" ? RColor.Legacy.red : (colorScheme == .dark ? Color.white : RColor.shellShadowGrey).opacity(0.5),
                 numberOfLines: 1)
         }
         .frame(maxWidth: 200, alignment: .leading)
@@ -266,9 +266,9 @@ private struct ToastCapsule: View {
           .overlay {
             LinearGradient(
               colors: colorScheme == .dark
-                ? [Color(red: 57 / 255, green: 58 / 255, blue: 64 / 255).opacity(0.36),
-                   Color(red: 57 / 255, green: 58 / 255, blue: 64 / 255).opacity(0.32)]
-                : [.white.opacity(0.72), .white.opacity(0.54)],
+                ? [RColor.shellToastGlassDarkTop,
+                   RColor.shellToastGlassDarkBottom]
+                : [RColor.numberPadLightFill, RColor.shellWhiteAlpha0_54],
               startPoint: .top, endPoint: .bottom
             )
             .clipShape(Capsule())
@@ -277,7 +277,7 @@ private struct ToastCapsule: View {
       .overlay {
         if toast.transaction.resolution == nil {
           GeometryReader { proxy in
-            LinearGradient(colors: [.clear, .white.opacity(0.08), .clear], startPoint: .leading, endPoint: .trailing)
+            LinearGradient(colors: [.clear, RColor.shellWhiteAlpha0_08, .clear], startPoint: .leading, endPoint: .trailing)
               .frame(width: proxy.size.width)
               .offset(x: shimmer ? proxy.size.width * 1.5 : -proxy.size.width * 1.5)
           }
@@ -286,8 +286,8 @@ private struct ToastCapsule: View {
           .onAppear { withAnimation(.linear(duration: 2.5).repeatForever(autoreverses: false)) { shimmer = true } }
         }
       }
-      .overlay(Capsule().strokeBorder(colorScheme == .dark ? RColor.separatorSecondary : .white.opacity(0.72), lineWidth: 1))
-      .shadow(color: .black.opacity(0.45 - 0.125 * Double(min(index, 2))),
+      .overlay(Capsule().strokeBorder(colorScheme == .dark ? RColor.separatorSecondary : RColor.numberPadLightFill, lineWidth: 1))
+      .shadow(color: RColor.shellBlack.opacity(0.45 - 0.125 * Double(min(index, 2))),
               radius: 8 - 3 * CGFloat(min(index, 2)), x: 0, y: 4 - 1.5 * CGFloat(min(index, 2)))
       .contentShape(Capsule())
       .scaleEffect(pressed ? 0.95 : 1)
@@ -376,7 +376,7 @@ private struct ToastIcon: View {
 
   private var shimmerPlaceholder: some View {
     GeometryReader { proxy in
-      LinearGradient(colors: [.clear, .white.opacity(0.2), .clear], startPoint: .leading, endPoint: .trailing)
+      LinearGradient(colors: [.clear, RColor.shellWhiteAlpha0_2, .clear], startPoint: .leading, endPoint: .trailing)
         .frame(width: proxy.size.width)
         .offset(x: shimmer ? proxy.size.width : -proxy.size.width)
     }
@@ -403,8 +403,10 @@ private struct ToastExpandedRow: View {
   let row: PlatformActivityRowModel?
   let network: BackendNetwork?
   let assets: [WalletAsset]?
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   var body: some View {
-    let values = row?.values ?? toast.transaction.activityValues(assets: assets)
+    let values = row?.values(currency: currency) ?? toast.transaction.activityValues(assets: assets, currency: currency)
     let bottomValue = values.1.split(separator: " ").filter { part in !part.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation }) }.joined(separator: " ")
     HStack(spacing: 18) {
       ToastIcon(transaction: toast.transaction, row: row, network: network,
@@ -455,6 +457,6 @@ private extension RainbowToast {
     if let output = transaction.swapOutput { return "\(transaction.symbol) 􀄫 \(output.symbol)" }
     if transaction.assetType == "nft" { return transaction.assetName }
     if transaction.action != "send" { return transaction.assetName }
-    return AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: transaction.amountUnits, decimals: transaction.decimals), decimals: transaction.decimals, symbol: transaction.symbol)
+    return AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: transaction.amountUnits, decimals: transaction.decimals) ?? 0, decimals: transaction.decimals, symbol: transaction.symbol)
   }
 }

@@ -72,10 +72,10 @@ enum RainbowTab: Int, CaseIterable, Identifiable {
 
   func backgroundColor(isDark: Bool) -> Color {
     switch self {
-    case .wallet, .activity: isDark ? Color(hex: 0x12131A) : .white
-    case .discover, .browser: isDark ? .black : Color(hex: 0xF7F7F9)
-    case .sports: isDark ? Color(hex: 0x0B0B0B) : Color(hex: 0xFEFFFF)
-    case .rnbw: icon == "TabMembership" ? (isDark ? Color(hex: 0x12131A) : .white) : (isDark ? .black : Color(hex: 0xF7F7F9))
+    case .wallet, .activity: isDark ? RColor.shellDarkSurface : .white
+    case .discover, .browser: isDark ? .black : RColor.shellBrowserSurface
+    case .sports: isDark ? RColor.Polymarket.sportsBackgroundDark : RColor.Polymarket.sportsBackgroundLight
+    case .rnbw: icon == "TabMembership" ? (isDark ? RColor.shellDarkSurface : .white) : (isDark ? .black : RColor.shellBrowserSurface)
     }
   }
 
@@ -177,15 +177,15 @@ struct SwipeNavigatorTabBar: View {
                         variable: .init(start: UnitPoint(x: 0.5, y: 1.2), end: UnitPoint(x: 0.5, y: 0), feather: 8))
         LinearGradient(
           colors: isDark
-            ? [Color(rnRed: 57, green: 58, blue: 64, opacity: 0.36), Color(rnRed: 57, green: 58, blue: 64, opacity: 0.32)]
-            : [Color.white.opacity(0.72), Color.white.opacity(0.52)],
+            ? [RColor.shellTabGlassDarkTop, RColor.shellTabGlassDarkBottom]
+            : [RColor.numberPadLightFill, RColor.shellWhiteAlpha0_52],
           startPoint: .top, endPoint: .bottom
         )
         if isDark {
-          LinearGradient(colors: [.white.opacity(0.02), .white.opacity(0)], startPoint: .top, endPoint: .bottom)
+          LinearGradient(colors: [RColor.shellWhiteAlpha0_02, RColor.shellWhiteAlpha0], startPoint: .top, endPoint: .bottom)
         }
         if focused == .browser {
-          isDark ? Color.black : Color(hex: 0xF7F7F9)
+          isDark ? Color.black : RColor.shellBrowserSurface
         }
 
         RoundedRectangle(cornerRadius: TabBarMetrics.baseHeight / 2 - TabBarMetrics.innerPadding, style: .continuous)
@@ -238,9 +238,9 @@ struct SwipeNavigatorTabBar: View {
       .clipShape(RoundedRectangle(cornerRadius: TabBarMetrics.baseHeight / 2, style: .continuous))
       .overlay {
         RoundedRectangle(cornerRadius: TabBarMetrics.baseHeight / 2, style: .continuous)
-          .strokeBorder(isDark ? Color(hex: 0xF5F8FF).opacity(0.06) : Color.white.opacity(0.64), lineWidth: 4 / 3)
+          .strokeBorder(isDark ? RColor.shellPaleBorder : RColor.shellWhiteAlpha0_64, lineWidth: 4 / 3)
       }
-      .shadow(color: .black.opacity(isDark ? 0.6 : (focused == .browser ? 0 : 0.16)), radius: 18, x: 0, y: 12)
+      .shadow(color: RColor.shellBlack.opacity(isDark ? 0.6 : (focused == .browser ? 0 : 0.16)), radius: 18, x: 0, y: 12)
       .padding(.bottom, totalHeight - TabBarMetrics.baseHeight)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -350,13 +350,13 @@ struct TabBarIcon: View {
   var body: some View {
     let size = TabBarMetrics.iconSize
     let isDark = colorMode?.isDark ?? (scheme == .dark)
-    let outline = isDark ? Color(hex: 0xF5F8FF).opacity(0.56) : Color(rnRed: 27, green: 29, blue: 31, opacity: 0.5)
+    let outline = isDark ? RColor.shellTabOutlineDark : RColor.shellTabOutlineLight
     let iconColor = isFocused ? accent : outline
     ZStack {
       // InnerFill
       if hasInnerLayers {
         ZStack {
-          (isFocused ? (hasTransparentInnerFill ? Color(hex: isDark ? 0x1F2020 : 0xFEFEFE) : accent) : outline)
+          (isFocused ? (hasTransparentInnerFill ? (isDark ? RColor.shellTabTransparentInnerDark : RColor.shellTabInnerLight) : accent) : outline)
           if hasTransparentInnerFill {
             accent.opacity(isFocused ? 0.25 : 0)
           }
@@ -371,15 +371,15 @@ struct TabBarIcon: View {
       // Inner
       if hasInnerLayers && !hasTransparentInnerFill {
         ZStack {
-          isFocused ? Color(hex: isDark ? 0x171819 : 0xFEFEFE) : outline
+          isFocused ? (isDark ? RColor.shellTabInnerDark : RColor.shellTabInnerLight) : outline
           iconColor.opacity(0.25)
         }
         .mask(asset(icon + "Inner"))
       }
     }
     .frame(width: size, height: size)
-    .shadow(color: (isDark ? Color.black : accent).opacity(isFocused ? 0.2 : 0), radius: 3, x: 0, y: 2)
-    .shadow(color: .black.opacity(isFocused ? 0.02 : 0), radius: 3, x: 0, y: 2)
+    .shadow(color: (isDark ? RColor.shellBlack : accent).opacity(isFocused ? 0.2 : 0), radius: 3, x: 0, y: 2)
+    .shadow(color: RColor.shellBlack.opacity(isFocused ? 0.02 : 0), radius: 3, x: 0, y: 2)
   }
 
   private func asset(_ name: String) -> some View {
@@ -400,7 +400,7 @@ struct EasingGradient: View {
       stops: (0...steps).map { i in
         let t = Double(i) / Double(steps)
         let eased = t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2
-        return .init(color: .black.opacity(startOpacity + (endOpacity - startOpacity) * eased), location: t)
+        return .init(color: RColor.shellBlack.opacity(startOpacity + (endOpacity - startOpacity) * eased), location: t)
       },
       startPoint: .top, endPoint: .bottom
     )

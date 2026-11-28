@@ -9,6 +9,8 @@ struct BalanceCoinRow: View {
   var isPinned = false
   var isSelected = false
   var onPress: () -> Void = {}
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
 
   var body: some View {
     HStack(spacing: 0) {
@@ -75,9 +77,9 @@ struct BalanceCoinRow: View {
   }
 
   private var liveBalanceDisplay: String {
-    guard let quote = liveQuote, let value = quote.walletValue(amount: asset.amount) else { return asset.nativeDisplay }
+    guard let quote = liveQuote, let value = quote.walletValue(amount: asset.amount) else { return AmountFormatting.nativeDisplay(asset.nativeValue, currency: currency) }
     let uncapped = Decimal(string: quote.price).map { asset.amount * $0 }
-    return (uncapped.map { $0 > value } == true ? "~" : "") + AmountFormatting.nativeDisplay(value)
+    return (uncapped.map { $0 > value } == true ? "~" : "") + AmountFormatting.nativeDisplay(value, currency: currency)
   }
 
   private var assetColor: Color? {

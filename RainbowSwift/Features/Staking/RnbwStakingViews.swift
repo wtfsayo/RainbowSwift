@@ -17,8 +17,8 @@ struct RnbwStakingLearnScreen: View {
         RnbwStakingScreen()
       } else {
     ZStack(alignment: .top) {
-      (colorScheme == .dark ? Color(hex: 0x090909) : Color(hex: 0xFEFEFE)).ignoresSafeArea()
-      LinearGradient(colors: [(colorScheme == .dark ? Color(hex: 0xFADB71) : Color(hex: 0xEFC035)).opacity(0.2), .clear], startPoint: .top, endPoint: .bottom)
+      (colorScheme == .dark ? RColor.Rnbw.darkBackground : RColor.Rnbw.learnBackgroundLight).ignoresSafeArea()
+      LinearGradient(colors: [(colorScheme == .dark ? RColor.Rnbw.learnGradientDark : RColor.Rnbw.learnGradientLight).opacity(0.2), .clear], startPoint: .top, endPoint: .bottom)
         .frame(height: 300).ignoresSafeArea(edges: .top)
       if let fee = store.exitFeePercentage {
         VStack(spacing: 0) {
@@ -26,14 +26,14 @@ struct RnbwStakingLearnScreen: View {
           ScrollView {
             VStack(spacing: 64) {
               VStack(spacing: 24) {
-                RText(L.t("rnbw_staking.learn_screen.introducing"), .body17, weight: .heavy, color: Color(hex: 0xD7A921), align: .center)
+                RText(L.t("rnbw_staking.learn_screen.introducing"), .body17, weight: .heavy, color: RColor.Rnbw.learnTitle, align: .center)
                 RText(L.t("rnbw_staking.learn_screen.title"), .heading44, weight: .heavy, align: .center)
                 RText(L.t("rnbw_staking.learn_screen.description"), RainbowType(size: 20, lineHeight: 27, tracking: 0.36, weight: .semibold), token: .labelTertiary, align: .center)
               }
               VStack(spacing: 42) {
                 reason(L.t("rnbw_staking.learn_screen.fee_cashback"), L.t("rnbw_staking.learn_screen.fee_cashback_subtitle")) {
                   RainbowCoinIcon(icon: StakingStore.iconURL, symbol: "RNBW", size: 52)
-                    .overlay(alignment: .topTrailing) { RText("\u{1003A0}", .caption13, weight: .heavy, color: colorScheme == .dark ? Color(hex: 0x968316) : Color(hex: 0xEFC340)).frame(width: 26, height: 26).background(colorScheme == .dark ? Color(hex: 0x090909) : Color(hex: 0xFEFEFE), in: Circle()).offset(x: 8, y: -8) }
+                    .overlay(alignment: .topTrailing) { RText("\u{1003A0}", .caption13, weight: .heavy, color: colorScheme == .dark ? RColor.Rnbw.learnBadgeDark : RColor.Rnbw.learnBadgeLight).frame(width: 26, height: 26).background(colorScheme == .dark ? RColor.Rnbw.darkBackground : RColor.Rnbw.learnBackgroundLight, in: Circle()).offset(x: 8, y: -8) }
                 }
                 reason(L.t("rnbw_staking.learn_screen.exit_fee_title", ["exitFeePercentage": fee]), L.t("rnbw_staking.learn_screen.exit_fee_subtitle", ["exitFeePercentage": fee])) {
                   StakingPenaltySign(fee: fee, small: true)
@@ -43,7 +43,7 @@ struct RnbwStakingLearnScreen: View {
                     Capsule().fill(RColor.fill).frame(width: 28, height: 63)
                     Capsule().fill(RColor.positive).frame(width: 28, height: 31)
                     RText("52%", .caption13, weight: .heavy, color: RColor.positive).padding(6)
-                      .background(colorScheme == .dark ? Color(hex: 0x383A40) : .white, in: RoundedRectangle(cornerRadius: 10)).offset(x: 25, y: -19)
+                      .background(colorScheme == .dark ? RColor.Rnbw.learnCalloutDark : .white, in: RoundedRectangle(cornerRadius: 10)).offset(x: 25, y: -19)
                   }.frame(width: 62, alignment: .leading)
                 }
               }
@@ -101,9 +101,9 @@ private struct StakingPenaltySign: View {
     VStack(spacing: 0) {
       RText("\(fee)%", small ? .title20 : .heading26, weight: .heavy)
         .frame(width: small ? 62 : 81, height: small ? 42 : 58)
-        .background(colorScheme == .dark ? Color(hex: 0x090909) : Color(hex: 0xFFFEFC), in: RoundedRectangle(cornerRadius: small ? 14 : 18))
+        .background(colorScheme == .dark ? RColor.Rnbw.darkBackground : RColor.Rnbw.penaltyBackgroundLight, in: RoundedRectangle(cornerRadius: small ? 14 : 18))
         .overlay(RoundedRectangle(cornerRadius: small ? 14 : 18).stroke(Color.red60, lineWidth: small ? 3.33 : 4.33))
-      LinearGradient(colors: [colorScheme == .dark ? .white.opacity(0.6) : .black, .clear], startPoint: .top, endPoint: .bottom)
+      LinearGradient(colors: [colorScheme == .dark ? RColor.Rnbw.penaltyStemDark : .black, .clear], startPoint: .top, endPoint: .bottom)
         .frame(width: 8, height: small ? 16 : 24)
     }
   }
@@ -206,7 +206,7 @@ struct RnbwStakingScreen: View {
         }
       }
     }.padding(.horizontal, 20).padding(.bottom, 20)
-      .background((colorScheme == .dark ? Color(hex: 0x090909) : .white).ignoresSafeArea())
+      .background((colorScheme == .dark ? RColor.Rnbw.darkBackground : .white).ignoresSafeArea())
       .alert(flow.alert?.title ?? "", isPresented: Binding(get: { flow.alert != nil }, set: { if !$0 { flow.alert = nil } }), presenting: flow.alert) { _ in
         Button(L.t("button.close"), role: .cancel) {}
       } message: { content in
@@ -273,6 +273,8 @@ struct RnbwUnstakeSheet: View {
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
   @Environment(RemoteConfigStore.self) private var remoteConfig
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var store = StakingStore()
   @State private var confirmed = false
   @State private var processing = false
@@ -302,7 +304,7 @@ struct RnbwUnstakeSheet: View {
               RainbowCoinIcon(icon: StakingStore.iconURL, symbol: "RNBW", size: 80)
               VStack(spacing: 12) {
                 RText(formattedBalance(values.balance), .heading44, weight: .heavy)
-                RText(AmountFormatting.nativeDisplay(Decimal(string: position.stakedValueInCurrency) ?? 0), .body17, weight: .bold, token: .labelTertiary)
+                RText(AmountFormatting.nativeDisplay(Decimal(string: position.stakedValueInCurrency) ?? 0, currency: currency), .body17, weight: .bold, token: .labelTertiary)
               }
             }.padding(.top, 44)
             VStack(spacing: 0) {

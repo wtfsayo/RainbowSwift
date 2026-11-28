@@ -72,7 +72,7 @@ final class FundingDirectDepositFlow {
   }
   var estimatedFeeText: String? {
     guard let fee = maxGasFeeWei, let price = nativePrice else { return nil }
-    return AmountFormatting.nativeDisplay(fee / pow(Decimal(10), 18) * Decimal(price))
+    return AmountFormatting.nativeDisplay(fee / pow(Decimal(10), 18) * Decimal(price), currency: displayCurrency)
   }
   var primaryText: String { display(field) }
   var secondaryText: String { display(field == .native ? .asset : .native) }

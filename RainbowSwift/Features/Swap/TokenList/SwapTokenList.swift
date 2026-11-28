@@ -9,6 +9,8 @@ import Observation
 import UIKit
 
 struct SwapTokenList: View {
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   enum Side { case sell, buy }
   let side: Side
   let inputAsset: WalletAsset?
@@ -166,9 +168,9 @@ struct SwapTokenList: View {
       HStack(spacing: 12) {
         RText("􀊫", RainbowType(size: 17, lineHeight: 17, tracking: 0, weight: .bold), token: .labelQuaternary)
           .frame(width: 36, height: 36)
-          .overlay(Circle().stroke(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x09111F).opacity(colorScheme == .dark ? 0.03 : 0.0003), lineWidth: 4.0 / 3.0))
+          .overlay(Circle().stroke((colorScheme == .dark ? RColor.Wallet.paleLabel : RColor.Wallet.nearBlack).opacity(colorScheme == .dark ? 0.03 : 0.0003), lineWidth: 4.0 / 3.0))
         TextField("", text: $query, prompt: Text(side == .buy ? L.t("swap.find_a_token_to_buy") : L.t("swap.search_your_tokens"))
-          .foregroundColor(colorScheme == .dark ? Color(hex: 0xF5F8FF).opacity(0.3) : RColor.labelQuaternary))
+          .foregroundColor(colorScheme == .dark ? RColor.Wallet.paleLabel.opacity(0.3) : RColor.labelQuaternary))
           .font(.custom(RainbowWeight.heavy.rawValue, size: 17))
           .focused($focused).textInputAutocapitalization(.never).autocorrectionDisabled()
         if focused {
@@ -232,11 +234,11 @@ struct SwapTokenList: View {
               section(L.t("token_search.section_header.bridge"), symbol: "􀊝", color: bridgeColor, tokens: [bridge])
                 .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.1), value: store.selectedChain)
             }
-            section(L.t("token_search.section_header.recent"), symbol: "􀐫", color: Color(hex: 0x268FFF), tokens: recent)
-            section(L.t("token_search.section_header.favorites"), symbol: "􀋃", color: Color(hex: 0xFFDA24), tokens: favorites.filter { token in token.id != bridge?.id && !recent.contains { $0.id == token.id } })
-            section(L.t("token_search.section_header.verified"), symbol: "􀇻", color: Color(hex: 0x268FFF), tokens: results.filter { $0.isVerified || $0.isNativeAsset })
+            section(L.t("token_search.section_header.recent"), symbol: "􀐫", color: RColor.FeatureHint.accent, tokens: recent)
+            section(L.t("token_search.section_header.favorites"), symbol: "􀋃", color: RColor.tokenSearchWarning, tokens: favorites.filter { token in token.id != bridge?.id && !recent.contains { $0.id == token.id } })
+            section(L.t("token_search.section_header.verified"), symbol: "􀇻", color: RColor.FeatureHint.accent, tokens: results.filter { $0.isVerified || $0.isNativeAsset })
             section(L.t("token_search.section_header.on_other_networks"), symbol: "􀊫", color: Color.blue50, tokens: otherNetworks, hideFavorites: true)
-            section(L.t("token_search.section_header.unverified"), symbol: "􀇿", color: Color(hex: 0xFFDA24), tokens: results.filter { !$0.isVerified && !$0.isNativeAsset })
+            section(L.t("token_search.section_header.unverified"), symbol: "􀇿", color: RColor.tokenSearchWarning, tokens: results.filter { !$0.isVerified && !$0.isNativeAsset })
           }
           if !store.isLoading && (side == .sell ? held.isEmpty : favoritesLoaded && !verifiedCache.loading.contains(store.selectedChain ?? 1) && bridge == nil && recent.isEmpty && favorites.isEmpty && results.isEmpty && otherNetworks.isEmpty) {
             VStack(spacing: 16) {
@@ -340,7 +342,7 @@ struct SwapTokenList: View {
           RText(asset.balanceDisplay, .caption13Semibold, token: .labelTertiary, numberOfLines: 1)
         }
         Spacer(minLength: 0)
-        RText(asset.nativeDisplay, .caption13Semibold, token: .labelSecondary)
+        RText(AmountFormatting.nativeDisplay(asset.nativeValue, currency: currency), .caption13Semibold, token: .labelSecondary)
           .padding(.horizontal, 10).padding(.vertical, 7).background(RColor.fillSecondary, in: Capsule())
       }.padding(.horizontal, 20).frame(height: 56).contentShape(Rectangle())
     }.buttonStyle(.pressAnimation(scaleTo: 0.95))
@@ -401,7 +403,7 @@ struct SwapTokenList: View {
         RText("􀅳", RainbowType(size: 14, lineHeight: 14, tracking: 0, weight: .heavy), token: .labelQuaternary)
           .opacity(colorScheme == .dark ? 1 : 0.75)
           .frame(width: 28, height: 28)
-          .overlay(Circle().stroke(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x09111F).opacity(0.03), lineWidth: 4.0 / 3.0))
+          .overlay(Circle().stroke((colorScheme == .dark ? RColor.Wallet.paleLabel : RColor.Wallet.nearBlack).opacity(0.03), lineWidth: 4.0 / 3.0))
           .frame(height: 44)
       }
       .fixedSize(horizontal: true, vertical: false)
@@ -409,19 +411,19 @@ struct SwapTokenList: View {
       if !hideFavorite {
       Button { store.toggleFavorite(token) } label: {
         RText("􀋃", RainbowType(size: 12, lineHeight: 12, tracking: 0, weight: .black),
-              color: favorite ? Color(hex: 0xFFCB0F) : RColor.labelQuaternary)
+              color: favorite ? RColor.tokenSearchFavorite : RColor.labelQuaternary)
           .opacity(colorScheme == .dark ? 1 : 0.75)
           .frame(width: 28, height: 28)
           .background {
             if favorite {
-              Circle().fill(Color(hex: 0xFFCB0F).opacity(colorScheme == .dark ? 0.16 : 0.25))
+              Circle().fill(RColor.tokenSearchFavorite.opacity(colorScheme == .dark ? 0.16 : 0.25))
             } else if colorScheme == .dark {
               Circle().rainbowForeground(.fillQuaternary)
             } else {
-              Circle().fill(Color(hex: 0x09111F).opacity(0.04))
+              Circle().fill(RColor.Wallet.nearBlack.opacity(0.04))
             }
           }
-          .overlay(Circle().stroke(favorite ? Color(hex: 0xFFCB0F).opacity(0.1) : RColor.separatorTertiary, lineWidth: 4.0 / 3.0))
+          .overlay(Circle().stroke(favorite ? RColor.tokenSearchFavorite.opacity(0.1) : RColor.separatorTertiary, lineWidth: 4.0 / 3.0))
           .frame(height: 44)
       }.buttonStyle(.pressAnimation())
       .fixedSize(horizontal: true, vertical: false)

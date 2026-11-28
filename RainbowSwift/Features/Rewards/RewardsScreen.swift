@@ -9,6 +9,8 @@ import SwiftUI
 struct RewardsScreen: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var scene: Scene = .loading
   @State private var airdrop: RnbwAirdropResponse.Result?
   @State private var preparing = false
@@ -59,7 +61,7 @@ struct RewardsScreen: View {
               .padding(.top, 24).padding(.bottom, 20)
             VStack(spacing: 24) {
               VStack(spacing: 16) {
-                RText(AmountFormatting.nativeDisplay(Decimal(string: balance.claimableValueInCurrency) ?? 0), .heading54,
+                RText(AmountFormatting.nativeDisplay(Decimal(string: balance.claimableValueInCurrency) ?? 0, currency: currency), .heading54,
                       token: balance.hasClaimableRewards ? .label : .labelSecondary, align: .center)
                 RText("\(balance.tokenAmount) RNBW", .body17, weight: .bold,
                       token: balance.hasClaimableRewards ? .label : .labelSecondary, align: .center)
@@ -77,7 +79,7 @@ struct RewardsScreen: View {
               }
               if hasClaimableAirdrop {
                 VStack(spacing: 20) {
-                  Color.white.opacity(0.0625).frame(height: 1)
+                  RColor.Rnbw.white0625.frame(height: 1)
                   RText(L.t("rnbw_rewards.how_to_earn.description"),
                         RainbowType(size: 15, lineHeight: 20.25, tracking: 0, weight: .semibold),
                         token: .labelTertiary, align: .center)
@@ -94,7 +96,7 @@ struct RewardsScreen: View {
                   HStack(spacing: 12) {
                     Image("RnbwCoin").resizable().frame(width: 52, height: 52)
                     VStack(alignment: .leading, spacing: 12) {
-                      RText(AmountFormatting.nativeDisplay(Decimal(string: airdrop.available.value) ?? 0), .heading26, weight: .heavy)
+                      RText(AmountFormatting.nativeDisplay(Decimal(string: airdrop.available.value) ?? 0, currency: currency), .heading26, weight: .heavy)
                       RText("\(formattedTokenAmount(airdrop.available.amountInDecimal)) RNBW", .body17, weight: .semibold, token: .labelTertiary)
                     }
                   }
@@ -138,15 +140,15 @@ struct RewardsScreen: View {
             .frame(height: 188)
             .background {
               RoundedRectangle(cornerRadius: 32)
-                .fill(Color.white.opacity(0.04))
+                .fill(RColor.Rnbw.white04)
                 .overlay {
-                  LinearGradient(colors: [Color(hex: 0xC73BF2), Color(hex: 0x40F5CC), Color(hex: 0x3887F2), Color(hex: 0xFFE636)],
+                  LinearGradient(colors: [RColor.Rnbw.rewardsGradientPurple, RColor.Gradients.rnbwAirdropSummary[1], RColor.Gradients.rnbwAirdropSummary[0], RColor.Gradients.rnbwAirdropSummary[3]],
                                  startPoint: .leading, endPoint: .trailing)
                     .blur(radius: 40).opacity(0.35).offset(y: 100)
                     .clipShape(RoundedRectangle(cornerRadius: 32))
                 }
             }
-            .overlay(RoundedRectangle(cornerRadius: 32).stroke(Color.white.opacity(0.08), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 32).stroke(RColor.Rnbw.white08, lineWidth: 1))
             .overlay(alignment: .top) {
               HStack(spacing: 0) {
                 rewardArt("Eth", size: 36).padding(.trailing, -6)
@@ -196,7 +198,7 @@ struct RewardsScreen: View {
     .background {
       GeometryReader { geometry in
         ZStack(alignment: .topLeading) {
-          Color(hex: 0x0D0D0D)
+          RColor.Rnbw.rewardsBackground
           ambientCoin(left: -67, top: 388, size: 108, opacity: 0.8, blur: 2, x: -16, y: 18, duration: 22, width: geometry.size.width)
           ambientCoin(left: -30, top: 236, size: 66, opacity: 0.8, blur: 1, x: 14, y: 18, duration: 16, width: geometry.size.width)
           ambientCoin(left: 63, top: -30, size: 86, opacity: 0.8, blur: 2, x: 16, y: -18, duration: 14, width: geometry.size.width)
@@ -266,12 +268,12 @@ struct RewardsScreen: View {
         .resizable()
         .frame(width: 160, height: 160)
         .modifier(RewardsCoinSpin(angle: coinRotation))
-        .shadow(color: .gray.opacity(0.27), radius: 17, y: 8)
+        .shadow(color: RColor.Rnbw.coinShadow, radius: 17, y: 8)
       ZStack {
         if scene == .airdropClaimed || scene == .rewardsClaimed {
           ZStack {
             Circle().fill(RColor.Rewards.successBadge)
-            Circle().stroke(Color.white.opacity(0.12), lineWidth: 2)
+            Circle().stroke(RColor.Rnbw.white12, lineWidth: 2)
             Text("􀆅").font(.system(size: 26, weight: .heavy)).foregroundStyle(.white)
           }
           .frame(width: 52, height: 52)
@@ -356,14 +358,14 @@ struct RewardsScreen: View {
       ZStack(alignment: .top) {
         VStack(spacing: 16) {
           RText(L.t("rnbw_rewards.claim.your_airdrop").uppercased(), .heading22, weight: .heavy, token: .labelQuaternary, align: .center)
-          RText(AmountFormatting.nativeDisplay(Decimal(string: airdrop?.available.value ?? "0") ?? 0), .heading64, weight: .heavy, align: .center)
+          RText(AmountFormatting.nativeDisplay(Decimal(string: airdrop?.available.value ?? "0") ?? 0, currency: currency), .heading64, weight: .heavy, align: .center)
           RText("\(formattedTokenAmount(airdrop?.available.amountInDecimal ?? "0")) RNBW", .title20, weight: .bold, align: .center)
         }.padding(.top, 207)
         VStack(spacing: 24) {
           Spacer()
           RText(L.t("rnbw_rewards.claim.your_airdrop_description"), .body17, weight: .semibold, token: .labelTertiary, align: .center)
           VStack(spacing: 28) {
-            DelegationHoldToActivateButton(backgroundColor: .white, disabledBackgroundColor: .white.opacity(0.3),
+            DelegationHoldToActivateButton(backgroundColor: .white, disabledBackgroundColor: RColor.Rnbw.white30,
               disabled: false, isProcessing: preparing, label: L.t("button.hold_to_authorize.hold_to_claim"),
               processingLabel: L.t("button.hold_to_authorize.claiming"), showBiometryIcon: false,
               height: 51, textColor: .black, progressColor: .black) { Task { await claimAirdrop() } }.frame(width: 260)
@@ -411,7 +413,7 @@ struct RewardsScreen: View {
     Button { showOverview() } label: {
       RText(L.t("button.continue"), .heading22, weight: .heavy)
         .frame(maxWidth: .infinity).frame(height: 52)
-        .background(Color(hex: 0xF5F8FF).opacity(0.06), in: Capsule())
+        .background(RColor.Rnbw.lightFill06, in: Capsule())
     }
   }
 
@@ -504,7 +506,7 @@ struct RewardsScreen: View {
       statusStarted = started
       let result = try await RewardsClaim.submit(prepared: prepared, currency: NativeCurrency.selected.code)
       guard let raw = result.claimedRnbw, let decimals = result.decimals else { throw URLError(.badServerResponse) }
-      claimedAmount = formattedTokenAmount(AmountFormatting.plainString(AmountFormatting.decimalAmount(raw: raw, decimals: decimals)))
+      claimedAmount = formattedTokenAmount(AmountFormatting.plainString(AmountFormatting.decimalAmount(raw: raw, decimals: decimals) ?? 0))
       await finishStatus(started: started, labelCount: 2)
       guard app.account?.address == address else { return }
       scene = .rewardsClaimed
@@ -575,6 +577,8 @@ struct RewardsClaimSheet: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
   @Environment(\.dismiss) private var dismiss
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var processing = false
   @State private var showError = false
 
@@ -584,7 +588,7 @@ struct RewardsClaimSheet: View {
       VStack(spacing: 16) {
         Image("RnbwCoin").resizable().frame(width: 80, height: 80)
         VStack(spacing: 12) {
-          RText(AmountFormatting.nativeDisplay(Decimal(string: balance.claimableValueInCurrency) ?? 0), .heading44, weight: .heavy, align: .center)
+          RText(AmountFormatting.nativeDisplay(Decimal(string: balance.claimableValueInCurrency) ?? 0, currency: currency), .heading44, weight: .heavy, align: .center)
           RText("\(balance.tokenAmount) RNBW", .body17, weight: .bold, token: .labelTertiary, align: .center)
         }
       }

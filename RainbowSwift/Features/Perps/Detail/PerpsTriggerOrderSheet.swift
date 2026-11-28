@@ -93,7 +93,7 @@ struct PerpsTriggerOrderSheet: View {
         Button(L.t(processing ? "perps.trigger_orders.adding" : "perps.trigger_orders.add")) { Task { await submit() } }.disabled(!valid).frame(maxWidth: .infinity)
       }
     }.padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 20).frame(height: 360, alignment: .top)
-      .background(colorScheme == .dark ? Color(uiColor: UIColor(rnHex: 0x191A1C)) : .white, in: RoundedRectangle(cornerRadius: 42))
+      .background(colorScheme == .dark ? RColor.Perps.sheetBackgroundUIKit : .white, in: RoundedRectangle(cornerRadius: 42))
       .overlay(alignment: .top) { Capsule().fill(Color.primary.opacity(0.3)).frame(width: 36, height: 5).padding(.top, 14) }
       .padding(.horizontal, 8)
       Color.clear.frame(height: max(8, bottomInset))

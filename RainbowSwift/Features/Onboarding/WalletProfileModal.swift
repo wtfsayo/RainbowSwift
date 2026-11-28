@@ -52,7 +52,7 @@ struct WalletProfileModal: View {
       let safeTop = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? geometry.safeAreaInsets.top
       ZStack(alignment: .top) {
-        Color.black.opacity(0.7).onTapGesture(perform: onCancel)
+        RColor.shellBlackAlpha0_7.onTapGesture(perform: onCancel)
         VStack(spacing: 0) {
           VStack(spacing: 0) {
             if showsAvatar {

@@ -8,6 +8,8 @@ struct DappControlPanel: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(AppRouter.self) private var router
   @Environment(\.dismiss) private var dismiss
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var browser = BrowserStore.shared
   @State private var showingWallets = false
   @State private var showingNetwork = false
@@ -38,7 +40,7 @@ struct DappControlPanel: View {
     return signing.sorted(by: byBalance) + bluetooth.sorted(by: byBalance) + readOnly
   }
   private var accent: Color { selected?.id == app.account?.id ? app.accentColor : (selected?.accentColor ?? .blue50) }
-  private var rowFill: Color { colorScheme == .dark ? Color(hex: 0x1B1C1E) : Color(hex: 0xF7F7F9) }
+  private var rowFill: Color { colorScheme == .dark ? Color.white10 : RColor.shellBrowserSurface }
   private var connectionColor: Color {
     let token: RForeground = connectedAddress == nil ? .green : .red
     return token.resolve(mode: colorScheme == .dark ? .dark : .light)
@@ -48,7 +50,7 @@ struct DappControlPanel: View {
     GeometryReader { geo in
       ZStack(alignment: .bottom) {
         // navigation/config.tsx:197–207; ControlPanel.tsx:1152–1189.
-        Color.black.opacity(0.7).onTapGesture { dismiss() }
+        RColor.shellBlackAlpha0_7.onTapGesture { dismiss() }
           .accessibilityHidden(true)
         Group {
           if showingWallets { walletPanel(maxListHeight: geo.size.height + geo.safeAreaInsets.bottom - 182 - 65 - 56) }
@@ -60,7 +62,7 @@ struct DappControlPanel: View {
         .overlay {
           if colorScheme == .dark {
             RoundedRectangle(cornerRadius: 42, style: .continuous)
-              .strokeBorder(Color.black.opacity(0.4), lineWidth: 2 / 3)
+              .strokeBorder(RColor.shellBlackAlpha0_4, lineWidth: 2 / 3)
               .overlay(RoundedRectangle(cornerRadius: 42 - 2 / 3, style: .continuous)
                 .strokeBorder(RColor.separatorSecondary, lineWidth: 4 / 3).padding(2 / 3))
               .allowsHitTesting(false)
@@ -205,7 +207,7 @@ struct DappControlPanel: View {
       .background(rowFill, in: RoundedRectangle(cornerRadius: 30))
       .overlay {
         RoundedRectangle(cornerRadius: 30).strokeBorder(
-          Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x09111F).opacity(colorScheme == .dark ? 0.02 : 0.015),
+          (colorScheme == .dark ? RColor.shellControlDividerDark : RColor.shellControlDividerLight),
           lineWidth: 4 / 3)
       }
   }
@@ -246,7 +248,7 @@ struct DappControlPanel: View {
   private func walletSubtitle(_ wallet: Account) -> String {
     if wallet.isReadOnly { return L.t("wallet.change_wallet.watching") }
     guard let total = balances[wallet.address] else { return L.t("wallet.change_wallet.loading_balance") }
-    return AmountFormatting.nativeDisplay(total)
+    return AmountFormatting.nativeDisplay(total, currency: currency)
   }
 
   private func loadBalance(_ wallet: Account) async {

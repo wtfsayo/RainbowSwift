@@ -26,7 +26,7 @@ enum PolymarketRedeemImageColor {
 
   private static func chill(red: Double, green: Double, blue: Double) -> String {
     var rgb = (red, green, blue)
-    if rgb == (0, 0, 0) || rgb == (1, 1, 1) { return "#525b66" }
+    if rgb == (0, 0, 0) || rgb == (1, 1, 1) { return RColor.Polymarket.imageFallbackHex }
     func luminance(_ rgb: (Double, Double, Double)) -> Double {
       func linear(_ x: Double) -> Double { x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
       return 0.2126 * linear(rgb.0) + 0.7152 * linear(rgb.1) + 0.0722 * linear(rgb.2)

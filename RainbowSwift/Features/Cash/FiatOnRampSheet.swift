@@ -38,7 +38,7 @@ struct FiatOnRampSheet: View {
         VStack(spacing: 0) {
           VStack {
             Spacer()
-            Capsule().fill(colorScheme == .dark ? Color(red: 245 / 255, green: 248 / 255, blue: 1).opacity(0.3) : Color(red: 59 / 255, green: 66 / 255, blue: 83 / 255).opacity(0.3))
+            Capsule().fill(colorScheme == .dark ? RColor.cashGrabberSRGBDark : RColor.cashGrabberSRGBLight)
               .frame(width: 36, height: 5)
           }.frame(height: safeAreaTop + 12).frame(maxWidth: .infinity).background(RColor.surfaceSecondary)
           LinearGradient(colors: [RColor.surfaceSecondary, RColor.surfaceSecondary.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 32)

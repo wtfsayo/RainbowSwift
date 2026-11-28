@@ -1,6 +1,20 @@
 import SwiftUI
 import UIKit
 
+/// PerpDetailScreen.tsx background; PerpsAccentColorContext.tsx HYPERLIQUID_GREEN.
+let perpsBackground = Color(uiColor: UIColor { traits in
+  traits.userInterfaceStyle == .dark
+    ? UIColor(rnRed: 21, green: 23, blue: 26)
+    : UIColor(rnRed: 250, green: 250, blue: 250)
+})
+let perpsGreen = Color(uiColor: UIColor { traits in
+  UIColor(rnHex: traits.userInterfaceStyle == .dark ? 0x3ECFAD : 0x31C8A4)
+})
+/// PerpDetailScreen.tsx NeutralPill.
+let perpsNeutralPill = Color(uiColor: UIColor { traits in
+  traits.userInterfaceStyle == .dark ? UIColor(rnHex: 0x677483, alpha: 0.16) : UIColor(rnHex: 0x09111F, alpha: 0.04)
+})
+
 // MARK: - Rainbow palette (ported from rainbow/src/design-system/color/palettes.ts)
 
 extension Color {
@@ -76,6 +90,51 @@ extension Color {
 // MARK: - Semantic tokens
 
 enum RColor {
+  struct ThemedColor {
+    let light: UInt32
+    let dark: UInt32
+    let lightAlpha: CGFloat
+    let darkAlpha: CGFloat
+
+    init(_ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) {
+      self.light = light
+      self.dark = dark
+      self.lightAlpha = lightAlpha
+      self.darkAlpha = darkAlpha
+    }
+
+    var dynamic: Color {
+      Color(uiColor: UIColor { traits in
+        let dark = traits.userInterfaceStyle == .dark
+        return UIColor(rnHex: dark ? self.dark : self.light, alpha: dark ? self.darkAlpha : self.lightAlpha)
+      })
+    }
+
+    func resolve(dark: Bool) -> Color {
+      let color = Color(hex: dark ? self.dark : light)
+      let alpha = dark ? darkAlpha : lightAlpha
+      return alpha == 1 ? color : color.opacity(Double(alpha))
+    }
+  }
+
+  enum Values {
+    static let surfacePrimary = ThemedColor(0xFFFFFF, 0x12131A)
+    static let surfaceSecondary = ThemedColor(0xF5F5F7, 0x12131A)
+    static let surfaceSecondaryElevated = ThemedColor(0xFFFFFF, 0x1E2028)
+    static let fill = ThemedColor(0x10151F, 0xF5F8FF, lightAlpha: 0.1, darkAlpha: 0.16)
+    static let fillSecondary = ThemedColor(0x09111F, 0xF5F8FF, lightAlpha: 0.05, darkAlpha: 0.12)
+    static let fillTertiary = ThemedColor(0x09111F, 0xF5F8FF, lightAlpha: 0.05, darkAlpha: 0.08)
+    static let label = ThemedColor(0x000000, 0xFFFFFF)
+    static let labelSecondary = ThemedColor(0x1B1D1F, 0xF5F8FF, lightAlpha: 0.7, darkAlpha: 0.76)
+    static let labelTertiary = ThemedColor(0x1B1D1F, 0xF5F8FF, lightAlpha: 0.5, darkAlpha: 0.56)
+    static let labelQuaternary = ThemedColor(0x1A1C1F, 0xF5F8FF, lightAlpha: 0.36, darkAlpha: 0.4)
+    static let separator = ThemedColor(0x09111F, 0xF5F8FF, lightAlpha: 0.05, darkAlpha: 0.12)
+    static let separatorSecondary = ThemedColor(0x09111F, 0xF5F8FF, lightAlpha: 0.05, darkAlpha: 0.06)
+    static let separatorTertiary = ThemedColor(0x09111F, 0xF5F8FF, lightAlpha: 0.02, darkAlpha: 0.02)
+    static let action = ThemedColor(0x0E76FD, 0x1F87FF)
+    static let shadow = ThemedColor(0x25292E, 0x000000)
+  }
+
   private static func themed(_ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> Color {
     Color(uiColor: UIColor { traits in
       let isDark = traits.userInterfaceStyle == .dark
@@ -83,30 +142,82 @@ enum RColor {
     })
   }
 
-  static let surfacePrimary = themed(0xFFFFFF, 0x12131A)
-  static let surfacePrimaryElevated = themed(0xFFFFFF, 0x12131A)
-  static let surfaceSecondary = themed(0xF5F5F7, 0x12131A)
-  static let surfaceSecondaryElevated = themed(0xFFFFFF, 0x1E2028)
+  static let surfacePrimary = Values.surfacePrimary.dynamic
+  static let surfacePrimaryElevated = Values.surfacePrimary.dynamic
+  static let surfaceSecondary = Values.surfaceSecondary.dynamic
+  static let surfaceSecondaryElevated = Values.surfaceSecondaryElevated.dynamic
   /// dapp-browser constants.ts:34-35 tab view background.
   static let browserTabViewBackground = themed(0xF2F2F5, 0x0A0A0A)
 
-  static let label = themed(0x000000, 0xFFFFFF)
-  static let labelSecondary = themed(0x1B1D1F, 0xF5F8FF, lightAlpha: 0.7, darkAlpha: 0.76)
-  static let labelTertiary = themed(0x1B1D1F, 0xF5F8FF, lightAlpha: 0.5, darkAlpha: 0.56)
-  static let labelQuaternary = themed(0x1A1C1F, 0xF5F8FF, lightAlpha: 0.36, darkAlpha: 0.4)
+  static let label = Values.label.dynamic
+  static let labelSecondary = Values.labelSecondary.dynamic
+  static let labelTertiary = Values.labelTertiary.dynamic
+  static let labelQuaternary = Values.labelQuaternary.dynamic
   static let secondary60 = themed(0x3C4252, 0xE0E8FF, lightAlpha: 0.6, darkAlpha: 0.6)
   static let secondary80 = themed(0x3C4252, 0xE0E8FF, lightAlpha: 0.8, darkAlpha: 0.8)
 
-  static let separator = themed(0x09111F, 0xF5F8FF, lightAlpha: 0.05, darkAlpha: 0.12)
-  static let separatorSecondary = themed(0x09111F, 0xF5F8FF, lightAlpha: 0.05, darkAlpha: 0.06)
-  static let separatorTertiary = themed(0x09111F, 0xF5F8FF, lightAlpha: 0.02, darkAlpha: 0.02)
-  static let fill = themed(0x10151F, 0xF5F8FF, lightAlpha: 0.1, darkAlpha: 0.16)
-  static let fillSecondary = themed(0x09111F, 0xF5F8FF, lightAlpha: 0.05, darkAlpha: 0.12)
-  static let fillTertiary = themed(0x09111F, 0xF5F8FF, lightAlpha: 0.05, darkAlpha: 0.08)
+  static let separator = Values.separator.dynamic
+  static let separatorSecondary = Values.separatorSecondary.dynamic
+  static let separatorTertiary = Values.separatorTertiary.dynamic
+  static let fill = Values.fill.dynamic
+  static let fillSecondary = Values.fillSecondary.dynamic
+  static let fillTertiary = Values.fillTertiary.dynamic
   /// AddCashSheet.tsx:125 amount chips: globalColors white100 light, blueGrey100 dark (palettes.ts:112).
   static let cashAmountChip = themed(0xFFFFFF, 0x242529)
   /// VisaBadge.tsx:23-25 badge background (same in both modes).
   static let cashVisaBadge = themed(0x1B33C3, 0x1B33C3)
+  static let cashVisaBadgeP3 = Color(hex: 0x1B33C3)
+  static let cashVisaBadgeSRGB = Color(red: 27 / 255, green: 51 / 255, blue: 195 / 255)
+  /// Cash sheet grabbers, preserving the original sRGB and Display P3 color spaces.
+  static let cashGrabberSRGBDark = Color(red: 245 / 255, green: 248 / 255, blue: 1).opacity(0.3)
+  static let cashGrabberSRGBLight = Color(red: 59 / 255, green: 66 / 255, blue: 83 / 255).opacity(0.3)
+  static let cashGrabberP3Dark = Color(hex: 0xF5F8FF).opacity(0.3)
+  static let cashGrabberP3Light = Color(hex: 0x3B4253).opacity(0.3)
+  /// CashDepositIntroPanel.tsx hero blue.
+  static let cashIntroBlue = Color(hex: 0x0086FF)
+  /// Candlestick chart gain and loss colors.
+  static let candleGain = Color(rnRed: 0, green: 204, blue: 75)
+  static let candleLoss = Color(rnRed: 250, green: 83, blue: 67)
+  static let numberPadLightFill = Color.white.opacity(0.72)
+  static let numberPadLightShadow = Color(hex: 0x25292E).opacity(0.1)
+  static let toastBackground = Color(hex: 0x404656)
+  /// RainbowButtonBackground.tsx backup gradient.
+  static let backupGradientStart = Color(hex: 0x14C7FF)
+  static let backupGradientMiddle = Color(hex: 0x7654FF)
+  static let backupGradientEnd = Color(hex: 0x930AFF)
+  /// WelcomeScreen.tsx animated logo palette and colors.ts paleBlue.
+  static let welcomeAnimation: [Color] = [
+    Color(rnRed: 255, green: 73, blue: 74), Color(rnRed: 255, green: 170, blue: 0),
+    Color(rnRed: 0, green: 163, blue: 217), Color(rnRed: 0, green: 163, blue: 217),
+    Color(rnRed: 115, green: 92, blue: 255), Color(rnRed: 255, green: 73, blue: 74),
+  ]
+  static let welcomeLink = Color(hex: 0x579DFF)
+  static let ledgerParticles: [Color] = [
+    Color(hex: 0xFF0000), Color(hex: 0x00FF00), Color(hex: 0x0000FF),
+    Color(hex: 0x00FFFF), Color(hex: 0xFF00FF), Color(hex: 0xFFFF00), Color(hex: 0xA020F0),
+  ]
+  static let delegationProgressRing = Color(hex: 0xD8D8D8).opacity(0.3)
+  static let secretWarningButton = Color(hex: 0xFF0000)
+  static let manualBackupButton = Color(hex: 0x0000FF)
+  static let tokenSearchWarning = Color(hex: 0xFFDA24)
+  static let tokenSearchFavorite = Color(hex: 0xFFCB0F)
+  /// Smart-wallet lock colors, src/features/delegation.
+  enum Delegation {
+    static let lockBlue = Color(hex: 0x3B7FFF)
+    static let lockPurple = Color(hex: 0xB724AD)
+    static let lockNavy = Color(hex: 0x19002D)
+    static let border: [Color] = [
+      Color(rnRed: 59, green: 127, blue: 255, opacity: 0.16),
+      Color(rnRed: 183, green: 36, blue: 173, opacity: 0.16),
+      Color(rnRed: 25, green: 0, blue: 45, opacity: 0.16),
+    ]
+    static let cardGradient: [Color] = [
+      Color(rnRed: 0, green: 68, blue: 195, opacity: 0.2),
+      Color(rnRed: 87, green: 0, blue: 81, opacity: 0.2),
+      Color(rnRed: 25, green: 0, blue: 45, opacity: 0.2),
+      Color(rnRed: 0, green: 0, blue: 0, opacity: 0.2),
+    ]
+  }
   /// CashDepositIntroPanel.tsx:24,33-36, blue hero gradient.
   static let cashIntroGradient = themed(0x0086FF, 0x0086FF, lightAlpha: 0.16, darkAlpha: 0.2)
 
@@ -160,6 +271,12 @@ enum RColor {
   /// features/polymarket/components/WinOrLossBadge.tsx:32-33, CheckOrXBadge.tsx:31-32 (dark-mode won/lost fills;
   /// light mode uses the green/red foreground tokens) and OutcomeBadge.tsx:26 outcome red.
   enum Polymarket {
+    /// polymarket/constants.ts:80-82 and depositConfig.ts.
+    static let fundingAccent = Color(hex: 0xC55DE7)
+    static let fundingBackgroundDark = Color(hex: 0x0C060D)
+    static let fundingBackgroundLight = Color(hex: 0xF5F5F7)
+    static let sportsBackgroundDark = Color(hex: 0x0B0B0B)
+    static let sportsBackgroundLight = Color(hex: 0xFEFFFF)
     static let wonDark = Color(hex: 0x1F9E39)
     static let lostDark = Color(hex: 0xD53F35)
     static let outcomeRed = themed(0xFF584D, 0xFF655A)
@@ -215,9 +332,9 @@ enum RColor {
     static let dark = themed(0x25292E, 0xE0E8FF)
     static let sky = themed(0x25292E, 0xE0E8FF)
     static let blueGreyDark50 = themed(0x9DA0A8, 0x797D8B)
-    static let appleBlue = themed(0x0E76FD, 0x1F87FF)
+    static let appleBlue = Values.action.dynamic
     /// colors.ts:145 (light) / :46 (dark) `shadow`.
-    static let shadow = themed(0x25292E, 0x000000)
+    static let shadow = Values.shadow.dynamic
     static let green = themed(0x1DB847, 0x3ECF5B)
     static let purpleUniswap = themed(0xFF007A, 0xFF007A)
     /// colors.ts: orange/red = globalColors.orange60/red60 (light), orange50/red50 (dark); yellowFavorite has no dark override.
@@ -253,14 +370,12 @@ enum RColor {
   }
 
   /// Per-account avatar palette — exact 23 colors from src/styles/colors.ts
-  static let avatarPalette: [Color] = [
-    Color(hex: 0xFC5C54), Color(hex: 0xFFD95A), Color(hex: 0xE95D72), Color(hex: 0x6A87C8),
-    Color(hex: 0x5FD0F3), Color(hex: 0x75C06B), Color(hex: 0xFFDD86), Color(hex: 0x5FC6D4),
-    Color(hex: 0xFF949A), Color(hex: 0xFF8024), Color(hex: 0x9BA1A4), Color(hex: 0xEC66FF),
-    Color(hex: 0xFF8CBC), Color(hex: 0xFF9A23), Color(hex: 0xC5DADB), Color(hex: 0xA8CE63),
-    Color(hex: 0x71ABFF), Color(hex: 0xFFE279), Color(hex: 0xB6B1B6), Color(hex: 0xFF6780),
-    Color(hex: 0xA575FF), Color(hex: 0x4D82FF), Color(hex: 0xFFB35A),
+  static let avatarPaletteHex: [UInt32] = [
+    0xFC5C54, 0xFFD95A, 0xE95D72, 0x6A87C8, 0x5FD0F3, 0x75C06B, 0xFFDD86, 0x5FC6D4,
+    0xFF949A, 0xFF8024, 0x9BA1A4, 0xEC66FF, 0xFF8CBC, 0xFF9A23, 0xC5DADB, 0xA8CE63,
+    0x71ABFF, 0xFFE279, 0xB6B1B6, 0xFF6780, 0xA575FF, 0x4D82FF, 0xFFB35A,
   ]
+  static let avatarPalette = avatarPaletteHex.map { Color(hex: $0) }
 }
 
 // The nil environment value means "follow the system", preserving the existing
@@ -334,17 +449,17 @@ enum RBackground {
       if let accent { return (accent.color, accent.mode) }
       return (dark ? .blue50 : .blue60, .dark)
     case .surfacePrimary, .surfacePrimaryElevated:
-      return (Color(hex: dark ? 0x12131A : 0xFFFFFF), dark ? .dark : .light)
+      return (RColor.Values.surfacePrimary.resolve(dark: dark), dark ? .dark : .light)
     case .surfaceSecondary:
-      return (Color(hex: dark ? 0x12131A : 0xF5F5F7), dark ? .dark : .light)
+      return (RColor.Values.surfaceSecondary.resolve(dark: dark), dark ? .dark : .light)
     case .surfaceSecondaryElevated:
-      return (Color(hex: dark ? 0x1E2028 : 0xFFFFFF), dark ? .dark : .light)
+      return (RColor.Values.surfaceSecondaryElevated.resolve(dark: dark), dark ? .dark : .light)
     case .fill:
-      return (dark ? Color(hex: 0xF5F8FF).opacity(0.16) : Color(hex: 0x10151F).opacity(0.1), dark ? .dark : .light)
+      return (RColor.Values.fill.resolve(dark: dark), dark ? .dark : .light)
     case .fillSecondary:
-      return (dark ? Color(hex: 0xF5F8FF).opacity(0.12) : Color(hex: 0x09111F).opacity(0.05), dark ? .dark : .light)
+      return (RColor.Values.fillSecondary.resolve(dark: dark), dark ? .dark : .light)
     case .fillTertiary:
-      return (dark ? Color(hex: 0xF5F8FF).opacity(0.08) : Color(hex: 0x09111F).opacity(0.05), dark ? .dark : .light)
+      return (RColor.Values.fillTertiary.resolve(dark: dark), dark ? .dark : .light)
     case .fillQuaternary:
       return (dark ? Color(hex: 0xF5F8FF).opacity(0.04) : Color(hex: 0xF7F7F7), dark ? .dark : .light)
     case .blue: return (dark ? .blue50 : .blue60, .dark)
@@ -356,10 +471,10 @@ enum RBackground {
     case .yellow: return (dark ? .yellow50 : .yellow60, .light)
     case .black: return (Color(hex: 0x000000), .dark)
     case .white: return (Color(hex: 0xFFFFFF), .light)
-    case .action: return (Color(hex: dark ? 0x1F87FF : 0x0E76FD), .darkTinted)
-    case .body: return (Color(hex: dark ? 0x12131A : 0xFFFFFF), mode)
-    case .card: return (Color(hex: dark ? 0x1E2028 : 0xFFFFFF), dark ? .dark : .light)
-    case .cardBackdrop: return (Color(hex: dark ? 0x12131A : 0xF5F5F7), dark ? .dark : .light)
+    case .action: return (RColor.Values.action.resolve(dark: dark), .darkTinted)
+    case .body: return (RColor.Values.surfacePrimary.resolve(dark: dark), mode)
+    case .card: return (RColor.Values.surfaceSecondaryElevated.resolve(dark: dark), dark ? .dark : .light)
+    case .cardBackdrop: return (RColor.Values.surfaceSecondary.resolve(dark: dark), dark ? .dark : .light)
     case .swap: return (Color(hex: 0x575CFF), .darkTinted)
     }
   }
@@ -379,10 +494,10 @@ enum RForeground {
   func resolve(mode: RColorMode, accent: RAccentColor? = nil) -> Color {
     let dark = mode.isDark
     switch self {
-    case .label: return Color(hex: dark ? 0xFFFFFF : 0x000000)
-    case .labelSecondary: return Color(hex: dark ? 0xF5F8FF : 0x1B1D1F).opacity(dark ? 0.76 : 0.7)
-    case .labelTertiary: return Color(hex: dark ? 0xF5F8FF : 0x1B1D1F).opacity(dark ? 0.56 : 0.5)
-    case .labelQuaternary: return Color(hex: dark ? 0xF5F8FF : 0x1A1C1F).opacity(dark ? 0.4 : 0.36)
+    case .label: return RColor.Values.label.resolve(dark: dark)
+    case .labelSecondary: return RColor.Values.labelSecondary.resolve(dark: dark)
+    case .labelTertiary: return RColor.Values.labelTertiary.resolve(dark: dark)
+    case .labelQuaternary: return RColor.Values.labelQuaternary.resolve(dark: dark)
     case .labelQuinary: return Color(hex: dark ? 0xF5F8FF : 0x16191F).opacity(dark ? 0.28 : 0.24)
     case .blue: return RBackground.blue.resolve(mode: mode, accent: accent).color
     case .green: return RBackground.green.resolve(mode: mode, accent: accent).color
@@ -401,14 +516,14 @@ enum RForeground {
     case .scrim: return Color(hex: 0).opacity(dark ? 0.4 : 0.2)
     case .scrimSecondary: return Color(hex: 0).opacity(dark ? 0.6 : 0.4)
     case .scrimTertiary: return Color(hex: 0).opacity(dark ? 0.8 : 0.6)
-    case .separator: return Color(hex: dark ? 0xF5F8FF : 0x09111F).opacity(dark ? 0.12 : 0.05)
-    case .separatorSecondary: return Color(hex: dark ? 0xF5F8FF : 0x09111F).opacity(dark ? 0.06 : 0.05)
-    case .separatorTertiary: return Color(hex: dark ? 0xF5F8FF : 0x09111F).opacity(0.02)
+    case .separator: return RColor.Values.separator.resolve(dark: dark)
+    case .separatorSecondary: return RColor.Values.separatorSecondary.resolve(dark: dark)
+    case .separatorTertiary: return RColor.Values.separatorTertiary.resolve(dark: dark)
     case .buttonStroke: return Color(hex: dark ? 0xFFFFFF : 0).opacity(dark ? 0.03 : 0.05)
     case .buttonStrokeSecondary: return Color(hex: dark ? 0x09111F : 0xF5F8FF).opacity(dark ? 0.05 : 0.12)
     case .shadowNear: return Color(hex: 0)
-    case .shadowFar: return Color(hex: dark ? 0 : 0x25292E)
-    case .action: return Color(hex: dark ? 0x1F87FF : 0x0E76FD)
+    case .shadowFar: return RColor.Values.shadow.resolve(dark: dark)
+    case .action: return RColor.Values.action.resolve(dark: dark)
     case .primary: return Color(hex: dark ? (mode == .darkTinted ? 0xFFFFFF : 0xE0E8FF) : 0x25292E)
     case .secondary:
       return Color(hex: dark ? (mode == .darkTinted ? 0xFFFFFF : 0xE0E8FF) : 0x3C4252)

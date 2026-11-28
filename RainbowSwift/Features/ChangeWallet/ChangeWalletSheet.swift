@@ -29,6 +29,8 @@ struct ChangeWalletSheet: View {
   @Environment(AppModel.self) private var app
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @Environment(\.dismiss) private var dismiss
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var editMode = false
   @State private var editing: Account?
   @State private var removing: Account?
@@ -49,7 +51,7 @@ struct ChangeWalletSheet: View {
       let gridHeight = pinnedWallets.isEmpty ? 20 : CGFloat((pinnedWallets.count + 2) / 3) * 175 + 48
       let panelHeight = min(690, geo.size.height - 100, 58 + gridHeight + CGFloat(unpinnedWallets.count) * 64 + (pinnedWallets.isEmpty || unpinnedWallets.isEmpty ? 0 : 77) + 67)
       ZStack(alignment: .bottom) {
-        Color.black.opacity(0.7)
+        RColor.shellBlackAlpha0_7
           .ignoresSafeArea()
           .onTapGesture { dismiss() }
         VStack(spacing: 0) {
@@ -204,7 +206,7 @@ struct ChangeWalletSheet: View {
     .alert(L.t("wallet.new.alert.oops"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
       Button(L.t("button.ok"), role: .cancel) { error = nil }
     } message: { Text(error ?? "") }
-    .task(id: app.wallets.map(\.id)) { await loadBalances() }
+    .task(id: "\(app.wallets.map(\.id))|\(currencyCode)") { await loadBalances() }
     .task(id: app.wallets.map(\.id)) {
       do { try await pinStore.autoPin(wallets: app.wallets) }
       catch is CancellationError { }
@@ -473,19 +475,19 @@ struct ChangeWalletSheet: View {
         .offset(x: -26, y: -10)
         .allowsHitTesting(false)
     }
-    .shadow(color: .black.opacity(0.3), radius: 25, y: 10)
+    .shadow(color: RColor.shellBlackAlpha0_3, radius: 25, y: 10)
   }
 
   private func loadBalances() async {
     let wallets = app.wallets
     if let selected = app.account, let assets = app.assetStore.userAssets {
-      balances[selected.id] = AmountFormatting.nativeDisplay(assets.reduce(Decimal.zero) { $0 + $1.nativeValue })
+      balances[selected.id] = AmountFormatting.nativeDisplay(assets.reduce(Decimal.zero) { $0 + $1.nativeValue }, currency: currency)
     }
     for wallet in wallets {
       guard !Task.isCancelled else { return }
       do {
-        if let total = try await WalletSummaryClient().balance(address: wallet.address, addresses: wallets.map(\.address), currency: NativeCurrency.selected.code) {
-          balances[wallet.id] = AmountFormatting.nativeDisplay(total)
+        if let total = try await WalletSummaryClient().balance(address: wallet.address, addresses: wallets.map(\.address), currency: currencyCode) {
+          balances[wallet.id] = AmountFormatting.nativeDisplay(total, currency: currency)
         }
       } catch {
         if Task.isCancelled { return }

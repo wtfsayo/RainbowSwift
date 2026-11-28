@@ -125,13 +125,13 @@ struct PerpsDepositScreen: View {
             Spacer()
             if loadingQuote { ProgressView() }
             else if let quote {
-              RText("~" + AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: quote.receiveAmount, decimals: 8), decimals: 8, symbol: "USDC"), .sub15, weight: .heavy)
+              RText("~" + AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: quote.receiveAmount, decimals: 8) ?? 0, decimals: 8, symbol: "USDC"), .sub15, weight: .heavy)
             }
           }
         }
       }
       .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
-      .background(colorScheme == .dark ? assetColor.opacity(0.08) : Color.white.opacity(0.8), in: RoundedRectangle(cornerRadius: 40))
+      .background(colorScheme == .dark ? assetColor.opacity(0.08) : RColor.Perps.lightCard, in: RoundedRectangle(cornerRadius: 40))
       .overlay(RoundedRectangle(cornerRadius: 40).strokeBorder(assetColor.opacity(0.1), lineWidth: 2.5))
       .padding(.horizontal, 12)
       if selectingAsset {

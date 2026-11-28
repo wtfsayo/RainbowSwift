@@ -74,7 +74,7 @@ struct DelegationHoldToActivateButton: View {
         .animation(.interpolatingSpring(mass: 0.8, stiffness: 800, damping: 42), value: isProcessing ? processingLabel : label)
         // RN components/animations/ShimmerAnimation.tsx:121 hides shimmer in tests.
         if !disabled && !disableShimmerAnimation && !AppEnvironment.isTest {
-          LinearGradient(colors: [Color.white.opacity(0), Color.white.opacity(0.2), Color.white.opacity(0)],
+          LinearGradient(colors: [RColor.shellWhiteAlpha0, RColor.shellWhiteAlpha0_2, RColor.shellWhiteAlpha0],
                          startPoint: .trailing, endPoint: .leading)
             .frame(width: geometry.size.width)
             .offset(x: geometry.size.width * shimmerOffset)
@@ -198,7 +198,7 @@ private struct DelegationHoldProgressRing: View, Animatable {
     let diameter = 14.5 * 2 * scale
     let stroke = 2 * scale
     ZStack {
-      Circle().stroke(Color(hex: 0xD8D8D8).opacity(0.3), style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+      Circle().stroke(RColor.delegationProgressRing, style: StrokeStyle(lineWidth: stroke, lineCap: .round))
       Circle().trim(from: 0, to: latched ? 1 : min(1, max(0, progress)))
         .stroke(color, style: StrokeStyle(lineWidth: stroke, lineCap: .round))
         .rotationEffect(.degrees(-90))

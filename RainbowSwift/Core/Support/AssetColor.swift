@@ -49,14 +49,10 @@ enum AssetColor {
       return adjusted(fallback)
     }
     if address.isEmpty { return adjusted(isDark ? RGB(224, 232, 255) : RGB(60, 66, 82)) }
-    return adjusted(RGB(hex: avatarColors[index(for: address)])!)
+    let hex = RColor.avatarPaletteHex[index(for: address)]
+    return adjusted(RGB(Double((hex >> 16) & 255), Double((hex >> 8) & 255), Double(hex & 255)))
   }
 
-  private static let avatarColors = [
-    "#FC5C54", "#FFD95A", "#E95D72", "#6A87C8", "#5FD0F3", "#75C06B", "#FFDD86", "#5FC6D4",
-    "#FF949A", "#FF8024", "#9BA1A4", "#EC66FF", "#FF8CBC", "#FF9A23", "#C5DADB", "#A8CE63",
-    "#71ABFF", "#FFE279", "#B6B1B6", "#FF6780", "#A575FF", "#4D82FF", "#FFB35A"
-  ]
 
   private static func index(for address: String) -> Int {
     guard !address.isEmpty else { return 0 }
@@ -66,7 +62,7 @@ enum AssetColor {
     } else {
       tail = Hash.keccak256(data: Data(address.utf8)).suffix(4).map { String(format: "%02x", $0) }.joined()
     }
-    return Int(UInt32(tail, radix: 16) ?? 0) % avatarColors.count
+    return Int(UInt32(tail, radix: 16) ?? 0) % RColor.avatarPaletteHex.count
   }
 
   private static func dominantColor(url: URL) async -> RGB? {

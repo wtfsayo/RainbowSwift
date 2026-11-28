@@ -39,7 +39,7 @@ struct PerpsClosePositionSheet: View {
           RText("\(Int((fraction * 100).rounded()))%", .heading26, weight: .heavy, color: perpsGreen)
         }
         PerpsSlider(value: $fraction, onSettle: { fraction = ($0 * 100).rounded() / 100 })
-      }.padding(20).frame(height: 106).background(colorScheme == .dark ? Color(uiColor: UIColor(rnHex: 0x171E20)) : .white, in: RoundedRectangle(cornerRadius: 28))
+      }.padding(20).frame(height: 106).background(colorScheme == .dark ? RColor.Perps.darkCardUIKit : .white, in: RoundedRectangle(cornerRadius: 28))
       VStack(spacing: 18) {
         HStack { RText(L.t("perps.deposit.receive"), .body17, token: .labelSecondary); Spacer(); RText(perpsFormatUSD(equity * Decimal(fraction)), .body17, weight: .semibold) }
         HStack { RText(L.t(pnl < 0 ? "perps.close_position.estimated_loss" : "perps.close_position.estimated_profit"), .body17, token: .labelSecondary); Spacer(); RText((pnl >= 0 ? "+" : "") + perpsFormatUSD(pnl * Decimal(fraction)), .body17, weight: .semibold, color: pnl < 0 ? RColor.negative : RColor.positive) }
@@ -48,7 +48,7 @@ struct PerpsClosePositionSheet: View {
         disabled: !valid, isProcessing: processing, label: L.t("perps.close_position.hold_to_close"),
         processingLabel: L.t("perps.close_position.closing"), showBiometryIcon: false, height: 48, textColor: colorScheme == .dark ? .black : .white) { Task { await close() } }
     }.padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 20)
-      .background(colorScheme == .dark ? Color(uiColor: UIColor(rnHex: 0x191A1C)) : Color(uiColor: UIColor(rnHex: 0xF7F7F9)), in: RoundedRectangle(cornerRadius: 42))
+      .background(colorScheme == .dark ? RColor.Perps.sheetBackgroundUIKit : RColor.Perps.closeSheetLight, in: RoundedRectangle(cornerRadius: 42))
       .overlay(alignment: .top) {
         Capsule().fill(Color.primary.opacity(0.3)).frame(width: 36, height: 5).padding(.top, 14)
       }

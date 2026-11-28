@@ -16,7 +16,7 @@ struct CashPaymentMethodsSheet: View {
         HStack(spacing: 16) {
           Image("VisaBadgeLarge").resizable().frame(width: 25, height: 8)
             .frame(width: 36, height: 26)
-            .background(Color(red: 27 / 255, green: 51 / 255, blue: 195 / 255), in: RoundedRectangle(cornerRadius: 8))
+            .background(RColor.cashVisaBadgeSRGB, in: RoundedRectangle(cornerRadius: 8))
           VStack(alignment: .leading, spacing: 10) {
             RText(card.brand, .body17, weight: .bold)
             RText("*\(card.lastFourDigits)", .caption13, weight: .bold, token: .labelQuaternary)

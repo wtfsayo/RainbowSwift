@@ -31,7 +31,7 @@ struct OnboardingFlow: View {
       if isCreatingWallet {
         GeometryReader { geometry in
           ZStack {
-            Color.black.opacity(0.7).ignoresSafeArea()
+            RColor.shellBlackAlpha0_7.ignoresSafeArea()
             HStack(spacing: 8) {
               ProgressView()
                 .tint(RColor.Legacy.blueGreyDark)

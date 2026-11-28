@@ -20,7 +20,7 @@ struct SandboxDiagnosticsOverlay: View {
     if store.isOpen {
       GeometryReader { _ in
         ZStack {
-          Color.black.opacity(0.4).ignoresSafeArea()
+          RColor.shellBlackAlpha0_4.ignoresSafeArea()
           VStack(alignment: .leading, spacing: 0) {
             RText("Sandbox diagnostics", .title20, weight: .bold)
             VStack(spacing: 0) {

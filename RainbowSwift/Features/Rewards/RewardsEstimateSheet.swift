@@ -30,10 +30,10 @@ struct RewardsEstimateSheet: View {
         ZStack(alignment: .topLeading) {
           RoundedRectangle(cornerRadius: 180)
             .fill(LinearGradient(stops: [
-              .init(color: Color(hex: 0x3887F2), location: 0.11),
-              .init(color: Color(hex: 0x40F5CC), location: 0.4),
-              .init(color: Color(hex: 0xFF9129), location: 0.64),
-              .init(color: Color(hex: 0xFFE636), location: 0.9)
+              .init(color: RColor.Gradients.rnbwAirdropSummary[0], location: 0.11),
+              .init(color: RColor.Gradients.rnbwAirdropSummary[1], location: 0.4),
+              .init(color: RColor.Gradients.rnbwAirdropSummary[2], location: 0.64),
+              .init(color: RColor.Gradients.rnbwAirdropSummary[3], location: 0.9)
             ], startPoint: .leading, endPoint: .trailing))
             .frame(width: geometry.size.width + 70, height: 250)
             .opacity(0.15).blur(radius: 35).offset(x: -35, y: 130)

@@ -116,7 +116,7 @@ struct PolymarketSellPositionSheet: View {
     .padding(.horizontal, 24).padding(.top, 48).padding(.bottom, 24)
     .background {
       ZStack {
-        mode.isDark ? Color.black : Color(hex: 0xF5F5F7)
+        mode.isDark ? Color.black : RColor.Polymarket.fundingBackgroundLight
         LinearGradient(colors: mode.isDark ? [accent.opacity(0.22), .clear] : [.clear, accent.opacity(0.06)], startPoint: .top, endPoint: .bottom)
       }.ignoresSafeArea()
     }
@@ -151,7 +151,7 @@ struct PolymarketSellPositionSheet: View {
       }
     }
     .padding(20).frame(maxWidth: .infinity, minHeight: 78, alignment: .leading)
-    .background(mode.isDark ? accent.opacity(0.08) : Color.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 26))
+    .background(mode.isDark ? accent.opacity(0.08) : RColor.Polymarket.white90, in: RoundedRectangle(cornerRadius: 26))
   }
 
   private func row(_ key: String, _ value: String, color: Color? = nil, heavy: Bool = false) -> some View {
@@ -179,15 +179,15 @@ struct PolymarketSellPositionSheet: View {
     GeometryReader { geometry in
       ZStack(alignment: .leading) {
         Capsule().fill(accent.opacity(canSubmit ? 0.6 : 0.02))
-        Capsule().fill(Color.white.opacity(0.22)).frame(width: geometry.size.width * progress)
+        Capsule().fill(RColor.Polymarket.white22).frame(width: geometry.size.width * progress)
         if showSpinner {
           DelegationSpinner(color: .white, size: 25).padding(.leading, 18)
             .transition(.opacity)
         }
         RText(L.t(processing ? "predictions.manage_position.confirming_order" : "predictions.cash_out.cash_out"), .title20, weight: .heavy,
-              color: Color.white.opacity(canSubmit ? 1 : 0.5), align: .center).frame(maxWidth: .infinity)
+              color: canSubmit ? Color.white : RColor.Polymarket.white50, align: .center).frame(maxWidth: .infinity)
       }
-      .clipShape(Capsule()).overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 2))
+      .clipShape(Capsule()).overlay(Capsule().strokeBorder(RColor.Polymarket.white08, lineWidth: 2))
       .scaleEffect(pressing ? 0.96 : 1).contentShape(Capsule())
       .onLongPressGesture(minimumDuration: 0.5, maximumDistance: 30, pressing: { down in
         guard canSubmit && !processing else { return }

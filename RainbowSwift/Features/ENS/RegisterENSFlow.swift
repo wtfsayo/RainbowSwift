@@ -14,6 +14,8 @@ import StoreKit
 import OSLog
 
 struct RegisterENSFlow: View {
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   var initialName: String? = nil
   private var editName: String? = nil
   private var primaryNameToSet: String? = nil
@@ -101,7 +103,7 @@ struct RegisterENSFlow: View {
     ENSRegistration(network: .mainnet, gasSpeed: gasSpeed, customFee: customGas, gasSuggestions: gasSuggestions)
   }
   private let yearSeconds = 31_536_000
-  private let defaultAccent = Color(hex: 0x735CFF)
+  private let defaultAccent = RColor.shellEnsAccent
   private var accent: Color { avatarAccent ?? defaultAccent }
 
   private var suggestedName: String? {
@@ -370,7 +372,7 @@ struct RegisterENSFlow: View {
 
   /// SearchInput `selectionColor` (ENSSearchSheet.tsx:111): green when available, yellowOrange when registered, else appleBlue.
   private var searchSelectionColor: Color {
-    switch search { case .available: RColor.Legacy.green; case .taken: Color(hex: 0xFFC400); default: RColor.Legacy.appleBlue }
+    switch search { case .available: RColor.Legacy.green; case .taken: RColor.Legacy.yellowOrange; default: RColor.Legacy.appleBlue }
   }
 
   /// SearchInput `state` (ENSSearchSheet.tsx:61-64): success when available, warning when registered.
@@ -419,13 +421,13 @@ struct RegisterENSFlow: View {
           searchIndicator(L.t("profiles.search.available"), color: RColor.Legacy.green, availability: true)
           Spacer()
           if let price, let nativePrice = app.assetStore.nativeAssetPrice() {
-            searchIndicator(L.t("profiles.search.price", ["content": AmountFormatting.nativeDisplay(price / Decimal(string: "1000000000000000000")! * Decimal(nativePrice))]), color: RColor.Legacy.blueGreyDark, availability: false)
+            searchIndicator(L.t("profiles.search.price", ["content": AmountFormatting.nativeDisplay(price / Decimal(string: "1000000000000000000")! * Decimal(nativePrice), currency: currency)]), color: RColor.Legacy.blueGreyDark, availability: false)
               .accessibilityIdentifier("ens-registration-price")
           }
         }
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1).padding(.horizontal, 19)
         if let price, let estimatedFee, let nativePrice = app.assetStore.nativeAssetPrice() {
-          RText(L.t("profiles.search.estimated_total_cost_1") + " " + AmountFormatting.nativeDisplay((price + estimatedFee) / Decimal(string: "1000000000000000000")! * Decimal(nativePrice)) + " " + L.t("profiles.search.estimated_total_cost_2"), .deprecated16, weight: .bold, token: .secondary60)
+          RText(L.t("profiles.search.estimated_total_cost_1") + " " + AmountFormatting.nativeDisplay((price + estimatedFee) / Decimal(string: "1000000000000000000")! * Decimal(nativePrice), currency: currency) + " " + L.t("profiles.search.estimated_total_cost_2"), .deprecated16, weight: .bold, token: .secondary60)
             .accessibilityIdentifier("ens-registration-fees").frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 15)
         } else {
           RText(L.t("profiles.search.loading_fees"), .deprecated16, weight: .bold, token: .secondary60)
@@ -977,7 +979,7 @@ struct RegisterENSFlow: View {
 
   private func fiat(_ wei: Decimal?) -> String? {
     guard let wei, let nativePrice = app.assetStore.nativeAssetPrice() else { return nil }
-    return AmountFormatting.nativeDisplay(wei / Decimal(string: "1000000000000000000")! * Decimal(nativePrice))
+    return AmountFormatting.nativeDisplay(wei / Decimal(string: "1000000000000000000")! * Decimal(nativePrice), currency: currency)
   }
 
   private func reviewCostRow(_ key: String, value: String?, emphasized: Bool = false) -> some View {

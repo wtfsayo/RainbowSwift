@@ -8,6 +8,8 @@ import SwiftUI
 struct RnbwAirdropScreen: View {
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var balance: RnbwAirdropResponse.Result?
   @State private var preparing = false
   @State private var claiming = false
@@ -22,15 +24,15 @@ struct RnbwAirdropScreen: View {
   var body: some View {
     GeometryReader { geometry in
       ZStack(alignment: .top) {
-        Color(hex: 0x0D0D0D).ignoresSafeArea()
-        Capsule().fill(Color(hex: 0xF5F8FF).opacity(0.3)).frame(width: 36, height: 5).padding(.top, 6)
+        RColor.Rnbw.rewardsBackground.ignoresSafeArea()
+        Capsule().fill(RColor.cashGrabberP3Dark).frame(width: 36, height: 5).padding(.top, 6)
         ZStack(alignment: .bottomTrailing) {
           Image("RnbwCoin").resizable().scaledToFit()
           if claimed {
             Image(systemName: "checkmark").font(.system(size: 20, weight: .heavy))
               .foregroundStyle(.white).frame(width: 36, height: 36)
-              .background(Color(hex: 0x1F9E39), in: Circle())
-              .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 2))
+              .background(RColor.Rewards.successBadge, in: Circle())
+              .overlay(Circle().strokeBorder(RColor.Rnbw.white12, lineWidth: 2))
               .transition(.scale.combined(with: .opacity))
           }
         }
@@ -54,12 +56,12 @@ struct RnbwAirdropScreen: View {
             Button { dismiss() } label: {
               RText(L.t("button.done"), .heading22, weight: .heavy)
                 .frame(maxWidth: .infinity).frame(height: 52)
-                .background(Color(hex: 0xF5F8FF).opacity(0.06), in: Capsule())
+                .background(RColor.Rnbw.lightFill06, in: Capsule())
                 .overlay(Capsule().strokeBorder(RColor.separatorTertiary, lineWidth: 1))
             }.buttonStyle(.pressAnimation(scaleTo: 0.96))
           }.padding(.horizontal, 42).padding(.bottom, 24).frame(height: geometry.size.height)
         } else if claiming {
-          Circle().trim(from: 0, to: 0.72).stroke(Color(hex: 0xF6D66C), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+          Circle().trim(from: 0, to: 0.72).stroke(RColor.Rnbw.claimRing, style: StrokeStyle(lineWidth: 2, lineCap: .round))
             .frame(width: 112, height: 112).rotationEffect(.degrees(spinning ? 360 : 0))
             .padding(.top, 251)
             .onAppear {
@@ -67,7 +69,7 @@ struct RnbwAirdropScreen: View {
             }
           VStack(spacing: 0) {
             RText(claimExiting ? " " : (claimLabelIndex == 0 ? L.t("rnbw_rewards.loading_labels.claiming_airdrop") : L.t("rnbw_rewards.loading_labels.submitting_transaction")),
-                  .title20, weight: .heavy, color: Color(hex: 0x858585), align: .center)
+                  .title20, weight: .heavy, color: RColor.Rnbw.claimStatus, align: .center)
               .id(claimLabelIndex).transition(.opacity.combined(with: .offset(y: -24)).combined(with: .scale(scale: 0.96)))
             Spacer()
             if longerThanUsual {
@@ -76,7 +78,7 @@ struct RnbwAirdropScreen: View {
                 RText(L.t("rnbw_rewards.longer_than_usual"),
                       RainbowType(size: 15, lineHeight: 20.25, tracking: 0, weight: .bold), weight: .bold, token: .labelQuaternary)
               }.padding(24).frame(maxWidth: .infinity).frame(height: 100)
-                .background(Color(hex: 0x627EEA).opacity(0.06), in: RoundedRectangle(cornerRadius: 32))
+                .background(RColor.ethereumBrand.opacity(0.06), in: RoundedRectangle(cornerRadius: 32))
                 .transition(.opacity)
             }
           }.padding(.horizontal, 24).padding(.top, 384).padding(.bottom, 32).frame(height: geometry.size.height)
@@ -97,7 +99,7 @@ struct RnbwAirdropScreen: View {
         } else {
           VStack(spacing: 16) {
             RText(L.t("rnbw_rewards.claim.your_airdrop").uppercased(), .heading22, weight: .heavy, token: .labelQuaternary, align: .center)
-            RText(AmountFormatting.nativeDisplay(Decimal(string: balance?.available.value ?? "0") ?? 0), .heading64, weight: .heavy, align: .center)
+            RText(AmountFormatting.nativeDisplay(Decimal(string: balance?.available.value ?? "0") ?? 0, currency: currency), .heading64, weight: .heavy, align: .center)
             RText("\(tokenAmount(balance?.available.amountInDecimal ?? "0")) RNBW", .title20, weight: .bold,
                   token: (balance?.available.amountInDecimal ?? "0") == "0" ? .labelQuaternary : .label, align: .center)
           }.frame(maxWidth: .infinity).padding(.top, 267)
@@ -105,8 +107,8 @@ struct RnbwAirdropScreen: View {
             Spacer()
             RText(L.t("rnbw_rewards.claim.your_airdrop_description"),
                   RainbowType(size: 17, lineHeight: 25.5, tracking: 0.37, weight: .semibold),
-                  color: Color(hex: 0x989A9E), align: .center)
-            DelegationHoldToActivateButton(backgroundColor: .white, disabledBackgroundColor: .white.opacity(0.3),
+                  color: RColor.Rewards.introText, align: .center)
+            DelegationHoldToActivateButton(backgroundColor: .white, disabledBackgroundColor: RColor.Rnbw.white30,
               disabled: false,
               isProcessing: preparing, label: L.t("button.hold_to_authorize.hold_to_claim"),
               processingLabel: L.t("button.hold_to_authorize.claiming"), showBiometryIcon: false,

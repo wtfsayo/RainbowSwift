@@ -276,8 +276,11 @@ private struct DiscoverPerpCard: View {
   @State private var livePrice: String?
   private var price: String { livePrice ?? market.price }
   private var accent: Color {
-    let hex = market.metadata?.colors.color ?? market.metadata?.colors.fallbackColor ?? "#3ECFAD"
-    return Color(hex: UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0x3ECFAD)
+    guard let hex = market.metadata?.colors.color ?? market.metadata?.colors.fallbackColor,
+          let value = UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) else {
+      return RColor.Wallet.perpFallback
+    }
+    return Color(hex: value)
   }
 
   private var change: Double {
@@ -307,7 +310,7 @@ private struct DiscoverPerpCard: View {
         .frame(width: flexible ? nil : 176)
         .background {
           RoundedRectangle(cornerRadius: 24, style: .continuous)
-            .fill(colorScheme == .dark ? Color(hex: 0x202429).opacity(0.4) : Color.white.opacity(0.92))
+            .fill(colorScheme == .dark ? RColor.Wallet.discoverSurface.opacity(0.4) : RColor.Wallet.white92)
             .overlay {
               RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .fill(LinearGradient(colors: [accent.opacity(colorScheme == .dark ? 0.16 : 0.06), .clear],
@@ -315,8 +318,8 @@ private struct DiscoverPerpCard: View {
             }
         }
         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
-          .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.05 : 0.8), lineWidth: 5.0 / 3))
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0.16 : 0.06), radius: 24, y: 4)
+          .strokeBorder((colorScheme == .dark ? RColor.Wallet.white05 : RColor.Wallet.white80), lineWidth: 5.0 / 3))
+        .shadow(color: (colorScheme == .dark ? RColor.Wallet.black16 : RColor.Wallet.black06), radius: 24, y: 4)
       } else {
         HStack(spacing: 12) {
           icon(size: 48)
@@ -327,13 +330,13 @@ private struct DiscoverPerpCard: View {
         }
         .padding(.leading, 10).padding(.trailing, 22).frame(height: 68)
         .background {
-          Capsule().fill(colorScheme == .dark ? Color(hex: 0x202429).opacity(0.3) : .clear)
+          Capsule().fill(colorScheme == .dark ? RColor.Wallet.discoverSurface.opacity(0.3) : .clear)
             .overlay {
               Capsule().fill(LinearGradient(colors: [accent.opacity(colorScheme == .dark ? 0.16 : 0.06), .clear],
                                             startPoint: .topLeading, endPoint: .bottomTrailing))
             }
         }
-        .overlay(Capsule().strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.05 : 0.8)))
+        .overlay(Capsule().strokeBorder((colorScheme == .dark ? RColor.Wallet.white05 : RColor.Wallet.white80)))
       }
     }
     .task(id: "\(market.symbol)-\(scenePhase)") {
@@ -364,8 +367,11 @@ private struct DiscoverPerpIcon: View {
   let size: CGFloat
   let badgeOnRight: Bool
   private var accent: Color {
-    let hex = market.metadata?.colors.color ?? market.metadata?.colors.fallbackColor ?? "#3ECFAD"
-    return Color(hex: UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0x3ECFAD)
+    guard let hex = market.metadata?.colors.color ?? market.metadata?.colors.fallbackColor,
+          let value = UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) else {
+      return RColor.Wallet.perpFallback
+    }
+    return Color(hex: value)
   }
   var body: some View {
     RainbowCoinIcon(icon: market.metadata?.iconUrl.flatMap(URL.init(string:)), symbol: market.symbol, size: size - 8)
@@ -374,7 +380,7 @@ private struct DiscoverPerpIcon: View {
       .overlay(alignment: badgeOnRight ? .topTrailing : .topLeading) {
         RText("\(market.asset.maxLeverage)x", .mini11, weight: .heavy, color: .black)
           .padding(5).background(accent, in: RoundedRectangle(cornerRadius: 8))
-          .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.24)))
+          .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(RColor.Wallet.white24))
           .offset(x: badgeOnRight ? 4 : -4, y: -4)
       }
   }
@@ -551,11 +557,11 @@ private struct DiscoverPredictionCard: View {
             Button { trade = PredictionTrade(market: row.0, index: row.1) } label: {
               VStack(spacing: 2) {
                 RText(String(format: "%.0f%%", price * 100), .caption13, weight: .heavy, color: .white)
-                if price > 0 { RText(String(format: "%.1fx", 1 / price), .mini11, weight: .bold, color: .white.opacity(0.8)) }
+                if price > 0 { RText(String(format: "%.1fx", 1 / price), .mini11, weight: .bold, color: RColor.Wallet.white80) }
               }
               .frame(width: 60, height: 40)
               .background(accent.opacity(0.7), in: RoundedRectangle(cornerRadius: 14))
-              .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.white.opacity(0.1), lineWidth: 2))
+              .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(RColor.Wallet.white10, lineWidth: 2))
             }.buttonStyle(.plain)
             RText(row.2, .body17, weight: .bold, numberOfLines: 1)
             Spacer(minLength: 0)
@@ -575,7 +581,7 @@ private struct DiscoverPredictionCard: View {
     .frame(width: 280, height: 280)
     .background {
       RoundedRectangle(cornerRadius: 30)
-        .fill(isDark ? Color.black : Color.white.opacity(0.92))
+        .fill(isDark ? Color.black : RColor.Wallet.white92)
         .overlay {
           RoundedRectangle(cornerRadius: 30)
             .fill(LinearGradient(
@@ -591,9 +597,9 @@ private struct DiscoverPredictionCard: View {
       LinearGradient(
         stops: isDark
           ? [.init(color: accent.opacity(0.08), location: 0), .init(color: .clear, location: 0.94)]
-          : [.init(color: .white.opacity(0.8), location: 0), .init(color: .white.opacity(0.8), location: 1)],
+          : [.init(color: RColor.Wallet.white80, location: 0), .init(color: RColor.Wallet.white80, location: 1)],
         startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 2))
-    .shadow(color: .black.opacity(isDark ? 0 : 0.06), radius: 24, y: 4)
+    .shadow(color: (isDark ? Color.clear : RColor.Wallet.black06), radius: 24, y: 4)
     .contentShape(RoundedRectangle(cornerRadius: 30))
     .onTapGesture(perform: onPress)
     .sheet(item: $trade) { selected in
@@ -615,6 +621,7 @@ private struct DiscoverMarketRow: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
   @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var liveTokens = LiveTokenStore()
   @State private var chartPoints: [Double]?
   let token: DiscoverMarketToken
@@ -631,7 +638,7 @@ private struct DiscoverMarketRow: View {
     liveChange > 0 ? RColor.positive : liveChange < 0 ? RColor.negative : RColor.labelTertiary
   }
   private var chartColor: Color {
-    token.change > 0 ? RColor.positive : token.change < 0 ? RColor.negative : Color.white.opacity(0.5)
+    token.change > 0 ? RColor.positive : token.change < 0 ? RColor.negative : RColor.Wallet.white50
   }
 
   var body: some View {
@@ -649,7 +656,7 @@ private struct DiscoverMarketRow: View {
       VStack(alignment: .leading, spacing: 12) {
         RText(token.name, .body17, weight: .heavy, numberOfLines: 1)
         HStack(spacing: 8) {
-          RText(livePrice >= 1 ? AmountFormatting.nativeDisplay(Decimal(livePrice)) : NativeCurrency.selected.symbol + AmountFormatting.significantDecimals(Decimal(livePrice), decimals: 8), .sub15, weight: .bold, token: .labelSecondary)
+          RText(livePrice >= 1 ? AmountFormatting.nativeDisplay(Decimal(livePrice), currency: currency) : currency.symbol + AmountFormatting.significantDecimals(Decimal(livePrice), decimals: 8), .sub15, weight: .bold, token: .labelSecondary)
           RText(liveChange >= 0 ? "􀄨" : "􀄩", RainbowType(size: 12, lineHeight: 16, tracking: 0, weight: .heavy), color: changeColor)
             .frame(width: 12, height: 8)
           RText(String(format: "%.2f%%", abs(liveChange)), .sub15, weight: .bold, color: changeColor)
@@ -666,10 +673,10 @@ private struct DiscoverMarketRow: View {
       .frame(width: 64, height: 34).padding(.trailing, 4)
     }
     .padding(.leading, 12).padding(.trailing, 18).frame(height: 64)
-    .background(LinearGradient(colors: [colorScheme == .dark ? accent.opacity(0.16) : Color(hex: 0x838E99).opacity(0.06), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
-    .background(colorScheme == .dark ? Color(hex: 0x202429).opacity(0.4) : Color.white.opacity(0.92))
+    .background(LinearGradient(colors: [colorScheme == .dark ? accent.opacity(0.16) : RColor.Wallet.discoverTint.opacity(0.06), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
+    .background(colorScheme == .dark ? RColor.Wallet.discoverSurface.opacity(0.4) : RColor.Wallet.white92)
     .clipShape(RoundedRectangle(cornerRadius: 24))
-    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.05 : 0.8), lineWidth: colorScheme == .dark ? 1 : 2))
+    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder((colorScheme == .dark ? RColor.Wallet.white05 : RColor.Wallet.white80), lineWidth: colorScheme == .dark ? 1 : 2))
     .task(id: "\(token.id)-\(colorScheme)") {
       let color = await AssetColor.color(for: token.walletAsset(networks: [:]), isDark: colorScheme == .dark)
       if !Task.isCancelled { accent = color }
@@ -802,14 +809,14 @@ struct DiscoverSearchResults: View {
   @ViewBuilder private func section(_ title: String, id: String, tokens: [DiscoverToken]) -> some View {
     if !tokens.isEmpty {
       let label = RText(title, .sub15, weight: .heavy,
-                        color: id == "favorites" ? RColor.Legacy.yellowFavorite : Color(hex: 0x9DA0A8))
+                        color: id == "favorites" ? RColor.Legacy.yellowFavorite : RColor.Wallet.discoverGrey)
         .frame(maxWidth: .infinity, alignment: .leading)
       Group {
         if id == "verified" {
           label.overlay {
-            LinearGradient(stops: [.init(color: Color(hex: 0x6AA2E3), location: 0),
-                                   .init(color: Color(hex: 0xFF54BB), location: 0.2867132868),
-                                   .init(color: Color(hex: 0xFFA230), location: 1)],
+            LinearGradient(stops: [.init(color: RColor.Wallet.discoverGradientBlue, location: 0),
+                                   .init(color: RColor.Wallet.discoverGradientPink, location: 0.2867132868),
+                                   .init(color: RColor.Wallet.discoverGradientOrange, location: 1)],
                            startPoint: .leading, endPoint: .trailing).mask(label)
           }
         } else {
@@ -891,6 +898,7 @@ private struct DiscoverTokenCard: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
   @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var liveTokens = LiveTokenStore()
   @State private var chartPoints: [Double]?
   @State private var accent = Color.clear
@@ -903,7 +911,7 @@ private struct DiscoverTokenCard: View {
     liveChange > 0 ? RColor.positive : liveChange < 0 ? RColor.negative : RColor.labelTertiary
   }
   private var price: String {
-    livePrice >= 1 ? AmountFormatting.nativeDisplay(Decimal(livePrice)) : NativeCurrency.selected.symbol + AmountFormatting.significantDecimals(Decimal(livePrice), decimals: 8)
+    livePrice >= 1 ? AmountFormatting.nativeDisplay(Decimal(livePrice), currency: currency) : currency.symbol + AmountFormatting.significantDecimals(Decimal(livePrice), decimals: 8)
   }
   private var change: String {
     String(format: "%@ %.2f%%", liveChange >= 0 ? "↑" : "↓", abs(liveChange))
@@ -943,10 +951,10 @@ private struct DiscoverTokenCard: View {
         .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 18)
         .frame(maxWidth: flexible ? .infinity : nil, minHeight: 186, maxHeight: 186, alignment: .topLeading)
         .frame(width: flexible ? nil : 176)
-        .background(RoundedRectangle(cornerRadius: 24).fill(colorScheme == .dark ? Color(hex: 0x202429).opacity(0.4) : Color.white.opacity(0.92)))
+        .background(RoundedRectangle(cornerRadius: 24).fill(colorScheme == .dark ? RColor.Wallet.discoverSurface.opacity(0.4) : RColor.Wallet.white92))
         .overlay(RoundedRectangle(cornerRadius: 24).fill(LinearGradient(colors: [accent.opacity(colorScheme == .dark ? 0.16 : 0.06), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)).allowsHitTesting(false))
-        .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.05 : 0.8), lineWidth: 5.0 / 3))
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0.16 : 0.06), radius: 24, y: 4)
+        .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder((colorScheme == .dark ? RColor.Wallet.white05 : RColor.Wallet.white80), lineWidth: 5.0 / 3))
+        .shadow(color: (colorScheme == .dark ? RColor.Wallet.black16 : RColor.Wallet.black06), radius: 24, y: 4)
       } else {
         HStack(spacing: 12) {
           icon(size: 48, textSize: 15)
@@ -959,9 +967,9 @@ private struct DiscoverTokenCard: View {
           }
         }
         .padding(.leading, 10).padding(.trailing, 22).frame(height: 68)
-        .background(Capsule().fill(colorScheme == .dark ? Color(hex: 0x202429).opacity(0.3) : .clear))
+        .background(Capsule().fill(colorScheme == .dark ? RColor.Wallet.discoverSurface.opacity(0.3) : .clear))
         .overlay(Capsule().fill(LinearGradient(colors: [accent.opacity(colorScheme == .dark ? 0.16 : 0.06), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)).allowsHitTesting(false))
-        .overlay(Capsule().strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.05 : 0.8)))
+        .overlay(Capsule().strokeBorder((colorScheme == .dark ? RColor.Wallet.white05 : RColor.Wallet.white80)))
       }
     }
     .task(id: "\(token.id)-\(colorScheme)") {
@@ -1026,7 +1034,7 @@ private struct DiscoverPredictionEventCard: View {
     }
     .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 12)
     .frame(maxWidth: .infinity, minHeight: 224, maxHeight: 224, alignment: .topLeading)
-    .background(colorScheme == .dark ? AnyShapeStyle(LinearGradient(colors: [accent.opacity(0.24), .clear], startPoint: UnitPoint(x: -0.08, y: -0.08), endPoint: UnitPoint(x: 0.64, y: 0.68))) : AnyShapeStyle(Color.white.opacity(0.89)), in: RoundedRectangle(cornerRadius: 26))
+    .background(colorScheme == .dark ? AnyShapeStyle(LinearGradient(colors: [accent.opacity(0.24), .clear], startPoint: UnitPoint(x: -0.08, y: -0.08), endPoint: UnitPoint(x: 0.64, y: 0.68))) : AnyShapeStyle(RColor.Wallet.white89), in: RoundedRectangle(cornerRadius: 26))
     .overlay(RoundedRectangle(cornerRadius: 26).stroke(LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.16), .clear] : [.white, .white], startPoint: UnitPoint(x: -0.08, y: -0.08), endPoint: UnitPoint(x: 0.64, y: 0.68)), lineWidth: 2))
     .task(id: event.id) {
       imageColor = await PolymarketRedeemImageColor.card(url: (event.image ?? event.icon).flatMap(URL.init(string:)))

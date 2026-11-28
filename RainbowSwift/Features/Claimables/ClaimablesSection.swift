@@ -9,6 +9,7 @@ struct ClaimablesSection: View {
   let store: ClaimablesStore
   @Environment(AppModel.self) private var app
   @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var isOpen = false
   @State private var selected: AddysClaimable?
   @State private var networks = BackendNetworksStore.currentNetworks
@@ -28,7 +29,7 @@ struct ClaimablesSection: View {
             HStack(spacing: 8) {
               RText(L.t("account.tab_claimables"), .heading22, weight: .heavy)
               Spacer()
-              if !isOpen { RText(AmountFormatting.nativeDisplay(claimables.reduce(0) { $0 + $1.totalValue }), .title20, weight: .regular) }
+              if !isOpen { RText(AmountFormatting.nativeDisplay(claimables.reduce(0) { $0 + $1.totalValue }, currency: currency), .title20, weight: .regular) }
               Image("SettingsCaret").renderingMode(.template).resizable().frame(width: 8, height: 18)
                 .rotationEffect(.degrees(isOpen ? 90 : 0)).foregroundStyle(RColor.Legacy.dark).offset(x: -5, y: -1)
             }.padding(.horizontal, 19).frame(height: 48).contentShape(Rectangle())
@@ -70,7 +71,7 @@ struct ClaimablesSection: View {
         AsyncImage(url: URL(string: claimable.dapp.iconURL)) { image in image.resizable().scaledToFill() }
           placeholder: { RColor.fill }
           .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 11))
-          .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Color.black.opacity(0.03), lineWidth: 1))
+          .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(RColor.Wallet.black03, lineWidth: 1))
         if let url = networks.first(where: { $0.id == claimable.network })?.icons?.badgeURL.flatMap(URL.init(string:)) {
           let badge = AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
             .frame(width: 32, height: 32).offset(x: -6, y: -4)
@@ -85,17 +86,17 @@ struct ClaimablesSection: View {
         amountDisplay(claimable)
       }
       Spacer(minLength: 0)
-      RText(AmountFormatting.nativeDisplay(claimable.totalValue), .body17, weight: .semibold)
+      RText(AmountFormatting.nativeDisplay(claimable.totalValue, currency: currency), .body17, weight: .semibold)
         .padding(.horizontal, 8).frame(height: 28)
-        .background(Color(red: 7/255, green: 17/255, blue: 32/255).opacity(0.02), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(red: 7/255, green: 17/255, blue: 32/255).opacity(0.02), lineWidth: 1.333))
+        .background(RColor.Wallet.claimCardFill, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(RColor.Wallet.claimCardFill, lineWidth: 1.333))
     }
     .padding(.horizontal, 20).padding(.vertical, 10).contentShape(Rectangle())
   }
 
   @ViewBuilder private func amountDisplay(_ claimable: AddysClaimable) -> some View {
     if claimable.assets.count == 1, let amount = claimable.assets.first {
-      RText(AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: amount.amount, decimals: amount.asset.decimals), decimals: amount.asset.decimals, symbol: amount.asset.symbol), .caption13, weight: .semibold, token: .labelTertiary, numberOfLines: 1)
+      RText(AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: amount.amount, decimals: amount.asset.decimals) ?? 0, decimals: amount.asset.decimals, symbol: amount.asset.symbol), .caption13, weight: .semibold, token: .labelTertiary, numberOfLines: 1)
     } else {
       let symbols = claimable.displayedSymbols
       if symbols.isEmpty {
@@ -104,12 +105,12 @@ struct ClaimablesSection: View {
         HStack(spacing: 4) {
           ForEach(Array(symbols.enumerated()), id: \.offset) { index, symbol in
             if index > 0 {
-              RText("|", .caption13, weight: .semibold, color: Color(rnRed: 26, green: 28, blue: 31, opacity: 0.1))
+              RText("|", .caption13, weight: .semibold, color: RColor.Wallet.claimDivider)
             }
             RText(symbol, .caption13, weight: .semibold, token: .labelTertiary)
           }
           if claimable.assets.count > symbols.count {
-            RText("|", .caption13, weight: .semibold, color: Color(rnRed: 26, green: 28, blue: 31, opacity: 0.1))
+            RText("|", .caption13, weight: .semibold, color: RColor.Wallet.claimDivider)
             RText("+\(claimable.assets.count - symbols.count)", .caption13, weight: .semibold, token: .labelTertiary)
           }
         }

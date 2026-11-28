@@ -25,7 +25,7 @@ struct SportsGameCard: View {
       }
       .padding(.leading, 12).padding(.trailing, 16).frame(height: 48)
       ForEach(Array(game.participants.prefix(2).enumerated()), id: \.offset) { index, participant in
-        Divider().overlay((colorScheme == .dark ? Color.white : Color.black).opacity(0.05)).padding(.leading, 2).frame(height: 2)
+        Divider().overlay(colorScheme == .dark ? RColor.Polymarket.white05 : RColor.Polymarket.black05).padding(.leading, 2).frame(height: 2)
         participantRow(participant, index: index)
       }
       if game.moneyline?.kind == "MONEYLINE_KIND_THREE_WAY" {
@@ -37,13 +37,13 @@ struct SportsGameCard: View {
     .background {
       RoundedRectangle(cornerRadius: 24, style: .continuous)
         .fill(colorScheme == .dark
-              ? Color.black.shadow(.inner(color: .white.opacity(0.15), radius: 30, y: 8))
+              ? Color.black.shadow(.inner(color: RColor.Polymarket.white15, radius: 30, y: 8))
               : Color.white.shadow(.inner(color: .clear, radius: 0)))
     }
     .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-    .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.03 : 1), lineWidth: 2))
-    .shadow(color: .black.opacity(0.06), radius: 12, y: colorScheme == .dark ? 4 : 2)
-    .shadow(color: .black.opacity(colorScheme == .dark ? 0 : 0.02), radius: 3, y: 2)
+    .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(colorScheme == .dark ? RColor.Polymarket.white03 : Color.white, lineWidth: 2))
+    .shadow(color: RColor.Polymarket.black06, radius: 12, y: colorScheme == .dark ? 4 : 2)
+    .shadow(color: colorScheme == .dark ? RColor.Polymarket.black00 : RColor.Polymarket.black02, radius: 3, y: 2)
     .task(id: priceSubscriptionID) {
       guard scenePhase == .active else { return }
       let ids = tokenIDs
@@ -94,7 +94,7 @@ struct SportsGameCard: View {
 
   private var drawRow: some View {
     VStack(spacing: 0) {
-      Divider().overlay((colorScheme == .dark ? Color.white : Color.black).opacity(0.05)).frame(height: 2)
+      Divider().overlay(colorScheme == .dark ? RColor.Polymarket.white05 : RColor.Polymarket.black05).frame(height: 2)
       HStack(spacing: 4) {
         HStack(spacing: 6) {
           HStack(spacing: 4) {
@@ -104,7 +104,7 @@ struct SportsGameCard: View {
             }
           }
           .padding(.horizontal, 5).frame(minWidth: 19).frame(height: 19)
-          .background(colorScheme == .dark ? Color.white.opacity(0.07) : Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+          .background(colorScheme == .dark ? RColor.Polymarket.white07 : Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
           RText(L.t("sports.chance_of_draw"), .caption13, weight: .bold, token: .labelQuaternary)
         }
         RText("􀆊", RainbowType(size: 10, lineHeight: 14, tracking: 0, weight: .bold), token: .labelQuaternary)
@@ -134,7 +134,7 @@ struct SportsGameCard: View {
         if let period = game.period, !period.isEmpty {
           RText(period, .caption13, weight: .bold, token: .labelTertiary)
             .padding(.horizontal, 5).frame(minWidth: 19).frame(height: 19)
-            .background(colorScheme == .dark ? Color.white.opacity(0.07) : Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(colorScheme == .dark ? RColor.Polymarket.white07 : Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         if !(game.clock ?? "").isEmpty || !(game.period ?? "").isEmpty {
           RText("·", .sub15, weight: .bold, resolvedColor: { [self] mode, contextAccent in RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent).opacity(0.7) })
@@ -229,7 +229,7 @@ private struct SportsOdds: View {
         }
       }
       .frame(width: 60, height: 40)
-      .background(colorScheme == .dark ? Color.white.opacity(0.07) : Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+      .background(colorScheme == .dark ? RColor.Polymarket.white07 : Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     } else {
       RText("—", .body17, weight: .heavy, token: .labelSecondary).frame(width: 60, height: 40)
     }
@@ -282,9 +282,9 @@ struct SportsBadge: View {
       .background(tint.map { $0.opacity(0.7) } ?? RColor.fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
       .overlay {
         RoundedRectangle(cornerRadius: radius, style: .continuous)
-          .fill(LinearGradient(colors: [.white.opacity(0.18), .clear], startPoint: .top, endPoint: .bottom))
+          .fill(LinearGradient(colors: [RColor.Polymarket.white18, .clear], startPoint: .top, endPoint: .bottom))
       }
-      .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(colorScheme == .dark ? Color.white.opacity(0.1) : Color.black.opacity(size == 44 ? 0.12 : 0.06), lineWidth: 2))
+      .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(colorScheme == .dark ? RColor.Polymarket.white10 : (size == 44 ? RColor.Polymarket.black12 : RColor.Polymarket.black06), lineWidth: 2))
   }
 }
 

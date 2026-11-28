@@ -115,6 +115,8 @@ private struct PlatformTransactionDetailsSheet: View {
   let row: PlatformActivityRowModel
   let onRetrySwap: () -> Void
   @Environment(AppModel.self) private var app
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var copyFeedback = TransactionCopyFeedback()
   @State private var replacement: ReplacementKind?
   @State private var delegation: DelegationStatus?
@@ -146,15 +148,15 @@ private struct PlatformTransactionDetailsSheet: View {
           divider
           VStack(spacing: 20) {
             if showValue, let raw = value, let asset = row.asset {
-              let amount = AmountFormatting.decimalAmount(raw: raw, decimals: asset.decimals ?? 18)
+              let amount = AmountFormatting.decimalAmount(raw: raw, decimals: asset.decimals ?? 18) ?? 0
               detailRow(title: L.t("transaction_details.value"), value: AmountFormatting.balanceDisplay(amount, decimals: asset.decimals ?? 18, symbol: asset.symbol ?? ""), secondary: valueNativeDisplay) {
                 coin(asset, size: 40)
               }
             }
             if showFee, let fee = transaction.fee, let raw = fee.value, let nativeAsset = row.network?.nativeAsset {
               let decimals = nativeAsset.decimals
-              let amount = AmountFormatting.decimalAmount(raw: raw, decimals: decimals)
-              detailRow(title: L.t("transaction_details.network_fee"), value: AmountFormatting.balanceDisplay(amount, decimals: decimals, symbol: nativeAsset.symbol), secondary: fee.price.flatMap { Decimal(string: $0) }.flatMap { $0 > 0 ? AmountFormatting.nativeDisplay(amount * $0) : nil }) {
+              let amount = AmountFormatting.decimalAmount(raw: raw, decimals: decimals) ?? 0
+              detailRow(title: L.t("transaction_details.network_fee"), value: AmountFormatting.balanceDisplay(amount, decimals: decimals, symbol: nativeAsset.symbol), secondary: fee.price.flatMap { Decimal(string: $0) }.flatMap { $0 > 0 ? AmountFormatting.nativeDisplay(amount * $0, currency: currency) : nil }) {
                 RText("􀵟", .body17, weight: .bold, token: .label)
                   .frame(width: 40, height: 40).rainbowBackground(.blue, in: Circle())
               }
@@ -204,8 +206,8 @@ private struct PlatformTransactionDetailsSheet: View {
   private var valueNativeDisplay: String? {
     guard let change = row.changes.first, let asset = change.asset,
           let price = asset.price?.value?.value, price != 0 else { return nil }
-    let amount = AmountFormatting.decimalAmount(raw: change.quantity ?? "0", decimals: asset.decimals ?? 18)
-    return AmountFormatting.nativeDisplay(amount * Decimal(price))
+    let amount = AmountFormatting.decimalAmount(raw: change.quantity ?? "0", decimals: asset.decimals ?? 18) ?? 0
+    return AmountFormatting.nativeDisplay(amount * Decimal(price), currency: currency)
   }
 
   private var replacementPending: PendingSend? {
@@ -299,14 +301,14 @@ private struct PlatformTransactionDetailsSheet: View {
         return raw / pow(10, asset.decimals ?? 18)
       }
       return changes.reduce(Decimal.zero) { total, item in
-        total + (item.asset?.balance?.amount.flatMap { Decimal(string: $0) } ?? AmountFormatting.decimalAmount(raw: item.quantity ?? "0", decimals: item.asset?.decimals ?? 18))
+        total + (item.asset?.balance?.amount.flatMap { Decimal(string: $0) } ?? AmountFormatting.decimalAmount(raw: item.quantity ?? "0", decimals: item.asset?.decimals ?? 18) ?? 0)
       }
     }
     let title = approval ? asset?.name : row.type == "swap" ? amount.flatMap { value in
       asset.map { AmountFormatting.balanceDisplay(value, decimals: $0.decimals ?? 18, symbol: $0.symbol ?? "") }
     } : nil
     let subtitle = row.type == "swap" ? amount.map { value in
-      asset?.price?.value.flatMap { $0.value > 0 ? AmountFormatting.nativeDisplay(value * Decimal($0.value)) : nil } ?? "-"
+      asset?.price?.value.flatMap { $0.value > 0 ? AmountFormatting.nativeDisplay(value * Decimal($0.value), currency: currency) : nil } ?? "-"
     } : nil
     return TransactionIdentityTile(
       address: address,
@@ -708,6 +710,8 @@ private struct PendingTransactionDetailsSheet: View {
   let onRetrySwap: () -> Void
   @Environment(AppModel.self) private var app
   @Environment(\.panModalDismiss) private var dismiss
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var networkStore = BackendNetworksStore.shared
   private var networks: [BackendNetwork] { networkStore.networks }
   private var network: BackendNetwork? { networks.first { $0.id == pending.chainID } }
@@ -749,7 +753,7 @@ private struct PendingTransactionDetailsSheet: View {
             RainbowCoinIcon(icon: pending.iconURL, symbol: pending.symbol, size: 40)
             VStack(alignment: .leading, spacing: 10) {
               RText(L.t("transaction_details.value"), .caption13, weight: .semibold, token: .labelTertiary)
-              RText(AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: pending.amountUnits, decimals: pending.decimals), decimals: pending.decimals, symbol: pending.symbol), .body17, weight: .semibold, token: .label)
+              RText(AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: pending.amountUnits, decimals: pending.decimals) ?? 0, decimals: pending.decimals, symbol: pending.symbol), .body17, weight: .semibold, token: .label)
             }
             Spacer()
           }.padding(.vertical, 20)
@@ -778,8 +782,8 @@ private struct PendingTransactionDetailsSheet: View {
   }
 
   private func pendingSwapTile(icon: URL?, symbol: String, raw: String, decimals: Int, price: Decimal?, chainID: Int) -> some View {
-    let amount = AmountFormatting.decimalAmount(raw: raw, decimals: decimals)
-    let native = price.flatMap { $0 > 0 ? AmountFormatting.nativeDisplay(amount * $0, currency: NativeCurrency.all.first { $0.code == pending.priceCurrency } ?? .selected) : nil } ?? "-"
+    let amount = AmountFormatting.decimalAmount(raw: raw, decimals: decimals) ?? 0
+    let native = price.flatMap { $0 > 0 ? AmountFormatting.nativeDisplay(amount * $0, currency: NativeCurrency.all.first { $0.code == pending.priceCurrency } ?? currency) : nil } ?? "-"
     return VStack(spacing: 10) {
       RainbowCoinIcon(icon: icon, symbol: symbol, size: 40, chainBadge: chainID == 1 ? nil : (networks.first { $0.id == chainID } ?? BackendNetworksStore.shared.networks.first { $0.id == chainID })?.icons?.badgeURL.flatMap(URL.init(string:)))
       RText(AmountFormatting.balanceDisplay(amount, decimals: decimals, symbol: symbol), .deprecated16, weight: .semibold, token: .label, numberOfLines: 1, align: .center)

@@ -38,6 +38,8 @@ struct EthCard: View {
   let onPressBuy: () -> Void
 
   @Environment(\.colorScheme) private var colorScheme
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var noChartData = false
   private var loadedPrice: Bool { price != nil && priceChange24h != nil }
   private var loadedChart: Bool { loadedPrice && !chartPoints.isEmpty }
@@ -74,7 +76,7 @@ struct EthCard: View {
           }
           .padding(.top, -4)
           if let price, loadedPrice {
-            RText(Self.formatPrice(price), .heading26, weight: .heavy, color: chartColor)
+            RText(Self.formatPrice(price, currency: currency), .heading26, weight: .heavy, color: chartColor)
           } else {
             EthSkeleton(width: 130, height: 18)
           }
@@ -109,8 +111,8 @@ struct EthCard: View {
   }
 
   /// EthCard.tsx:37-43,204: `ethAsset.native.price.display`, formatted in the selected native currency.
-  static func formatPrice(_ value: Double) -> String {
-    AmountFormatting.nativeDisplay(Decimal(value))
+  static func formatPrice(_ value: Double, currency: NativeCurrency) -> String {
+    AmountFormatting.nativeDisplay(Decimal(value), currency: currency)
   }
 
   static func formatChange(_ value: Double) -> String {
@@ -170,6 +172,8 @@ private struct EthCardChart: View {
   let width: CGFloat
   let color: Color
   @Environment(\.colorScheme) private var colorScheme
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var pulse = false
 
   var body: some View {
@@ -195,7 +199,7 @@ private struct EthCardChart: View {
               .scaleEffect(pulse ? 4 : 1).position(last)
           }
           Circle().fill(color).frame(width: 10, height: 10)
-            .shadow(color: (colorScheme == .dark ? Color.black : color).opacity(0.6), radius: 4.5, x: 0, y: 3).position(last)
+            .shadow(color: colorScheme == .dark ? RColor.Wallet.black60 : color.opacity(0.6), radius: 4.5, x: 0, y: 3).position(last)
         }
         label(high.y, x: chartWidth * CGFloat((high.x - first.x) / (last.x - first.x)), top: -25)
         label(low.y, x: chartWidth * CGFloat((low.x - first.x) / (last.x - first.x)), top: 80 + 25 - FontMetrics.capHeight(13))
@@ -227,7 +231,7 @@ private struct EthCardChart: View {
   }
 
   private func label(_ value: Double, x: CGFloat, top: CGFloat) -> some View {
-    RText(EthCard.formatPrice(value), .caption13, weight: .bold, color: color.opacity(0.8))
+    RText(EthCard.formatPrice(value, currency: currency), .caption13, weight: .bold, color: color.opacity(0.8))
       .fixedSize()
       .alignmentGuide(.leading) { dimensions in
         let centered = min(max(x - dimensions.width / 2, 12), width + 80 - dimensions.width - 12)

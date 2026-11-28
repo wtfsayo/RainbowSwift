@@ -112,11 +112,11 @@ struct PerpsAccountScreen: View {
       .padding(.horizontal, 20)
       .padding(.top, 18)
       .padding(.bottom, 24)
-      .background(colorScheme == .dark ? Color(hex: 0x15171A) : Color.white)
+      .background(colorScheme == .dark ? RColor.Perps.navigationDark : Color.white)
       .overlay(alignment: .top) {
         if colorScheme == .dark { accent.opacity(0.1).frame(height: 2) }
       }
-    }.background(colorScheme == .dark ? Color(hex: 0x15171A) : Color(hex: 0xFAFAFA))
+    }.background(colorScheme == .dark ? RColor.Perps.navigationDark : RColor.Perps.navigationLight)
       .sheet(isPresented: $showingExplain) { PerpsExplainSheet() }
       .panModalSheet(isPresented: Binding(get: { closePosition != nil }, set: { if !$0 { closePosition = nil } }), longFormHeight: .content, cornerRadius: 0, background: .clear, showsHandle: false) {
         if let closePosition { PerpsClosePositionSheet(position: closePosition).panModalContent() }
@@ -232,7 +232,7 @@ struct PerpsAccountScreen: View {
     let isLong = (Decimal(string: position.szi) ?? 0) > 0
     let sideColor = isLong ? RColor.positive : RColor.negative
     let pnl = Decimal(string: position.unrealizedPnl) ?? 0
-    let surface = colorScheme == .dark ? Color(hex: 0x677483).opacity(0.08) : Color.white.opacity(0.8)
+    let surface = colorScheme == .dark ? RColor.Perps.neutralFill : RColor.Perps.lightCard
     return VStack(spacing: 12) {
       HStack(spacing: 12) {
         RainbowCoinIcon(icon: market?.metadata?.iconUrl.flatMap(URL.init(string:)), symbol: position.coin, size: 40)
@@ -244,9 +244,9 @@ struct PerpsAccountScreen: View {
             RText(perpsFormatUSD(positionEquity(position)), .body17, weight: .bold)
           }
           HStack(spacing: 5) {
-            RText("\(position.leverage.value)x", .mini11, weight: .heavy, color: colorScheme == .dark ? Color(hex: 0x9CA4AD) : RColor.labelTertiary)
+            RText("\(position.leverage.value)x", .mini11, weight: .heavy, color: colorScheme == .dark ? RColor.PredictionAccent.ethereum : RColor.labelTertiary)
               .padding(.horizontal, 5.5).frame(height: 18)
-              .background(colorScheme == .dark ? Color(hex: 0x677483).opacity(0.16) : Color(hex: 0x09111F).opacity(0.04), in: Capsule())
+              .background(colorScheme == .dark ? RColor.Perps.neutralPill : RColor.Perps.lightPill, in: Capsule())
             RText(L.t(isLong ? "perps.position_side.long" : "perps.position_side.short"), .mini11, weight: .heavy, color: sideColor)
               .padding(.horizontal, 6).frame(height: 18).background(sideColor.opacity(0.08), in: Capsule())
             Spacer()

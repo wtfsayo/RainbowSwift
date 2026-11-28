@@ -34,7 +34,7 @@ struct CashFlowScreen: View {
     GeometryReader { geometry in
       ZStack(alignment: .bottom) {
         if isPanel || isFullScreenCash {
-          Color.black.opacity(isFullScreenCash ? 1 : 0.7).ignoresSafeArea()
+          RColor.shellBlack.opacity(isFullScreenCash ? 1 : 0.7).ignoresSafeArea()
             .onTapGesture {
               if (!isFullScreenCash || isKeypadPanel) && !cashProcessing && !orderProcessing {
                 onClose()
@@ -47,7 +47,7 @@ struct CashFlowScreen: View {
           .background(isPanel || isKeypadPanel ? RColor.listPanelBackground : .clear)
           .overlay(alignment: .top) {
             if isPanel {
-              Capsule().fill(colorScheme == .dark ? Color(red: 245 / 255, green: 248 / 255, blue: 1).opacity(0.3) : Color(red: 59 / 255, green: 66 / 255, blue: 83 / 255).opacity(0.3)).frame(width: 36, height: 5)
+              Capsule().fill(colorScheme == .dark ? RColor.cashGrabberSRGBDark : RColor.cashGrabberSRGBLight).frame(width: 36, height: 5)
                 .padding(.top, 14)
                 .gesture(DragGesture().onChanged { if !cashProcessing && !orderProcessing { dragOffset = max(0, $0.translation.height) } }
                   .onEnded { value in
@@ -58,7 +58,7 @@ struct CashFlowScreen: View {
           }
           .overlay {
             if (isPanel || isKeypadPanel) && colorScheme == .dark {
-              panelShape.strokeBorder(Color.black.opacity(0.4), lineWidth: 2 / 3)
+              panelShape.strokeBorder(RColor.shellBlackAlpha0_4, lineWidth: 2 / 3)
                 .allowsHitTesting(false)
               if isPanel {
                 panelShape.inset(by: 2 / 3).strokeBorder(RColor.separatorSecondary, lineWidth: 4 / 3)
@@ -84,7 +84,7 @@ struct CashFlowScreen: View {
           .allowsHitTesting(!paymentMethodsPresented)
           .accessibilityHidden(paymentMethodsPresented)
         if paymentMethodsPresented {
-          Color.black.opacity(0.7).ignoresSafeArea()
+          RColor.shellBlackAlpha0_7.ignoresSafeArea()
             .onTapGesture { paymentMethodsPresented = false }
           CashPaymentMethodsSheet(onClose: { paymentMethodsPresented = false })
             .fixedSize(horizontal: false, vertical: true)
@@ -93,7 +93,7 @@ struct CashFlowScreen: View {
             .overlay {
               if colorScheme == .dark {
                 RoundedRectangle(cornerRadius: 42, style: .continuous)
-                  .strokeBorder(Color.black.opacity(0.4), lineWidth: 2 / 3)
+                  .strokeBorder(RColor.shellBlackAlpha0_4, lineWidth: 2 / 3)
                   .allowsHitTesting(false)
                 RoundedRectangle(cornerRadius: 42, style: .continuous)
                   .inset(by: 2 / 3).strokeBorder(RColor.separatorSecondary, lineWidth: 4 / 3)

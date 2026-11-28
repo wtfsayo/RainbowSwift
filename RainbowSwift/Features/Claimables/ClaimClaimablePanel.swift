@@ -35,6 +35,7 @@ struct ClaimClaimablePanel: View {
   @State private var gasStatus: ClaimGasStatus = .estimating
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var outputSymbol: String?
   @State private var outputChain: Int?
   @State private var outputInitialized = false
@@ -141,19 +142,19 @@ struct ClaimClaimablePanel: View {
             if claimable.assets.count == 1 {
               singleClaimValue
             } else {
-              RText(AmountFormatting.nativeDisplay(claimable.totalValue), .heading44, weight: .black)
+              RText(AmountFormatting.nativeDisplay(claimable.totalValue, currency: currency), .heading44, weight: .black)
             }
           if claimable.assets.count > 1 {
             VStack(spacing: 4) {
               ForEach(Array(claimable.assets.enumerated()), id: \.offset) { index, asset in
                 let highlighted = claimable.assets.count <= 2 || index % 2 == 1
-                let tint: Color = colorScheme == .dark ? .white : Color(hex: 0x09111F)
+                let tint: Color = colorScheme == .dark ? .white : RColor.Wallet.nearBlack
                 HStack(spacing: 12) {
                   RainbowCoinIcon(icon: asset.asset.iconURL.flatMap(URL.init(string:)), symbol: asset.asset.symbol, size: 24,
                     chainBadge: claimable.network == 1 ? nil : networks.first(where: { $0.id == claimable.network })?.icons?.badgeURL.flatMap(URL.init(string:)))
-                  RText(AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: asset.amount, decimals: asset.asset.decimals), decimals: asset.asset.decimals, symbol: asset.asset.symbol), .body17, weight: .semibold)
+                  RText(AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: asset.amount, decimals: asset.asset.decimals) ?? 0, decimals: asset.asset.decimals, symbol: asset.asset.symbol), .body17, weight: .semibold)
                   Spacer()
-                  RText(AmountFormatting.nativeDisplay(asset.usdValue), .body17, weight: .bold)
+                  RText(AmountFormatting.nativeDisplay(asset.usdValue, currency: currency), .body17, weight: .bold)
                 }
                 .padding(.vertical, 12).padding(.leading, 10).padding(.trailing, 12)
                 .background(highlighted ? tint.opacity(0.025) : .clear, in: RoundedRectangle(cornerRadius: 14))
@@ -272,7 +273,7 @@ struct ClaimClaimablePanel: View {
         HStack(spacing: 8) {
           RainbowCoinIcon(icon: token.icon, symbol: token.symbol,
             chainBadge: chain == 1 ? nil : networks.first(where: { $0.id == chain })?.icons?.badgeURL.flatMap(URL.init(string:)))
-          if let value = requiresSwap ? quoteNativeValue : AmountFormatting.nativeDisplay(claimable.totalValue) {
+          if let value = requiresSwap ? quoteNativeValue : AmountFormatting.nativeDisplay(claimable.totalValue, currency: currency) {
             RText(value, .heading44, weight: .black)
           } else {
             claimValueSkeleton(width: 200, height: 31)
@@ -290,7 +291,7 @@ struct ClaimClaimablePanel: View {
 
   private var quotedValue: String? {
     guard requiresSwap, let quote, let token = outputToken else { return nil }
-    return AmountFormatting.plainString(AmountFormatting.decimalAmount(raw: quote.buyAmountMinusFees ?? quote.buyAmount, decimals: token.decimals))
+    return AmountFormatting.plainString(AmountFormatting.decimalAmount(raw: quote.buyAmountMinusFees ?? quote.buyAmount, decimals: token.decimals) ?? 0)
   }
 
   private var customization: some View {
@@ -399,8 +400,8 @@ struct ClaimClaimablePanel: View {
         if let metadata = try? await ExternalTokenCache.fetch(address: destination, chainID: chain, currency: currencyCode, query: priceQuery),
            let price = (metadata["price"] as? [String: Any])?["value"] as? NSNumber,
            !Task.isCancelled, outputKey == key {
-          let amount = AmountFormatting.decimalAmount(raw: result.buyAmountMinusFees ?? result.buyAmount, decimals: output.decimals)
-          quoteNativeValue = AmountFormatting.nativeDisplay(amount * price.decimalValue)
+          let amount = AmountFormatting.decimalAmount(raw: result.buyAmountMinusFees ?? result.buyAmount, decimals: output.decimals) ?? 0
+          quoteNativeValue = AmountFormatting.nativeDisplay(amount * price.decimalValue, currency: currency)
         }
       } catch {
         guard !Task.isCancelled, outputKey == key else { return }
@@ -491,7 +492,7 @@ struct ClaimClaimablePanel: View {
       let native = networks.first { $0.id == network.chainID }?.nativeAsset
       if let native, let asset = model.assetStore.userAssets?.first(where: { $0.chainId == network.chainID && $0.isNativeAsset }),
          let price = asset.priceUSD, price > 0 {
-        gasFeeDisplay = AmountFormatting.nativeDisplay(fee / pow(10, native.decimals) * Decimal(price))
+        gasFeeDisplay = AmountFormatting.nativeDisplay(fee / pow(10, native.decimals) * Decimal(price), currency: currency)
       } else {
         gasFeeDisplay = AmountFormatting.plainString(fee / 1_000_000_000) + " Gwei"
       }
@@ -506,7 +507,7 @@ struct ClaimClaimablePanel: View {
     if error != nil { return L.t("points.points.try_again") }
     guard let asset = claimable.assets.first else { return L.t("claimables.panel.claim") }
     let amount = AmountFormatting.balanceDisplay(
-      AmountFormatting.decimalAmount(raw: asset.amount, decimals: asset.asset.decimals),
+      AmountFormatting.decimalAmount(raw: asset.amount, decimals: asset.asset.decimals) ?? 0,
       decimals: asset.asset.decimals, symbol: asset.asset.symbol)
     return L.t("claimables.panel.claim_amount", ["amount": amount])
   }
@@ -563,12 +564,12 @@ private struct ClaimDoneButton: View {
         ZStack {
           Capsule()
             // ClaimButton.tsx:64-67 uses rgba(41, 90, 247, 1).
-            .fill(Color(rnRed: 41, green: 90, blue: 247))
-            .shadow(color: (colorScheme == .dark ? Color.black : Color(rnRed: 41, green: 90, blue: 247)).opacity(0.4), radius: 15, y: 10)
-            .shadow(color: .black.opacity(0.02), radius: 3, y: 2)
+            .fill(RColor.Wallet.claimButton)
+            .shadow(color: colorScheme == .dark ? RColor.Wallet.black40 : RColor.Wallet.claimButton.opacity(0.4), radius: 15, y: 10)
+            .shadow(color: RColor.Wallet.black02, radius: 3, y: 2)
           RText(L.t("button.done"), .title20, weight: .heavy, color: .white)
-            .shadow(color: colorScheme == .dark ? .white.opacity(0.3) : .clear, radius: 16)
-          LinearGradient(colors: [.clear, .white.opacity(0.2), .clear],
+            .shadow(color: colorScheme == .dark ? RColor.Wallet.white30 : .clear, radius: 16)
+          LinearGradient(colors: [.clear, RColor.Wallet.white20, .clear],
                          startPoint: .trailing, endPoint: .leading)
             .frame(width: geometry.size.width)
             .offset(x: geometry.size.width * shimmerOffset)
@@ -595,7 +596,7 @@ private struct ClaimValueShimmer: View {
     GeometryReader { geometry in
       ZStack {
         RColor.Claimables.surface
-        LinearGradient(colors: [.clear, .white.opacity(0.2), .clear], startPoint: .trailing, endPoint: .leading)
+        LinearGradient(colors: [.clear, RColor.Wallet.white20, .clear], startPoint: .trailing, endPoint: .leading)
           .frame(width: geometry.size.width)
           .offset(x: phase * geometry.size.width)
       }

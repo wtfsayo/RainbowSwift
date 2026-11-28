@@ -24,7 +24,7 @@ struct ReceiveModal: View {
             .padding(24)
             .background(.white, in: RoundedRectangle(cornerRadius: 39))
             .compositingGroup()
-            .shadow(color: .black.opacity(0.6), radius: 50, x: 0, y: 10)
+            .shadow(color: RColor.shellBlackAlpha0_6, radius: 50, x: 0, y: 10)
             .padding(24)
 
           Button {
@@ -43,7 +43,7 @@ struct ReceiveModal: View {
               Text(AccountProfile.abbreviateAddress(address, truncationLength: 4, firstSectionLength: 10))
                 .font(.custom(RainbowWeight.semibold.rawValue, size: 18))
                 .tracking(0.6)
-                .foregroundStyle(.white.opacity(0.6))
+                .foregroundStyle(RColor.shellWhiteAlpha0_6)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 .frame(height: 28)
@@ -77,7 +77,7 @@ struct ReceiveModal: View {
             .offset(y: -2)
             .frame(width: 200, height: 56)
             .background(RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 28))
-            .shadow(color: .black.opacity(0.2), radius: 30, x: 0, y: 10)
+            .shadow(color: RColor.shellBlackAlpha0_2, radius: 30, x: 0, y: 10)
           }
           .buttonStyle(.pressAnimation())
         }
@@ -108,7 +108,7 @@ struct ReceiveModal: View {
         .padding(.top, 6)
         .accessibilityHidden(true)
     }
-    .presentationBackground(.black.opacity(0.85))
+    .presentationBackground(RColor.shellBlackAlpha0_85)
     .presentationDragIndicator(.hidden)
   }
 

@@ -29,14 +29,6 @@ struct WelcomeScreen: View {
   @State private var buttonScale: CGFloat = 1
   @State private var animationStart = Date()
 
-  private static let animationColors: [Color] = [
-    Color(rnRed: 255, green: 73, blue: 74),
-    Color(rnRed: 255, green: 170, blue: 0),
-    Color(rnRed: 0, green: 163, blue: 217),
-    Color(rnRed: 0, green: 163, blue: 217),
-    Color(rnRed: 115, green: 92, blue: 255),
-    Color(rnRed: 255, green: 73, blue: 74),
-  ]
 
   var body: some View {
     GeometryReader { geo in
@@ -48,7 +40,7 @@ struct WelcomeScreen: View {
 
         // screens/WelcomeScreen/WelcomeScreen.tsx:91 suppresses animation in test mode.
         TimelineView(.animation(paused: AppEnvironment.isTest)) { timeline in
-          let color = AppEnvironment.isTest ? Self.animationColors[0] : cycleColor(at: timeline.date)
+          let color = AppEnvironment.isTest ? RColor.welcomeAnimation[0] : cycleColor(at: timeline.date)
           VStack(spacing: 0) {
             color
               .frame(width: 125, height: 32)
@@ -104,18 +96,18 @@ struct WelcomeScreen: View {
     var text = AttributedString(L.t("wallet.new.terms"))
     text.foregroundColor = base
     var link = AttributedString(L.t("wallet.new.terms_link"))
-    link.foregroundColor = Color(hex: 0x579DFF)
+    link.foregroundColor = RColor.welcomeLink
     link.link = URL(string: "https://rainbow.me/terms-of-use")
     return Text(text + link)
       .font(.custom(RainbowWeight.semibold.rawValue, size: 14))
       .tracking(0.6)
       .lineSpacing(21 - 14 * (FontMetrics.ascent + FontMetrics.descent) / FontMetrics.unitsPerEm)
       .multilineTextAlignment(.center)
-      .tint(Color(hex: 0x579DFF))
+      .tint(RColor.welcomeLink)
   }
 
   private func cycleColor(at date: Date) -> Color {
-    let colors = Self.animationColors
+    let colors = RColor.welcomeAnimation
     let t = max(0, date.timeIntervalSince(animationStart)).truncatingRemainder(dividingBy: 2.5) / 2.5 * 5
     let i = min(Int(t), 4)
     return colors[i].reanimatedInterpolate(to: colors[i + 1], t: t - Double(i))

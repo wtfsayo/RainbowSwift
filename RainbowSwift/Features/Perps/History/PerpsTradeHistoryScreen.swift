@@ -65,7 +65,7 @@ struct PerpsTradeHistoryScreen: View {
   /// ListEmptyComponent (PerpsTradeHistoryScreen.tsx:68-77); the infinity glyph is assets/infinity.png tinted HYPERLIQUID_COLORS.green.
   private var emptyState: some View {
     VStack(spacing: 20) {
-      Image("infinity").renderingMode(.template).foregroundStyle(Color(hex: 0x3ECFAD))
+      Image("infinity").renderingMode(.template).foregroundStyle(RColor.Perps.tradeInfo)
       RText(L.t("perps.activity.no_previous_trades"), RainbowType(size: 20, lineHeight: 24, tracking: 0.36, weight: .heavy), weight: .heavy, token: .labelSecondary, align: .center)
     }
     .frame(height: 124).padding(.bottom, 24).padding(.vertical, 40)

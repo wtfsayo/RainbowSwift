@@ -6,12 +6,12 @@ struct PerpsHyperliquidLogo: View {
   var size: CGFloat = 20
 
   var body: some View {
-    RoundedRectangle(cornerRadius: 6).fill(Color(hex: 0x072723))
-      .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(hex: 0x1B3833), lineWidth: 1))
+    RoundedRectangle(cornerRadius: 6).fill(RColor.Perps.logoBackground)
+      .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(RColor.Perps.logoBorder, lineWidth: 1))
       .overlay {
         Image("HyperliquidLogo").renderingMode(.template).resizable().scaledToFit()
           .frame(width: size - 6, height: size - 6)
-          .foregroundStyle(Color(hex: 0x98FBE4))
+          .foregroundStyle(RColor.Perps.logoMint)
       }
       .frame(width: size, height: size)
   }

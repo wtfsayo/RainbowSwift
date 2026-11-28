@@ -53,8 +53,8 @@ struct CandlestickChart: View {
   @State private var panStart: CGFloat?
   @State private var selected: Int?
   @State private var crosshairY: CGFloat = 0
-  private let green = Color(rnRed: 0, green: 204, blue: 75)
-  private let red = Color(rnRed: 250, green: 83, blue: 67)
+  private let green = RColor.candleGain
+  private let red = RColor.candleLoss
   private var grid: Color { accent.opacity(0.12) }
   private var volume: Color { accent.opacity(0.24) }
   var body: some View {

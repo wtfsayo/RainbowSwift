@@ -25,13 +25,13 @@ struct PerpsPnlShareCard: View {
 
   var body: some View {
     let positive = percent >= 0
-    let pnlColor = positive ? Color(hex: 0x23D246) : Color(hex: 0xC4362D)
+    let pnlColor = positive ? RColor.Perps.tradePositive : RColor.Perps.tradeNegative
     let scale = width / 366
     let height = width * 9 / 16
     let radius: CGFloat = capture ? 0 : 20 * scale
     let symbol = trade.fill.coin.components(separatedBy: ":").last ?? trade.fill.coin
     ZStack(alignment: .topLeading) {
-      Color(hex: 0x18191B)
+      RColor.Perps.shareBackground
       LinearGradient(stops: [.init(color: .clear, location: 0.17), .init(color: pnlColor.opacity(0.2), location: 1)], startPoint: .top, endPoint: .bottom)
       Image(positive ? "PerpsPnl-green-arrows-background" : "PerpsPnl-red-arrows-background")
         .resizable().scaledToFill().frame(width: width, height: height).clipped()
@@ -58,14 +58,14 @@ struct PerpsPnlShareCard: View {
               .foregroundStyle(.white)
               .padding(.horizontal, 8 * scale)
               .frame(height: 24 * scale)
-              .background(isLong ? Color(hex: 0x23D246) : Color(hex: 0xC4362D), in: Capsule())
-              .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 2.33 * scale))
+              .background(isLong ? RColor.Perps.tradePositive : RColor.Perps.tradeNegative, in: Capsule())
+              .overlay(Capsule().strokeBorder(RColor.Perps.sharePillBorder, lineWidth: 2.33 * scale))
           }
           Text("\(positive ? "+" : "")\(AmountFormatting.plainString(percent))%")
             .font(.custom(RainbowWeight.black.rawValue, size: 34 * scale))
             .tracking(0.38 * scale)
             .foregroundStyle(pnlColor)
-            .shadow(color: (positive ? Color(hex: 0x2CDB4F) : Color(hex: 0xDB2C2C)).opacity(0.42), radius: 1 * scale)
+            .shadow(color: (positive ? RColor.Perps.tradePositiveGlow : RColor.Perps.tradeNegativeGlow).opacity(0.42), radius: 1 * scale)
         }
         Spacer(minLength: 0)
         HStack(spacing: 12 * scale) {
@@ -77,7 +77,7 @@ struct PerpsPnlShareCard: View {
     }
     .frame(width: width, height: height)
     .clipShape(RoundedRectangle(cornerRadius: radius))
-    .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(.white.opacity(0.07), lineWidth: 1.33 * scale))
+    .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(RColor.Perps.shareBorder, lineWidth: 1.33 * scale))
   }
 
   private func assetIcon(symbol: String, scale: CGFloat) -> some View {
@@ -107,19 +107,19 @@ struct PerpsPnlShareCard: View {
       .clipShape(Circle())
       .overlay {
         Circle()
-          .fill(.black.shadow(.inner(color: .white.opacity(0.28), radius: 2.5 * scale, x: 0, y: scale)))
+          .fill(.black.shadow(.inner(color: RColor.Perps.shareInnerHighlight, radius: 2.5 * scale, x: 0, y: scale)))
           .blendMode(.screen)
       }
   }
 
   private func fallbackIcon(symbol: String, scale: CGFloat) -> some View {
-    Circle().fill(.white.opacity(0.15))
+    Circle().fill(RColor.Perps.shareDot)
       .overlay(Text(String(symbol.prefix(1))).font(.custom(RainbowWeight.bold.rawValue, size: 15 * scale)).foregroundStyle(.white))
   }
   
   private func priceColumn(_ label: String, _ value: Decimal, scale: CGFloat) -> some View {
     VStack(alignment: .leading, spacing: 4 * scale) {
-      Text(label).font(.custom(RainbowWeight.bold.rawValue, size: 13 * scale)).foregroundStyle(Color(hex: 0xF5F8FF).opacity(0.56))
+      Text(label).font(.custom(RainbowWeight.bold.rawValue, size: 13 * scale)).foregroundStyle(RColor.Perps.paleLabel)
       Text(perpsAssetPrice(AmountFormatting.plainString(value))).font(.custom(RainbowWeight.black.rawValue, size: 15 * scale)).foregroundStyle(.white)
     }
   }

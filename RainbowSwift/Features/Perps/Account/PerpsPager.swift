@@ -204,7 +204,7 @@ struct PerpsPager: View {
     .padding(.top, 8)
     .overlay(alignment: .top) {
       Capsule()
-        .fill(colorScheme == .dark ? Color(hex: 0xF5F8FF).opacity(0.3) : Color(hex: 0x3B4253).opacity(0.3))
+        .fill(colorScheme == .dark ? RColor.cashGrabberP3Dark : RColor.cashGrabberP3Light)
         .frame(width: 36, height: 5)
         .frame(width: 120, height: 32, alignment: .top)
         .contentShape(Rectangle())
@@ -269,7 +269,7 @@ struct PerpsPager: View {
     .padding(.horizontal, 20)
     .padding(.top, 18)
     .padding(.bottom, 24)
-    .background(colorScheme == .dark ? Color(hex: 0x15171A) : .white)
+    .background(colorScheme == .dark ? RColor.Perps.navigationDark : .white)
     .overlay(alignment: .top) {
       if colorScheme == .dark { perpsGreen.opacity(0.1).frame(height: 2) }
     }

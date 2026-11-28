@@ -29,10 +29,6 @@ enum PolymarketWithdrawalConfig {
   /// systems/funding/constants.ts INITIAL_SLIDER_PROGRESS (25 of SLIDER_MAX 100).
   static let initialSliderProgress = 25.0
   static let sliderMax = 100.0
-  /// polymarket/constants.ts:64-66 POLYMARKET_ACCENT_COLOR / BACKGROUND_DARK / BACKGROUND_LIGHT.
-  static let accentHex: UInt32 = 0xC55DE7
-  static let backgroundDarkHex: UInt32 = 0x0C060D
-  static let backgroundLightHex: UInt32 = 0xF5F5F7
   /// features/perps/constants.ts:70 USDC_ICON_URL (the slider icon, USDC_ASSET).
   static let usdcIconURL = URL(string: "https://rainbowme-res.cloudinary.com/image/upload/v1668633498/assets/ethereum/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.png")
   /// The relayer descriptions of withdrawalConfig.ts.

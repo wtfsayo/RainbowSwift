@@ -71,7 +71,7 @@ enum SpotData {
     return response.filterTokenWallets.results.first
   }
 
-  static func holders(asset: WalletAsset, filter: Any?) async throws -> SpotHolderLists {
+  static func holders(asset: WalletAsset, filter: Any?, currency: NativeCurrency) async throws -> SpotHolderLists {
     let query = """
     query TopHolders($tokenId: String!, $address: String!, $networkId: Int!, $excludeLabels: [String]) {
       holders(input: { tokenId: $tokenId, limit: 200, sort: { attribute: BALANCE, direction: DESC } }) { status items { address balance wallet { category identityLabels } } }
@@ -101,7 +101,7 @@ enum SpotData {
       for holder in response.holders.items {
         guard let category = holder.wallet?.category, categories.contains(category),
               !(holder.wallet?.identityLabels ?? []).contains(where: excluded.contains) else { continue }
-        let balance = AmountFormatting.decimalAmount(raw: NSDecimalNumber(decimal: holder.balance.value).stringValue, decimals: token.decimals)
+        let balance = AmountFormatting.decimalAmount(raw: NSDecimalNumber(decimal: holder.balance.value).stringValue, decimals: token.decimals) ?? 0
         lists.holding.append(SpotHolder(address: holder.address, value: balance * price, percentage: supply > 0 ? balance / supply * 100 : 0, subtitle: nil, trade: traders.first { $0.address?.lowercased() == holder.address.lowercased() }))
         if lists.holding.count == 10 { break }
       }
@@ -109,7 +109,7 @@ enum SpotData {
     if price > 0 {
       lists.unrealized = response.unrealized.results.compactMap { trade in
         guard let address = trade.address, let pnl = SpotCalculation(trade: trade, balance: trade.tokenBalanceLive?.value ?? 0, price: price), let position = pnl.position, position.value >= 1 else { return nil }
-        return SpotHolder(address: address, value: position.amount, percentage: position.percentage, subtitle: AmountFormatting.nativeDisplay(pnl.avgEntry), trade: trade)
+        return SpotHolder(address: address, value: position.amount, percentage: position.percentage, subtitle: AmountFormatting.nativeDisplay(pnl.avgEntry, currency: currency), trade: trade)
       }.sorted { $0.value > $1.value }.prefix(10).map { $0 }
     }
     lists.realized = response.realized.results.compactMap { trade in

@@ -21,9 +21,9 @@ struct PerpsSlider: View {
       let filledWidth = max(0, (width - 16) * progress)
       HStack(spacing: 0) {
         Capsule().fill(perpsGreen).frame(width: filledWidth)
-        Capsule().fill(colorScheme == .dark ? Color.white : Color(uiColor: UIColor(rnHex: 0x3B4253)))
+        Capsule().fill(colorScheme == .dark ? Color.white : RColor.Perps.sliderKnobLight)
           .frame(width: 4, height: height * 5 / 6).frame(width: 16)
-        Capsule().fill(colorScheme == .dark ? Color(uiColor: UIColor(rnHex: 0xF5F8FF)).opacity(0.06) : perpsGreen.opacity(0.12))
+        Capsule().fill(colorScheme == .dark ? RColor.Perps.sliderTrackDark : perpsGreen.opacity(0.12))
           .frame(width: max(0, width - 16 - filledWidth))
       }
       .frame(height: height)

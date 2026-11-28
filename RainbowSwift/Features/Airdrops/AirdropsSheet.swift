@@ -10,6 +10,8 @@ struct AirdropsSheet: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.colorMode) private var colorMode
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var store = AirdropsStore()
   @State private var selected: Airdrop?
   @State private var selectedAsset: WalletAsset?
@@ -37,7 +39,7 @@ struct AirdropsSheet: View {
       } else if store.airdrops.isEmpty {
         Spacer()
         VStack(spacing: 20) {
-          RText("\u{1013A2}", .heading44, weight: .heavy, color: (colorMode?.isDark ?? (colorScheme == .dark)) ? Color(hex: 0x1B1C1E) : .white)
+          RText("\u{1013A2}", .heading44, weight: .heavy, color: (colorMode?.isDark ?? (colorScheme == .dark)) ? Color.white10 : .white)
             .frame(width: 76, height: 76)
             .rainbowBackground((colorMode?.isDark ?? (colorScheme == .dark)) ? .fillSecondary : .fill, in: Circle())
           RText(L.t("token_launcher.airdrops_sheet.empty_state_title"), .heading22, weight: .heavy, resolvedColor: { [self] mode, contextAccent in RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent).opacity(0.2) })
@@ -92,7 +94,7 @@ struct AirdropsSheet: View {
         RText(item.asset.name, .caption13, weight: .bold, token: .labelQuaternary, numberOfLines: 1)
       }
       Spacer(minLength: 0)
-      RText(AmountFormatting.nativeDisplay(item.claimable.totalValue), .body17, weight: .bold,
+      RText(AmountFormatting.nativeDisplay(item.claimable.totalValue, currency: currency), .body17, weight: .bold,
             resolvedColor: { [self] mode, contextAccent in item.claimable.totalValue == 0 ? RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) : RForeground.label.resolve(mode: mode, accent: contextAccent) })
         .padding(.horizontal, 8).frame(height: 28)
         .rainbowBackground(.fillQuaternary, in: RoundedRectangle(cornerRadius: 12))

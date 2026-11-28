@@ -164,6 +164,8 @@ struct SwapGasPanel: View {
   let ethPrice: Double?
   var isEIP1559 = true
   var supportsPriorityFee = true
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var explanation: ExplainContent?
 
   private var current: Decimal { Decimal(string: suggestions.data.currentBaseFee) ?? 0 }
@@ -239,7 +241,7 @@ struct SwapGasPanel: View {
           RText(L.t("gas.max_transaction_fee"), .sub15, weight: .semibold, token: .labelTertiary)
           Spacer()
           if let gasLimit, let ethPrice {
-            value(AmountFormatting.nativeDisplay(maxFee * Decimal(gasLimit) / pow(10, 18) * Decimal(ethPrice)))
+            value(AmountFormatting.nativeDisplay(maxFee * Decimal(gasLimit) / pow(10, 18) * Decimal(ethPrice), currency: currency))
           } else {
             value("--")
           }

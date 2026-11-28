@@ -123,11 +123,6 @@ struct ViewWalletDelegations: View {
 
   // MARK: Status card
 
-  private static let borderColors = [
-    Color(rnRed: 59, green: 127, blue: 255, opacity: 0.16),
-    Color(rnRed: 183, green: 36, blue: 173, opacity: 0.16),
-    Color(rnRed: 25, green: 0, blue: 45, opacity: 0.16),
-  ]
 
   private var statusCard: some View {
     let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
@@ -135,10 +130,10 @@ struct ViewWalletDelegations: View {
       ZStack {
         LinearGradient(
           stops: [
-            .init(color: Color(rnRed: 0, green: 68, blue: 195, opacity: 0.2), location: 0.096),
-            .init(color: Color(rnRed: 87, green: 0, blue: 81, opacity: 0.2), location: 0.54),
-            .init(color: Color(rnRed: 25, green: 0, blue: 45, opacity: 0.2), location: 0.82),
-            .init(color: Color(rnRed: 0, green: 0, blue: 0, opacity: 0.2), location: 1),
+            .init(color: RColor.Delegation.cardGradient[0], location: 0.096),
+            .init(color: RColor.Delegation.cardGradient[1], location: 0.54),
+            .init(color: RColor.Delegation.cardGradient[2], location: 0.82),
+            .init(color: RColor.Delegation.cardGradient[3], location: 1),
           ],
           startPoint: .topLeading, endPoint: .bottomTrailing)
 
@@ -159,7 +154,7 @@ struct ViewWalletDelegations: View {
       }
       .overlay {
         shape.strokeBorder(
-          LinearGradient(colors: Self.borderColors, startPoint: UnitPoint(x: 0, y: 0), endPoint: UnitPoint(x: 1.25, y: 1.25)),
+          LinearGradient(colors: RColor.Delegation.border, startPoint: UnitPoint(x: 0, y: 0), endPoint: UnitPoint(x: 1.25, y: 1.25)),
           lineWidth: 1.667)
       }
       .clipShape(shape)
@@ -171,15 +166,15 @@ struct ViewWalletDelegations: View {
     return ZStack {
       LinearGradient(
         stops: [
-          .init(color: Color(hex: 0x3B7FFF), location: 0.043),
-          .init(color: Color(hex: 0xB724AD), location: 0.887),
-          .init(color: Color(hex: 0x19002D), location: 1),
+          .init(color: RColor.Delegation.lockBlue, location: 0.043),
+          .init(color: RColor.Delegation.lockPurple, location: 0.887),
+          .init(color: RColor.Delegation.lockNavy, location: 1),
         ],
         startPoint: UnitPoint(x: 0, y: 1), endPoint: UnitPoint(x: 1, y: 0))
         .padding(borderWidth)
       RText("􀎡", RainbowType(size: 20, lineHeight: 20, tracking: 0, weight: .heavy), color: .white)
-        .shadow(color: Color.black.opacity(0.15), radius: 4.0 / 2, x: 0, y: 1.5)
-      RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.1), lineWidth: borderWidth)
+        .shadow(color: RColor.shellBlackAlpha0_15, radius: 4.0 / 2, x: 0, y: 1.5)
+      RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(RColor.shellWhiteAlpha0_1, lineWidth: borderWidth)
     }
     .frame(width: 36, height: 36)
     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -348,13 +343,9 @@ private struct SmartWalletStatusBadge: View {
   @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
-    let borderColors = [
-      Color(rnRed: 59, green: 127, blue: 255, opacity: 0.16),
-      Color(rnRed: 183, green: 36, blue: 173, opacity: 0.16),
-      Color(rnRed: 25, green: 0, blue: 45, opacity: 0.16),
-    ]
+    let borderColors = RColor.Delegation.border
     // theme brightRed: #FF5252 dark, #FF7171 light (styles/colors.ts:24,104).
-    let inactive = colorScheme == .dark ? Color(hex: 0xFF5252) : Color(hex: 0xFF7171)
+    let inactive = RColor.Legacy.brightRed
     HStack(spacing: 4) {
       Text(text)
         .font(.custom(RainbowWeight.heavy.rawValue, size: 13))
@@ -365,7 +356,7 @@ private struct SmartWalletStatusBadge: View {
         .offset(y: 1)
       ZStack {
         Circle().fill(isActive ? Color.green60 : inactive)
-        Circle().strokeBorder(Color.white.opacity(0.15), lineWidth: 1.333)
+        Circle().strokeBorder(RColor.shellWhiteAlpha0_15, lineWidth: 1.333)
         RText(isActive ? "􀆅" : "􀆄", RainbowType(size: 8, lineHeight: 8, tracking: 0, weight: .black), color: .white)
       }
       .frame(width: 16, height: 16)

@@ -16,7 +16,7 @@ struct DappBrowserScreen: View {
   @Environment(AppRouter.self) private var router
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
-  private var browserBackground: Color { colorScheme == .dark ? .black : Color(hex: 0xF7F7F9) }
+  private var browserBackground: Color { colorScheme == .dark ? .black : RColor.shellBrowserSurface }
   @State private var store = BrowserStore.shared
   @State private var address = ""
   @State private var showingTabs = false
@@ -228,7 +228,7 @@ struct DappBrowserScreen: View {
             Circle()
               .fill(.ultraThinMaterial)
               .overlay(Circle().fill(RColor.fillSecondary))
-              .overlay(Circle().strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.08 : 0), lineWidth: 1))
+              .overlay(Circle().strokeBorder(RColor.shellWhite.opacity(colorScheme == .dark ? 0.08 : 0), lineWidth: 1))
           }
       }
       .accessibilityLabel(addressFocused ? L.t("button.done") : "Tabs")

@@ -272,7 +272,7 @@ private struct NFTCard: View {
     }
     let light = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue) > 0.5
     return light
-      ? (colorScheme == .dark ? Color.white.opacity(0.25) : RColor.Legacy.blueGreyDark.opacity(0.5))
+      ? (colorScheme == .dark ? RColor.Wallet.white25 : RColor.Legacy.blueGreyDark.opacity(0.5))
       : (colorScheme == .dark ? RColor.Legacy.blueGreyDark.opacity(0.25) : Color.white)
   }
 
@@ -311,7 +311,7 @@ private struct NFTCard: View {
       }
       .frame(width: geometry.size.width, height: geometry.size.width)
       .clipShape(RoundedRectangle(cornerRadius: 20))
-      .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Color.white.opacity(0.04), lineWidth: 0.5))
+      .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(RColor.Wallet.white04, lineWidth: 0.5))
       .shadow(color: RColor.Legacy.shadow.opacity(0.08), radius: 6, x: 0, y: 2)
     }
     .aspectRatio(1, contentMode: .fit)

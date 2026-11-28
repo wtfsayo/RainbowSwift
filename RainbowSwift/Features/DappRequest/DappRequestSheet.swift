@@ -9,6 +9,8 @@ struct DappRequestSheet: View {
   @Environment(AppModel.self) private var app
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var submitting = false
   @State private var resolved = false
   @State private var copied = false
@@ -112,12 +114,12 @@ struct DappRequestSheet: View {
       if isConnect { connectContent } else { requestContent }
     }
     .scrollIndicators(.hidden)
-    .background(Color.black.opacity(0.7))
+    .background(RColor.shellBlackAlpha0_7)
     .overlay {
       if let expandedCard {
         GeometryReader { proxy in
           ZStack {
-            Color.black.opacity(0.6).ignoresSafeArea().onTapGesture { self.expandedCard = nil }
+            RColor.shellBlackAlpha0_6.ignoresSafeArea().onTapGesture { self.expandedCard = nil }
             Group {
               switch expandedCard {
               case .simulation: simulationCard
@@ -148,7 +150,7 @@ struct DappRequestSheet: View {
     .panModalSheet(isPresented: $showingCustomGas, longFormHeight: .content, backdropOpacity: 1,
                    background: .clear, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
       if let suggestions {
-        CustomGasSheet(suggestions: suggestions, gasLimit: gasLimit, initial: customFee, ethPrice: app.assetStore.nativeAssetPrice(chainId: chainID), chainId: chainID, fallbackColor: simulation?.error == nil ? nil : (colorScheme == .dark ? "#FF584D" : "#FA423C"), speed: $gasSpeed) { fee in
+        CustomGasSheet(suggestions: suggestions, gasLimit: gasLimit, initial: customFee, ethPrice: app.assetStore.nativeAssetPrice(chainId: chainID), chainId: chainID, fallbackColor: simulation?.error == nil ? nil : (colorScheme == .dark ? RColor.shellGasErrorDark : RColor.shellGasErrorLight), speed: $gasSpeed) { fee in
           customFee = fee
           gasSpeed = .custom
         }
@@ -201,7 +203,7 @@ struct DappRequestSheet: View {
         actionRow(confirmLabel: L.t("walletconnect.simulation.buttons.confirm"))
       }
       .padding(.top, 32).padding(.horizontal, 20).padding(.bottom, 24)
-      .background(colorScheme == .dark ? Color(hex: 0x191A1C) : RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 39, style: .continuous))
+      .background(colorScheme == .dark ? RColor.browserCardNoImage : RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 39, style: .continuous))
       if case .sendTransaction = request.kind {
         VStack(spacing: 4) {
           SendGasButton(suggestions: suggestions, speed: $gasSpeed, gasLimit: gasLimit, customFee: customFee, ethPrice: app.assetStore.nativeAssetPrice(chainId: chainID), chainId: chainID) {
@@ -295,11 +297,11 @@ struct DappRequestSheet: View {
     let display = quantity == "UNLIMITED"
       ? L.t("walletconnect.simulation.simulation_card.event_row.unlimited") + " " + (asset?.symbol ?? "")
       : asset?.decimals == 0 ? quantity + (shortSymbol.isEmpty ? "" : " " + shortSymbol)
-      : quantity.isEmpty ? shortSymbol : AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: quantity, decimals: asset?.decimals ?? 18), decimals: asset?.decimals ?? 18, symbol: shortSymbol)
+      : quantity.isEmpty ? shortSymbol : AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: quantity, decimals: asset?.decimals ?? 18) ?? 0, decimals: asset?.decimals ?? 18, symbol: shortSymbol)
     return HStack(spacing: 12) {
       RText(type == "send" ? "􀁷" : type == "receive" ? "􀁹" : type == "revoke" ? "􀎠" : "􀎤", .body17, weight: .bold, color: type == "send" || type == "revoke" ? RColor.Legacy.red : RColor.Legacy.green).frame(width: 20, height: 20)
       RText(L.t("walletconnect.simulation.simulation_card.event_row.types.\(type)"), .body17, weight: .bold)
-      if let price, price != 0 { RText(AmountFormatting.nativeDisplay(Decimal(price)), .caption13, weight: .bold, token: .labelQuaternary) }
+      if let price, price != 0 { RText(AmountFormatting.nativeDisplay(Decimal(price), currency: currency), .caption13, weight: .bold, token: .labelQuaternary) }
       Spacer(minLength: 0)
       if nft {
         AsyncImage(url: asset?.iconURL.flatMap(URL.init(string:))) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
@@ -397,7 +399,7 @@ struct DappRequestSheet: View {
             .sub15, weight: .semibold, resolvedColor: { [self] mode, contextAccent in badge ? (value == "VERIFIED" ? RColor.Legacy.green.opacity(0.76) : value == "UNVERIFIED" ? RColor.Legacy.red.opacity(0.76) : RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent)) : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) }, numberOfLines: 1, align: .trailing)
         .padding(.horizontal, badge ? 5.75 : 0).frame(minHeight: badge ? 24 : 10)
         .background(badge && value == "VERIFIED" ? (colorScheme == .dark ? RColor.Legacy.green.opacity(0.05) : Color.green10) : badge && value == "UNVERIFIED" ? (colorScheme == .dark ? RColor.Legacy.red.opacity(0.05) : Color.red10) : .clear, in: RoundedRectangle(cornerRadius: 10))
-        .overlay { if badge { RoundedRectangle(cornerRadius: 10).strokeBorder(value == "VERIFIED" ? RColor.Legacy.green.opacity(0.02) : value == "UNVERIFIED" ? RColor.Legacy.red.opacity(0.02) : colorScheme == .dark ? RColor.separatorTertiary : Color(hex: 0x09111F).opacity(0.025), lineWidth: 1.25) } }
+        .overlay { if badge { RoundedRectangle(cornerRadius: 10).strokeBorder(value == "VERIFIED" ? RColor.Legacy.green.opacity(0.02) : value == "UNVERIFIED" ? RColor.Legacy.red.opacity(0.02) : colorScheme == .dark ? RColor.separatorTertiary : RColor.shellRequestBorder, lineWidth: 1.25) } }
       if let address, let base = network?.defaultExplorer?.url, let url = URL(string: base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/address/" + address) {
         Button { openURL(url) } label: { RText("􀂄", .sub15, weight: .semibold, token: .labelQuaternary).frame(width: 16, height: 16) }
           .buttonStyle(.pressAnimation())
@@ -459,7 +461,7 @@ struct DappRequestSheet: View {
   private func siteIcon(size: CGFloat) -> some View {
     AsyncImage(url: request.dappImageURL) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
       .frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: 12))
-      .background(colorScheme == .dark ? Color.white10 : Color(hex: 0xFBFCFD), in: RoundedRectangle(cornerRadius: 12))
+      .background(colorScheme == .dark ? Color.white10 : RColor.shellRequestLightSurface, in: RoundedRectangle(cornerRadius: 12))
       .shadow(color: colorScheme == .dark ? .black : RColor.Legacy.dark.opacity(0.12), radius: 27, x: 0, y: 18)
   }
   private func avatar(_ account: Account, size: CGFloat) -> some View {
@@ -676,7 +678,7 @@ private struct DappCardSurface: ViewModifier {
   let fullyExpanded: Bool
 
   func body(content: Content) -> some View {
-    let surface = colorScheme == .dark ? Color.white10 : Color(hex: 0xFBFCFD)
+    let surface = colorScheme == .dark ? Color.white10 : RColor.shellRequestLightSurface
     content
       .background(surface, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
       .overlay(alignment: .top) {
@@ -688,11 +690,11 @@ private struct DappCardSurface: ViewModifier {
           .frame(height: 20).allowsHitTesting(false)
       }
       .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(
-        colorScheme == .dark ? Color(hex: fullyExpanded ? 0x242527 : 0x1F2023) : Color(hex: fullyExpanded ? 0xFBFCFD : 0xF5F7F8),
+        colorScheme == .dark ? (fullyExpanded ? RColor.shellRequestExpandedDark : RColor.shellRequestCollapsedDark) : (fullyExpanded ? RColor.shellRequestLightSurface : RColor.shellRequestCollapsedLight),
         lineWidth: 1.5
       ))
       .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-      .shadow(color: .black.opacity(fullyExpanded ? (colorScheme == .dark ? 0.9 : 0.16) : 0), radius: 15, x: 0, y: 10)
+      .shadow(color: RColor.shellBlack.opacity(fullyExpanded ? (colorScheme == .dark ? 0.9 : 0.16) : 0), radius: 15, x: 0, y: 10)
   }
 }
 

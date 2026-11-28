@@ -160,7 +160,7 @@ private struct ActivityOverlay: View {
       let sheetHeight = geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom - topOffset
       ZStack(alignment: .top) {
         if visible {
-          Color.black.opacity(0.8)
+          RColor.shellBlackAlpha0_8
             .ignoresSafeArea()
             .onTapGesture { isPresented = false }
             .transition(.opacity)

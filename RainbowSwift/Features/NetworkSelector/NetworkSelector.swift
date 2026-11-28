@@ -55,7 +55,7 @@ struct NetworkSelector: View {
         : firstPrefix
     }
   }
-  private var chipBackground: Color { colorScheme == .dark ? Color.white.opacity(0.1) : RColor.fill.opacity(0.1) }
+  private var chipBackground: Color { colorScheme == .dark ? RColor.Wallet.white10 : RColor.fill.opacity(0.1) }
   private var panelHeight: CGFloat {
     let top = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
       .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0
@@ -68,7 +68,7 @@ struct NetworkSelector: View {
   }
   private func selectedBackground(_ tint: Color) -> Color {
     let traits = UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
-    let surface = UIColor(colorScheme == .dark ? Color(hex: 0x191A1C) : RColor.surfacePrimary).resolvedColor(with: traits)
+    let surface = UIColor(colorScheme == .dark ? RColor.browserCardNoImage : RColor.surfacePrimary).resolvedColor(with: traits)
     let foreground = UIColor(tint).resolvedColor(with: traits)
     var sr: CGFloat = 0, sg: CGFloat = 0, sb: CGFloat = 0, sa: CGFloat = 0
     var fr: CGFloat = 0, fg: CGFloat = 0, fb: CGFloat = 0, fa: CGFloat = 0
@@ -252,7 +252,7 @@ struct NetworkSelector: View {
                 image.resizable().scaledToFit()
               } placeholder: { Circle().fill(RColor.fill) }
               .frame(width: 16, height: 16).clipShape(Circle())
-              .overlay(Circle().stroke(Color(hex: selected == nil ? (colorScheme == .dark ? 0x1E2E40 : 0xD7E9FD) : (colorScheme == .dark ? 0xFFFFFF : 0xF2F3F4)), lineWidth: 2))
+              .overlay(Circle().stroke((selected == nil ? (colorScheme == .dark ? RColor.Wallet.networkSelectedDark : RColor.Wallet.networkSelectedLight) : (colorScheme == .dark ? RColor.Wallet.p3White : RColor.Wallet.networkUnselectedLight)), lineWidth: 2))
             }
           }.padding(.leading, 12)
         }
@@ -351,7 +351,7 @@ struct NetworkSelector: View {
     }
     .padding(.horizontal, 18)
     .frame(maxHeight: height * 0.875 - topInset - 10)
-    .background(colorScheme == .dark ? Color(hex: 0x191A1C) : RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
+    .background(colorScheme == .dark ? RColor.browserCardNoImage : RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: 42, style: .continuous).stroke(RColor.separatorSecondary, lineWidth: 4.0 / 3.0))
     .overlay(alignment: .top) {
       Capsule().fill(RColor.secondary60.opacity(0.4)).frame(width: 36, height: 5).padding(.top, 6)
@@ -410,13 +410,13 @@ struct NetworkSelector: View {
 
   private var customizeBanner: some View {
     HStack(spacing: 12) {
-      RText("􀍱", RainbowType(size: 17, lineHeight: 22, tracking: 0, weight: .heavy), color: Color(hex: 0x268FFF))
+      RText("􀍱", RainbowType(size: 17, lineHeight: 22, tracking: 0, weight: .heavy), color: RColor.FeatureHint.accent)
         .frame(width: 36, height: 36)
-        .background(Color(hex: 0x268FFF).opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+        .background(RColor.FeatureHint.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
       VStack(alignment: .leading, spacing: 10) {
         RText(L.t("network_selector.customize_networks_banner.title"), .sub15, weight: .heavy, token: .secondary80)
         (Text(L.t("network_selector.customize_networks_banner.tap_the") + " ")
-         + Text(L.t("network_selector.edit")).foregroundColor(Color(hex: 0x268FFF))
+         + Text(L.t("network_selector.edit")).foregroundColor(RColor.FeatureHint.accent)
          + Text(" " + L.t("network_selector.customize_networks_banner.button_to_set_up")))
           .font(.custom(RainbowWeight.semibold.rawValue, size: 13))
           .foregroundStyle(RColor.labelTertiary)
@@ -462,7 +462,7 @@ private struct NetworkSelectorPanel: ViewModifier {
   func body(content: Content) -> some View {
     content
       .frame(maxHeight: height)
-      .background(colorScheme == .dark ? Color(hex: 0x191A1C) : RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
+      .background(colorScheme == .dark ? RColor.browserCardNoImage : RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
       .overlay(RoundedRectangle(cornerRadius: 42, style: .continuous).stroke(colorScheme == .dark ? RColor.separatorSecondary : Color.white, lineWidth: 4.0 / 3.0))
       .overlay(alignment: .top) {
         Capsule().fill(RColor.secondary60.opacity(0.4)).frame(width: 36, height: 5).padding(.top, 6)

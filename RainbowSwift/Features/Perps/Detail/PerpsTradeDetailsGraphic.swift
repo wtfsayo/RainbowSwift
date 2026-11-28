@@ -41,30 +41,30 @@ struct PerpsTradeDetailsGraphic: View {
   }
   private var accent: Color {
     switch outcome {
-    case .loss: Color(hex: 0xFF584D)
-    case .profit: Color(hex: 0x1F9E39)
-    case .info: Color(hex: 0x3ECFAD)
+    case .loss: Color.red50
+    case .profit: RColor.Polymarket.wonDark
+    case .info: RColor.Perps.tradeInfo
     }
   }
   private var glow: Color {
     switch outcome {
-    case .loss: Color(hex: 0xFF584D)
-    case .profit: Color(hex: 0x23D246)
-    case .info: Color(hex: 0x62DFBC)
+    case .loss: Color.red50
+    case .profit: RColor.Perps.tradePositive
+    case .info: RColor.Perps.tradeInfoHighlight
     }
   }
   private var topGradient: Color {
     switch outcome {
-    case .loss: Color(hex: 0xFF584D)
-    case .profit: Color(hex: 0x23D246)
-    case .info: Color(hex: 0x62DFBC)
+    case .loss: Color.red50
+    case .profit: RColor.Perps.tradePositive
+    case .info: RColor.Perps.tradeInfoHighlight
     }
   }
   private var bottomGradient: Color {
     switch outcome {
-    case .loss: Color(hex: 0xFF655A)
-    case .profit: Color(hex: 0x31E054)
-    case .info: Color(hex: 0x62DFBC)
+    case .loss: RColor.Perps.tradeLossHighlight
+    case .profit: RColor.Perps.tradeProfitHighlight
+    case .info: RColor.Perps.tradeInfoHighlight
     }
   }
 
@@ -75,7 +75,7 @@ struct PerpsTradeDetailsGraphic: View {
         Canvas { context, size in
           let width = size.width
           let dark = colorScheme == .dark
-          let background = dark ? Color(hex: 0x191A1C) : .white
+          let background = dark ? RColor.browserCardNoImage : .white
           if dark {
             let rect = Path(CGRect(x: 0, y: 0, width: width, height: 175))
             context.fill(rect, with: .linearGradient(Gradient(colors: [topGradient.opacity(0.03), .clear]), startPoint: .zero, endPoint: CGPoint(x: 0, y: 143)))
@@ -108,7 +108,7 @@ struct PerpsTradeDetailsGraphic: View {
             grid.move(to: CGPoint(x: bottom - 82, y: 245))
             grid.addLine(to: CGPoint(x: top - 82, y: 175))
           }
-          context.stroke(grid, with: .color(dark ? .white.opacity(0.064) : Color(hex: 0xE0E0E0).opacity(0.3)), lineWidth: 4 / 3)
+          context.stroke(grid, with: .color(dark ? RColor.Perps.graphicGridDark : RColor.Perps.graphicGridLight), lineWidth: 4 / 3)
           context.fill(Path(CGRect(x: 0, y: 175, width: width, height: 70)), with: .linearGradient(Gradient(colors: [.clear, background]), startPoint: CGPoint(x: 0, y: 210), endPoint: CGPoint(x: 0, y: 245)))
           if dark {
             context.fill(Path(CGRect(x: 0, y: 175, width: width, height: 70)), with: .linearGradient(Gradient(colors: [glow.opacity(0.08), .clear]), startPoint: CGPoint(x: 0, y: 175), endPoint: CGPoint(x: 0, y: 245)))

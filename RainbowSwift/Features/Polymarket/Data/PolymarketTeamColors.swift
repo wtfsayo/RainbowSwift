@@ -50,12 +50,6 @@ struct PolymarketThemeColor: Equatable, Sendable {
 
   static func uniform(_ color: PolymarketRGBA) -> PolymarketThemeColor { PolymarketThemeColor(light: color, dark: color) }
 
-  /// getMarketColor.ts DRAW_COLOR.
-  static let draw = uniform(PolymarketRGBA(hex: 0x808080))
-  /// foregroundColors.green (backgroundColors green: light green60, dark green50).
-  static let green = PolymarketThemeColor(light: PolymarketRGBA(hex: 0x1DB847), dark: PolymarketRGBA(hex: 0x4BD166))
-  /// foregroundColors.red (backgroundColors red: light red60, dark red50).
-  static let red = PolymarketThemeColor(light: PolymarketRGBA(hex: 0xFA423C), dark: PolymarketRGBA(hex: 0xFF584D))
 }
 
 // MARK: - Outcome / market accents
@@ -101,8 +95,8 @@ enum PolymarketTeamColors {
   /// getOutcomeColors. Without `teams`, outcome 0 is green and every other outcome red; with `teams`, a draw market is
   /// grey and every other outcome takes its team's color.
   static func outcomeColors(market: PolymarketMarket, outcome: String, outcomeIndex: Int, teams: [PolymarketTeam]?) -> PolymarketThemeColor {
-    guard let teams else { return outcomeIndex == 0 ? .green : .red }
-    return isDrawMarket(market) ? .draw : teamColor(outcome: outcome, outcomeIndex: outcomeIndex, teams: teams)
+    guard let teams else { return outcomeIndex == 0 ? RColor.Polymarket.outcomeGreen : RColor.Polymarket.outcomeThemeRed }
+    return isDrawMarket(market) ? RColor.Polymarket.draw : teamColor(outcome: outcome, outcomeIndex: outcomeIndex, teams: teams)
   }
 
   /// The selected-outcome accent for one outcome of a market, the way SingleMarketEvent.tsx derives it: the outcome
@@ -147,7 +141,7 @@ enum PolymarketTeamColors {
     let hex = colorFromSeed(seed)
     if let adjusted = highContrastColor(hex) { return adjusted }
     // oklchToHex always yields a valid #rrggbb, so the grey fallback is unreachable.
-    guard let parsed = parseHex(hex) else { return .draw }
+    guard let parsed = parseHex(hex) else { return RColor.Polymarket.draw }
     return .uniform(parsed.rgba)
   }
 

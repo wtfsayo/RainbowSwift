@@ -1285,7 +1285,7 @@ struct SettingsSheet: View {
             HStack(spacing: 12) {
               if let image = UIImage(named: icon.id) {
                 Image(uiImage: image).resizable().frame(width: 36, height: 36).clipShape(RoundedRectangle(cornerRadius: 8))
-                  .shadow(color: (colorScheme == .dark ? Color.black : Color(hex: icon.accent)).opacity(0.3), radius: 4, y: 4)
+                  .shadow(color: (colorScheme == .dark ? RColor.shellBlack : Color(hex: icon.accent)).opacity(0.3), radius: 4, y: 4)
               }
               RText(icon.name, itemType, token: .primary)
               Spacer()
@@ -1464,7 +1464,7 @@ struct SettingsSheet: View {
       Button { Task { await reveal() } } label: {
         RText(L.t("back_up.warning.button", ["typeName": kindName]), RainbowType(size: 18, lineHeight: 46, tracking: 0, weight: .bold), color: .white, align: .center)
           .frame(maxWidth: .infinity).frame(height: 46)
-          .background(Color(hex: 0xFF0000), in: Capsule())
+          .background(RColor.secretWarningButton, in: Capsule())
       }
         .buttonStyle(.pressAnimation(scaleTo: 0.9))
         .padding(.horizontal, 24).padding(.bottom, 20)
@@ -1548,7 +1548,7 @@ struct SettingsSheet: View {
     }.background(RColor.surfacePrimary)
       .safeAreaInset(edge: .bottom) {
         if secretState.isBackingUp {
-          TintButton(title: L.t(secretState.secretKind == .phrase ? "back_up.manual.seed.confirm_save" : "back_up.manual.pkey.confirm_save"), accent: Color(hex: 0x0000FF), height: 46, style: .solid) {
+          TintButton(title: L.t(secretState.secretKind == .phrase ? "back_up.manual.seed.confirm_save" : "back_up.manual.pkey.confirm_save"), accent: RColor.manualBackupButton, height: 46, style: .solid) {
             guard let account = secretState.backupAccount else { return }
             BackupsStore.markManualBackup(account)
             let ids = Set(app.wallets.filter { ($0.groupID ?? $0.id) == (account.groupID ?? account.id) }.map(\.id))

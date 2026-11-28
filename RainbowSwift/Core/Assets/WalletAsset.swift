@@ -42,8 +42,6 @@ struct WalletAsset: Identifiable, Hashable, Codable {
   let balanceDisplay: String
   /// userAsset.value
   let nativeValue: Decimal
-  /// convertAmountAndPriceToNativeDisplay(1, value, 'USD') → "$1,234.56"
-  let nativeDisplay: String
   let smallBalance: Bool
 
   // EthCard.tsx:40-53,83-89: external mainnet ETH opens the same asset sheet without a wallet balance.
@@ -65,7 +63,6 @@ struct WalletAsset: Identifiable, Hashable, Codable {
     amount = 0
     balanceDisplay = AmountFormatting.balanceDisplay(0, decimals: EthereumAssetMetadata.decimals, symbol: EthereumAssetMetadata.symbol)
     nativeValue = 0
-    nativeDisplay = AmountFormatting.nativeDisplay(0)
     smallBalance = false
   }
 
@@ -74,7 +71,7 @@ struct WalletAsset: Identifiable, Hashable, Codable {
     let chainId = asset.chainId.value
     let network = networks[chainId]
     let displayDecimals = asset.decimals ?? 18
-    let amount = AmountFormatting.decimalAmount(raw: userAsset.quantity, decimals: displayDecimals)
+    let amount = AmountFormatting.decimalAmount(raw: userAsset.quantity, decimals: displayDecimals) ?? 0
     let value = Decimal(string: userAsset.value) ?? 0
 
     id = "\(asset.address)_\(chainId)"
@@ -102,7 +99,6 @@ struct WalletAsset: Identifiable, Hashable, Codable {
     self.amount = amount
     balanceDisplay = AmountFormatting.balanceDisplay(amount, decimals: displayDecimals, symbol: asset.symbol)
     nativeValue = value
-    nativeDisplay = AmountFormatting.nativeDisplay(value)
     smallBalance = userAsset.smallBalance ?? false
   }
 
@@ -133,7 +129,6 @@ struct WalletAsset: Identifiable, Hashable, Codable {
     amount = 0
     balanceDisplay = AmountFormatting.balanceDisplay(0, decimals: decimals, symbol: symbol)
     nativeValue = 0
-    nativeDisplay = AmountFormatting.nativeDisplay(0)
     smallBalance = false
   }
 

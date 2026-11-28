@@ -27,7 +27,7 @@ struct CashDepositSetupScreen: View {
       if setup.step == .cardAdded || setup.step == .allDone {
         ZStack(alignment: .top) {
           if setup.step == .cardAdded {
-            Capsule().fill(colorScheme == .dark ? Color(red: 245 / 255, green: 248 / 255, blue: 1).opacity(0.3) : Color(red: 59 / 255, green: 66 / 255, blue: 83 / 255).opacity(0.3)).frame(width: 36, height: 5).padding(.top, -20)
+            Capsule().fill(colorScheme == .dark ? RColor.cashGrabberSRGBDark : RColor.cashGrabberSRGBLight).frame(width: 36, height: 5).padding(.top, -20)
           } else {
             header
           }
@@ -63,7 +63,7 @@ struct CashDepositSetupScreen: View {
     .overlay(alignment: .bottom) {
       if showDate {
         ZStack(alignment: .bottom) {
-          Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { showDate = false }
+          RColor.shellBlackAlpha0_35.ignoresSafeArea().onTapGesture { showDate = false }
           VStack(alignment: .trailing, spacing: 0) {
             Button { setup.birthDate = selectedDate; showDate = false } label: {
               RText(L.t("button.done"), .body17, weight: .bold, token: .blue)
@@ -83,22 +83,22 @@ struct CashDepositSetupScreen: View {
     .overlay {
       if cardBusy || cardError {
         ZStack(alignment: .bottom) {
-          Color.black.opacity(0.44).ignoresSafeArea()
+          RColor.shellBlackAlpha0_44.ignoresSafeArea()
           cardStatusSheet
             .background(RColor.listPanelBackground, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
             .overlay(alignment: .top) {
-              Capsule().fill(colorScheme == .dark ? Color(red: 245 / 255, green: 248 / 255, blue: 1).opacity(0.3) : Color(red: 59 / 255, green: 66 / 255, blue: 83 / 255).opacity(0.3)).frame(width: 36, height: 5).padding(.top, 8)
+              Capsule().fill(colorScheme == .dark ? RColor.cashGrabberSRGBDark : RColor.cashGrabberSRGBLight).frame(width: 36, height: 5).padding(.top, 8)
             }
             .clipShape(RoundedRectangle(cornerRadius: 42, style: .continuous))
             .padding(.horizontal, 8)
         }
       } else if let notice = noticeBinding.wrappedValue {
         ZStack(alignment: .bottom) {
-          Color.black.opacity(0.44).ignoresSafeArea()
+          RColor.shellBlackAlpha0_44.ignoresSafeArea()
           statusSheet(notice)
             .background(RColor.listPanelBackground, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
             .overlay(alignment: .top) {
-              Capsule().fill(colorScheme == .dark ? Color(red: 245 / 255, green: 248 / 255, blue: 1).opacity(0.3) : Color(red: 59 / 255, green: 66 / 255, blue: 83 / 255).opacity(0.3)).frame(width: 36, height: 5).padding(.top, 8)
+              Capsule().fill(colorScheme == .dark ? RColor.cashGrabberSRGBDark : RColor.cashGrabberSRGBLight).frame(width: 36, height: 5).padding(.top, 8)
             }
             .clipShape(RoundedRectangle(cornerRadius: 42, style: .continuous))
             .padding(.horizontal, 8)
@@ -106,11 +106,11 @@ struct CashDepositSetupScreen: View {
           .accessibilityIdentifier(statusContainerID(notice) + "-overlay")
       } else if setup.step == .review && setup.busy {
         ZStack(alignment: .bottom) {
-          Color.black.opacity(0.44).ignoresSafeArea()
+          RColor.shellBlackAlpha0_44.ignoresSafeArea()
           verifyingSheet
             .background(RColor.listPanelBackground, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
             .overlay(alignment: .top) {
-              Capsule().fill(colorScheme == .dark ? Color(red: 245 / 255, green: 248 / 255, blue: 1).opacity(0.3) : Color(red: 59 / 255, green: 66 / 255, blue: 83 / 255).opacity(0.3)).frame(width: 36, height: 5).padding(.top, 8)
+              Capsule().fill(colorScheme == .dark ? RColor.cashGrabberSRGBDark : RColor.cashGrabberSRGBLight).frame(width: 36, height: 5).padding(.top, 8)
             }
             .clipShape(RoundedRectangle(cornerRadius: 42, style: .continuous))
             .padding(.horizontal, 8)
@@ -293,7 +293,7 @@ struct CashDepositSetupScreen: View {
           .overlay(alignment: .trailing) {
             if cardNumber.hasPrefix("4") {
               Image("VisaBadge").resizable().scaledToFit().frame(width: 19, height: 6)
-                .frame(width: 28, height: 20).background(Color(hex: 0x1B33C3), in: RoundedRectangle(cornerRadius: 6))
+                .frame(width: 28, height: 20).background(RColor.cashVisaBadgeP3, in: RoundedRectangle(cornerRadius: 6))
                 .padding(.trailing, 16).allowsHitTesting(false)
             }
           }

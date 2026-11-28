@@ -52,7 +52,7 @@ struct AvatarBuilder: View {
                     onChange(emoji, index)
                   } label: {
                     Circle().fill(RColor.avatarPalette[index]).frame(width: 24, height: 24)
-                      .shadow(color: .black.opacity(0.2), radius: 5, x: 0, y: 4)
+                      .shadow(color: RColor.shellBlackAlpha0_2, radius: 5, x: 0, y: 4)
                       .frame(width: 40, height: 42)
                   }
                   .buttonStyle(.pressAnimation(scaleTo: 0.7))
@@ -123,7 +123,7 @@ struct AvatarBuilder: View {
                   RText(L.t("avatar_builder.emoji_categories.\(sections[category].0)").uppercased(), .caption13, weight: .semibold, color: RColor.Legacy.blueGreyDark.opacity(0.5))
                     .padding(.horizontal, 7).padding(.top, 3.25).padding(.bottom, 3.75)
                     .frame(width: sections[category].2, alignment: .leading)
-                    .background(Color.white.opacity(0.7))
+                    .background(RColor.shellWhiteAlpha0_7)
                     .background(.ultraThinMaterial)
                     .clipShape(RoundedRectangle(cornerRadius: 11))
                     .padding(.leading, 12).padding(.top, 12)
@@ -142,9 +142,9 @@ struct AvatarBuilder: View {
                     Group {
                       if category == index {
                         RadialGradient(stops: [
-                          .init(color: Color(hex: 0xFFB114), location: 0),
-                          .init(color: Color(hex: 0xFF54BB), location: 0.635417),
-                          .init(color: Color(hex: 0x00F0FF), location: 1)
+                          .init(color: RColor.shellRainbowOrange, location: 0),
+                          .init(color: RColor.shellRainbowPink, location: 0.635417),
+                          .init(color: RColor.shellRainbowCyan, location: 1)
                         ], center: .trailing, startRadius: 0, endRadius: 32.42)
                           .mask(Image(sections[index].1).resizable().frame(width: 30, height: 30))
                       } else {
@@ -156,7 +156,7 @@ struct AvatarBuilder: View {
                       .frame(maxWidth: .infinity).frame(height: 30)
                       .background {
                         if category == index {
-                          LinearGradient(colors: [Color(hex: 0x00F0FF), Color(hex: 0xFF54BB), Color(hex: 0xFFB114)], startPoint: .leading, endPoint: .trailing)
+                          LinearGradient(colors: [RColor.shellRainbowCyan, RColor.shellRainbowPink, RColor.shellRainbowOrange], startPoint: .leading, endPoint: .trailing)
                             .opacity(0.1).clipShape(Circle())
                         }
                       }

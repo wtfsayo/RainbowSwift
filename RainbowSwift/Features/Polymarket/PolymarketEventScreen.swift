@@ -83,7 +83,7 @@ struct PolymarketEventScreen: View {
           }
         }.padding(.horizontal, 24).padding(.top, 96).padding(.bottom, 24)
       }
-      .background((colorScheme == .dark ? Color(hex: 0x0C060D) : RColor.surfaceSecondary).ignoresSafeArea())
+      .background((colorScheme == .dark ? RColor.Polymarket.fundingBackgroundDark : RColor.surfaceSecondary).ignoresSafeArea())
       .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(L.t("perps.common.close")) { dismiss() } } }
       .task(id: app.account?.address) {
         guard let owner = app.account?.address else {
@@ -193,7 +193,7 @@ struct PolymarketEventScreen: View {
               }.frame(minHeight: 28)
             }
           }.padding(.horizontal, 16).padding(.vertical, 12)
-            .background((colorScheme == .dark ? Color.white : Color.black).opacity(0.02), in: RoundedRectangle(cornerRadius: 24))
+            .background(colorScheme == .dark ? RColor.Polymarket.white02 : RColor.Polymarket.black02, in: RoundedRectangle(cornerRadius: 24))
             .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(RColor.separatorSecondary, lineWidth: 2))
         }
       }
@@ -249,7 +249,7 @@ struct PolymarketEventScreen: View {
                 RText(L.t("predictions.bet_types.\(type == "moneyline" ? "winner" : type)"), .sub15, weight: .bold)
               }.frame(maxWidth: .infinity, minHeight: 64)
             }
-            .background(type == selected ? (colorScheme == .dark ? Color.white : Color.black).opacity(0.06) : Color.clear, in: RoundedRectangle(cornerRadius: 17))
+            .background(type == selected ? (colorScheme == .dark ? RColor.Polymarket.white06 : RColor.Polymarket.black06) : Color.clear, in: RoundedRectangle(cornerRadius: 17))
           }
         }
       }
@@ -281,8 +281,8 @@ struct PolymarketEventScreen: View {
                     Button(line.formatted()) { selectedLines[type] = line }
                       .font(.custom(RainbowWeight.bold.rawValue, size: 15))
                       .padding(.horizontal, 16).frame(height: 36)
-                      .background(line == abs(market.line ?? 0) ? (colorScheme == .dark ? Color.white : Color.black).opacity(0.06) : Color.clear, in: RoundedRectangle(cornerRadius: 17))
-                      .overlay(RoundedRectangle(cornerRadius: 17).stroke(line == abs(market.line ?? 0) ? (colorScheme == .dark ? Color.white : Color.black).opacity(colorScheme == .dark ? 0.06 : 0.03) : .clear, lineWidth: 2))
+                      .background(line == abs(market.line ?? 0) ? (colorScheme == .dark ? RColor.Polymarket.white06 : RColor.Polymarket.black06) : Color.clear, in: RoundedRectangle(cornerRadius: 17))
+                      .overlay(RoundedRectangle(cornerRadius: 17).stroke(line == abs(market.line ?? 0) ? (colorScheme == .dark ? RColor.Polymarket.white06 : RColor.Polymarket.black03) : .clear, lineWidth: 2))
                   }
                 }.padding(6)
               }.overlay(RoundedRectangle(cornerRadius: 28).stroke(RColor.separatorSecondary, lineWidth: 4 / 3))
@@ -388,7 +388,7 @@ struct PolymarketEventScreen: View {
           SportsImage(url: icon, size: 40, name: title).clipShape(RoundedRectangle(cornerRadius: 9))
         } else if !(resolved && !single) && (outcome.lowercased() == "over" || outcome.lowercased() == "under") {
           let over = outcome.lowercased() == "over"
-          let color = over ? Color(hex: 0x3ECF5B) : Color(hex: 0xFF584D)
+          let color = over ? RColor.Polymarket.overGreen : Color.red50
           Text(over ? "􀄨" : "􀄩").font(.system(size: 15, weight: .heavy)).foregroundStyle(color)
             .shadow(color: color.opacity(0.6), radius: 40)
             .frame(width: 32, height: 32)
@@ -432,13 +432,13 @@ struct PolymarketEventScreen: View {
           .padding(.horizontal, 12).frame(height: 36)
           .background {
             if !single {
-              Capsule().fill((colorScheme == .dark ? Color(hex: won ? 0x1F9E39 : 0xD53F35) : (won ? RColor.positive : RColor.negative)).shadow(.inner(color: store.marketColors(for: market).color.color(isDark: colorScheme == .dark).opacity(0.24), radius: 2.5, x: 0, y: 1)))
+              Capsule().fill((colorScheme == .dark ? (won ? RColor.Polymarket.wonDark : RColor.Polymarket.lostDark) : (won ? RColor.positive : RColor.negative)).shadow(.inner(color: store.marketColors(for: market).color.color(isDark: colorScheme == .dark).opacity(0.24), radius: 2.5, x: 0, y: 1)))
             } else {
               Capsule().fill(won ? RColor.positive : RColor.negative)
             }
           }
           .overlay {
-            if !single { Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 2) }
+            if !single { Capsule().strokeBorder(RColor.Polymarket.white12, lineWidth: 2) }
           }
         } else if let price, price.isFinite, (0...1).contains(price) {
           RText("\(formattedOutcomePrice(price, tick: market.orderPriceMinTickSize))%", .heading26, weight: .heavy, color: accent)
@@ -453,8 +453,8 @@ struct PolymarketEventScreen: View {
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(accent.opacity(colorScheme == .dark ? 0.06 : 0.03), lineWidth: colorScheme == .dark ? 2.5 : 4 / 3))
         }
       }.padding(.trailing, resolved && !single ? 15 : 10).frame(height: 66)
-        .background(LinearGradient(stops: resolved && !single ? [.init(color: .clear, location: 0.06), .init(color: .white.opacity(colorScheme == .dark ? 0.1 : 0.89), location: 1)] : [.init(color: .clear, location: 0), .init(color: colorScheme == .dark ? accent.opacity(0.14) : Color.white.opacity(0.89), location: 1)], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 24))
-        .overlay(RoundedRectangle(cornerRadius: 24).stroke(LinearGradient(stops: resolved && !single ? [.init(color: .clear, location: 0.06), .init(color: .white.opacity(0.02), location: 1)] : [.init(color: .clear, location: 0), .init(color: colorScheme == .dark ? accent.opacity(0.06) : .white, location: 1)], startPoint: .leading, endPoint: .trailing), lineWidth: resolved && !single || colorScheme == .dark ? 2.5 : 4 / 3))
+        .background(LinearGradient(stops: resolved && !single ? [.init(color: .clear, location: 0.06), .init(color: colorScheme == .dark ? RColor.Polymarket.white10 : RColor.Polymarket.white89, location: 1)] : [.init(color: .clear, location: 0), .init(color: colorScheme == .dark ? accent.opacity(0.14) : RColor.Polymarket.white89, location: 1)], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24).stroke(LinearGradient(stops: resolved && !single ? [.init(color: .clear, location: 0.06), .init(color: RColor.Polymarket.white02, location: 1)] : [.init(color: .clear, location: 0), .init(color: colorScheme == .dark ? accent.opacity(0.06) : .white, location: 1)], startPoint: .leading, endPoint: .trailing), lineWidth: resolved && !single || colorScheme == .dark ? 2.5 : 4 / 3))
         .padding(.trailing, -4)
     }.disabled(resolved || (single && index >= ids.count)).buttonStyle(.pressAnimation(scaleTo: 0.95))
       .onAppear { visibleMarketTokens["\(market.id):\(index)"] = index < ids.count && !resolved ? ids[index] : "" }
@@ -577,8 +577,8 @@ struct PolymarketEventScreen: View {
         if external { Text("􀄯").font(.system(size: 15, weight: .medium)).foregroundStyle(RColor.labelSecondary).frame(width: 20) }
       }
     }.padding(.horizontal, 10).frame(height: 36)
-      .background(highlighted ? (colorScheme == .dark ? Color.white.opacity(0.04) : Color.black.opacity(0.03)) : .clear, in: RoundedRectangle(cornerRadius: 14))
-      .overlay(RoundedRectangle(cornerRadius: 14).stroke(highlighted ? (colorScheme == .dark ? Color.white : Color.black).opacity(0.02) : .clear, lineWidth: 1))
+      .background(highlighted ? (colorScheme == .dark ? RColor.Polymarket.white04 : RColor.Polymarket.black03) : .clear, in: RoundedRectangle(cornerRadius: 14))
+      .overlay(RoundedRectangle(cornerRadius: 14).stroke(highlighted ? (colorScheme == .dark ? RColor.Polymarket.white02 : RColor.Polymarket.black02) : .clear, lineWidth: 1))
   }
 }
 

@@ -51,8 +51,8 @@ final class AmountFormattingTests: XCTestCase {
   }
 
   func testRawAmountConversionIsExact() {
-    XCTAssertEqual(AmountFormatting.plainString(AmountFormatting.decimalAmount(raw: "1500000000000000000", decimals: 18)), "1.5")
-    XCTAssertEqual(AmountFormatting.plainString(AmountFormatting.decimalAmount(raw: "123456", decimals: 6)), "0.123456")
-    XCTAssertEqual(AmountFormatting.plainString(AmountFormatting.decimalAmount(raw: "1", decimals: 18)), "0.000000000000000001")
+    XCTAssertEqual(AmountFormatting.plainString(AmountFormatting.decimalAmount(raw: "1500000000000000000", decimals: 18)!), "1.5")
+    XCTAssertEqual(AmountFormatting.plainString(AmountFormatting.decimalAmount(raw: "123456", decimals: 6)!), "0.123456")
+    XCTAssertEqual(AmountFormatting.plainString(AmountFormatting.decimalAmount(raw: "1", decimals: 18)!), "0.000000000000000001")
   }
 }

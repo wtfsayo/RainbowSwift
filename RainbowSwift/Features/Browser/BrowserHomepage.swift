@@ -29,7 +29,7 @@ struct BrowserHomepage: View {
                   if index > 0 { Spacer(minLength: 0) }
                   RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(RColor.fillTertiary.opacity(colorScheme == .dark ? 0.6 : 0.5))
-                    .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(colorScheme == .dark ? Color.white.opacity(0.024) : Color.black.opacity(0.01), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(colorScheme == .dark ? RColor.shellWhiteAlpha0_024 : RColor.shellBlackAlpha0_01, lineWidth: 1))
                     .frame(width: 64, height: 64)
                 }
               }
@@ -63,7 +63,7 @@ struct BrowserHomepage: View {
                 ForEach(0..<2, id: \.self) { _ in
                   RoundedRectangle(cornerRadius: 24, style: .continuous)
                     .fill(LinearGradient(colors: [RColor.fillTertiary.opacity(colorScheme == .dark ? 0.048 : 0.025), .clear], startPoint: .top, endPoint: .bottom))
-                    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(colorScheme == .dark ? Color.white.opacity(0.04) : Color.black.opacity(0.02), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(colorScheme == .dark ? RColor.shellWhiteAlpha0_04 : RColor.shellBlackAlpha0_02, lineWidth: 1))
                     .frame(width: width, height: 137)
                 }
               }
@@ -78,7 +78,7 @@ struct BrowserHomepage: View {
       }
       .scrollIndicators(.hidden)
     }
-    .background(colorScheme == .dark ? Color.black : Color(hex: 0xF7F7F9))
+    .background(colorScheme == .dark ? Color.black : RColor.shellBrowserSurface)
   }
 
   private func sectionTitle(_ title: String, icon: String, color: Color) -> some View {
@@ -158,14 +158,14 @@ struct BrowserHomepage: View {
         .overlay {
           BrowserCardBlur(style: colorScheme == .dark ? .regular : .light)
           if colorScheme != .dark {
-            LinearGradient(colors: [.black.opacity(0.2), .black.opacity(0.28)], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [RColor.shellBlackAlpha0_2, RColor.shellBlackAlpha0_28], startPoint: .top, endPoint: .bottom)
           }
         }
       } else {
         colorScheme == .dark ? Color.black : RColor.browserCardNoImage
       }
     }
-    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.08), lineWidth: 1))
+    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(colorScheme == .dark ? RColor.shellWhiteAlpha0_09 : RColor.shellBlackAlpha0_08, lineWidth: 1))
     .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
   }
 

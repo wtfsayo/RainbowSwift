@@ -21,7 +21,7 @@ struct RewardsBalance: Codable {
 
   var hasClaimableRewards: Bool { claimableRnbw != "0" }
   var tokenAmount: String {
-    let amount = AmountFormatting.decimalAmount(raw: claimableRnbw, decimals: decimals)
+    let amount = AmountFormatting.decimalAmount(raw: claimableRnbw, decimals: decimals) ?? 0
     if amount == 0 { return "0" }
     if amount < Decimal(string: "0.01")! { return "<0.01" }
     return RnbwFormatting.amount(amount)

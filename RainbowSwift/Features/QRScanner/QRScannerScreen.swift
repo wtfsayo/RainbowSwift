@@ -67,7 +67,7 @@ struct QRScannerScreen: View {
               RText(torch ? "􀞋" : "􀝌", .title20, weight: .semibold, token: torch ? .accent : .label)
                 .frame(width: 36, height: 36)
             }
-            .rainbowAccentColor(Color(hex: 0xFFDA24))
+            .rainbowAccentColor(RColor.tokenSearchWarning)
             .accessibilityLabel(torch ? "Turn flashlight off" : "Turn flashlight on")
           }
           .foregroundStyle(RColor.label)
@@ -113,7 +113,7 @@ struct QRScannerScreen: View {
     VStack(spacing: 0) {
       Image("cameraIcon")
         .resizable()
-        .foregroundStyle(Color(hex: 0x00E0A9))
+        .foregroundStyle(RColor.shellScannerGreen)
         .frame(width: 43, height: 43)
       Text(L.t("wallet.qr.scan_to_pay_or_connect"))
         .font(.custom(RainbowWeight.bold.rawValue, size: 20))
@@ -132,7 +132,7 @@ struct QRScannerScreen: View {
         Text(L.t("wallet.qr.enable_camera_access"))
           .font(.custom(RainbowWeight.semibold.rawValue, size: 17))
           .tracking(0.6)
-          .foregroundStyle(Color(hex: 0x00E0A9))
+          .foregroundStyle(RColor.shellScannerGreen)
           .padding(20)
       }
       .buttonStyle(.pressAnimation(scaleTo: 1.08))
@@ -150,9 +150,9 @@ struct QRScannerScreen: View {
           path.addRect(CGRect(origin: .zero, size: proxy.size))
           path.addRoundedRect(in: hole, cornerSize: CGSize(width: 24, height: 24))
         }
-        .fill(Color.black.opacity(0.9), style: FillStyle(eoFill: true))
+        .fill(RColor.shellBlackAlpha0_9, style: FillStyle(eoFill: true))
         ScannerCorners()
-          .stroke(Color(hex: 0xFFDA24), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+          .stroke(RColor.tokenSearchWarning, style: StrokeStyle(lineWidth: 6, lineCap: .round))
           .frame(width: side - 6, height: side - 6)
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)

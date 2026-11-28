@@ -38,7 +38,7 @@ struct PolymarketRedeemPositionSheet: View {
           Text(position.currentValue.formatted(.currency(code: "USD")))
             .font(.system(size: 44, weight: .heavy)).monospacedDigit().foregroundStyle(RColor.label)
           RText((position.unrealizedPnl >= 0 ? "+" : "-") + abs(position.unrealizedPnl).formatted(.currency(code: "USD")), .title20, weight: .bold,
-                color: (position.unrealizedPnl >= 0 ? PolymarketThemeColor.green : .red).color(isDark: dark))
+                color: (position.unrealizedPnl >= 0 ? RColor.Polymarket.outcomeGreen : RColor.Polymarket.outcomeThemeRed).color(isDark: dark))
         }
         .frame(maxWidth: .infinity).padding(.top, 71).padding(.bottom, 54)
         positionCard
@@ -48,7 +48,7 @@ struct PolymarketRedeemPositionSheet: View {
     }
     .background {
       ZStack {
-        (dark ? Color(hex: 0x191919) : RColor.surfaceSecondary)
+        (dark ? RColor.Polymarket.redeemBackgroundDark : RColor.surfaceSecondary)
         LinearGradient(colors: [accent.opacity(dark ? 0.22 : 0), accent.opacity(dark ? 0 : 0.06)], startPoint: .top, endPoint: .bottom)
       }.ignoresSafeArea()
     }
@@ -71,8 +71,8 @@ struct PolymarketRedeemPositionSheet: View {
           Spacer(minLength: 0)
         }
         .padding(.leading, 8).padding(.vertical, 6)
-        .background(LinearGradient(colors: [colorScheme == .dark ? accent.opacity(0.06) : Color(hex: 0xF0F2F5).opacity(0.6), .clear], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(LinearGradient(colors: [colorScheme == .dark ? accent.opacity(0.04) : Color(hex: 0xF0F2F5), .clear], startPoint: .leading, endPoint: .trailing), lineWidth: 1))
+        .background(LinearGradient(colors: [colorScheme == .dark ? accent.opacity(0.06) : RColor.Polymarket.positionGradient.opacity(0.6), .clear], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(LinearGradient(colors: [colorScheme == .dark ? accent.opacity(0.04) : RColor.Polymarket.positionGradient, .clear], startPoint: .leading, endPoint: .trailing), lineWidth: 1))
       }
       VStack(alignment: .leading, spacing: 12) {
         HStack {
@@ -80,8 +80,8 @@ struct PolymarketRedeemPositionSheet: View {
           Spacer()
           RText(L.t(isClaim ? "predictions.position.won_badge" : "predictions.position.lost_badge"), .sub15, weight: .heavy, color: .white)
             .padding(.horizontal, 8).frame(height: 26)
-            .background(Capsule().fill(badgeColor.shadow(.inner(color: .white.opacity(0.28), radius: 2.5, x: 0, y: 1))))
-            .overlay(Capsule().strokeBorder((colorScheme == .dark ? Color.white : Color.black).opacity(0.12), lineWidth: colorScheme == .dark ? 2 : 2 / 3))
+            .background(Capsule().fill(badgeColor.shadow(.inner(color: RColor.Polymarket.white28, radius: 2.5, x: 0, y: 1))))
+            .overlay(Capsule().strokeBorder(colorScheme == .dark ? RColor.Polymarket.white12 : RColor.Polymarket.black12, lineWidth: colorScheme == .dark ? 2 : 2 / 3))
             .padding(.bottom, -16)
         }
         HStack(spacing: 6) {
@@ -91,8 +91,8 @@ struct PolymarketRedeemPositionSheet: View {
           }
           Image(systemName: isClaim ? "checkmark" : "xmark")
             .font(.system(size: 8, weight: .heavy)).foregroundStyle(.white)
-            .frame(width: 16, height: 16).background(Circle().fill(badgeColor.shadow(.inner(color: .white.opacity(0.28), radius: 2.5, x: 0, y: 1))))
-            .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: colorScheme == .dark ? 1 : 2 / 3))
+            .frame(width: 16, height: 16).background(Circle().fill(badgeColor.shadow(.inner(color: RColor.Polymarket.white28, radius: 2.5, x: 0, y: 1))))
+            .overlay(Circle().strokeBorder(RColor.Polymarket.white12, lineWidth: colorScheme == .dark ? 1 : 2 / 3))
           RText(outcomeTitle, .body17, weight: .bold, numberOfLines: 1)
           if position.market?.groupItemTitle?.isEmpty == false { outcomeBadge }
         }
@@ -107,17 +107,17 @@ struct PolymarketRedeemPositionSheet: View {
       }.padding(.horizontal, 4)
     }
     .padding(12)
-    .background(LinearGradient(colors: [colorScheme == .dark ? accent.opacity(0.14) : Color.white.opacity(0.8), .clear], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 24))
+    .background(LinearGradient(colors: [colorScheme == .dark ? accent.opacity(0.14) : RColor.Polymarket.white80, .clear], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 24))
     .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(LinearGradient(colors: [colorScheme == .dark ? accent.opacity(0.06) : .white, .clear], startPoint: .top, endPoint: .bottom), lineWidth: 1))
   }
 
   private var badgeColor: Color {
-    colorScheme == .dark ? Color(hex: isClaim ? 0x1F9E39 : 0xD53F35) : (isClaim ? PolymarketThemeColor.green : .red).color(isDark: false)
+    colorScheme == .dark ? (isClaim ? RColor.Polymarket.wonDark : RColor.Polymarket.lostDark) : (isClaim ? RColor.Polymarket.outcomeGreen : RColor.Polymarket.outcomeThemeRed).color(isDark: false)
   }
 
   private var outcomeBadge: some View {
     let standard = ["yes", "no", "over", "under"].contains(position.outcome.lowercased())
-    let tint = standard ? (position.outcomeIndex == 0 ? PolymarketThemeColor.green.color(isDark: colorScheme == .dark) : Color(hex: colorScheme == .dark ? 0xFF655A : 0xFF584D)) : accent
+    let tint = standard ? (position.outcomeIndex == 0 ? RColor.Polymarket.outcomeGreen.color(isDark: colorScheme == .dark) : (colorScheme == .dark ? RColor.Polymarket.outcomeRedDark : Color.red50)) : accent
     return RText(position.outcome.uppercased(), .mini11, weight: .heavy, color: tint)
       .padding(.horizontal, 6).frame(height: 18)
       .background(tint.opacity(0.12), in: Capsule())
@@ -146,7 +146,7 @@ struct PolymarketRedeemPositionSheet: View {
     GeometryReader { geometry in
       ZStack(alignment: .leading) {
         Capsule().fill(accent.opacity(0.7))
-        Capsule().fill(Color.white.opacity(0.3)).frame(width: geometry.size.width * progress)
+        Capsule().fill(RColor.Polymarket.white30).frame(width: geometry.size.width * progress)
         HStack {
           Spacer()
           if processing { ProgressView().tint(.white).padding(.trailing, 4) }
@@ -155,7 +155,7 @@ struct PolymarketRedeemPositionSheet: View {
         }
       }
       .clipShape(Capsule())
-      .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 2))
+      .overlay(Capsule().strokeBorder(RColor.Polymarket.white08, lineWidth: 2))
       .contentShape(Capsule())
       .onLongPressGesture(minimumDuration: 0.5, maximumDistance: 30, pressing: { down in
         guard !processing else { return }

@@ -11,6 +11,8 @@ struct CoinDivider: View {
   let hasSmallBalances: Bool
   @Binding var isOpen: Bool
   let preferences: CoinListPreferences
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
 
   var body: some View {
     HStack {
@@ -47,7 +49,7 @@ struct CoinDivider: View {
         .accessibilityLabel(isOpen ? "Show fewer assets" : "Show all assets")
       }
       Spacer()
-      Text(AmountFormatting.nativeDisplay(balance))
+      Text(AmountFormatting.nativeDisplay(balance, currency: currency))
         .font(.custom(RainbowWeight.medium.rawValue, size: 15))
         .tracking(0.6)
         .foregroundStyle(RColor.secondary60)

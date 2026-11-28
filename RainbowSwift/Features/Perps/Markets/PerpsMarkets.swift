@@ -152,7 +152,7 @@ struct PerpsSearchScreen: View {
             RText(store.marketSortOrder.glyph, .sub15, weight: .heavy, color: accent)
             RText(store.marketSortOrder.label, .body17, weight: .heavy)
             RText("\u{10018F}", .caption13, weight: .heavy, token: .labelTertiary)
-          }.padding(.horizontal, 14).frame(height: 40).background(colorScheme == .dark ? Color(hex: 0x25292E) : Color(hex: 0xF0F1F1), in: Capsule())
+          }.padding(.horizontal, 14).frame(height: 40).background(colorScheme == .dark ? RColor.Perps.marketFilterDark : RColor.Perps.marketFilterLight, in: Capsule())
         }.padding(.bottom, 24)
       }
       if !hideFooter {
@@ -165,7 +165,7 @@ struct PerpsSearchScreen: View {
           }.padding(.horizontal, 16).frame(height: 48).background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
         }.padding(.horizontal, 20).padding(.bottom, 12)
       }
-    }.background(colorScheme == .dark ? Color(hex: 0x15171A) : Color(hex: 0xFAFAFA)).navigationTitle(L.t("perps.common.title")).navigationBarTitleDisplayMode(.inline)
+    }.background(colorScheme == .dark ? RColor.Perps.navigationDark : RColor.Perps.navigationLight).navigationTitle(L.t("perps.common.title")).navigationBarTitleDisplayMode(.inline)
   }
 }
 
@@ -217,7 +217,7 @@ struct PerpsNewPositionScreen: View {
               Button { isLong = side } label: {
                 RText(L.t(side ? "perps.position_side.long" : "perps.position_side.short"), .body17, weight: .black, resolvedColor: { [self] mode, contextAccent in isLong == side ? (side && mode == .dark ? .black : .white) : RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) })
                   .frame(maxWidth: .infinity).frame(height: 36)
-                  .background(isLong == side ? (side ? Color(hex: 0x23D246) : Color(hex: 0xC4362D)) : .clear, in: Capsule())
+                  .background(isLong == side ? (side ? RColor.Perps.tradePositive : RColor.Perps.tradeNegative) : .clear, in: Capsule())
               }.buttonStyle(.plain)
             }
           }.padding(.horizontal, 20).padding(.top, 8)
@@ -369,7 +369,7 @@ struct PerpsNewPositionScreen: View {
           initializeAmount()
         }
       } else { ProgressView() }
-    }.frame(maxWidth: .infinity, maxHeight: .infinity).background(colorScheme == .dark ? Color(hex: 0x15171A) : Color(hex: 0xFAFAFA)).navigationTitle(L.t("perps.actions.new_position")).navigationBarTitleDisplayMode(.inline)
+    }.frame(maxWidth: .infinity, maxHeight: .infinity).background(colorScheme == .dark ? RColor.Perps.navigationDark : RColor.Perps.navigationLight).navigationTitle(L.t("perps.actions.new_position")).navigationBarTitleDisplayMode(.inline)
       .alert(L.t("perps.common.error_submitting_order"), isPresented: Binding(get: { submissionError != nil }, set: { if !$0 { submissionError = nil } })) {
         Button("OK", role: .cancel) { submissionError = nil }
       } message: { Text(submissionError ?? "") }
@@ -406,17 +406,17 @@ struct PerpsNewPositionScreen: View {
     HStack(spacing: 12) {
       Button { if let onBack { onBack() } else { dismiss() } } label: {
         RText("\u{100BF6}", .title20, weight: .black, color: isLong ? .black : .white)
-          .frame(width: 48, height: 48).background(isLong ? Color(hex: 0x23D246) : Color(hex: 0xC4362D), in: Circle())
+          .frame(width: 48, height: 48).background(isLong ? RColor.Perps.tradePositive : RColor.Perps.tradeNegative, in: Circle())
       }.buttonStyle(.pressAnimation())
       DelegationHoldToActivateButton(
-        backgroundColor: isLong ? Color(hex: 0x23D246) : Color(hex: 0xC4362D),
-        disabledBackgroundColor: (isLong ? Color(hex: 0x23D246) : Color(hex: 0xC4362D)).opacity(0.07),
+        backgroundColor: isLong ? RColor.Perps.tradePositive : RColor.Perps.tradeNegative,
+        disabledBackgroundColor: (isLong ? RColor.Perps.tradePositive : RColor.Perps.tradeNegative).opacity(0.07),
         disabled: !canSubmit, isProcessing: submitting,
         label: L.t(isLong ? "perps.new_position.hold_to_long" : "perps.new_position.hold_to_short"),
         processingLabel: L.t("perps.common.submitting"),
         showBiometryIcon: false, height: 48,
-        textColor: canSubmit ? (colorScheme == .dark && isLong ? .black : .white) : (isLong ? Color(hex: 0x23D246) : Color(hex: 0xC4362D)).opacity(0.4),
-        progressColor: canSubmit ? (colorScheme == .dark && isLong ? .black : .white) : (isLong ? Color(hex: 0x23D246) : Color(hex: 0xC4362D)).opacity(0.4)
+        textColor: canSubmit ? (colorScheme == .dark && isLong ? .black : .white) : (isLong ? RColor.Perps.tradePositive : RColor.Perps.tradeNegative).opacity(0.4),
+        progressColor: canSubmit ? (colorScheme == .dark && isLong ? .black : .white) : (isLong ? RColor.Perps.tradePositive : RColor.Perps.tradeNegative).opacity(0.4)
       ) { Task { await submit(market) } }
     }.padding(.horizontal, 20).padding(.bottom, 12)
   }

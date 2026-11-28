@@ -11,6 +11,8 @@ struct ClaimAirdropSheet: View {
   var onClaimed: () -> Void = {}
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var gas: Decimal?
   @State private var price: Decimal?
   @State private var enoughGas = false
@@ -32,9 +34,9 @@ struct ClaimAirdropSheet: View {
         RColor.separatorSecondary.frame(height: 1)
       }.padding(.horizontal, 30).padding(.top, 10)
       RainbowCoinIcon(icon: airdrop.asset.iconURL.flatMap(URL.init(string:)), symbol: airdrop.asset.symbol, size: 96)
-      RText(AmountFormatting.nativeDisplay(airdrop.claimable.totalValue), .heading44, weight: .black)
+      RText(AmountFormatting.nativeDisplay(airdrop.claimable.totalValue, currency: currency), .heading44, weight: .black)
       if let amount = airdrop.claimable.assets.first {
-        RText(AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: amount.amount, decimals: amount.asset.decimals), decimals: 18, symbol: airdrop.asset.symbol), .title20, weight: .heavy)
+        RText(AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: amount.amount, decimals: amount.asset.decimals) ?? 0, decimals: 18, symbol: airdrop.asset.symbol), .title20, weight: .heavy)
           .padding(.horizontal, 16).frame(height: 44).background(RColor.fill, in: Capsule())
       }
       if let creator = airdrop.claimable.creatorAddress {
@@ -57,7 +59,7 @@ struct ClaimAirdropSheet: View {
       if let onViewToken {
         Button(L.t("token_launcher.claim_airdrop_sheet.view_coin"), action: onViewToken)
         .frame(maxWidth: .infinity).frame(height: 48)
-        .background(Color.white.opacity(0.08), in: Capsule())
+        .background(RColor.Rnbw.white08, in: Capsule())
         .buttonStyle(.pressAnimation(scaleTo: 0.925))
       }
       if let gas, let price, !submitted {

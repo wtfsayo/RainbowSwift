@@ -147,7 +147,7 @@ struct SwapScreen: View {
   private var sellAmount: Decimal? {
     if entryMethod == .outputAmount || entryMethod == .outputNative {
       guard let quote, let sell else { return nil }
-      return AmountFormatting.decimalAmount(raw: quote.sellAmount, decimals: sell.decimals)
+      return AmountFormatting.decimalAmount(raw: quote.sellAmount, decimals: sell.decimals) ?? 0
     }
     let text = entryMethod == .inputNative ? nativeAmount : amount
     guard let value = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
@@ -172,7 +172,7 @@ struct SwapScreen: View {
 
   private var quotedOutput: Decimal? {
     guard let quote, let buy else { return nil }
-    return AmountFormatting.decimalAmount(raw: quote.buyAmount, decimals: buy.decimals)
+    return AmountFormatting.decimalAmount(raw: quote.buyAmount, decimals: buy.decimals) ?? 0
   }
 
   private var hasEnoughBalance: Bool {
@@ -272,7 +272,7 @@ struct SwapScreen: View {
 
   private var rewardsAmount: String {
     guard let estimate = rewardsEstimate else { return "" }
-    var value = AmountFormatting.decimalAmount(raw: estimate.rewardRnbw, decimals: estimate.decimals)
+    var value = AmountFormatting.decimalAmount(raw: estimate.rewardRnbw, decimals: estimate.decimals) ?? 0
     if value > 0 && value < Decimal(string: "0.01")! { return "<0.01" }
     var truncated = Decimal()
     NSDecimalRound(&truncated, &value, 1, .down)
@@ -394,7 +394,7 @@ struct SwapScreen: View {
       hex: asset?.walletAsset?.primaryColor,
       dark: colorScheme == .dark,
       isNativeETH: asset?.walletAsset?.isNativeAsset == true && asset?.chainId == 1,
-      fallback: fallback ?? Color(hex: colorScheme == .dark ? 0x677483 : 0x25292E)
+      fallback: fallback ?? (colorScheme == .dark ? RColor.Wallet.mutedSlate : RColor.Wallet.darkSlate)
     )
   }
 
@@ -441,7 +441,7 @@ struct SwapScreen: View {
 
   private var flipButton: some View {
       Button {
-        let output: Decimal? = quote.flatMap { q in buy.map { AmountFormatting.decimalAmount(raw: q.buyAmount, decimals: $0.decimals) } }
+        let output: Decimal? = quote.flatMap { q in buy.map { AmountFormatting.decimalAmount(raw: q.buyAmount, decimals: $0.decimals) ?? 0 } }
         withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
           let previous = sell
           sell = buy
@@ -463,7 +463,7 @@ struct SwapScreen: View {
           .rotationEffect(.degrees(flipRotation))
           .frame(width: 30, height: 30)
           .background { RainbowBlurView(style: colorScheme == .dark ? .regular : .light, intensity: 10).clipShape(Circle()) }
-          .overlay(Circle().stroke(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0xFFFFFF).opacity(colorScheme == .dark ? 0.03 : 0.5), lineWidth: 4.0 / 3.0))
+          .overlay(Circle().stroke((colorScheme == .dark ? RColor.Wallet.paleLabel : RColor.Wallet.p3White).opacity(colorScheme == .dark ? 0.03 : 0.5), lineWidth: 4.0 / 3.0))
           .overlay { flipSpinner }
           .animation(.easeInOut(duration: 0.3), value: quoteFetchID != nil)
       }.buttonStyle(.pressAnimation())
@@ -491,7 +491,7 @@ struct SwapScreen: View {
           let to = index == 1 ? sell : buy
           let value = index == 0 || index == 1
             ? "\(exchangeRate(inputPrice / outputPrice, nativePrice: index == 0 ? outputPrice : inputPrice, assetType: to.walletAsset?.type)) \(to.symbol)"
-            : AmountFormatting.nativeDisplay(index == 2 ? inputPrice : outputPrice)
+            : AmountFormatting.nativeDisplay(index == 2 ? inputPrice : outputPrice, currency: selectedCurrency)
           exchangeRateBubble(from: "1 \(from.symbol)", to: value, sameAssetAcrossChains: sameAssetAcrossChains)
         }
         Spacer()
@@ -503,7 +503,7 @@ struct SwapScreen: View {
             }
             .rainbowForeground(.labelQuaternary)
             .padding(.horizontal, 10).frame(height: 30)
-            .overlay(Capsule().stroke(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x09111F).opacity(0.03), lineWidth: 4.0 / 3.0))
+            .overlay(Capsule().stroke((colorScheme == .dark ? RColor.Wallet.paleLabel : RColor.Wallet.nearBlack).opacity(0.03), lineWidth: 4.0 / 3.0))
           }
           .buttonStyle(.pressAnimation(scaleTo: 0.9))
           .disabled(!quoteIsCurrent || !hasEnoughBalance || app.account?.isReadOnly != false)
@@ -673,7 +673,7 @@ struct SwapScreen: View {
     .overlay {
       if choosingPreferredNetwork {
         ZStack(alignment: .bottom) {
-          Color.black.opacity(0.75).ignoresSafeArea().onTapGesture { choosingPreferredNetwork = false }
+          RColor.Wallet.black75.ignoresSafeArea().onTapGesture { choosingPreferredNetwork = false }
           NetworkSelector(
             selected: Binding(get: { SwapPreferences.selectedNetwork(preferredNetwork) }, set: { preferredNetwork = SwapPreferences.storedNetwork($0) }),
             onSelect: { _ in choosingPreferredNetwork = false },
@@ -842,7 +842,7 @@ struct SwapScreen: View {
       .compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0)
       - 20 - swapKeyboardHeight : nil)
     .frame(maxHeight: searchFocused ? nil : .infinity)
-    .background(colorScheme == .dark ? (isSell ? sellColor : buyColor).opacity(0.08) : Color.white.opacity(0.8),
+    .background(colorScheme == .dark ? (isSell ? sellColor : buyColor).opacity(0.08) : RColor.Wallet.white80,
                 in: RoundedRectangle(cornerRadius: 30, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous)
       .stroke(colorScheme == .dark ? (isSell ? sellColor : buyColor).opacity(0.1) : Color.white, lineWidth: 4.0 / 3.0))
@@ -871,7 +871,7 @@ struct SwapScreen: View {
       }
       .opacity(colorScheme == .dark ? 0.6 : 0.75)
       .padding(.horizontal, 10).frame(height: 30)
-      .overlay(Capsule().stroke(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x09111F).opacity(0.03), lineWidth: 4.0 / 3.0))
+      .overlay(Capsule().stroke((colorScheme == .dark ? RColor.Wallet.paleLabel : RColor.Wallet.nearBlack).opacity(0.03), lineWidth: 4.0 / 3.0))
       .padding(.horizontal, 24)
       .padding(.vertical, 12)
       .contentShape(Rectangle())
@@ -921,7 +921,7 @@ struct SwapScreen: View {
             : (entryMethod == .outputAmount ? outputAmount : quotedOutput.map { SwapAmountFormatter.quote($0, nativePrice: outputNativePrice, assetType: asset?.walletAsset?.type) } ?? "")
           HStack(spacing: 0) {
             RText(displayed.isEmpty ? "0" : displayed, .heading30, weight: .bold,
-                  color: displayed.isEmpty || displayed == "0" ? Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x1B1D1F).opacity(0.2) : (isSell ? sellAmountColor : buyAmountColor),
+                  color: displayed.isEmpty || displayed == "0" ? (colorScheme == .dark ? RColor.Wallet.paleLabel : RColor.Wallet.darkLabel).opacity(0.2) : (isSell ? sellAmountColor : buyAmountColor),
                   numberOfLines: 1)
               .overlay(alignment: .leading) {
                 if (displayed.isEmpty || displayed == "0") && focusedEntry == (isSell ? .inputAmount : .outputAmount) && !sliderDragging {
@@ -961,7 +961,7 @@ struct SwapScreen: View {
             ? (selectedCurrency.code == "RUB" ? rawNative + selectedCurrency.symbol : selectedCurrency.symbol + rawNative)
             : AmountFormatting.nativeDisplay((value ?? 0) * ((isSell ? inputNativePrice : outputNativePrice) ?? 0), currency: selectedCurrency)
           HStack(spacing: 0) {
-            RText(display, .body17, weight: .heavy, color: (value ?? 0) == 0 ? Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x1B1D1F).opacity(0.2) : RColor.labelTertiary)
+            RText(display, .body17, weight: .heavy, color: (value ?? 0) == 0 ? (colorScheme == .dark ? RColor.Wallet.paleLabel : RColor.Wallet.darkLabel).opacity(0.2) : RColor.labelTertiary)
             if focusedEntry == nativeEntry && !sliderDragging {
               SwapCaret(color: isSell ? sellAmountColor : buyAmountColor, native: true).id(display)
             }
@@ -983,27 +983,27 @@ struct SwapScreen: View {
           RText(balanceLabel, .caption13, weight: .bold, token: .labelQuaternary, numberOfLines: 1)
             .opacity((asset?.balance ?? 0) > 0 ? 1 : (colorScheme == .dark ? 0.6 : 0.75))
             .padding(.horizontal, 5).frame(height: 20)
-            .overlay(RoundedRectangle(cornerRadius: 8.5).stroke(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x09111F).opacity(0.03), lineWidth: 4.0 / 3.0))
+            .overlay(RoundedRectangle(cornerRadius: 8.5).stroke((colorScheme == .dark ? RColor.Wallet.paleLabel : RColor.Wallet.nearBlack).opacity(0.03), lineWidth: 4.0 / 3.0))
         }.buttonStyle(.plain)
       }
     }
     .padding(.horizontal, 20).frame(height: 104)
     // useSwapInputStyles.ts:34-56: high-contrast asset color at 8% with a 6% stroke.
-    .background(colorScheme == .dark ? (isSell ? sellColor : buyColor).opacity(0.08) : Color.white.opacity(0.8),
+    .background(colorScheme == .dark ? (isSell ? sellColor : buyColor).opacity(0.08) : RColor.Wallet.white80,
                 in: RoundedRectangle(cornerRadius: 30, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous)
-      .stroke(colorScheme == .dark ? (isSell ? (sell == nil ? Color(hex: 0x9CA4AD) : sellAmountColor) : (buy == nil ? Color(hex: 0x9CA4AD) : buyAmountColor)).opacity(0.06) : Color.white, lineWidth: 4.0 / 3.0))
+      .stroke(colorScheme == .dark ? (isSell ? (sell == nil ? RColor.PredictionAccent.ethereum : sellAmountColor) : (buy == nil ? RColor.PredictionAccent.ethereum : buyAmountColor)).opacity(0.06) : Color.white, lineWidth: 4.0 / 3.0))
     .padding(.horizontal, 12)
   }
 
   // useSwapTextStyles.ts:90-98: ETH's dark accent differs from its surface color.
   private var sellAmountColor: Color {
     sell?.walletAsset?.isNativeAsset == true && sell?.symbol == "ETH" && colorScheme == .dark
-      ? Color(hex: 0x9CA4AD) : sellColor
+      ? RColor.PredictionAccent.ethereum : sellColor
   }
   private var buyAmountColor: Color {
     buy?.walletAsset?.isNativeAsset == true && buy?.symbol == "ETH" && colorScheme == .dark
-      ? Color(hex: 0x9CA4AD) : buyColor
+      ? RColor.PredictionAccent.ethereum : buyColor
   }
 
   // swaps.ts:107-114: choose dark text when the asset color has insufficient white contrast.
@@ -1053,7 +1053,7 @@ struct SwapScreen: View {
       if degenMode && sell != nil && buy != nil {
         SwapSlippageRow(slippageTenths: $slippageTenths)
           .padding(.horizontal, 12)
-        Rectangle().fill(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x09111F).opacity(0.03)).frame(height: 4.0 / 3.0)
+        Rectangle().fill((colorScheme == .dark ? RColor.Wallet.paleLabel : RColor.Wallet.nearBlack).opacity(0.03)).frame(height: 4.0 / 3.0)
           .padding(.horizontal, 12).padding(.vertical, 28)
       }
       VStack(spacing: 28) {
@@ -1079,7 +1079,7 @@ struct SwapScreen: View {
           .buttonStyle(.pressAnimation())
           .accessibilityIdentifier("network-selector-button")
         }
-        Rectangle().fill(Color(hex: colorScheme == .dark ? 0xF5F8FF : 0x09111F).opacity(0.03)).frame(height: 4.0 / 3.0)
+        Rectangle().fill((colorScheme == .dark ? RColor.Wallet.paleLabel : RColor.Wallet.nearBlack).opacity(0.03)).frame(height: 4.0 / 3.0)
       }.padding(.horizontal, 12)
       Spacer(minLength: 0)
       Button { showingSettings = false } label: {
@@ -1175,13 +1175,13 @@ struct SwapScreen: View {
         let minimum = quote.buyAmountDisplayMinimum ?? quote.buyAmountMinusFees
         let maximum = quote.sellAmountDisplay ?? quote.sellAmountMinusFees
         let value = outputDriven
-          ? maximum.map { AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: $0, decimals: sell.decimals), decimals: sell.decimals, symbol: sell.symbol) } ?? L.t("swap.unknown")
-          : minimum.map { AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: $0, decimals: buy.decimals), decimals: buy.decimals, symbol: buy.symbol) } ?? "–"
+          ? maximum.map { AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: $0, decimals: sell.decimals) ?? 0, decimals: sell.decimals, symbol: sell.symbol) } ?? L.t("swap.unknown")
+          : minimum.map { AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: $0, decimals: buy.decimals) ?? 0, decimals: buy.decimals, symbol: buy.symbol) } ?? "–"
         let percent = quote.feePercentageBasisPoints.flatMap { Decimal(string: $0) }.map {
           AmountFormatting.plainString($0 / Decimal(string: "10000000000000000")!) + "%"
         }
         let feeAmount = quote.fee.map {
-          AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: $0, decimals: quote.feeTokenAsset?.decimals ?? 18),
+          AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: $0, decimals: quote.feeTokenAsset?.decimals ?? 18) ?? 0,
                                          decimals: quote.feeTokenAsset?.decimals ?? 18, symbol: quote.feeTokenAsset?.symbol ?? "ETH")
         }
         let network = networks.first { $0.id == sell.chainId }
@@ -1248,7 +1248,7 @@ struct SwapScreen: View {
           RText("􀵟", RainbowType(size: 11, lineHeight: 14, tracking: 0, weight: .heavy), token: .labelQuaternary).frame(width: 18)
           if gasSuggestions != nil, let gasLimit, let chain = sell?.chainId,
              let price = app.assetStore.nativeAssetPrice(chainId: chain) {
-            RText(AmountFormatting.nativeDisplay(selectedGasPrice * Decimal(gasLimit) / pow(10, 18) * Decimal(price)), .sub15, weight: .bold, token: .labelTertiary)
+            RText(AmountFormatting.nativeDisplay(selectedGasPrice * Decimal(gasLimit) / pow(10, 18) * Decimal(price), currency: selectedCurrency), .sub15, weight: .bold, token: .labelTertiary)
           } else {
             RText("--", .sub15, weight: .bold, token: .labelTertiary)
           }
@@ -1276,7 +1276,7 @@ struct SwapScreen: View {
             }
             if let suggestions = gasSuggestions, let gasLimit, let chain = sell?.chainId,
                let price = app.assetStore.nativeAssetPrice(chainId: chain) {
-              RText(AmountFormatting.nativeDisplay(selectedGasPrice * Decimal(gasLimit) / pow(10, 18) * Decimal(price)), .sub15, weight: .heavy)
+              RText(AmountFormatting.nativeDisplay(selectedGasPrice * Decimal(gasLimit) / pow(10, 18) * Decimal(price), currency: selectedCurrency), .sub15, weight: .heavy)
               if let time = suggestions.estimatedTime(for: gasSpeed, custom: customFee) {
                 RText(time, .sub15, weight: .bold, token: .labelTertiary, numberOfLines: 1)
               }

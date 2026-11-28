@@ -1,19 +1,6 @@
 // Port of src/features/perps/screens/perp-detail-screen/PerpDetailScreen.tsx
 import SwiftUI
 
-let perpsBackground = Color(uiColor: UIColor { traits in
-  traits.userInterfaceStyle == .dark
-    ? UIColor(rnRed: 21, green: 23, blue: 26)
-    : UIColor(rnRed: 250, green: 250, blue: 250)
-})
-/// context/PerpsAccentColorContext.tsx:8-9,18: HYPERLIQUID_GREEN (#3ECFAD) dark, HYPERLIQUID_GREEN_LIGHT (#31C8A4) light.
-let perpsGreen = Color(uiColor: UIColor { traits in
-  UIColor(rnHex: traits.userInterfaceStyle == .dark ? 0x3ECFAD : 0x31C8A4)
-})
-/// PerpDetailScreen.tsx:35 NeutralPill: ETH_COLOR_DARK (#677483) @ 0.16 dark, #09111F @ 0.04 light.
-private let perpsNeutralPill = Color(uiColor: UIColor { traits in
-  traits.userInterfaceStyle == .dark ? UIColor(rnHex: 0x677483, alpha: 0.16) : UIColor(rnHex: 0x09111F, alpha: 0.04)
-})
 
 struct PerpsDetailScreen: View {
   @Environment(\.colorScheme) private var colorScheme
@@ -109,8 +96,8 @@ struct PerpsDetailScreen: View {
                       else { RText("􀈒", .body17, weight: .heavy, color: perpsGreen).frame(width: 44, height: 44) }
                     }.disabled(cancellingOrders.contains(order.oid)).accessibilityLabel(L.t("button.delete"))
                   }.padding(20)
-                    .background(colorScheme == .dark ? Color(hex: 0x171E20) : Color(hex: 0x09111F).opacity(0.02), in: RoundedRectangle(cornerRadius: 28))
-                    .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(colorScheme == .dark ? perpsGreen.opacity(0.08) : Color(hex: 0x09111F).opacity(0.02), lineWidth: 2))
+                    .background(colorScheme == .dark ? RColor.Perps.darkCard : RColor.Perps.lightFill, in: RoundedRectangle(cornerRadius: 28))
+                    .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(colorScheme == .dark ? perpsGreen.opacity(0.08) : RColor.Perps.lightFill, lineWidth: 2))
                     .transition(.opacity)
                 }
                 .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.1), value: triggerOrders.map(\.oid))
@@ -286,7 +273,7 @@ struct PerpsDetailScreen: View {
     let liquidation = position.liquidationPx.flatMap(Double.init)
     let distance = liquidation.flatMap { mark > 0 ? ($0 / mark - 1) * 100 : nil }
     let close = distance.map { abs($0) < 2 } ?? false
-    let lightFill = Color(hex: 0x09111F).opacity(0.02)
+    let lightFill = RColor.Perps.lightFill
     return VStack(spacing: 16) {
       VStack(spacing: 14) {
         HStack {
@@ -300,7 +287,7 @@ struct PerpsDetailScreen: View {
           RText((pnl > 0 ? "+" : "-") + perpsFormatUSD(abs(pnl)), .heading22, weight: .heavy, color: pnlColor)
         }
       }.padding(20)
-        .background(colorScheme == .dark ? Color(hex: 0x171E20) : perpsGreen.opacity(0.08), in: RoundedRectangle(cornerRadius: 28))
+        .background(colorScheme == .dark ? RColor.Perps.darkCard : perpsGreen.opacity(0.08), in: RoundedRectangle(cornerRadius: 28))
         .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(perpsGreen.opacity(0.05), lineWidth: colorScheme == .dark ? 2 : 5 / 3))
       VStack(spacing: 16) {
         HStack {
@@ -326,7 +313,7 @@ struct PerpsDetailScreen: View {
         separator
         positionDetailRow(L.t("perps.positions.funding"), (perpsDecimal(position.cumFunding.sinceOpen) > 0 ? "-" : "") + perpsFormatUSD(abs(perpsDecimal(position.cumFunding.sinceOpen))))
       }.padding(20)
-        .background(colorScheme == .dark ? Color(hex: 0x171E20) : lightFill, in: RoundedRectangle(cornerRadius: 28))
+        .background(colorScheme == .dark ? RColor.Perps.darkCard : lightFill, in: RoundedRectangle(cornerRadius: 28))
         .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(colorScheme == .dark ? perpsGreen.opacity(0.06) : lightFill, lineWidth: colorScheme == .dark ? 2 : 5 / 3))
     }
   }
@@ -371,16 +358,16 @@ private struct PerpsPriceChart: View {
     guard showIndicators, let position else { return [] }
     var result: [ChartPriceIndicator] = []
     if let price = position.liquidationPx.flatMap(Double.init), price.isFinite {
-      result.append(ChartPriceIndicator(label: "LIQ", price: price, color: Color(rnRed: 250, green: 83, blue: 67)))
+      result.append(ChartPriceIndicator(label: "LIQ", price: price, color: RColor.candleLoss))
     }
     let orders = store.openOrders.filter { $0.coin == symbol && $0.isPositionTpsl }
     if let order = orders.last(where: { PerpsRules.triggerKind($0.orderType, knownOnly: true) == .stopLoss }),
        let price = Double(order.triggerPx), price.isFinite {
-      result.append(ChartPriceIndicator(label: "SL", price: price, color: Color(hex: 0xFFA500)))
+      result.append(ChartPriceIndicator(label: "SL", price: price, color: RColor.Perps.chartStopLoss))
     }
     if let order = orders.last(where: { PerpsRules.triggerKind($0.orderType, knownOnly: true) == .takeProfit }),
        let price = Double(order.triggerPx), price.isFinite {
-      result.append(ChartPriceIndicator(label: "TP", price: price, color: Color(hex: 0x3ECFAD)))
+      result.append(ChartPriceIndicator(label: "TP", price: price, color: RColor.Perps.tradeInfo))
     }
     return result
   }
@@ -413,14 +400,14 @@ private struct PerpsPriceChart: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .bottomTrailing) {
           if position != nil {
-            let chartAccent = colorScheme == .dark ? Color(hex: 0x677483) : RColor.labelSecondary
+            let chartAccent = colorScheme == .dark ? RColor.Perps.neutral : RColor.labelSecondary
             Button { UIImpactFeedbackGenerator(style: .medium).impactOccurred(); showIndicators.toggle() } label: {
               RText("􁣃", RainbowType(size: 12, lineHeight: 16, tracking: 0, weight: .black), weight: .black, token: showIndicators ? .labelTertiary : .labelQuaternary)
                 .frame(width: 32, height: 32)
-                .background(showIndicators ? (colorScheme == .dark ? Color(hex: 0x22262B) : Color.white) : .clear, in: Circle())
-                .shadow(color: showIndicators && colorScheme == .light ? Color.black.opacity(0.1) : .clear, radius: 3, y: 2)
+                .background(showIndicators ? (colorScheme == .dark ? RColor.Perps.chartToggleDark : Color.white) : .clear, in: Circle())
+                .shadow(color: showIndicators && colorScheme == .light ? RColor.Perps.chartToggleShadow : .clear, radius: 3, y: 2)
                 .overlay(Circle().strokeBorder(colorScheme == .dark && showIndicators ? chartAccent.opacity(0.08) : .clear, lineWidth: 2))
-                .padding(4).background(colorScheme == .dark ? Color.white.opacity(0.08) : .clear, in: Circle())
+                .padding(4).background(colorScheme == .dark ? RColor.Perps.chartToggleOutline : .clear, in: Circle())
                 .overlay(Circle().strokeBorder(chartAccent.opacity(colorScheme == .dark ? 0.08 : 0.03), lineWidth: 5 / 3))
             }.opacity(inspecting ? 0 : 1).allowsHitTesting(!inspecting)
               .padding(.trailing, 20).offset(y: 9)
@@ -440,7 +427,7 @@ private struct PerpsPriceChart: View {
               return ChartCandle(date: Date(timeIntervalSince1970: Double(candle.t) / 1000),
                                  open: open, high: high, low: low, close: close, volume: volume)
             },
-            symbol: symbol, accent: colorScheme == .dark ? Color(hex: 0x677483) : RColor.labelSecondary, background: perpsBackground,
+            symbol: symbol, accent: colorScheme == .dark ? RColor.Perps.neutral : RColor.labelSecondary, background: perpsBackground,
             displayedPrice: $displayedPrice, displayedChange: $displayedChange, isInspecting: $inspecting,
             currency: .usd, indicators: indicators
           )
@@ -572,7 +559,7 @@ struct PerpsExplainSheet: View {
     (1...3).map { L.t("perps.explain_sheet.steps.step_\($0).subtitle_parts.0") }
   }
   var body: some View {
-    ZStack { Color(hex: 0x171E20).ignoresSafeArea()
+    ZStack { RColor.Perps.darkCard.ignoresSafeArea()
       VStack(spacing: 24) {
         RText(L.t("perps.common.title"), .title20, weight: .black)
         GeometryReader { geometry in
@@ -581,12 +568,12 @@ struct PerpsExplainSheet: View {
             if step == 0 {
               Image("PerpsExplainerOrb").resizable().scaledToFit()
                 .frame(width: width, height: width - 28).offset(y: 32)
-              LinearGradient(colors: [Color(hex: 0x171E20), Color(hex: 0x171E20).opacity(0)], startPoint: .top, endPoint: .bottom)
+              LinearGradient(colors: [RColor.Perps.darkCard, RColor.Perps.darkCard.opacity(0)], startPoint: .top, endPoint: .bottom)
                 .frame(width: width, height: 100).offset(y: 32 - width / 2 + 50)
             } else if step == 1 {
               Image("PerpsExplainerLongShort").resizable().scaledToFit()
                 .frame(width: width + 224, height: 320).offset(y: 36)
-              LinearGradient(colors: [Color(hex: 0x171E20).opacity(0), Color(hex: 0x171E20)], startPoint: .top, endPoint: .bottom)
+              LinearGradient(colors: [RColor.Perps.darkCard.opacity(0), RColor.Perps.darkCard], startPoint: .top, endPoint: .bottom)
                 .frame(width: width + 24, height: 150).offset(y: 36 + width / 2 - 75)
             } else {
               Image("PerpsExplainerLeverage").resizable().scaledToFit().frame(width: width, height: 240)
@@ -629,9 +616,9 @@ private func aboutStat(_ icon: String, _ title: String, _ value: String, highlig
     Spacer()
     if let logo {
       if logo == "HyperliquidLogo" {
-        Image(logo).renderingMode(.template).resizable().scaledToFit().foregroundStyle(Color(hex: 0x98FBE4)).frame(width: 10, height: 10)
-          .frame(width: 16, height: 16).background(Color(hex: 0x072723), in: RoundedRectangle(cornerRadius: 6))
-          .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(hex: 0x1B3833), lineWidth: 1))
+        Image(logo).renderingMode(.template).resizable().scaledToFit().foregroundStyle(RColor.Perps.logoMint).frame(width: 10, height: 10)
+          .frame(width: 16, height: 16).background(RColor.Perps.logoBackground, in: RoundedRectangle(cornerRadius: 6))
+          .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(RColor.Perps.logoBorder, lineWidth: 1))
       } else {
         Image(logo).resizable().scaledToFit().frame(width: 16, height: 16).clipShape(RoundedRectangle(cornerRadius: 5))
       }

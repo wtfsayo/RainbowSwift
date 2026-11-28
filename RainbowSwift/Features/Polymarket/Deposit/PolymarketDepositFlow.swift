@@ -105,7 +105,7 @@ final class PolymarketDepositFlow {
   /// createAmountToReceiveStore: `~12.34 USDC`.
   var receiveAmountText: String? {
     guard let plan else { return nil }
-    let value = AmountFormatting.decimalAmount(raw: plan.buyAmount, decimals: PolymarketDepositConfig.usdcDecimals)
+    let value = AmountFormatting.decimalAmount(raw: plan.buyAmount, decimals: PolymarketDepositConfig.usdcDecimals) ?? 0
     guard value > 0 else { return nil }
     return "~\(AmountFormatting.grouped(value, fractionDigits: 2)) \(PolymarketDepositConfig.usdcSymbol)"
   }
@@ -113,7 +113,7 @@ final class PolymarketDepositFlow {
   /// calculateGasFee: max fee in the native currency; nil until fee, limit and native price are known.
   var estimatedFeeText: String? {
     guard let fee = maxGasFeeWei, let price = nativePrice else { return nil }
-    return AmountFormatting.nativeDisplay(fee / pow(Decimal(10), 18) * Decimal(price))
+    return AmountFormatting.nativeDisplay(fee / pow(Decimal(10), 18) * Decimal(price), currency: displayCurrency)
   }
 
   var primaryText: String { display(field) }

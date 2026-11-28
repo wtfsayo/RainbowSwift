@@ -22,7 +22,7 @@ struct CashStatusOverlay: View {
   var body: some View {
     GeometryReader { geometry in
     ZStack(alignment: .bottom) {
-      Color.black.opacity(0.44).ignoresSafeArea()
+      RColor.shellBlackAlpha0_44.ignoresSafeArea()
       VStack(alignment: .leading, spacing: 0) {
         RText(icon, RainbowType(size: iconSize, lineHeight: 64, tracking: 0, weight: .heavy), token: iconColor)
           .frame(height: 64)
@@ -58,7 +58,7 @@ struct CashStatusOverlay: View {
       .overlay {
         if colorScheme == .dark {
           RoundedRectangle(cornerRadius: 42, style: .continuous)
-            .strokeBorder(Color.black.opacity(0.4), lineWidth: 2 / 3)
+            .strokeBorder(RColor.shellBlackAlpha0_4, lineWidth: 2 / 3)
           RoundedRectangle(cornerRadius: 42 - 2 / 3, style: .continuous)
             .strokeBorder(RColor.separatorSecondary, lineWidth: 4 / 3)
             .padding(2 / 3)
@@ -66,7 +66,7 @@ struct CashStatusOverlay: View {
       }
       .overlay(alignment: .top) {
         Capsule()
-          .fill(colorScheme == .dark ? Color(hex: 0xF5F8FF).opacity(0.3) : Color(hex: 0x3B4253).opacity(0.3))
+          .fill(colorScheme == .dark ? RColor.cashGrabberP3Dark : RColor.cashGrabberP3Light)
           .frame(width: 36, height: 5).padding(.top, 8)
           .accessibilityHidden(true)
       }

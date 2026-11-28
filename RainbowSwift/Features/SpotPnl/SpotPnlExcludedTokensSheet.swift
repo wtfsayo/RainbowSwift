@@ -30,7 +30,7 @@ struct SpotPnlExcludedTokensSheet: View {
     .padding(.horizontal, 8)
     .overlay(alignment: .top) {
       Capsule()
-        .fill(colorScheme == .dark ? Color(hex: 0xF5F8FF).opacity(0.3) : Color(hex: 0x3B4253).opacity(0.3))
+        .fill(colorScheme == .dark ? RColor.cashGrabberP3Dark : RColor.cashGrabberP3Light)
         .frame(width: 36, height: 5)
         .padding(.top, 14)
         .accessibilityHidden(true)

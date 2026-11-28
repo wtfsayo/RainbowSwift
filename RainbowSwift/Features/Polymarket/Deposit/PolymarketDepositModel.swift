@@ -26,9 +26,9 @@ enum PolymarketDepositConfig {
   /// functions of `INITIAL_SLIDER_PROGRESS` (systems/funding/constants.ts:17).
   static let initialSliderProgress = 0.25
   /// polymarket/constants.ts:80-82.
-  static let accent = Color(hex: 0xC55DE7)
-  static let backgroundDark = Color(hex: 0x0C060D)
-  static let backgroundLight = Color(hex: 0xF5F5F7)
+  static let accent = RColor.Polymarket.fundingAccent
+  static let backgroundDark = RColor.Polymarket.fundingBackgroundDark
+  static let backgroundLight = RColor.Polymarket.fundingBackgroundLight
 
   static func isUSDC(_ address: String, chainID: Int) -> Bool {
     chainID == polygonChainID && address.lowercased() == usdcAddress.lowercased()

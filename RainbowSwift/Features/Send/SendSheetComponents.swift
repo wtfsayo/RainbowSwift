@@ -40,6 +40,8 @@ struct SendGasButton: View {
   let speeds: [GasSpeed]
   let allowsCustomSettings: Bool
   let openCustom: () -> Void
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var explanation: ExplainContent?
   @State private var network: BackendNetwork?
 
@@ -76,7 +78,7 @@ struct SendGasButton: View {
               .frame(width: 16, height: 16).clipShape(Circle())
             }
             if let ethPrice {
-              Text(AmountFormatting.nativeDisplay((price * Decimal(gasLimit) + l1Fee) / pow(10, 18) * Decimal(ethPrice)))
+              Text(AmountFormatting.nativeDisplay((price * Decimal(gasLimit) + l1Fee) / pow(10, 18) * Decimal(ethPrice), currency: currency))
                 .font(.custom(RainbowWeight.heavy.rawValue, size: 16)).foregroundStyle(RColor.label)
             } else {
               Text(L.t("button.confirm_exchange.loading")).font(.custom(RainbowWeight.heavy.rawValue, size: 16)).foregroundStyle(RColor.label)
@@ -162,6 +164,8 @@ struct CustomGasSheet: View {
   @Environment(\.panModalDismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
   @Environment(RemoteConfigStore.self) private var remoteConfig
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var base: String
   @State private var priority: String
   @State private var showingWarning = false
@@ -265,7 +269,7 @@ struct CustomGasSheet: View {
           RText(L.t("gas.max_transaction_fee"), .deprecated16, weight: .heavy, token: .label)
           Spacer()
           if let baseWei, let priorityWei, let gasLimit, let ethPrice, let l1Fee {
-            RText(AmountFormatting.nativeDisplay(((baseWei + priorityWei) * Decimal(gasLimit) + l1Fee) / pow(10, 18) * Decimal(ethPrice)), .deprecated16, weight: .heavy, token: .label)
+            RText(AmountFormatting.nativeDisplay(((baseWei + priorityWei) * Decimal(gasLimit) + l1Fee) / pow(10, 18) * Decimal(ethPrice), currency: currency), .deprecated16, weight: .heavy, token: .label)
           }
         }.padding(.top, 14)
       }.padding(.horizontal, 24).padding(.top, 29)
@@ -306,7 +310,7 @@ struct CustomGasSheet: View {
               }
               if let baseWei, let priorityWei, let gasLimit, let ethPrice, let l1Fee {
                 let estimated = min(baseWei + priorityWei, current + priorityWei)
-                Text(AmountFormatting.nativeDisplay((estimated * Decimal(gasLimit) + l1Fee) / pow(10, 18) * Decimal(ethPrice)))
+                Text(AmountFormatting.nativeDisplay((estimated * Decimal(gasLimit) + l1Fee) / pow(10, 18) * Decimal(ethPrice), currency: currency))
                   .font(.custom(RainbowWeight.heavy.rawValue, size: 16)).foregroundStyle(RColor.label)
               } else {
                 Text(L.t("button.confirm_exchange.loading"))
@@ -342,7 +346,8 @@ struct CustomGasSheet: View {
     .background(Color.clear)
     .ignoresSafeArea(.keyboard, edges: .bottom)
     .task(id: "\(asset?.id ?? nft?.id ?? "")-\(fallbackColor ?? "")-\(colorScheme == .dark)") {
-      let nftFallback = nft == nil ? fallbackColor : (colorScheme == .dark ? "#1F87FF" : "#0E76FD")
+      let action = colorScheme == .dark ? RColor.Values.action.dark : RColor.Values.action.light
+      let nftFallback = nft == nil ? fallbackColor : String(format: "#%06X", action)
       let urls = nft.map { NFTImageURLs(images: $0.images, imageCDNEnabled: remoteConfig.bool("image_cdn_enabled")) }
       let nftColor = await urls?.dominantColor()
       let imageURL = nftColor == nil ? nil : urls?.lowRes.flatMap(URL.init(string:))
@@ -501,9 +506,11 @@ private struct GasStepButton: View {
 struct SendAssetRow: View {
   let asset: WalletAsset
   let action: () -> Void
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
 
   private var bubbleValue: String {
-    let display = asset.nativeDisplay
+    let display = AmountFormatting.nativeDisplay(asset.nativeValue, currency: currency)
     let integer = display.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)[0]
     let digits = integer.filter { $0.isASCII && $0.isNumber }
     guard let value = Decimal(string: String(digits)), value > 100 else { return display }
@@ -552,6 +559,8 @@ struct SendConfirmation: View {
   @Environment(\.openURL) private var openURL
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.panModalBottomInset) private var bottomInset
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var pressing = false
   @State private var progress: CGFloat = 0
   @State private var shimmer = false
@@ -657,7 +666,7 @@ struct SendConfirmation: View {
         if let asset {
           VStack(alignment: .leading, spacing: 12) {
             if let price = asset.priceUSD, let value = Decimal(string: amount) {
-              RText(AmountFormatting.nativeDisplay(value * Decimal(price)), .heading26, weight: .heavy, token: .label)
+              RText(AmountFormatting.nativeDisplay(value * Decimal(price), currency: currency), .heading26, weight: .heavy, token: .label)
             }
             RText("\(amount) \(asset.symbol)", .deprecated16, weight: .heavy, color: assetColor)
           }
@@ -860,7 +869,7 @@ struct SendConfirmation: View {
         // ShimmerAnimation.tsx:121 disables shimmer in RN test mode.
         if !AppEnvironment.isTest {
           GeometryReader { geometry in
-            LinearGradient(colors: [.clear, .white.opacity(0.2), .clear], startPoint: .trailing, endPoint: .leading)
+            LinearGradient(colors: [.clear, RColor.Wallet.white20, .clear], startPoint: .trailing, endPoint: .leading)
               .offset(x: geometry.size.width * (shimmer ? 1.5 : -1.5))
           }
           .clipShape(Capsule())

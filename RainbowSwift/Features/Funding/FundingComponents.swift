@@ -10,11 +10,11 @@ import UIKit
 enum FundingAssetColor {
   /// `minifiedAsset.highContrastColor` resolved for the mode; '#999999' when no asset (DepositAmountInput.tsx:53-55).
   static func assetColor(hex: String?, dark: Bool, isNativeETH: Bool = false, fallback: Color? = nil) -> Color {
-    if isNativeETH { return Color(hex: dark ? 0x677483 : 0x25292E) }
+    if isNativeETH { return (dark ? RColor.Perps.neutral : RColor.Perps.fundingNativeLight) }
     guard let value = hex?.trimmingCharacters(in: CharacterSet(charactersIn: "#")), value.count == 6, let rgb = UInt32(value, radix: 16) else {
-      return fallback ?? Color(hex: 0x999999)
+      return fallback ?? RColor.Perps.fundingFallback
     }
-    if rgb == 0x25292E { return Color(hex: dark ? 0x677483 : rgb) }
+    if rgb == 0x25292E { return (dark ? RColor.Perps.neutral : RColor.Perps.fundingNativeLight) }
     let color = Color(hex: rgb)
     guard dark else { return color }
     let components = [Double((rgb >> 16) & 255), Double((rgb >> 8) & 255), Double(rgb & 255)].map { component -> Double in
@@ -58,8 +58,8 @@ struct FundingHoldButton: View {
     GeometryReader { geometry in
       ZStack(alignment: .leading) {
         Capsule().fill(accent)
-        if dark { Capsule().fill(Color.black.opacity(0.12)) }
-        Capsule().fill(Color.white.opacity(dark ? 0.32 : 0.28))
+        if dark { Capsule().fill(RColor.Perps.fundingWash) }
+        Capsule().fill((dark ? RColor.Perps.fundingProgressDark : RColor.Perps.fundingProgressLight))
           .frame(width: geometry.size.width * progress)
           .opacity(progress > 0.04 && progress < 0.96 ? 1 : 0)
         HStack {
@@ -233,8 +233,7 @@ struct FundingNumberPad: View {
 
   var body: some View {
     VStack(spacing: 6) {
-      Color(hex: (colorMode?.isDark ?? (scheme == .dark)) ? 0xF5F8FF : 0x09111F)
-        .opacity(0.03)
+      ((colorMode?.isDark ?? (scheme == .dark)) ? RColor.Perps.fundingDividerDark : RColor.Perps.fundingDividerLight)
         .frame(height: 1)
       NumberPad(style: NumberPadStyle(height: 202, repeatDelay: 200_000_000, repeatInterval: 69_000_000)) { key in
         switch key {

@@ -22,7 +22,7 @@ private struct RevokeSheetContent {
   let buttonLabel: String
   let accentColor: Color
 
-  private static let defaultAccent = Color(hex: 0xB724AD) // DEFAULT_LOCK_ACCENT_COLOR = DEFAULT_LOCK_GRADIENT_COLORS[1]
+  private static let defaultAccent = RColor.Delegation.lockPurple // DEFAULT_LOCK_ACCENT_COLOR = DEFAULT_LOCK_GRADIENT_COLORS[1]
 
   init(reason: DelegationRevokeReason, chainName: String) {
     func text(_ key: String, _ args: [String: String] = [:]) -> String { L.t("wallet.delegations.revoke_panel.\(key)", args) }
@@ -90,8 +90,8 @@ struct RevokeDelegationPanel: View {
     _model = State(initialValue: RevokeDelegationModel(request: request, service: service, gas: gas))
   }
 
-  private static let defaultGradient = [Color(hex: 0x3B7FFF), Color(hex: 0xB724AD)]
-  private static let darkNavy = Color(hex: 0x19002D)
+  private static let defaultGradient = [RColor.Delegation.lockBlue, RColor.Delegation.lockPurple]
+  private static let darkNavy = RColor.Delegation.lockNavy
 
   private var chainName: String {
     guard let chainId = model.chainId else { return "" }
@@ -108,7 +108,7 @@ struct RevokeDelegationPanel: View {
   var body: some View {
     GeometryReader { geometry in
       ZStack(alignment: .bottom) {
-        Color.black.opacity(0.7)
+        RColor.shellBlackAlpha0_7
           .ignoresSafeArea()
           .contentShape(Rectangle())
           .onTapGesture { dismiss() }
@@ -197,7 +197,7 @@ struct RevokeDelegationPanel: View {
           isHardwareWallet: model.request.account.ledgerDeviceID != nil,
           height: 48,
           textColor: .white,
-          borderColor: Color.white.opacity(0.08),
+          borderColor: RColor.shellWhiteAlpha0_08,
           borderWidth: 1,
           accessibilityID: "revoke-delegation-button"
         ) { handleButtonPress() }
@@ -219,7 +219,7 @@ struct RevokeDelegationPanel: View {
     .overlay { if colorScheme == .dark { panelBorders } }
     .overlay(alignment: .top) {
       Capsule()
-        .fill(colorScheme == .dark ? Color(hex: 0xF5F8FF).opacity(0.3) : Color(hex: 0x3B4253).opacity(0.3))
+        .fill(colorScheme == .dark ? RColor.cashGrabberP3Dark : RColor.cashGrabberP3Light)
         .frame(width: 36, height: 5)
         .padding(.top, 14)
         .allowsHitTesting(false)
@@ -231,7 +231,7 @@ struct RevokeDelegationPanel: View {
   /// Dark mode only (PanelSheet.tsx:73-97): outer 2/3 border black@0.4, inner THICK_BORDER_WIDTH (4/3) separatorSecondary.
   private var panelBorders: some View {
     ZStack {
-      RoundedRectangle(cornerRadius: 42, style: .continuous).strokeBorder(Color.black.opacity(0.4), lineWidth: 2.0 / 3)
+      RoundedRectangle(cornerRadius: 42, style: .continuous).strokeBorder(RColor.shellBlackAlpha0_4, lineWidth: 2.0 / 3)
       RoundedRectangle(cornerRadius: 42 - 2.0 / 3, style: .continuous).strokeBorder(RColor.separatorSecondary, lineWidth: 4.0 / 3)
         .padding(2.0 / 3)
     }
@@ -244,8 +244,8 @@ struct RevokeDelegationPanel: View {
       LinearGradient(colors: colors, startPoint: UnitPoint(x: 0, y: 1), endPoint: UnitPoint(x: 1, y: 0))
         .padding(borderWidth)
       RText(symbol, RainbowType(size: 20, lineHeight: 20, tracking: 0, weight: .heavy), color: .white)
-        .shadow(color: Color.black.opacity(0.15), radius: 5.778 / 2, x: 0, y: 2.167)
-      RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.1), lineWidth: borderWidth)
+        .shadow(color: RColor.shellBlackAlpha0_15, radius: 5.778 / 2, x: 0, y: 2.167)
+      RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(RColor.shellWhiteAlpha0_1, lineWidth: borderWidth)
     }
     .frame(width: 52, height: 52)
     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))

@@ -11,6 +11,8 @@ struct TransactionRow: View {
   let row: ActivityRowModel
   @Environment(AppModel.self) private var app
   @Environment(\.colorScheme) private var colorScheme
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
 
   var body: some View {
     switch row.source {
@@ -31,12 +33,12 @@ struct TransactionRow: View {
             }
             RText(pending.activityTitle, .deprecated14, weight: .semibold, resolvedColor: { [self] mode, contextAccent in pending.resolution == "failed" ? RColor.Legacy.red : pending.resolution == nil ? RColor.Legacy.appleBlue : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
             Spacer(minLength: 8)
-            RText(pending.activityValues(assets: app.assetStore.userAssets).0, .deprecated14, weight: .regular, token: .labelTertiary, numberOfLines: 1, align: .trailing)
+            RText(pending.activityValues(assets: app.assetStore.userAssets, currency: currency).0, .deprecated14, weight: .regular, token: .labelTertiary, numberOfLines: 1, align: .trailing)
           }
           HStack {
             RText(pending.action == "swap" ? pending.swapOutput.map { "\(pending.symbol) 􀄫 \($0.symbol)" } ?? pending.assetName : pending.assetName, .deprecated16, weight: .regular, token: .label, numberOfLines: 1)
             Spacer(minLength: 8)
-            RText(pending.activityValues(assets: app.assetStore.userAssets).1, .deprecated16, weight: .regular, token: .labelSecondary, numberOfLines: 1, align: .trailing)
+            RText(pending.activityValues(assets: app.assetStore.userAssets, currency: currency).1, .deprecated16, weight: .regular, token: .labelSecondary, numberOfLines: 1, align: .trailing)
           }
         }
         Spacer()
@@ -88,6 +90,8 @@ struct TransactionRow: View {
 private struct PlatformTransactionRow: View {
   let row: PlatformActivityRowModel
   @Environment(\.colorScheme) private var colorScheme
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
 
   var body: some View {
     HStack(spacing: 10) {
@@ -105,7 +109,7 @@ private struct PlatformTransactionRow: View {
           }
           RText(row.title, .deprecated14, weight: .semibold, color: statusColor, numberOfLines: 1)
           Spacer(minLength: 8)
-          RText(row.values.0, .deprecated14, weight: .regular, token: .labelTertiary, numberOfLines: 1, align: .trailing)
+          RText(row.values(currency: currency).0, .deprecated14, weight: .regular, token: .labelTertiary, numberOfLines: 1, align: .trailing)
         }
         .offset(y: row.tag == nil ? 0 : -1)
         GeometryReader { geometry in
@@ -122,7 +126,7 @@ private struct PlatformTransactionRow: View {
             .fixedSize(horizontal: row.tag != nil, vertical: false)
             .frame(maxWidth: geometry.size.width / 2, alignment: .leading)
             Spacer(minLength: 16)
-            RText(row.values.1, .deprecated16, weight: .regular, resolvedColor: { [self] mode, contextAccent in (row.values.1.contains("+") ? RForeground.green : RForeground.labelSecondary).resolve(mode: mode, accent: contextAccent) }, numberOfLines: 1, align: .trailing)
+            RText(row.values(currency: currency).1, .deprecated16, weight: .regular, resolvedColor: { [self] mode, contextAccent in (row.values(currency: currency).1.contains("+") ? RForeground.green : RForeground.labelSecondary).resolve(mode: mode, accent: contextAccent) }, numberOfLines: 1, align: .trailing)
               .fixedSize(horizontal: true, vertical: false)
           }
         }

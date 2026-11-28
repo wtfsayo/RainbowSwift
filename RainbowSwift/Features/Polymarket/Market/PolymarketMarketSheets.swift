@@ -14,7 +14,7 @@ struct PolymarketHistoryChart: View {
   @State private var loading = true
   @State private var chartError: String?
   private let intervals: [(String, String, Int)] = [("1h", "1H", 1), ("6h", "6H", 5), ("1d", "1D", 15), ("1w", "1W", 60), ("1m", "1M", 240), ("max", "MAX", 1440)]
-  private let colors: [Color] = [Color(hex: 0x8BCAF2), Color(hex: 0xDC5CEA), Color(hex: 0x3666F4)]
+  private let colors = RColor.Polymarket.marketSheetColors
   var body: some View {
     VStack(spacing: 8) {
       let points = series.flatMap { $0 }.filter { $0.t.isFinite && $0.p.isFinite }
@@ -170,7 +170,7 @@ struct PolymarketTradeSheet: View {
   private var isDark: Bool { mode.isDark }
   private var accent: Color { wallet.outcomeAccent(market: market, outcomeIndex: outcomeIndex).color(for: mode) }
   /// RN :223 / :375 `isDarkMode ? opacity(accentColor, 0.08) : white(0.9)`.
-  private var cardColor: Color { isDark ? accent.opacity(0.08) : Color(hex: 0xFFFFFF).opacity(0.9) }
+  private var cardColor: Color { isDark ? accent.opacity(0.08) : RColor.Polymarket.p3WhiteCard }
   private var buttonColor: Color { newPositionButtonColor(accent: accent) }
 
   var body: some View {
@@ -215,7 +215,7 @@ struct PolymarketTradeSheet: View {
   /// RN :50-63: grey100 in dark, POLYMARKET_BACKGROUND_LIGHT (#F5F5F7) in light, under the accent gradient.
   private var background: some View {
     ZStack {
-      isDark ? Color(hex: 0x000000) : Color(hex: 0xF5F5F7)
+      isDark ? RColor.Polymarket.p3Black : RColor.Polymarket.fundingBackgroundLight
       LinearGradient(
         colors: isDark ? [accent.opacity(0.22), accent.opacity(0)] : [accent.opacity(0), accent.opacity(0.06)],
         startPoint: isDark ? .top : UnitPoint(x: 0.5, y: 0.12),
@@ -324,7 +324,7 @@ private struct NewPositionForm: View {
         RText(L.t("predictions.new_position.deposit_funds"), .title20, weight: .heavy, color: .white)
           .frame(maxWidth: .infinity).frame(height: 48)
           .background(buttonColor, in: Capsule())
-          .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 2))
+          .overlay(Capsule().strokeBorder(RColor.Polymarket.white08, lineWidth: 2))
       }.buttonStyle(.pressAnimation(scaleTo: 0.96))
     }
     }
@@ -536,7 +536,7 @@ private struct NewPositionOutcomeBadge: View {
   var body: some View {
     let redGreen = ["yes", "no", "over", "under"].contains(outcome.lowercased())
     let green = RForeground.green.resolve(mode: mode)
-    let red = Color(hex: mode.isDark ? 0xFF655A : 0xFF584D)
+    let red = mode.isDark ? RColor.Polymarket.outcomeRedDark : Color.red50
     let primary = redGreen ? (outcomeIndex == 0 ? green : red) : color
     RText(outcome.uppercased(), .mini11, weight: .heavy, color: primary, align: .center)
       .shadow(color: primary.opacity(0.24), radius: 6)
@@ -671,7 +671,7 @@ private struct NewPositionAmountSlider: View {
   var body: some View {
     GeometryReader { proxy in
       ZStack(alignment: .leading) {
-        Capsule().fill(mode.isDark ? Color(hex: 0xF5F8FF).opacity(0.06) : accent.opacity(0.12))
+        Capsule().fill(mode.isDark ? RColor.Polymarket.marketButtonDark : accent.opacity(0.12))
         Capsule().fill(accent).frame(width: max(10, proxy.size.width * progress))
       }
       .contentShape(Rectangle().inset(by: -12))
@@ -734,10 +734,10 @@ private struct NewPositionButton: View {
   let color: Color
 
   var body: some View {
-    RText(label, .title20, weight: .heavy, color: Color(hex: 0xFFFFFF).opacity(0.5), align: .center)
+    RText(label, .title20, weight: .heavy, color: RColor.Polymarket.p3WhiteHalf, align: .center)
       .frame(maxWidth: .infinity).frame(height: 48)
       .background(color, in: Capsule())
-      .overlay(Capsule().strokeBorder(Color(hex: 0xFFFFFF).opacity(0.08), lineWidth: 2))
+      .overlay(Capsule().strokeBorder(RColor.Polymarket.p3WhiteBorder, lineWidth: 2))
       .accessibilityAddTraits(.isButton)
       .accessibilityElement(children: .combine)
   }
@@ -775,17 +775,17 @@ private struct NewPositionHoldButton: View {
     GeometryReader { geometry in
       ZStack(alignment: .leading) {
         Capsule().fill(color)
-        Capsule().fill(Color.white.opacity(0.22)).frame(width: geometry.size.width * progress)
+        Capsule().fill(RColor.Polymarket.white22).frame(width: geometry.size.width * progress)
         if showSpinner {
           DelegationSpinner(color: .white, size: 25).padding(.leading, 18)
             .transition(.opacity)
         }
         RText(L.t(processing ? "predictions.new_position.placing_bet" : "predictions.new_position.hold_to_place_bet"),
-              .title20, weight: .heavy, color: Color.white.opacity(disabled ? 0.5 : 1), align: .center)
+              .title20, weight: .heavy, color: disabled ? RColor.Polymarket.white50 : Color.white, align: .center)
           .frame(maxWidth: .infinity)
       }
       .clipShape(Capsule())
-      .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 2))
+      .overlay(Capsule().strokeBorder(RColor.Polymarket.white08, lineWidth: 2))
       .scaleEffect(pressing ? 0.96 : 1)
       .contentShape(Capsule())
       .onLongPressGesture(minimumDuration: 0.5, maximumDistance: 30, pressing: { down in
@@ -946,7 +946,7 @@ struct PolymarketExplainSheet: View {
       .background {
         ZStack {
           Color.black
-          LinearGradient(colors: [.white.opacity(0.08), .clear], startPoint: .top, endPoint: .bottom)
+          LinearGradient(colors: [RColor.Polymarket.white08, .clear], startPoint: .top, endPoint: .bottom)
         }.ignoresSafeArea()
       }
       .environment(\.colorScheme, .dark)

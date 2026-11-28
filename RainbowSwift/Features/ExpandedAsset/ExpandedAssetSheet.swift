@@ -25,6 +25,8 @@ struct ExpandedAssetSheet: View {
   @Environment(AppRouter.self) private var router
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @Environment(\.openURL) private var openURL
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
 
   @State private var metadata: AssetSheetMetadata?
   @State private var metadataLoading = true
@@ -133,7 +135,7 @@ struct ExpandedAssetSheet: View {
         VStack {
           Spacer(minLength: 0)
           Capsule()
-            .fill(colorScheme == .dark ? Color.white.opacity(0.3) : Color.black.opacity(0.3))
+            .fill(colorScheme == .dark ? RColor.Wallet.white30 : RColor.Wallet.black30)
             .frame(width: 36, height: 5)
         }
         .frame(height: safeTop + 12)
@@ -224,13 +226,13 @@ struct ExpandedAssetSheet: View {
         if let refreshed = try? await AssetSheetAPI.interactions(asset: asset, account: address), !Task.isCancelled { interactions = refreshed }
       }
     }
-    .task(id: "\(asset.id)|\(metadata?.type ?? "")|\(remoteConfig.bool("top_holders_enabled"))|\(ExperimentalFlags.isOn(.topHolders))|\(String(describing: remoteConfig.value("top_holders_wallet_filter")))") {
+    .task(id: "\(asset.id)|\(currencyCode)|\(metadata?.type ?? "")|\(remoteConfig.bool("top_holders_enabled"))|\(ExperimentalFlags.isOn(.topHolders))|\(String(describing: remoteConfig.value("top_holders_wallet_filter")))") {
       holderLists = SpotHolderLists()
       holdersLoading = false
       guard !asset.isNativeAsset, let type = metadata?.type, type != "stablecoin", type != "native",
             remoteConfig.bool("top_holders_enabled") || ExperimentalFlags.isOn(.topHolders) else { return }
       holdersLoading = true
-      let lists = (try? await SpotData.holders(asset: asset, filter: remoteConfig.value("top_holders_wallet_filter"))) ?? SpotHolderLists()
+      let lists = (try? await SpotData.holders(asset: asset, filter: remoteConfig.value("top_holders_wallet_filter"), currency: currency)) ?? SpotHolderLists()
       guard !Task.isCancelled else { return }
       holderLists = lists
       holdersLoading = false
@@ -436,7 +438,7 @@ struct ExpandedAssetSheet: View {
         RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: accent, size: 20)
         RText(ownedAsset.balanceDisplay, .title20, weight: .bold, color: accent, numberOfLines: 1)
         Spacer(minLength: 0)
-        AnimatedNumber(value: AmountFormatting.nativeDisplay(cap.map { min(uncapped, $0) } ?? uncapped),
+        AnimatedNumber(value: AmountFormatting.nativeDisplay(cap.map { min(uncapped, $0) } ?? uncapped, currency: currency),
                        type: .title20, weight: .heavy, tabularNumbers: true,
                        easingMaskColor: sheetBackground.interpolated(to: accent, t: 0.06))
       }
@@ -448,7 +450,7 @@ struct ExpandedAssetSheet: View {
       if capped {
         HStack(spacing: 2) {
           RText(L.t("expanded_state.asset.liquidity_cap_disclaimer.value_lower_than"), .caption13, weight: .bold, token: .labelTertiary)
-          RText(AmountFormatting.nativeDisplay(uncapped), .caption13, weight: .heavy, token: .labelTertiary)
+          RText(AmountFormatting.nativeDisplay(uncapped, currency: currency), .caption13, weight: .heavy, token: .labelTertiary)
           RText(L.t("expanded_state.asset.liquidity_cap_disclaimer.due_to_low_liquidity"), .caption13, weight: .bold, token: .labelTertiary)
         }
         .offset(y: 32)
@@ -526,7 +528,7 @@ struct ExpandedAssetSheet: View {
                 RText(item.asset.name, .caption13, weight: .bold, token: .labelQuaternary, numberOfLines: 1)
               }
               Spacer(minLength: 0)
-              RText(AmountFormatting.nativeDisplay(item.claimable.totalValue), .body17, weight: .bold)
+              RText(AmountFormatting.nativeDisplay(item.claimable.totalValue, currency: currency), .body17, weight: .bold)
                 .padding(.horizontal, 8).frame(height: 28)
                 .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
             }
@@ -904,7 +906,7 @@ struct ExpandedAssetSheet: View {
                   }
                 }
                 HStack {
-                  let amount = AmountFormatting.decimalAmount(raw: item.amount ?? "0", decimals: asset.decimals)
+                  let amount = AmountFormatting.decimalAmount(raw: item.amount ?? "0", decimals: asset.decimals) ?? 0
                   HStack(spacing: 5) {
                     RText(item.direction == "IN" ? "+" : "−", .mini11, weight: .bold, token: .labelSecondary)
                     HStack(spacing: 0) {
@@ -913,7 +915,7 @@ struct ExpandedAssetSheet: View {
                     }
                   }
                   Spacer()
-                  RText(AmountFormatting.nativeDisplay(amount * Decimal(item.price?.value ?? 0)), .body17, token: .labelSecondary)
+                  RText(AmountFormatting.nativeDisplay(amount * Decimal(item.price?.value ?? 0), currency: currency), .body17, token: .labelSecondary)
                 }
               }.frame(height: 32, alignment: .top)
             }.buttonStyle(.pressAnimation(scaleTo: 0.94))

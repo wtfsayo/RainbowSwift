@@ -49,27 +49,26 @@ struct PolymarketNavigator: View {
     let id: String
     let label: String
     let symbol: String
-    let dark: UInt32
-    let light: UInt32
-    func color(dark isDark: Bool) -> Color { Color(hex: isDark ? dark : light) }
+    let palette: RColor.ThemedColor
+    func color(dark isDark: Bool) -> Color { palette.resolve(dark: isDark) }
   }
   private let categories: [Category] = [
-    .init(id: "trending", label: "Trending", symbol: "\u{10066D}", dark: 0xC863E8, light: 0xE445D3),
-    .init(id: "sports", label: "Sports", symbol: "\u{1015C9}", dark: 0x61D36E, light: 0x1DB847),
-    .init(id: "politics", label: "Politics", symbol: "\u{100929}", dark: 0xF8A24B, light: 0xF8A24B),
-    .init(id: "finance", label: "Finance", symbol: "\u{1013A2}", dark: 0x4F60FF, light: 0x4F60FF),
-    .init(id: "crypto", label: "Crypto", symbol: "\u{10145E}", dark: 0xAA75FF, light: 0x8943F8),
-    .init(id: "geopolitics", label: "Geopolitics", symbol: "\u{100D72}", dark: 0xEEA929, light: 0xD39013),
-    .init(id: "earnings", label: "Earnings", symbol: "\u{100441}", dark: 0xBAE447, light: 0x92BF16),
-    .init(id: "tech", label: "Tech", symbol: "\u{1004D7}", dark: 0x438DFB, light: 0x438DFB),
-    .init(id: "pop-culture", label: "Culture", symbol: "\u{100AD4}", dark: 0xF54F4F, light: 0xF54F4F),
-    .init(id: "world", label: "World", symbol: "\u{1001AA}", dark: 0x6BBDFF, light: 0x6BBDFF),
-    .init(id: "economy", label: "Economy", symbol: "\u{10039C}", dark: 0x43D4C8, light: 0x43D4C8),
-    .init(id: "elections", label: "Elections", symbol: "\u{101148}", dark: 0x479DE4, light: 0x479DE4),
-    .init(id: "mention-markets", label: "Mentions", symbol: "\u{100FCB}", dark: 0xF262E3, light: 0xF54F4F)
+    .init(id: "trending", label: "Trending", symbol: "\u{10066D}", palette: RColor.Polymarket.categories[0]),
+    .init(id: "sports", label: "Sports", symbol: "\u{1015C9}", palette: RColor.Polymarket.categories[1]),
+    .init(id: "politics", label: "Politics", symbol: "\u{100929}", palette: RColor.Polymarket.categories[2]),
+    .init(id: "finance", label: "Finance", symbol: "\u{1013A2}", palette: RColor.Polymarket.categories[3]),
+    .init(id: "crypto", label: "Crypto", symbol: "\u{10145E}", palette: RColor.Polymarket.categories[4]),
+    .init(id: "geopolitics", label: "Geopolitics", symbol: "\u{100D72}", palette: RColor.Polymarket.categories[5]),
+    .init(id: "earnings", label: "Earnings", symbol: "\u{100441}", palette: RColor.Polymarket.categories[6]),
+    .init(id: "tech", label: "Tech", symbol: "\u{1004D7}", palette: RColor.Polymarket.categories[7]),
+    .init(id: "pop-culture", label: "Culture", symbol: "\u{100AD4}", palette: RColor.Polymarket.categories[8]),
+    .init(id: "world", label: "World", symbol: "\u{1001AA}", palette: RColor.Polymarket.categories[9]),
+    .init(id: "economy", label: "Economy", symbol: "\u{10039C}", palette: RColor.Polymarket.categories[10]),
+    .init(id: "elections", label: "Elections", symbol: "\u{101148}", palette: RColor.Polymarket.categories[11]),
+    .init(id: "mention-markets", label: "Mentions", symbol: "\u{100FCB}", palette: RColor.Polymarket.categories[12])
   ]
-  private let accent = Color(hex: 0xC863E8)
-  private var background: Color { colorScheme == .dark ? Color(hex: 0x0C060D) : RColor.surfaceSecondary }
+  private let accent = RColor.Polymarket.navigatorAccent
+  private var background: Color { colorScheme == .dark ? RColor.Polymarket.fundingBackgroundDark : RColor.surfaceSecondary }
 
   var body: some View {
     NavigationStack {
@@ -247,7 +246,7 @@ struct PolymarketNavigator: View {
     .background(
       colorScheme == .dark
         ? AnyShapeStyle(LinearGradient(colors: [accent.opacity(0.24), .clear], startPoint: UnitPoint(x: -0.08, y: -0.08), endPoint: UnitPoint(x: 0.64, y: 0.68)))
-        : AnyShapeStyle(Color.white.opacity(0.89)),
+        : AnyShapeStyle(RColor.Polymarket.white89),
       in: RoundedRectangle(cornerRadius: 26)
     )
     .overlay(RoundedRectangle(cornerRadius: 26).stroke(
@@ -344,7 +343,7 @@ struct PolymarketNavigator: View {
         if let balance {
           RText(balance.formatted(.currency(code: "USD")), .body17, weight: .heavy)
             .opacity(isZero ? 0.4 : 1)
-            .shadow(color: Color(hex: 0xC55DE7).opacity(0.24), radius: 8)
+            .shadow(color: RColor.Polymarket.fundingAccent.opacity(0.24), radius: 8)
         } else {
           ProgressView()
         }
@@ -379,13 +378,13 @@ struct PolymarketNavigator: View {
           }
           .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
           .frame(height: 40)
-          .background(colorScheme == .dark ? Color(hex: 0xC863E8) : Color(hex: 0xE445D3), in: Capsule())
+          .background(RColor.Polymarket.categories[0].resolve(dark: colorScheme == .dark), in: Capsule())
         }.buttonStyle(.pressAnimation()).accessibilityLabel(L.t("perps.deposit.title"))
       }
     }
     .padding(12).frame(height: 64)
-    .background(colorScheme == .dark ? Color(hex: 0x1C0D20) : Color.white, in: Capsule())
-    .overlay(Capsule().stroke(colorScheme == .dark ? Color(hex: 0xC55DE7).opacity(0.16) : .clear, lineWidth: 2))
+    .background(colorScheme == .dark ? RColor.Polymarket.navigatorBalanceDark : Color.white, in: Capsule())
+    .overlay(Capsule().stroke(colorScheme == .dark ? RColor.Polymarket.fundingAccent.opacity(0.16) : .clear, lineWidth: 2))
   }
 
   @MainActor private func refreshBalance() async {
@@ -457,10 +456,10 @@ struct PolymarketPositionRow: View {
         RText(action, .body17, weight: .heavy, color: .white)
           .frame(maxWidth: .infinity).frame(height: 40)
           .background(colorScheme == .dark ? accent.opacity(0.42) : accent, in: Capsule())
-          .overlay(Capsule().stroke(Color.white.opacity(0.08), lineWidth: 2))
+          .overlay(Capsule().stroke(RColor.Polymarket.white08, lineWidth: 2))
       }.buttonStyle(.pressAnimation(scaleTo: 0.975))
     }.padding(12)
-      .background(LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.14), .clear] : [Color.white.opacity(0.8), .clear], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 24))
+      .background(LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.14), .clear] : [RColor.Polymarket.white80, .clear], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 24))
       .overlay(RoundedRectangle(cornerRadius: 24).stroke(LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.06), .clear] : [.white, .clear], startPoint: .top, endPoint: .bottom), lineWidth: 1))
       .task(id: "\(position.tokenId):\(scenePhase)") {
         guard scenePhase == .active else { return }
@@ -487,8 +486,8 @@ struct PolymarketPositionRow: View {
           RText(event.title, .sub15, weight: .bold, token: .labelSecondary, numberOfLines: 1)
             .frame(maxWidth: .infinity, alignment: .leading)
         }.padding(.leading, 8).padding(.vertical, 6)
-          .background(LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.06), .clear] : [Color(hex: 0xF0F2F5).opacity(0.6), .clear], startPoint: UnitPoint(x: 0.29, y: 0), endPoint: UnitPoint(x: 0.95, y: 0)), in: RoundedRectangle(cornerRadius: 12))
-          .overlay(RoundedRectangle(cornerRadius: 12).stroke(LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.04), .clear] : [Color(hex: 0xF0F2F5), .clear], startPoint: .leading, endPoint: UnitPoint(x: 0.75, y: 0)), lineWidth: 1))
+          .background(LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.06), .clear] : [RColor.Polymarket.positionGradient.opacity(0.6), .clear], startPoint: UnitPoint(x: 0.29, y: 0), endPoint: UnitPoint(x: 0.95, y: 0)), in: RoundedRectangle(cornerRadius: 12))
+          .overlay(RoundedRectangle(cornerRadius: 12).stroke(LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.04), .clear] : [RColor.Polymarket.positionGradient, .clear], startPoint: .leading, endPoint: UnitPoint(x: 0.75, y: 0)), lineWidth: 1))
       }
       HStack {
         RText(L.t("predictions.position.outcome"), .sub15, weight: .semibold, token: .labelQuaternary)
@@ -496,8 +495,8 @@ struct PolymarketPositionRow: View {
         if position.redeemable {
           RText(L.t(position.currentSize == position.currentValue ? "predictions.position.won_badge" : "predictions.position.lost_badge"), .sub15, weight: .heavy, color: .white)
             .padding(.horizontal, 8).frame(height: 26)
-            .background(position.currentSize == position.currentValue ? (colorScheme == .dark ? Color(hex: 0x1F9E39) : RColor.positive) : (colorScheme == .dark ? Color(hex: 0xD53F35) : RColor.negative), in: Capsule())
-            .overlay(Capsule().stroke((colorScheme == .dark ? Color.white : Color.black).opacity(0.12), lineWidth: colorScheme == .dark ? 2 : 2 / 3))
+            .background(position.currentSize == position.currentValue ? (colorScheme == .dark ? RColor.Polymarket.wonDark : RColor.positive) : (colorScheme == .dark ? RColor.Polymarket.lostDark : RColor.negative), in: Capsule())
+            .overlay(Capsule().stroke(colorScheme == .dark ? RColor.Polymarket.white12 : RColor.Polymarket.black12, lineWidth: colorScheme == .dark ? 2 : 2 / 3))
         } else {
           RText(value.formatted(.currency(code: "USD")), .body17, weight: .bold)
         }
@@ -531,7 +530,7 @@ struct PolymarketPositionRow: View {
 
   private var outcomeBadge: some View {
     let binary = ["yes", "no", "over", "under"].contains(position.outcome.lowercased())
-    let color: Color = binary ? ((position.outcomeIndex ?? 0) == 0 ? (colorScheme == .dark ? Color.green50 : Color.green60) : (colorScheme == .dark ? Color(hex: 0xFF655A) : Color(hex: 0xFF584D))) : accent
+    let color: Color = binary ? ((position.outcomeIndex ?? 0) == 0 ? (colorScheme == .dark ? Color.green50 : Color.green60) : (colorScheme == .dark ? RColor.Polymarket.outcomeRedDark : Color.red50)) : accent
     return RText(position.outcome.uppercased(), RainbowType(size: 11, lineHeight: 11, tracking: 0, weight: .heavy), weight: .heavy, color: color)
       .padding(.horizontal, 6).frame(height: 18)
       .background(color.opacity(0.12), in: Capsule())

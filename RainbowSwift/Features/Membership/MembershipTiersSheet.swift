@@ -28,7 +28,7 @@ struct MembershipTiersSheet: View {
             VStack(spacing: 16) {
               membershipRow(L.t("rnbw_membership.shared.fee_cashback"), "\(AmountFormatting.plainString(Decimal(tier.cashbackBps) / 100))%")
               Divider()
-              membershipRow(L.t("rnbw_membership.membership_tiers_sheet.stake_to_unlock"), "\(membershipNumber(AmountFormatting.decimalAmount(raw: tier.minStakeAmount, decimals: 18))) RNBW")
+              membershipRow(L.t("rnbw_membership.membership_tiers_sheet.stake_to_unlock"), "\(membershipNumber(AmountFormatting.decimalAmount(raw: tier.minStakeAmount, decimals: 18) ?? 0)) RNBW")
             }.padding(.horizontal, 8)
             Spacer(minLength: 0)
           }.padding(.horizontal, 32).padding(.bottom, 42).tag(index)
@@ -38,7 +38,7 @@ struct MembershipTiersSheet: View {
     .padding(.top, 53).padding(.bottom, 20)
     .background {
       LinearGradient(colors: tierBackground, startPoint: .top, endPoint: .init(x: 0.5, y: 0.31))
-        .background(colorScheme == .dark ? Color(hex: 0x191A1C) : .white)
+        .background(colorScheme == .dark ? RColor.browserCardNoImage : .white)
     }
     .presentationDetents([.height(550)])
     .onAppear { page = store.tierIndex }
@@ -52,21 +52,21 @@ struct MembershipTiersSheet: View {
 extension MembershipTier {
   func badgeColors(dark: Bool) -> [Color] {
   switch appearance {
-  case .silver: return dark ? [Color(hex: 0xD6D6D6), Color(hex: 0x828282)] : [Color(hex: 0xEFEFEF), Color(hex: 0xCDCDCD)]
-  case .gold: return [Color(hex: 0xFFE380), Color(hex: 0xE3A700)]
-  case .diamond: return dark ? [Color(hex: 0xD5DCE3), Color(hex: 0x9AA7B0)] : [Color(hex: 0xECF2F8), Color(hex: 0xC8D1D7)]
-  case .black: return [Color(hex: 0x444444), .black]
-  default: return [Color(hex: 0x2B80F4), Color(hex: 0x1661C9)]
+  case .silver: return dark ? RColor.Rnbw.Tier.silverBadgeDark : RColor.Rnbw.Tier.silverBadgeLight
+  case .gold: return RColor.RnbwButton.fill
+  case .diamond: return dark ? RColor.Rnbw.Tier.diamondDark : RColor.Rnbw.Tier.diamondLight
+  case .black: return RColor.Rnbw.Tier.black
+  default: return RColor.Rnbw.Tier.basicBadge
   }
   }
 
   func progressColors(dark: Bool) -> [Color] {
   switch appearance {
-  case .silver: return [Color(hex: 0xEFEFEF), Color(hex: 0xA2A2A2)]
-  case .gold: return [Color(hex: 0xFAD96A), Color(hex: 0xE7B114)]
-  case .diamond: return dark ? [Color(hex: 0xD5DCE3), Color(hex: 0x9AA7B0)] : [Color(hex: 0xECF2F8), Color(hex: 0xC8D1D7)]
-  case .black: return [Color(hex: 0x444444), .black]
-  default: return [Color(hex: 0x2B80F4), Color(hex: 0x1F6FDC)]
+  case .silver: return RColor.Rnbw.Tier.silverProgress
+  case .gold: return RColor.Rnbw.Tier.goldProgress
+  case .diamond: return dark ? RColor.Rnbw.Tier.diamondDark : RColor.Rnbw.Tier.diamondLight
+  case .black: return RColor.Rnbw.Tier.black
+  default: return RColor.Rnbw.Tier.basicProgress
   }
 }
 }
@@ -88,7 +88,7 @@ struct MembershipBadge: View {
         Capsule().fill(LinearGradient(colors: tier.badgeColors(dark: dark), startPoint: .top, endPoint: .bottom))
           .overlay {
             if tier.appearance == .black {
-              Capsule().fill(LinearGradient(colors: [Color(hex: 0xA78BFF), Color(hex: 0x8AD7FF), Color(hex: 0x70D59E), Color(hex: 0xFADA5D), Color(hex: 0xFF9C92), Color(hex: 0xFBAFD0)], startPoint: .leading, endPoint: .trailing))
+              Capsule().fill(LinearGradient(colors: RColor.Rnbw.Tier.blackRainbow, startPoint: .leading, endPoint: .trailing))
                 .blendMode(.hardLight).opacity(0.5)
             }
           }
@@ -102,20 +102,20 @@ extension MembershipTier {
   func backgroundColors(dark: Bool) -> [Color] {
     let color: Color
     switch appearance {
-    case .silver: color = Color(hex: dark ? 0xCFCFCF : 0xE6E6E6)
-    case .gold: color = Color(hex: 0xFADB71)
-    case .diamond: color = Color(hex: dark ? 0x42D2EB : 0xD1E9F0)
+    case .silver: color = dark ? RColor.Rnbw.Tier.silverBackgroundDark : RColor.Rnbw.Tier.silverBackgroundLight
+    case .gold: color = RColor.Rnbw.learnGradientDark
+    case .diamond: color = dark ? RColor.Rnbw.Tier.diamondBackgroundDark : RColor.Rnbw.Tier.diamondBackgroundLight
     case .black: return [.clear, .clear]
-    case .basic: color = Color(hex: 0x0086FF)
+    case .basic: color = RColor.cashIntroBlue
     }
     return [color.opacity(dark ? 0.16 : 0.4), color.opacity(0)]
   }
 
   func textColors(dark: Bool) -> [Color] {
     switch appearance {
-    case .silver: dark ? [Color(hex: 0x111111), Color(hex: 0x585858)] : [Color(hex: 0x313131), Color(hex: 0x888888)]
-    case .gold: [Color(hex: 0x4F3605), Color(hex: 0x90630E)]
-    case .diamond: dark ? [Color(hex: 0x314145), Color(hex: 0x1D5D67)] : [Color(hex: 0x424749), Color(hex: 0x7CADB4)]
+    case .silver: dark ? RColor.Rnbw.Tier.silverTextDark : RColor.Rnbw.Tier.silverTextLight
+    case .gold: RColor.RnbwButton.text
+    case .diamond: dark ? RColor.Rnbw.Tier.diamondTextDark : RColor.Rnbw.Tier.diamondTextLight
     default: [.white, .white]
     }
   }
@@ -123,13 +123,13 @@ extension MembershipTier {
   /// tierVisuals.ts badge `border`: light is black @ 0.02/0.05 for every tier but BLACK (:198, :231-:280); dark is the tier tint @ 0.5/0.3.
   func borderColors(dark: Bool) -> [Color] {
     if appearance == .black { return [.clear, .clear] }
-    guard dark else { return [Color.black.opacity(0.05), Color.black.opacity(0.02)] }
+    guard dark else { return [RColor.Rnbw.black05, RColor.Rnbw.black02] }
     let tint: Color
     switch appearance {
-    case .silver: tint = Color(hex: 0xEBEBEB)
-    case .gold: tint = Color(hex: 0xFFF4CC)
-    case .diamond: tint = Color(hex: 0xD5DCE3)
-    default: tint = Color(hex: 0x69A8FF)
+    case .silver: tint = RColor.Rnbw.Tier.silverBorder
+    case .gold: tint = RColor.Rnbw.Tier.goldBorder
+    case .diamond: tint = RColor.Rnbw.Tier.diamondDark[0]
+    default: tint = RColor.Rnbw.Tier.basicBorder
     }
     return [tint.opacity(0.3), tint.opacity(0.5)]
   }
@@ -137,9 +137,9 @@ extension MembershipTier {
   /// tierVisuals.ts badge glow shadow: SILVER :243-:244, GOLD :256-:257, DIAMOND :269-:270 (light, dark).
   func glow(dark: Bool) -> (color: Color, opacity: Double) {
     switch appearance {
-    case .silver: return (Color(hex: dark ? 0xB2B2B2 : 0xD9D9D9), 0.6)
-    case .gold: return (Color(hex: dark ? 0xFFDD20 : 0xFCDE76), dark ? 0.6 : 0.4)
-    case .diamond: return (Color(hex: 0x42D2EB), dark ? 0.6 : 0.3)
+    case .silver: return (dark ? RColor.Rnbw.Tier.silverGlowDark : RColor.Rnbw.Tier.silverGlowLight, 0.6)
+    case .gold: return (dark ? RColor.Rnbw.Tier.goldGlowDark : RColor.Rnbw.Tier.goldGlowLight, dark ? 0.6 : 0.4)
+    case .diamond: return (RColor.Rnbw.Tier.diamondBackgroundDark, dark ? 0.6 : 0.3)
     default: return (.clear, 0.6)
     }
   }
@@ -157,16 +157,16 @@ struct MembershipProgress: View {
       let segment = (width - 24) / CGFloat(max(count - 1, 1))
       let fill = min(width, 24 + (CGFloat(index) + CGFloat(progress)) * segment)
       ZStack(alignment: .leading) {
-        Capsule().fill(colorScheme == .dark ? Color(hex: 0x242529) : RColor.surfaceSecondary)
+        Capsule().fill(colorScheme == .dark ? RColor.Rnbw.Tier.progressTrackDark : RColor.surfaceSecondary)
         HStack(spacing: 0) {
           ForEach(0..<max(count, 1), id: \.self) { index in
             if index > 0 { Spacer(minLength: 0) }
-            Circle().fill(colorScheme == .dark ? .white.opacity(0.05) : Color(hex: 0xE3E3E3)).frame(width: 8, height: 8)
+            Circle().fill(colorScheme == .dark ? RColor.Rnbw.white05 : RColor.Rnbw.Tier.progressMarkerLight).frame(width: 8, height: 8)
           }
         }.padding(.horizontal, 12)
         Capsule().fill(LinearGradient(colors: tier.progressColors(dark: colorScheme == .dark), startPoint: .top, endPoint: .bottom)).frame(width: fill)
-          .shadow(color: tier.level == MembershipTierLevel.basic.rawValue ? Color(hex: 0x2A99FA).opacity(0.5) : .clear, radius: 2.5)
-        Capsule().fill(.white.opacity(0.55)).frame(width: max(0, fill - 10), height: 5).blur(radius: 2).offset(x: 5, y: -4)
+          .shadow(color: tier.level == MembershipTierLevel.basic.rawValue ? RColor.Rnbw.Tier.basicProgressShadow : .clear, radius: 2.5)
+        Capsule().fill(RColor.Rnbw.white55).frame(width: max(0, fill - 10), height: 5).blur(radius: 2).offset(x: 5, y: -4)
       }
     }.frame(height: 24)
   }

@@ -93,7 +93,7 @@ struct PolymarketDepositScreen: View {
   // MARK: Input card
 
   private var cardBackground: Color {
-    dark ? assetColor.opacity(0.08) : Color.white.opacity(0.8)
+    dark ? assetColor.opacity(0.08) : RColor.Polymarket.white80
   }
 
   private var cardStroke: Color {

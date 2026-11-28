@@ -48,7 +48,7 @@ struct SportsScreen: View {
       }
       sportsContent
     }
-    .background((predictionsHost ? (colorScheme == .dark ? Color(hex: 0x0C060D) : RColor.surfaceSecondary) : (colorScheme == .dark ? Color(hex: 0x0B0B0B) : Color(hex: 0xFEFFFF))).ignoresSafeArea())
+    .background((predictionsHost ? (colorScheme == .dark ? RColor.Polymarket.fundingBackgroundDark : RColor.surfaceSecondary) : (colorScheme == .dark ? RColor.Polymarket.sportsBackgroundDark : RColor.Polymarket.sportsBackgroundLight)).ignoresSafeArea())
     .sheet(item: $selectedGame, onDismiss: refreshPredictions) { game in
       PolymarketEventScreen(eventId: game.id, game: game, competition: game.competitionIds.first.flatMap { store.catalog?.scope($0) })
     }
@@ -185,10 +185,10 @@ struct SportsScreen: View {
       .padding(.horizontal, 6).frame(minWidth: 24).frame(height: 24)
       .background {
         RoundedRectangle(cornerRadius: 9, style: .continuous)
-          .fill(isDark ? AnyShapeStyle(Color.white.opacity(0.03)) : AnyShapeStyle(LinearGradient(colors: [.white.opacity(0.54), .white.opacity(0.81)], startPoint: .top, endPoint: .bottom)))
+          .fill(isDark ? AnyShapeStyle(RColor.Polymarket.white03) : AnyShapeStyle(LinearGradient(colors: [RColor.Polymarket.white54, RColor.Polymarket.white81], startPoint: .top, endPoint: .bottom)))
       }
-      .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.white.opacity(isDark ? 0.06 : 1), lineWidth: 2))
-      .shadow(color: .black.opacity(isDark ? 0 : 0.06), radius: 8, y: 2)
+      .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(isDark ? RColor.Polymarket.white06 : Color.white, lineWidth: 2))
+      .shadow(color: isDark ? RColor.Polymarket.black00 : RColor.Polymarket.black06, radius: 8, y: 2)
   }
 
   @ViewBuilder private func readStatus(height: CGFloat) -> some View {
@@ -297,11 +297,11 @@ struct SportsScreen: View {
             RText(scope.name, competition ? .body17 : .title20, weight: .heavy, numberOfLines: 1)
             Spacer()
             RText("􀯻", RainbowType(size: 15, lineHeight: 20, tracking: 0, weight: .heavy),
-                  color: (colorScheme == .dark ? Color.white : Color.black).opacity(0.3))
+                  color: colorScheme == .dark ? RColor.Polymarket.white30 : RColor.Polymarket.black30)
               .frame(width: 16, height: 16)
           }.frame(minHeight: competition ? 56 : 64).contentShape(Rectangle())
         }.buttonStyle(.pressAnimation(scaleTo: 0.98))
-        (colorScheme == .dark ? Color.white : Color.black).opacity(0.04)
+        (colorScheme == .dark ? RColor.Polymarket.white04 : RColor.Polymarket.black04)
           .frame(height: 2).padding(.leading, competition ? 38 : 54)
       }.padding(.horizontal, 20)
     }

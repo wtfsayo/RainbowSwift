@@ -206,8 +206,8 @@ struct BackupRainbowButton: View {
       .background {
         if enabled || isLoading {
           Capsule().fill(RadialGradient(
-            gradient: Gradient(stops: [.init(color: Color(hex: 0x14C7FF), location: 0), .init(color: Color(hex: 0x7654FF), location: 0.774321),
-                                       .init(color: Color(hex: 0x930AFF), location: 1)]),
+            gradient: Gradient(stops: [.init(color: RColor.backupGradientStart, location: 0), .init(color: RColor.backupGradientMiddle, location: 0.774321),
+                                       .init(color: RColor.backupGradientEnd, location: 1)]),
             center: .center, startRadius: 0, endRadius: 260))
             // RainbowButtonBackground.tsx:72-82.
             .opacity(enabled ? 1 : 0.6)

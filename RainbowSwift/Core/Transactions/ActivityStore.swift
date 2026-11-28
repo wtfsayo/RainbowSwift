@@ -90,7 +90,7 @@ struct PlatformActivityRowModel: Identifiable {
     }
     return nil
   }
-  var values: (String, String) {
+  func values(currency: NativeCurrency) -> (String, String) {
     if ["approve", "revoke"].contains(type), let quantity = transaction.meta?.quantity, let asset {
       if quantity == "UNLIMITED" { return ("", L.t("transactions.approvals.unlimited")) }
       if type == "revoke" { return ("", L.t("transactions.approvals.no_allowance")) }
@@ -101,7 +101,7 @@ struct PlatformActivityRowModel: Identifiable {
       func sum(_ direction: String) -> Decimal {
         changes.filter { $0.direction == direction }.reduce(0) { total, change in
           let raw = transaction.status == "pending" ? change.value : change.quantity
-          return total + AmountFormatting.decimalAmount(raw: raw ?? "0", decimals: direction == "in" ? (inAsset.decimals ?? 18) : (outAsset.decimals ?? 18))
+          return total + (AmountFormatting.decimalAmount(raw: raw ?? "0", decimals: direction == "in" ? (inAsset.decimals ?? 18) : (outAsset.decimals ?? 18)) ?? 0)
         }
       }
       return (AmountFormatting.balanceDisplay(sum("out"), decimals: outAsset.decimals ?? 18, symbol: outAsset.symbol ?? ""), "+" + AmountFormatting.balanceDisplay(sum("in"), decimals: inAsset.decimals ?? 18, symbol: inAsset.symbol ?? ""))
@@ -109,22 +109,22 @@ struct PlatformActivityRowModel: Identifiable {
     if type == "send" && transaction.status == "pending" {
       guard let pending = PendingSendStore.find(hash: transaction.hash, chainID: transaction.chainId.value),
             let asset, asset.type != "nft", let price = asset.price?.value?.value else { return ("", "") }
-      let amount = AmountFormatting.decimalAmount(raw: pending.amountUnits, decimals: pending.decimals)
-      return ("\(AmountFormatting.plainString(amount)) \(pending.symbol)", "- " + AmountFormatting.nativeDisplay(amount * Decimal(price)))
+      let amount = AmountFormatting.decimalAmount(raw: pending.amountUnits, decimals: pending.decimals) ?? 0
+      return ("\(AmountFormatting.plainString(amount)) \(pending.symbol)", "- " + AmountFormatting.nativeDisplay(amount * Decimal(price), currency: currency))
     }
     let outTypes = ["burn", "send", "deposit", "repay", "stake", "sale", "bridge", "bid", "speed_up", "revoke", "deployment", "contract_interaction"]
     let direction = transaction.direction ?? (outTypes.contains(type) ? "out" : "in")
     guard let change = changes.first(where: { $0.direction == direction && $0.asset?.type != "nft" }), let asset = change.asset else { return ("", "") }
-    let amount = AmountFormatting.decimalAmount(raw: change.quantity ?? "0", decimals: asset.decimals ?? 18)
+    let amount = AmountFormatting.decimalAmount(raw: change.quantity ?? "0", decimals: asset.decimals ?? 18) ?? 0
     let balance = AmountFormatting.balanceDisplay(amount, decimals: asset.decimals ?? 18, symbol: asset.symbol ?? "")
     let price = asset.price.map { Decimal($0.value?.value ?? 0) } ?? 0
     let native = amount * price
     let sign = type == "send" ? "-" : type == "receive" ? "+" : direction == "out" ? "-" : "+"
-    return native > 0 ? (balance, sign + AmountFormatting.nativeDisplay(native)) : (L.t("transactions.no_value"), sign + balance)
+    return native > 0 ? (balance, sign + AmountFormatting.nativeDisplay(native, currency: currency)) : (L.t("transactions.no_value"), sign + balance)
   }
   private func display(_ raw: String, asset: PlatformTransaction.ChangeAsset) -> String {
     let decimals = asset.decimals ?? 18
-    return AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: raw, decimals: decimals), decimals: decimals, symbol: asset.symbol ?? "")
+    return AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: raw, decimals: decimals) ?? 0, decimals: decimals, symbol: asset.symbol ?? "")
   }
   private static let types: Set<String> = [
     "burn", "cancel", "speed_up", "send", "receive", "withdraw", "deposit", "mint",
@@ -195,10 +195,10 @@ struct ActivityRowModel: Identifiable {
 }
 
 extension PendingSend {
-  func activityValues(assets: [WalletAsset]?) -> (String, String) {
+  func activityValues(assets: [WalletAsset]?, currency: NativeCurrency) -> (String, String) {
     if action == "swap", let output = swapOutput {
-      let outgoing = AmountFormatting.decimalAmount(raw: amountUnits, decimals: decimals)
-      let incoming = AmountFormatting.decimalAmount(raw: output.amountUnits, decimals: output.decimals)
+      let outgoing = AmountFormatting.decimalAmount(raw: amountUnits, decimals: decimals) ?? 0
+      let incoming = AmountFormatting.decimalAmount(raw: output.amountUnits, decimals: output.decimals) ?? 0
       return (AmountFormatting.balanceDisplay(outgoing, decimals: decimals, symbol: symbol),
               "+" + AmountFormatting.balanceDisplay(incoming, decimals: output.decimals, symbol: output.symbol))
     }
@@ -207,8 +207,8 @@ extension PendingSend {
     guard action == "send", resolution == nil,
           let asset = assets?.first(where: { $0.chainId == chainID && $0.address.caseInsensitiveCompare(contract ?? "eth") == .orderedSame }),
           let price = asset.priceUSD else { return ("", "") }
-    let amount = AmountFormatting.decimalAmount(raw: amountUnits, decimals: decimals)
-    return ("\(AmountFormatting.plainString(amount)) \(symbol)", "- " + AmountFormatting.nativeDisplay(amount * Decimal(price)))
+    let amount = AmountFormatting.decimalAmount(raw: amountUnits, decimals: decimals) ?? 0
+    return ("\(AmountFormatting.plainString(amount)) \(symbol)", "- " + AmountFormatting.nativeDisplay(amount * Decimal(price), currency: currency))
   }
 }
 

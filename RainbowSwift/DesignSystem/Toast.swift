@@ -30,7 +30,7 @@ struct Toast: View {
         .padding(.top, 9)
         .padding(.horizontal, 10)
         .padding(.bottom, 11)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(hex: 0x404656)))
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(RColor.toastBackground))
         .shadow(color: .black.opacity(0.14), radius: 10, x: 0, y: 6)
         .frame(maxWidth: geo.size.width - 38)
         .opacity(isVisible ? 1 : 0)

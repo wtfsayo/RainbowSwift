@@ -73,7 +73,7 @@ private struct NumberPadKeyView: View {
 
   var body: some View {
     let dark = colorMode?.isDark ?? (scheme == .dark)
-    let fill = dark ? RColor.separatorSecondary : Color.white.opacity(0.72)
+    let fill = dark ? RColor.separatorSecondary : RColor.numberPadLightFill
     let pressedFill = transparent ? fill : (dark ? RColor.separator : Color.white)
     let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
     Button(action: { fire() }) {
@@ -82,7 +82,7 @@ private struct NumberPadKeyView: View {
         .frame(height: 46)
         .background(shape.fill(pressed ? pressedFill : (transparent ? .clear : fill)))
         .overlay(shape.strokeBorder(!transparent && dark ? RColor.separatorTertiary : .clear, lineWidth: 4 / 3))
-        .shadow(color: !transparent && !dark ? Color(hex: 0x25292E).opacity(0.1) : .clear, radius: 6, x: 0, y: 4)
+        .shadow(color: !transparent && !dark ? RColor.numberPadLightShadow : .clear, radius: 6, x: 0, y: 4)
         .scaleEffect(pressed ? 0.95 : 1)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: pressed ? 0.05 : 0.3), value: pressed)
         .contentShape(Rectangle().inset(by: -3))

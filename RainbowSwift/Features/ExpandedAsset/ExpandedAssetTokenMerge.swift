@@ -41,7 +41,6 @@ extension WalletAsset {
     amount = base.amount
     balanceDisplay = base.balanceDisplay
     nativeValue = base.nativeValue
-    nativeDisplay = base.nativeDisplay
     smallBalance = base.smallBalance
   }
 }

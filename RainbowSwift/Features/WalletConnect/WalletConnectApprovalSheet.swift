@@ -152,7 +152,7 @@ struct WalletConnectApprovalSheet: View {
     .padding(.top, 17).padding(.horizontal, 24)
     .background(RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 39, style: .continuous))
     .padding(.horizontal, 8).padding(.vertical, 20)
-    .background(Color.black.opacity(0.7))
+    .background(RColor.shellBlackAlpha0_7)
     .interactiveDismissDisabled()
     .onAppear {
       if case let .connect(address?) = request?.kind,
