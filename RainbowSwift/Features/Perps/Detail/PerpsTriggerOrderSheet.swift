@@ -84,7 +84,7 @@ struct PerpsTriggerOrderSheet: View {
           RText(L.t("perps.common.current_price"), .sub15, weight: .bold, token: .labelQuaternary)
           HStack(spacing: 4) {
             RainbowCoinIcon(icon: market.metadata?.iconUrl.flatMap(URL.init(string:)), symbol: market.symbol, size: 14)
-            RText(AmountFormatting.nativeDisplay(current), .sub15, weight: .heavy, token: .labelSecondary)
+            RText(perpsAssetPrice(market.price), .sub15, weight: .heavy, token: .labelSecondary)
           }
         }
       }.padding(.horizontal, 12)

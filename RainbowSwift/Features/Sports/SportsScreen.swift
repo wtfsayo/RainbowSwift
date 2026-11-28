@@ -9,12 +9,14 @@ struct SportsScreen: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.scenePhase) private var scenePhase
   @AppStorage("nativeCurrency") private var currencyCode = NativeCurrency.usd.code
   var initialScope = "live"
   var predictionsHost = false
   @State private var store = SportsStore()
   @State private var predictionsWallet = PolymarketStore()
   @State private var predictionsPositions = PolymarketBrowseStore()
+  @State private var livePrices = PolymarketLivePrices()
   @State private var usdToNativeRate: Decimal?
   @State private var expanded: Set<String> = []
   @State private var category = "live"
@@ -27,6 +29,9 @@ struct SportsScreen: View {
   @State private var retrying = false
   @State private var livePulse = false
   @State private var searchTask: Task<Void, Never>?
+  private var positionTokenIDs: [String] {
+    predictionsPositions.positions.filter { !$0.redeemable }.map(\.tokenId).sorted()
+  }
 
   private var currentScope: SportsScope? { store.catalog?.scope(store.destination) }
   private var directory: [SportsScope] {
@@ -49,10 +54,10 @@ struct SportsScreen: View {
       sportsContent
     }
     .background((predictionsHost ? (colorScheme == .dark ? Color(hex: 0x0C060D) : RColor.surfaceSecondary) : (colorScheme == .dark ? Color(hex: 0x0B0B0B) : Color(hex: 0xFEFFFF))).ignoresSafeArea())
-    .sheet(item: $selectedGame) { game in
+    .sheet(item: $selectedGame, onDismiss: refreshPredictions) { game in
       PolymarketEventScreen(eventId: game.id, game: game, competition: game.competitionIds.first.flatMap { store.catalog?.scope($0) })
     }
-    .sheet(item: $selectedOutcome) { selection in
+    .sheet(item: $selectedOutcome, onDismiss: refreshPredictions) { selection in
       SportsOutcomeTradeSheet(outcome: selection.outcome)
     }
     .task(id: app.account?.address) {
@@ -62,6 +67,10 @@ struct SportsScreen: View {
     .task(id: predictionsWallet.walletAddress) {
       guard !predictionsHost else { return }
       await predictionsPositions.loadPositions(address: predictionsWallet.walletAddress)
+    }
+    .task(id: "\(positionTokenIDs.joined(separator: ",")):\(scenePhase)") {
+      guard !predictionsHost, scenePhase == .active else { return }
+      await livePrices.poll(tokenIDs: positionTokenIDs, interval: .seconds(5))
     }
     .task(id: currencyCode) {
       guard !predictionsHost else { return }
@@ -80,6 +89,9 @@ struct SportsScreen: View {
         guard !Task.isCancelled else { return }
         usdToNativeRate = response.flatMap { Decimal(string: $0.result.conversionRate) }
       }
+    }
+    .onChange(of: router.sheet) { previous, current in
+      if previous == .polymarket && current != .polymarket { refreshPredictions() }
     }
     .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PolymarketSellPositionsChanged"))) { notification in
       refreshPredictions(notification)
@@ -366,8 +378,14 @@ struct SportsScreen: View {
 
   private var portfolioButton: some View {
     let positions = predictionsPositions.positions.filter { !$0.redeemable || $0.currentValue != 0 }
-    let total = (predictionsWallet.collateralBalance ?? 0) + Decimal(positions.reduce(0) { $0 + $1.currentValue })
-    let value = usdToNativeRate.map { AmountFormatting.nativeDisplay(total * $0) } ?? "—"
+    let positionsValue = positions.reduce(Decimal.zero) { total, position in
+      if !position.redeemable, let price = livePrices.buy[position.tokenId] {
+        return total + Decimal(position.currentSize) * Decimal(price)
+      }
+      return total + Decimal(position.currentValue)
+    }
+    let total = truncateUSD(predictionsWallet.collateralBalance ?? 0) + truncateUSD(positionsValue)
+    let value = usdToNativeRate.map { portfolioCurrency(total * $0) } ?? "—"
     let count = total == 0 ? 0 : positions.count
     let label = count == 0 ? "label" : (count == 1 ? "label_positions_singular" : "label_positions_plural")
     return Button {
@@ -387,9 +405,53 @@ struct SportsScreen: View {
     .accessibilityLabel(L.t("predictions.portfolio_button.\(label)", ["value": value, "count": String(count)]))
   }
 
+  private func truncateUSD(_ value: Decimal) -> Decimal {
+    let mode: NSDecimalNumber.RoundingMode = value < 0 ? .up : .down
+    var input = value
+    var result = Decimal()
+    NSDecimalRound(&result, &input, 2, mode)
+    return result
+  }
+
+  private func portfolioCurrency(_ value: Decimal) -> String {
+    let currency = NativeCurrency.selected
+    let string = AmountFormatting.plainString(value)
+    let parts = string.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+    let whole = String(parts[0])
+    if value >= 1 && whole.count <= 6 {
+      let display = AmountFormatting.nativeDisplay(value, currency: currency)
+      return currency.code == "RUB" ? currency.symbol + String(display.dropLast(currency.symbol.count)) : display
+    }
+    let suffixes: [(Decimal, String)] = [(1_000_000_000_000, "T"), (1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")]
+    if let (divisor, suffix) = suffixes.first(where: { abs(value) >= $0.0 }) {
+      return currency.symbol + AmountFormatting.grouped(value / divisor, fractionDigits: currency.decimals) + suffix
+    }
+    let fraction = parts.count > 1 ? String(parts[1]) : ""
+    let leadingZeros = fraction.prefix(while: { $0 == "0" }).count
+    let significant = String(fraction.dropFirst(leadingZeros).prefix(2))
+    let formattedFraction: String
+    if significant.isEmpty {
+      formattedFraction = "00"
+    } else {
+      let digits = significant.padding(toLength: 2, withPad: "0", startingAt: 0)
+      if leadingZeros >= 4 {
+        let subscripts = Array("₀₁₂₃₄₅₆₇₈₉")
+        formattedFraction = "0" + String(String(leadingZeros).compactMap { $0.wholeNumberValue.map { subscripts[$0] } }) + digits
+      } else {
+        formattedFraction = String(repeating: "0", count: leadingZeros) + digits
+      }
+    }
+    return currency.symbol + whole + "." + formattedFraction
+  }
+
   private func refreshPredictions(_ notification: Notification) {
-    guard !predictionsHost, let proxy = notification.object as? String,
+    guard let proxy = notification.object as? String,
           predictionsWallet.walletAddress?.caseInsensitiveCompare(proxy) == .orderedSame else { return }
+    refreshPredictions()
+  }
+
+  private func refreshPredictions() {
+    guard !predictionsHost, let proxy = predictionsWallet.walletAddress else { return }
     Task {
       async let positions: Void = predictionsPositions.loadPositions(address: proxy)
       async let balance: Void = predictionsWallet.refreshWithdrawalBalance(proxyAddress: proxy)

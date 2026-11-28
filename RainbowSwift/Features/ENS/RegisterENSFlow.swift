@@ -104,6 +104,15 @@ struct RegisterENSFlow: View {
     return ownedNames.count == 1 ? ownedNames[0] : nil
   }
 
+  private func abbreviatedSuggestedName(_ name: String) -> String {
+    guard let dot = name.firstIndex(of: ".") else { return name }
+    let label = name[..<dot]
+    guard label.utf16.count > 17 else { return name }
+    let units = Array(label.utf16)
+    return String(decoding: units.prefix(11), as: UTF16.self) + "..."
+      + String(decoding: units.suffix(4), as: UTF16.self) + name[dot...]
+  }
+
   private enum Page { case intro, search, assign, confirm }
   private enum SearchState { case idle, loading, available, pending(ENSCommitment), taken, invalid(String), failed(String) }
   private enum Confirmation { case details, editing, committing, waiting, register, registering, renew, renewing, records, settingRecords, primary, settingPrimary, complete }
@@ -285,7 +294,7 @@ struct RegisterENSFlow: View {
             action("􀠎 " + L.t("profiles.intro.find_your_name"), color: RColor.Legacy.appleBlue) { startNewName() }
               .padding(.horizontal, 19).padding(.bottom, 15)
           } else {
-            action(suggestedName.map { L.t(suggestedProfileExists ? "profiles.intro.edit_name" : "profiles.intro.use_name", ["name": $0]) } ?? L.t("profiles.intro.use_existing_name"), color: RColor.Legacy.appleBlue) {
+            action(suggestedName.map { L.t(suggestedProfileExists ? "profiles.intro.edit_name" : "profiles.intro.use_name", ["name": abbreviatedSuggestedName($0)]) } ?? L.t("profiles.intro.use_existing_name"), color: RColor.Legacy.appleBlue) {
               if let suggestedName { Task { await beginEdit(suggestedName) } }
               else { showSelectName = true }
             }.padding(.horizontal, 19)

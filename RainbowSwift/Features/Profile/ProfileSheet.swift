@@ -341,6 +341,13 @@ struct ProfileSheet: View {
     }
   }
 
+  private func loadPreviewNFTs() async {
+    guard isPreview, let address else { return }
+    await nftStore.load(address: address)
+    await loadImageNFTs()
+    nftLoaded = true
+  }
+
   private func recordURL(key: String, value: String) -> URL? {
     let links = [
       "com.twitter": "https://x.com/", "com.github": "https://github.com/",
@@ -431,17 +438,20 @@ struct ProfileSheet: View {
         if let avatar = records["avatar"] { avatarURL = try? await resolver.imageURL(record: avatar) }
         if let header = records["header"] { headerURL = try? await resolver.imageURL(record: header) }
       }
+      if isPreview { loading = false }
+      async let previewNFTs: Void = loadPreviewNFTs()
       if let avatarURL {
         dominantColor = await AssetColor.dominantColor(imageURL: avatarURL)
       }
       if let address {
         firstTransaction = await fetchFirstTransaction(address: address)
       }
-      if let address {
+      if !isPreview, let address {
         await nftStore.load(address: address)
         await loadImageNFTs()
         nftLoaded = true
       }
+      await previewNFTs
     } catch {
       self.error = error.localizedDescription
     }

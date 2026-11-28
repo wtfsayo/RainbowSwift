@@ -1024,6 +1024,7 @@ private struct ENSInfoSkeleton: View {
 private struct NFTExpandedMedia: View {
   let token: UniqueToken
   let imageColor: Color
+  @Environment(\.colorScheme) private var colorScheme
   @State private var gif: UIImage?
   @State private var loading = true
   private var animatedURL: URL? { token.images.animatedUrl.flatMap(URL.init(string:)) }
@@ -1042,7 +1043,10 @@ private struct NFTExpandedMedia: View {
       value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
     }
     let light = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue) > 0.5
-    return light ? Color.white.opacity(0.25) : RColor.Legacy.blueGreyDark.opacity(0.25)
+    if colorScheme == .dark {
+      return light ? Color.white.opacity(0.25) : RColor.Legacy.blueGreyDark.opacity(0.25)
+    }
+    return light ? RColor.Legacy.blueGreyDark.opacity(0.5) : Color.white
   }
   private var fallbackName: String {
     if let name = token.name, !name.isEmpty { return name }

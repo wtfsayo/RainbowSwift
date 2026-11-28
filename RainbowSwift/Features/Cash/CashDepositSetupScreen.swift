@@ -20,7 +20,7 @@ struct CashDepositSetupScreen: View {
   @State private var accessUnavailable = false
   @State private var cardBusy = false
   @State private var showDate = false
-  @State private var selectedDate = Calendar.current.date(byAdding: .year, value: -18, to: Date()) ?? Date()
+  @State private var selectedDate = Date()
   @State private var showCancel = false
   @State private var editingReview = false
   @State private var cardEnteredFromAllDone = false
@@ -256,7 +256,12 @@ struct CashDepositSetupScreen: View {
       VStack(alignment: .leading, spacing: 12) {
         RText(L.t("cash.deposit_setup.identity.date_of_birth"), .body17, weight: .bold).padding(.leading, 14)
         Button {
-          selectedDate = setup.birthDate ?? (Calendar.current.date(byAdding: .year, value: -18, to: Date()) ?? Date())
+          let calendar = Calendar(identifier: .gregorian)
+          let today = calendar.startOfDay(for: Date())
+          let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
+          var components = calendar.dateComponents([.year, .month, .day], from: yesterday)
+          components.year = components.year.map { $0 - 18 }
+          selectedDate = setup.birthDate ?? calendar.date(from: components) ?? yesterday
           showDate = true
         } label: {
           RText(setup.birthDate.map { $0.formatted(.dateTime.month(.twoDigits).day(.twoDigits).year()) } ?? L.t("cash.deposit_setup.identity.date_of_birth_placeholder"), .body17, weight: .bold, token: setup.birthDate == nil ? .labelQuaternary : .label)
