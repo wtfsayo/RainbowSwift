@@ -115,7 +115,7 @@ struct RainbowToastDisplay: View {
       let row = ActivityRowModel(source: .pending(transaction))
       let current = activity.rows.first(where: { $0.id == row.id }) ?? row
       TransactionDetailsSheet(row: current) {
-        retrySwap = (router.notificationOverlay.generation, current.swapRetryPrefill(assets: app.userAssets ?? []))
+        retrySwap = (router.notificationOverlay.generation, current.swapRetryPrefill(assets: app.assetStore.userAssets ?? []))
         selected = nil
       }
     }
@@ -151,7 +151,7 @@ struct RainbowToastDisplay: View {
             store.closeExpanded()
             selected = toast.transaction
           } label: {
-            ToastExpandedRow(toast: toast, row: platformRow(for: toast), network: network(for: toast), assets: app.userAssets)
+            ToastExpandedRow(toast: toast, row: platformRow(for: toast), network: network(for: toast), assets: app.assetStore.userAssets)
               .contentShape(Rectangle())
           }
           .buttonStyle(.plain)

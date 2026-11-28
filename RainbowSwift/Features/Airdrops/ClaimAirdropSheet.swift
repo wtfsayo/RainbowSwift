@@ -7,7 +7,7 @@ import SwiftUI
 struct ClaimAirdropSheet: View {
   let airdrop: Airdrop
   var network: BackendNetwork?
-  var hideViewTokenButton = false
+  var onViewToken: (() -> Void)?
   var onClaimed: () -> Void = {}
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
@@ -18,7 +18,6 @@ struct ClaimAirdropSheet: View {
   @State private var submitted = false
   @State private var broadcastStarted = false
   @State private var error: String?
-  @State private var selectedAsset: WalletAsset?
 
   private var canClaim: Bool {
     airdrop.claimable.network == 1 && TransferNetwork.broadcasting(chainId: 1) != nil &&
@@ -55,13 +54,8 @@ struct ClaimAirdropSheet: View {
       } else {
         RText("Claim unavailable", .body17, weight: .semibold, token: .labelTertiary)
       }
-      if !hideViewTokenButton {
-        Button(L.t("token_launcher.claim_airdrop_sheet.view_coin")) {
-          selectedAsset = WalletAsset(token: airdrop.asset.assetCode, chainId: airdrop.claimable.network,
-            chainName: network?.label, symbol: airdrop.asset.symbol, name: airdrop.asset.name,
-            decimals: airdrop.asset.decimals, iconURL: airdrop.asset.iconURL.flatMap(URL.init(string:)),
-            primaryColor: airdrop.asset.colors?.primary)
-        }
+      if let onViewToken {
+        Button(L.t("token_launcher.claim_airdrop_sheet.view_coin"), action: onViewToken)
         .frame(maxWidth: .infinity).frame(height: 48)
         .background(Color.white.opacity(0.08), in: Capsule())
         .buttonStyle(.pressAnimation(scaleTo: 0.925))
@@ -76,9 +70,6 @@ struct ClaimAirdropSheet: View {
     .padding(.horizontal, 24).frame(maxWidth: .infinity).frame(height: 593)
     .background(RColor.surfaceSecondaryElevated, in: RoundedRectangle(cornerRadius: 42))
     .task { await estimate() }
-    .expandedAssetSheet(item: $selectedAsset) { asset in
-      ExpandedAssetSheet(asset: asset, hideClaimSection: true) { selectedAsset = nil }
-    }
   }
 
   private func action() throws -> (String, Data) {

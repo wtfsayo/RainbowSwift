@@ -124,7 +124,7 @@ struct SendNFTFlow: View {
     }
     let fee = maxFee(quote)
     if gasBalance < fee * Decimal(quote.gasLimit) + quote.l1Fee {
-      let symbol = app.userAssets?.first { $0.chainId == quote.network.chainID && $0.isNativeAsset }?.symbol ?? ""
+      let symbol = app.assetStore.userAssets?.first { $0.chainId == quote.network.chainID && $0.isNativeAsset }?.symbol ?? ""
       return (false, L.t("button.confirm_exchange.insufficient_token", ["tokenName": symbol]))
     }
     let base = speed == .custom ? (customFee?.base ?? suggestions.maxBaseFee(for: .normal)) : suggestions.maxBaseFee(for: speed)
@@ -171,7 +171,7 @@ struct SendNFTFlow: View {
       .buttonStyle(.pressAnimation(scaleTo: 0.96))
       .disabled(!reviewState.enabled || sending)
       SendGasButton(suggestions: suggestions, speed: $speed, gasLimit: preparedQuote?.gasLimit, customFee: customFee,
-                    ethPrice: network.flatMap { app.nativeAssetPrice(chainId: $0.id) }, l1Fee: preparedQuote?.l1Fee,
+                    ethPrice: network.flatMap { app.assetStore.nativeAssetPrice(chainId: $0.id) }, l1Fee: preparedQuote?.l1Fee,
                     chainId: network?.id ?? 1) { editingGas = true }
     }
     .padding(.horizontal, 19).padding(.bottom, 53)
@@ -207,7 +207,7 @@ struct SendNFTFlow: View {
                    background: .clear, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
       if let suggestions {
         CustomGasSheet(suggestions: suggestions, gasLimit: preparedQuote?.gasLimit, initial: customFee,
-                       ethPrice: network.flatMap { app.nativeAssetPrice(chainId: $0.id) }, l1Fee: preparedQuote?.l1Fee, nft: token, speed: $speed) { customFee = $0 }
+                       ethPrice: network.flatMap { app.assetStore.nativeAssetPrice(chainId: $0.id) }, l1Fee: preparedQuote?.l1Fee, nft: token, speed: $speed) { customFee = $0 }
       }
     }
     .alert("Unable to send", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
@@ -233,7 +233,7 @@ struct SendNFTFlow: View {
                        footerContent: isENS ? AnyView(SendGasButton(suggestions: suggestions,
                          speed: Binding(get: { speed }, set: { if speed != $0 { speed = $0; ensEstimating = true } }),
                          gasLimit: quote.gasLimit + ensCalls.reduce(0) { $0 + $1.gasLimit }, customFee: customFee,
-                         ethPrice: app.nativeAssetPrice(chainId: quote.network.chainID), l1Fee: quote.l1Fee,
+                         ethPrice: app.assetStore.nativeAssetPrice(chainId: quote.network.chainID), l1Fee: quote.l1Fee,
                          chainId: quote.network.chainID) { confirmationGas = true }) : nil) {
         Task { await broadcast(quote) }
       }
@@ -251,7 +251,7 @@ struct SendNFTFlow: View {
                      background: .clear, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
         if let suggestions {
           CustomGasSheet(suggestions: suggestions, gasLimit: quote.gasLimit + ensCalls.reduce(0) { $0 + $1.gasLimit },
-                         initial: customFee, ethPrice: app.nativeAssetPrice(chainId: quote.network.chainID),
+                         initial: customFee, ethPrice: app.assetStore.nativeAssetPrice(chainId: quote.network.chainID),
                          l1Fee: quote.l1Fee, nft: token, speed: $speed) {
             if customFee?.base != $0.base || customFee?.priority != $0.priority {
               customFee = $0

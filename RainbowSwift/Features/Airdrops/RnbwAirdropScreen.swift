@@ -159,10 +159,10 @@ struct RnbwAirdropScreen: View {
       balance = try await RnbwClient().airdrop(address: address, currency: NativeCurrency.selected.code)
       if let claimStarted { await finishClaimAnimation(started: claimStarted) }
       withAnimation(.timingCurve(0.2, 0.9, 0.2, 1, duration: 1)) { claimed = true }
-      await model.refreshUserAssets()
+      await model.assetStore.refresh(app: model)
       Task {
         try? await Task.sleep(for: .seconds(5))
-        await model.refreshUserAssets()
+        await model.assetStore.refresh(app: model)
       }
     } catch {
       preparing = false

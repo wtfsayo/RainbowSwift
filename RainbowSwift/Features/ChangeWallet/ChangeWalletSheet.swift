@@ -183,7 +183,7 @@ struct ChangeWalletSheet: View {
         dismiss()
       }
     }
-    .sheet(isPresented: $showBackupPrompt, onDismiss: { BackupsStore.recordPromptDismissal() }) {
+    .rainbowSheet(isPresented: $showBackupPrompt, onDismiss: { BackupsStore.recordPromptDismissal() }) {
       BackupPrompt(variant: .cloud) { showBackupPrompt = false }
     }
     .sheet(item: $settingsDestination) { destination in
@@ -478,7 +478,7 @@ struct ChangeWalletSheet: View {
 
   private func loadBalances() async {
     let wallets = app.wallets
-    if let selected = app.account, let assets = app.userAssets {
+    if let selected = app.account, let assets = app.assetStore.userAssets {
       balances[selected.id] = AmountFormatting.nativeDisplay(assets.reduce(Decimal.zero) { $0 + $1.nativeValue })
     }
     for wallet in wallets {

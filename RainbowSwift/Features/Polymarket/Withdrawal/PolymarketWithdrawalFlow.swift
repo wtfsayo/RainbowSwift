@@ -37,7 +37,7 @@ final class PolymarketWithdrawalFlow {
   private(set) var sliderProgress = PolymarketWithdrawalConfig.initialSliderProgress
   private(set) var isAtMax = false
   private(set) var wallet: PolymarketWalletDescriptor?
-  private(set) var tokens: PolymarketWithdrawalTokenNetworks?
+  private(set) var tokens: TokenNetworkCatalogue?
   private(set) var networks: [BackendNetwork] = []
   private(set) var selectedChainID = PolymarketWithdrawalConfig.persistedChainID
   private(set) var quote: QuoteState = .idle
@@ -146,7 +146,7 @@ final class PolymarketWithdrawalFlow {
   func loadTokens() async {
     while !Task.isCancelled, tokens == nil {
       do {
-        if let fetched = try await PolymarketWithdrawalTokenNetworks.fetch() {
+        if let fetched = try await TokenNetworkCatalogue.fetch(address: PolymarketWithdrawalConfig.targetTokenAddress, chainID: PolymarketWithdrawalConfig.targetTokenChainID) {
           tokens = fetched
           return
         }

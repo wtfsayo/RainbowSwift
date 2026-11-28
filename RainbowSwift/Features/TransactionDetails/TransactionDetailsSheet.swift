@@ -132,7 +132,8 @@ private struct PlatformTransactionDetailsSheet: View {
   }
 
   var body: some View {
-    ScrollView {
+    // SlackSheet.tsx:88 pads 17pt above the measured box; the padding is not part of the sheet height.
+    PanModalScrollView(topPaddingAfterMeasurement: 17) {
       VStack(spacing: 0) {
         status
         divider
@@ -168,13 +169,9 @@ private struct PlatformTransactionDetailsSheet: View {
       .fixedSize(horizontal: false, vertical: true)
       .padding(.horizontal, 20)
       .padding(.bottom, 20)
-      .panModalContent()
       .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
         if height > UIScreen.main.bounds.height { statusIconHidden = true }
       }
-      // SlackSheet.tsx:88: the ScrollView pads SheetHandleFixedToTopHeight (17) above the measured box, while
-      // TransactionDetails.tsx:44-50 sizes the sheet from that box alone, so the last 17pt sit below the sheet edge.
-      .padding(.top, 17)
     }
     .rainbowBackgroundMode(.surfacePrimaryElevated)
     .background(RColor.surfacePrimaryElevated.ignoresSafeArea())
@@ -557,7 +554,7 @@ struct ReplacementSheet: View {
         }
       }
       SendGasButton(suggestions: suggestions, speed: $speed, gasLimit: kind == .cancel ? 21000 : pending.gasLimit, customFee: customFee,
-                    ethPrice: app.nativeAssetPrice(chainId: pending.chainID), chainId: pending.chainID,
+                    ethPrice: app.assetStore.nativeAssetPrice(chainId: pending.chainID), chainId: pending.chainID,
                     speeds: usesLegacyGas ? [.urgent] : [.urgent, .custom], allowsCustomSettings: !usesLegacyGas) {
         editingGas = true
       }
@@ -588,7 +585,7 @@ struct ReplacementSheet: View {
                    backdropOpacity: 1, background: .clear, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
       if let suggestions {
         CustomGasSheet(suggestions: suggestions, gasLimit: kind == .cancel ? 21000 : pending.gasLimit, initial: customFee,
-                       ethPrice: app.nativeAssetPrice(chainId: pending.chainID), chainId: pending.chainID, speed: $speed) {
+                       ethPrice: app.assetStore.nativeAssetPrice(chainId: pending.chainID), chainId: pending.chainID, speed: $speed) {
           customFee = $0
           speed = .custom
         }
@@ -717,7 +714,7 @@ private struct PendingTransactionDetailsSheet: View {
   @State private var replacement: ReplacementKind?
 
   var body: some View {
-    ScrollView {
+    PanModalScrollView(topPaddingAfterMeasurement: 17) {
       VStack(spacing: 0) {
         ReplacementMenu(pending: pending.resolution == nil && pending.relayExecutionID == nil && app.account?.address.lowercased() == pending.from.lowercased() ? pending : nil, replacement: $replacement)
         RText(pending.resolution == nil ? "􀖇" : pending.resolution == "failed" ? "􀆄" : "􀆅", .heading30, weight: .heavy, token: statusToken)
@@ -770,8 +767,6 @@ private struct PendingTransactionDetailsSheet: View {
           TransactionExplorerActions(url: url, feedback: copyFeedback)
         }
       }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, 20).padding(.bottom, 20)
-        .panModalContent()
-        .padding(.top, 17)
     }
     .background(RColor.surfacePrimaryElevated.ignoresSafeArea())
     .panModalSheet(item: $replacement, onDismiss: {

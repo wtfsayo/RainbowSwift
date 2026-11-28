@@ -355,47 +355,8 @@ struct AssetChartLine {
 
   var interpolated: [ChartPoint] {
     let data = points.filter { !excludeZero || $0.value != 0 }
-    guard data.count > 1, let first = data.first, let last = data.last,
-          last.timestamp > first.timestamp else { return data }
-    let n = data.count
-    var slopes = [Double](repeating: 0, count: n - 1)
-    var tangents = [Double](repeating: 0, count: n)
-    for i in 0..<(n - 1) {
-      let dx = data[i + 1].timestamp - data[i].timestamp
-      guard dx > 0 else { return data }
-      slopes[i] = (data[i + 1].value - data[i].value) / dx
-      if i > 0 { tangents[i] = (slopes[i - 1] + slopes[i]) / 2 }
-    }
-    tangents[0] = slopes[0]
-    tangents[n - 1] = slopes[n - 2]
-    for i in 0..<(n - 1) where slopes[i] == 0 {
-      tangents[i] = 0
-      tangents[i + 1] = 0
-    }
-    let adjustments: [(Int, Double, Double, Double)] = (0..<(n - 1)).compactMap { i in
-      guard slopes[i] != 0 else { return nil }
-      let a = tangents[i] / slopes[i], b = tangents[i + 1] / slopes[i]
-      let distance = a * a + b * b
-      return distance > 9 ? (i, a, b, 3 / sqrt(distance)) : nil
-    }
-    for (i, a, b, tau) in adjustments {
-      tangents[i] = tau * a * slopes[i]
-      tangents[i + 1] = tau * b * slopes[i]
-    }
-    var result: [ChartPoint] = []
-    var index = 0
-    for j in 0..<100 {
-      let x = first.timestamp + (last.timestamp - first.timestamp) * Double(j) / 99
-      while index < n - 2 && data[index + 1].timestamp <= x { index += 1 }
-      let h = data[index + 1].timestamp - data[index].timestamp
-      let t = (x - data[index].timestamp) / h
-      let t2 = t * t, t3 = t2 * t
-      let y = (2 * t3 - 3 * t2 + 1) * data[index].value
-        + (t3 - 2 * t2 + t) * h * tangents[index]
-        + (-2 * t3 + 3 * t2) * data[index + 1].value
-        + (t3 - t2) * h * tangents[index + 1]
-      result.append(ChartPoint(timestamp: x, value: y))
-    }
+    guard let result = ChartSampler.sample(data, x: \.timestamp, y: \.value,
+      make: { ChartPoint(timestamp: $0, value: $1) }, tangentPolicy: .simultaneous) else { return data }
     let extremes = [data.max { $0.value < $1.value }!, data.min { $0.value < $1.value }!]
       .sorted { $0.timestamp > $1.timestamp }
     var output: [ChartPoint] = []

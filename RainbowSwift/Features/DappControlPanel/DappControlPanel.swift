@@ -257,7 +257,7 @@ struct DappControlPanel: View {
     let hiddenCoins = CoinListPreferences.shared.hidden(for: wallet.address)
     var hidden: Decimal = 0
     if !hiddenCoins.isEmpty {
-      if wallet.id == app.account?.id, let assets = app.userAssets {
+      if wallet.id == app.account?.id, let assets = app.assetStore.userAssets {
         hidden = assets.reduce(0) { $0 + (hiddenCoins.contains($1.id) ? $1.nativeValue : 0) }
       } else {
         let chains = BackendNetworksStore.currentNetworks

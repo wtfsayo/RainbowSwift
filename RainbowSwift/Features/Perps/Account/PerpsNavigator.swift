@@ -100,11 +100,11 @@ struct PerpsAccountScreen: View {
       }
       Button {
         if store.availableBalance == 0 {
-          if app.userAssets?.isEmpty == true { router.presentBuy() }
+          if app.assetStore.userAssets?.isEmpty == true { router.presentBuy() }
           else { showingDeposit = true }
         } else { onSearch(true) }
       } label: {
-        let label = app.userAssets?.isEmpty == true ? "perps.actions.fund_wallet" : store.availableBalance == 0 ? "perps.deposit.title" : "perps.actions.new_position"
+        let label = app.assetStore.userAssets?.isEmpty == true ? "perps.actions.fund_wallet" : store.availableBalance == 0 ? "perps.deposit.title" : "perps.actions.new_position"
         RText(L.t(label), .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(maxWidth: .infinity).frame(height: 48).background(accent, in: Capsule())
       }
       .disabled(store.availableBalance == nil)
@@ -151,13 +151,13 @@ struct PerpsAccountScreen: View {
             }.buttonStyle(.pressAnimation()).accessibilityLabel(L.t("perps.withdraw.title"))
           }
           Button {
-            if balance == 0 && app.userAssets?.isEmpty == true { router.presentBuy() }
+            if balance == 0 && app.assetStore.userAssets?.isEmpty == true { router.presentBuy() }
             else if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showingDeposit = true }
           } label: {
             if balance > 0 {
               RText("\u{10017C}", .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(width: 52, height: 40).background(accent, in: Capsule())
             } else {
-              RText(L.t(app.userAssets?.isEmpty == true ? "perps.actions.fund_wallet" : "perps.deposit.title"), app.userAssets?.isEmpty == true ? .body17 : .title20, weight: .black, color: colorScheme == .dark ? .black : .white).padding(.horizontal, 16).frame(height: 40).background(accent, in: Capsule())
+              RText(L.t(app.assetStore.userAssets?.isEmpty == true ? "perps.actions.fund_wallet" : "perps.deposit.title"), app.assetStore.userAssets?.isEmpty == true ? .body17 : .title20, weight: .black, color: colorScheme == .dark ? .black : .white).padding(.horizontal, 16).frame(height: 40).background(accent, in: Capsule())
             }
           }.buttonStyle(.pressAnimation()).accessibilityLabel(L.t("perps.deposit.title"))
         }

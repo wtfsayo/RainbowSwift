@@ -97,68 +97,6 @@ enum PolymarketWithdrawalRoute {
   }
 }
 
-// MARK: - Token networks
-
-/// createTokenNetworksStore: the destination token (USDC, mainnet) and its address per chain, from the metadata graph.
-struct PolymarketWithdrawalTokenNetworks: Sendable {
-  struct Network: Sendable {
-    /// EIP-55 address of the token on the chain.
-    let address: String
-    let decimals: Int
-  }
-
-  let symbol: String?
-  let networks: [Int: Network]
-
-  /// resolveTokenAddressForChain
-  func address(forChain chainID: Int?) -> String? {
-    guard let chainID else { return nil }
-    return networks[chainID]?.address
-  }
-
-  /// computeAvailableChains (no `allowedChains` for Polymarket): every chain with a token address.
-  var availableChainIDs: [Int] { networks.keys.sorted() }
-
-  private actor Cache {
-    static let shared = Cache()
-    private var value: (tokens: PolymarketWithdrawalTokenNetworks, date: Date)?
-
-    func current() -> PolymarketWithdrawalTokenNetworks? {
-      // createTokenNetworksStore staleTime 5 minutes.
-      guard let value, Date().timeIntervalSince(value.date) < 300 else { return nil }
-      return value.tokens
-    }
-
-    func store(_ tokens: PolymarketWithdrawalTokenNetworks) { value = (tokens, Date()) }
-  }
-
-  /// tokenNetworksQueryFunction: `externalToken(address, chainId, currency: 'USD')`; nil when the API has no token.
-  static func fetch() async throws -> PolymarketWithdrawalTokenNetworks? {
-    if let cached = await Cache.shared.current() { return cached }
-    let address = PolymarketWithdrawalConfig.targetTokenAddress
-    let chainID = PolymarketWithdrawalConfig.targetTokenChainID
-    let query = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { iconUrl networks symbol } }"
-    let token: [String: Any]
-    do {
-      token = try await ExternalTokenCache.fetch(address: address, chainID: chainID, currency: "USD", query: query)
-    } catch {
-      guard let cached = ExternalTokenCache.cached(address: address, chainID: chainID, currency: "USD", query: query) else { throw error }
-      token = cached
-    }
-
-    // parseNetworkInfo: entries need a non-empty address and numeric decimals.
-    var networks: [Int: Network] = [:]
-    for (key, value) in (token["networks"] as? [String: Any]) ?? [:] {
-      guard let chainID = Int(key), let info = value as? [String: Any],
-            let address = info["address"] as? String, !address.isEmpty, let decimals = (info["decimals"] as? NSNumber)?.intValue,
-            let checksummed = try? PolymarketCodec.checksum(address) else { continue }
-      networks[chainID] = Network(address: checksummed, decimals: decimals)
-    }
-    let tokens = PolymarketWithdrawalTokenNetworks(symbol: token["symbol"] as? String, networks: networks)
-    await Cache.shared.store(tokens)
-    return tokens
-  }
-}
 
 // MARK: - Balance
 

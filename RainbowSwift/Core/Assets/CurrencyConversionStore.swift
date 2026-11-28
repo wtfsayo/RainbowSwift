@@ -31,6 +31,13 @@ import Observation
     return code == "USD" ? 1 : entries[code]?.rate
   }
 
+  func poll(currency: String) async {
+    while !Task.isCancelled {
+      await refresh(currency: currency)
+      do { try await Task.sleep(for: .seconds(60)) } catch { return }
+    }
+  }
+
   func refresh(currency: String) async {
     let code = currency.uppercased()
     guard code != "USD" else { return }

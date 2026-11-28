@@ -74,8 +74,7 @@ final class AppModel {
         imageAccentColor = nil
       }
       if oldValue?.id != account?.id {
-        userAssets = account.flatMap { WalletDataCache.load([WalletAsset].self, name: "assets", address: $0.address, currency: NativeCurrency.selected.code, version: 2) }
-        userAssetsLoading = userAssets == nil
+        assetStore.restore(account: account)
       }
       if let account, let index = wallets.firstIndex(where: { $0.id == account.id }) {
         wallets[index] = account
@@ -85,8 +84,6 @@ final class AppModel {
   }
   private(set) var wallets: [Account] = []
   private(set) var selectedAccountID: UUID?
-  var userAssets: [WalletAsset]?
-  var userAssetsLoading = true
   var nftRefreshRequest = 0
   var dismissModalsToWallet = 0
   private var imageAccentColor: Color?
@@ -119,12 +116,8 @@ final class AppModel {
     return URL(string: "https://\(domain)\(path)&s=\(signature)") ?? url
   }
 
-  /// Native-asset price on `chainId` from the loaded wallet assets (gas fee fiat estimates); nil when not held/loaded.
-  func nativeAssetPrice(chainId: Int = 1) -> Double? {
-    userAssets?.first { $0.chainId == chainId && $0.isNativeAsset }?.priceUSD
-  }
 
-  private let assetStore = UserAssetsStore()
+  let assetStore = UserAssetsStore()
   let walletService: WalletService
   private let defaults: UserDefaults
 
@@ -137,8 +130,7 @@ final class AppModel {
     let selected = AccountStorage.selectedAccount(in: wallets, defaults: defaults)
     selectedAccountID = selected?.id
     account = selected
-    userAssets = selected.flatMap { WalletDataCache.load([WalletAsset].self, name: "assets", address: $0.address, currency: NativeCurrency.selected.code, version: 2) }
-    userAssetsLoading = userAssets == nil
+    assetStore.restore(account: selected)
     walletService.selectAccount(selected)
     onboardingComplete = selected != nil
     walletService.onSecretLoaded = { [weak self] id, isHD in
@@ -373,10 +365,6 @@ final class AppModel {
     }
   }
 
-  @MainActor
-  func refreshUserAssets() async {
-    await assetStore.refresh(app: self)
-  }
 
   @MainActor
   func refreshWalletInfo(useCachedENS: Bool = false) async {

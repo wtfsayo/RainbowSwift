@@ -72,7 +72,7 @@ struct SwapTokenList: View {
   }
 
   private var allowedNetworks: [Int] {
-    guard let assets = app.userAssets else { return [] }
+    guard let assets = app.assetStore.userAssets else { return [] }
     let poolAddresses = Set((positions.positions?.positions ?? []).flatMap {
       ($0.deposits + $0.pools + $0.stakes + $0.borrows + $0.rewards).compactMap { $0.poolAddress?.lowercased() }
     })
@@ -94,14 +94,14 @@ struct SwapTokenList: View {
   }
 
   private var held: [WalletAsset] {
-    (app.userAssets ?? []).filter {
+    (app.assetStore.userAssets ?? []).filter {
       (store.selectedChain == nil || $0.chainId == store.selectedChain) && matches($0.name, $0.symbol, $0.address)
     }
   }
   private var favorites: [DiscoverToken] {
     let saved = store.favoritesStore.orderedTokens
     let pendingIDs = store.favoritesStore.pendingFavoriteIDs
-    let candidates = saved + (verifiedCache.tokens[store.selectedChain ?? 1] ?? []) + (app.userAssets ?? []).map(DiscoverToken.init)
+    let candidates = saved + (verifiedCache.tokens[store.selectedChain ?? 1] ?? []) + (app.assetStore.userAssets ?? []).map(DiscoverToken.init)
     let pending = pendingIDs.compactMap { id in
       candidates.first {
         $0.id == id || ($0.networks?["1"]).map { "1:\($0.address.lowercased())" } == id
@@ -362,7 +362,7 @@ struct SwapTokenList: View {
     HStack(spacing: 10) {
       Button {
         focused = false
-        let held = app.userAssets?.first { $0.chainId == token.chainId && $0.address.lowercased() == token.address.lowercased() }
+        let held = app.assetStore.userAssets?.first { $0.chainId == token.chainId && $0.address.lowercased() == token.address.lowercased() }
         var selected = held ?? token.walletAsset(networks: store.networks)
         if selected.type == nil { selected.type = token.type }
         onSelect(selected)

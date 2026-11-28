@@ -28,8 +28,8 @@ struct DappRequest: Identifiable {
   var dappImageURL: URL? = nil
   /// Performs the approved action and returns its JSON-RPC result.
   let approve: (Approval) async throws -> Any
-  /// Rejects with EIP-1193 error 4001 (user rejected).
-  let reject: () -> Void
+  /// Rejects the request, preserving an approval failure when one caused cancellation.
+  let reject: (Error?) -> Void
 }
 
 /// eth_sendTransaction params as sent by the page (hex quantities kept verbatim).
@@ -44,6 +44,19 @@ struct DappTransaction {
 /// Pending dapp requests, one at a time like the source. The browser presents `current`; the bridge enqueues.
 @Observable
 final class DappRequestQueue {
+  enum WalletConnectPresentation {
+    case proposal(WalletConnectService.Proposal)
+    case request(DappRequest)
+    case notice(WalletConnectService.Notice)
+  }
+
+  func presentation(proposals: [WalletConnectService.Proposal], notice: WalletConnectService.Notice?) -> WalletConnectPresentation? {
+    if let proposal = proposals.first { return .proposal(proposal) }
+    if let current { return .request(current) }
+    if let notice { return .notice(notice) }
+    return nil
+  }
+
   private(set) var current: DappRequest?
   private var resolving = false
   private var waiting: [DappRequest] = []
@@ -52,17 +65,28 @@ final class DappRequestQueue {
     if current == nil { current = request } else { waiting.append(request) }
   }
 
-  func approve(_ request: DappRequest, with approval: DappRequest.Approval) async throws {
+  func approve(_ request: DappRequest, with approval: DappRequest.Approval, keepOnFailure: Bool = false, failureDelay: Duration? = nil) async throws {
     guard current?.id == request.id, !resolving else { return }
     resolving = true
-    defer { advance() }
-    _ = try await request.approve(approval)
+    do {
+      _ = try await request.approve(approval)
+      advance()
+    } catch {
+      if keepOnFailure {
+        resolving = false
+      } else {
+        if let failureDelay { try? await Task.sleep(for: failureDelay) }
+        request.reject(error)
+        advance()
+      }
+      throw error
+    }
   }
 
   func reject(_ request: DappRequest) {
     guard current?.id == request.id, !resolving else { return }
     resolving = true
-    request.reject()
+    request.reject(nil)
     advance()
   }
 

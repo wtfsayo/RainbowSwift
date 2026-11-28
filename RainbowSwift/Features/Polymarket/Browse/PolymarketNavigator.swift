@@ -124,10 +124,10 @@ struct PolymarketNavigator: View {
       await livePrices.poll(tokenIDs: visibleEventTokens.values.flatMap { $0 }, interval: .seconds(5), includeBuy: false)
     }
     .modifier(PolymarketHostLifecycle(wallet: wallet, positions: positions, active: true, pollPrices: page == .portfolio))
-    .sheet(isPresented: $showingDeposit) {
+    .rainbowSheet(isPresented: $showingDeposit) {
       PolymarketDepositScreen(refreshBalance: { await refreshBalance() })
     }
-    .sheet(isPresented: $showingWithdrawal) {
+    .rainbowSheet(isPresented: $showingWithdrawal) {
       PolymarketWithdrawalScreen(refreshBalance: { proxy in await wallet.refreshWithdrawalBalance(proxyAddress: proxy) })
     }
     .sheet(isPresented: $showingExplain) { PolymarketExplainSheet() }
@@ -333,7 +333,7 @@ struct PolymarketNavigator: View {
   private var balanceCard: some View {
     let balance = wallet.collateralBalance
     let isZero = balance == 0
-    let hasNoAssets = app.userAssets?.isEmpty == true
+    let hasNoAssets = app.assetStore.userAssets?.isEmpty == true
     return HStack(spacing: 12) {
       AsyncImage(url: URL(string: "https://rainbowme-res.cloudinary.com/image/upload/v1668633498/assets/ethereum/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.png")) { image in
         image.resizable().scaledToFit()

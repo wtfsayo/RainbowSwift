@@ -95,18 +95,21 @@ final class AppRouter {
     }
   }
 
-  var sheet: Sheet?
+  var sheet: Sheet? {
+    didSet {
+      if oldValue != nil && sheet == nil { isDismissingSheet = true }
+    }
+  }
+  private var isDismissingSheet = false
   let notificationOverlay = NotificationOverlayCoordinator()
-  private(set) var pendingAfterDismiss: Sheet?
-  private var actionAfterDismiss: (() -> Void)?
+  private let dismissal = SheetDismissal()
 
   /// Called once per notification that navigates (Activity or a marketing route): like a newer RN navigation action on
   /// the root stack, it supersedes handoffs still queued behind an older presentation or sheet dismissal.
   @discardableResult
   func notificationNavigationBegan() -> Int {
     let generation = notificationOverlay.navigationBegan()
-    actionAfterDismiss = nil
-    pendingAfterDismiss = nil
+    dismissal.cancel()
     return generation
   }
 
@@ -114,40 +117,27 @@ final class AppRouter {
     notificationOverlay.dismissThen(action)
   }
 
-  func presentSettingsAfterPrompt(_ route: SettingsRoute) {
-    pendingAfterDismiss = .settings(route)
-    if sheet != nil { sheet = nil }
-  }
 
   func presentSettings(_ route: SettingsRoute = .root) {
     present(.settings(route))
   }
   func dismissThen(_ action: @escaping () -> Void) {
     if dismissNotificationActivityThen({ self.dismissThen(action) }) { return }
-    guard sheet != nil else { action(); return }
-    actionAfterDismiss = action
-    pendingAfterDismiss = nil
-    sheet = nil
+    guard sheet != nil || isDismissingSheet else { action(); return }
+    dismissal.dismissThen(action) { sheet = nil }
   }
 
 
   func presentAfterDismiss(_ next: Sheet) {
-    if dismissNotificationActivityThen({ self.presentAfterDismiss(next) }) { return }
-    pendingAfterDismiss = next
-    sheet = nil
+    dismissThen {
+      self.selectedTab = .wallet
+      self.present(next)
+    }
   }
 
   func sheetDidDismiss() {
-    if let action = actionAfterDismiss {
-      actionAfterDismiss = nil
-      action()
-      return
-    }
-    if let next = pendingAfterDismiss {
-      pendingAfterDismiss = nil
-      selectedTab = .wallet
-      present(next)
-    }
+    isDismissingSheet = false
+    dismissal.didDismiss()
   }
   var watchingAlertPresented = false
   var watchingAlertInSheet = false

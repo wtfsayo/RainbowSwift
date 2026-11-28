@@ -792,7 +792,7 @@ struct DiscoverSearchResults: View {
       unverifiedToken = nil
     }) {
       if let token = unverifiedToken {
-        ExplainSheet(type: .unverified(symbol: token.symbol, explorerURL: store.networks[token.chainId]?.defaultExplorer?.url.flatMap {
+        ExplainSheet(content: .unverified(symbol: token.symbol, explorerURL: store.networks[token.chainId]?.defaultExplorer?.url.flatMap {
           URL(string: $0.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/address/" + token.address)
         }), onContinue: { onSelect(token) })
       }

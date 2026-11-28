@@ -2,7 +2,6 @@
 // Panel header, then content top 44 bottom 24, gap 42. Single-token value: icon 40,
 // gap 8, value 44 black. Claim control: 48 high, horizontal inset 18, radius 43.
 import SwiftUI
-import WalletCore
 
 private enum ClaimGasStatus {
   case estimating, insufficient, error, ready
@@ -18,21 +17,6 @@ private struct ClaimOutputToken {
   let networks: [Int: String]
 }
 
-private struct ClaimSwapRecovery: Codable {
-  let outputSymbol: String
-  let outputChain: Int
-  let sequence: ClaimSequence.SequentialState
-}
-
-private struct DirectClaimRecovery: Codable {
-  var completed: Int
-  var hash: String?
-  var signed: String?
-  var nonce: Int?
-  var broadcastAttempted: Bool?
-  var accepted: Bool?
-}
-
 struct ClaimClaimablePanel: View {
   let claimable: AddysClaimable
   let address: String
@@ -44,12 +28,8 @@ struct ClaimClaimablePanel: View {
   @State private var busy = false
   @State private var submitted = false
   @State private var sponsoredPending = false
-  @State private var pendingHash: String?
-  @State private var pendingSigned: String?
-  @State private var pendingNonce: Int?
-  @State private var pendingBroadcastAttempted: Bool?
-  @State private var pendingAccepted: Bool?
-  @State private var completedActions = 0
+  @State private var direct = ClaimSequence.DirectRecovery(completed: 0, hash: nil, signed: nil, nonce: nil,
+    broadcastAttempted: nil, accepted: nil)
   @Environment(\.colorScheme) private var colorScheme
   @State private var networks = BackendNetworksStore.currentNetworks
   @State private var gasStatus: ClaimGasStatus = .estimating
@@ -70,7 +50,7 @@ struct ClaimClaimablePanel: View {
   @State private var showingNetworks = false
 
   private var gasRefreshKey: String {
-    let asset = model.userAssets?.first { $0.chainId == claimable.network && $0.isNativeAsset }
+    let asset = model.assetStore.userAssets?.first { $0.chainId == claimable.network && $0.isNativeAsset }
     return "\(outputKey):\(asset?.amount.description ?? ""):\(asset?.priceUSD?.description ?? ""):\(currencyCode):\(busy)"
   }
 
@@ -130,28 +110,10 @@ struct ClaimClaimablePanel: View {
     outputInitial = true
   }
 
-  private var recoveryKey: String { "claimSwap.\(address.lowercased()).\(claimable.network).\(claimable.uniqueID)" }
-
-  private var directRecoveryKey: String { "claimTransaction.\(address.lowercased()).\(claimable.network).\(claimable.uniqueID)" }
-
-  private func saveDirectRecovery() {
-    if completedActions == 0 && pendingHash == nil {
-      UserDefaults.standard.removeObject(forKey: directRecoveryKey)
-    } else if let data = try? JSONEncoder().encode(DirectClaimRecovery(
-      completed: completedActions, hash: pendingHash, signed: pendingSigned, nonce: pendingNonce,
-      broadcastAttempted: pendingBroadcastAttempted, accepted: pendingAccepted)) {
-      UserDefaults.standard.set(data, forKey: directRecoveryKey)
-    }
+  private var recovery: ClaimSequence.Recovery {
+    ClaimSequence.Recovery(address: address, chainID: claimable.network, claimID: claimable.uniqueID)
   }
 
-  private func saveRecovery(_ state: ClaimSequence.SequentialState) {
-    guard let outputSymbol, let outputChain else { return }
-    if state.completed == 0 && state.pendingHash == nil {
-      UserDefaults.standard.removeObject(forKey: recoveryKey)
-    } else if let data = try? JSONEncoder().encode(ClaimSwapRecovery(outputSymbol: outputSymbol, outputChain: outputChain, sequence: state)) {
-      UserDefaults.standard.set(data, forKey: recoveryKey)
-    }
-  }
 
   var body: some View {
     VStack(spacing: 0) {
@@ -246,29 +208,20 @@ struct ClaimClaimablePanel: View {
     .background(RColor.surfaceSecondaryElevated)
     .task {
       if let fetched = try? await BackendNetworksClient().fetchNetworks() { networks = fetched }
-      if let usdc = try? await PolymarketWithdrawalTokenNetworks.fetch() {
+      if let usdc = try? await TokenNetworkCatalogue.fetch(address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", chainID: 1) {
         usdcNetworks = usdc.networks.mapValues(\.address)
       }
     }
     .task(id: claimable.uniqueID) {
-      if let data = UserDefaults.standard.data(forKey: directRecoveryKey),
-         let recovery = try? JSONDecoder().decode(DirectClaimRecovery.self, from: data),
-         recovery.completed <= (claimable.actions?.count ?? 0) {
-        completedActions = recovery.completed
-        pendingHash = recovery.hash
-        pendingSigned = recovery.signed
-        pendingNonce = recovery.nonce
-        pendingBroadcastAttempted = recovery.broadcastAttempted
-        pendingAccepted = recovery.accepted
+      if let recovery = ClaimSequence.restoreDirect(recovery, actionCount: claimable.actions?.count ?? 0) {
+        direct = recovery
         if recovery.hash != nil { gasStatus = .ready }
         if recovery.completed == (claimable.actions?.count ?? 0) {
           submitted = true
-          UserDefaults.standard.removeObject(forKey: directRecoveryKey)
           onClaimed()
         }
       }
-      if let data = UserDefaults.standard.data(forKey: recoveryKey),
-         let recovery = try? JSONDecoder().decode(ClaimSwapRecovery.self, from: data),
+      if let recovery = recovery.restoreSwap(),
          recovery.sequence.completed < recovery.sequence.calls.count {
         outputSymbol = recovery.outputSymbol
         outputChain = recovery.outputChain
@@ -282,7 +235,7 @@ struct ClaimClaimablePanel: View {
     }
     .task(id: gasRefreshKey) {
       guard outputInitialized, claimable.actionType != "sponsored", !busy, !submitted, !swapFailed,
-            pendingHash == nil, (sequence?.completed ?? 0) == 0, sequence?.pendingHash == nil else { return }
+            direct.hash == nil, (sequence?.completed ?? 0) == 0, sequence?.pendingHash == nil else { return }
       await updateQuoteAndGas()
       while !Task.isCancelled {
         do { try await Task.sleep(for: .seconds(10)) } catch { return }
@@ -380,7 +333,7 @@ struct ClaimClaimablePanel: View {
           .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(RColor.Claimables.surface, lineWidth: 1.33))
       }
     }
-    .disabled(busy || submitted || swapFailed || pendingHash != nil || (sequence?.completed ?? 0) > 0 || sequence?.pendingHash != nil)
+    .disabled(busy || submitted || swapFailed || direct.hash != nil || (sequence?.completed ?? 0) > 0 || sequence?.pendingHash != nil)
     .sheet(isPresented: $showingNetworks) {
       NetworkSelector(
         selected: Binding(get: { outputChain }, set: { _ in }),
@@ -486,7 +439,7 @@ struct ClaimClaimablePanel: View {
     do {
       guard let network = TransferNetwork.broadcasting(chainId: claimable.network),
             let actions = claimable.actions, !actions.isEmpty else { throw RPCError.badResponse }
-      let claimCalls: [SwapSigner.Call] = try actions.dropFirst(completedActions).map { action in
+      let claimCalls: [SwapSigner.Call] = try actions.dropFirst(direct.completed).map { action in
         guard (action.chainID ?? claimable.network) == network.chainID,
               let to = action.addressTo, AddressValidation.isValidAddress(to),
               let data = action.calldata, let bytes = Data(hexString: data) else { throw RPCError.badResponse }
@@ -536,7 +489,7 @@ struct ClaimClaimablePanel: View {
             (sequence?.completed ?? 0) == 0, sequence?.pendingHash == nil else { return }
       let fee = gas * prices.maxFee(for: .fast)
       let native = networks.first { $0.id == network.chainID }?.nativeAsset
-      if let native, let asset = model.userAssets?.first(where: { $0.chainId == network.chainID && $0.isNativeAsset }),
+      if let native, let asset = model.assetStore.userAssets?.first(where: { $0.chainId == network.chainID && $0.isNativeAsset }),
          let price = asset.priceUSD, price > 0 {
         gasFeeDisplay = AmountFormatting.nativeDisplay(fee / pow(10, native.decimals) * Decimal(price))
       } else {
@@ -568,129 +521,28 @@ struct ClaimClaimablePanel: View {
     }
     do {
       if claimable.actionType == "sponsored" {
-        sponsoredPending = try await claimSponsored(actions[0])
+        sponsoredPending = try await ClaimSequence.executeSponsored(actions[0], owner: address,
+          isLedger: model.account?.ledgerDeviceID != nil, canClaim: { canClaim })
         submitted = true
         onClaimed()
         return
       }
-      guard let network = TransferNetwork.broadcasting(chainId: claimable.network),
-            try await network.rpc.chainID() == network.chainID else { throw RPCError.badResponse }
-      guard actions.allSatisfy({ action in
-        guard (action.chainID ?? claimable.network) == network.chainID,
-              let to = action.addressTo, AddressValidation.isValidAddress(to),
-              let calldata = action.calldata, Data(hexString: calldata) != nil else { return false }
-        return true
-      }) else { throw RPCError.badResponse }
+      guard let network = TransferNetwork.broadcasting(chainId: claimable.network) else { throw RPCError.badResponse }
+      try await ClaimSequence.validate(actions: actions, chainID: claimable.network, network: network)
       if requiresSwap {
-        guard var running = sequence else { throw SwapExecutionError.invalidQuote }
-        do {
-          try await ClaimSequence.executeSequential(&running, owner: address, network: network) { progress in
-            sequence = progress
-            saveRecovery(progress)
-          }
-          sequence = running
-          UserDefaults.standard.removeObject(forKey: recoveryKey)
-        } catch {
-          let definitive: Bool
-          if let executionError = error as? SwapExecutionError, case .reverted = executionError {
-            definitive = true
-          } else {
-            definitive = false
-          }
-          sequence = running
-          if definitive && running.completed >= actions.count {
-            swapFailed = true
-            UserDefaults.standard.removeObject(forKey: recoveryKey)
-          } else {
-            saveRecovery(running)
-          }
-          throw error
-        }
+        guard var running = sequence, let outputSymbol, let outputChain else { throw SwapExecutionError.invalidQuote }
+        try await ClaimSequence.executeClaimSwap(&running, claimCount: actions.count, owner: address,
+          network: network, recovery: recovery, outputSymbol: outputSymbol, outputChain: outputChain,
+          onProgress: { sequence = $0 }, onSwapFailed: { swapFailed = true })
         submitted = true
         onClaimed()
         return
       }
-      for action in actions.dropFirst(completedActions) {
-        guard (action.chainID ?? claimable.network) == network.chainID,
-              let to = action.addressTo, let calldata = action.calldata,
-              let data = Data(hexString: calldata) else { throw RPCError.badResponse }
-        if pendingHash == nil {
-          let gas = try await network.rpc.estimateGas(from: address, to: to, value: 0, data: data)
-          let settings = try await GasSuggestions.fetch(network: network)
-          let gasPrice = settings.maxFee(for: .fast)
-          let balance = try await network.rpc.balance(address: address)
-          guard gas > 0, gas <= Decimal(Int.max), balance >= gas * gasPrice else { throw RPCError.badResponse }
-          let nonce = try await network.rpc.nonce(address: address)
-          guard canClaim, try WalletService.shared.ethereumAddress().lowercased() == address.lowercased() else {
-            throw WalletError.invalidAddress
-          }
-          let fee: TransferSigner.Fee = settings.isEIP1559
-            ? .eip1559(maxFee: AmountFormatting.plainString(gasPrice), priorityFee: AmountFormatting.plainString(settings.priority(for: .fast)))
-            : .legacy(AmountFormatting.plainString(gasPrice))
-          let input = try TransferSigner.contractCallInput(to: to, valueWei: "0", data: data,
-            fee: fee, gasLimit: NSDecimalNumber(decimal: gas).intValue,
-            nonce: nonce, chainId: network.chainID)
-          let signed = try await WalletService.shared.sign(input)
-          guard try await network.rpc.chainID() == network.chainID,
-                let bytes = Data(hexString: signed.hasPrefix("0x") ? String(signed.dropFirst(2)) : signed) else {
-            throw RPCError.badResponse
-          }
-          let expectedHash = "0x" + Hash.keccak256(data: bytes).hexString
-          pendingHash = expectedHash
-          pendingSigned = signed
-          pendingNonce = nonce
-          pendingBroadcastAttempted = false
-          pendingAccepted = false
-          saveDirectRecovery()
-        }
-        guard let hash = pendingHash, let signed = pendingSigned, pendingNonce != nil else { throw RPCError.badResponse }
-        if try await network.rpc.transactionReceipt(hash: hash) == nil {
-          let firstAttempt = pendingBroadcastAttempted == false && pendingAccepted == false
-          pendingBroadcastAttempted = true
-          saveDirectRecovery()
-          do {
-            let returned = try await network.rpc.sendRawTransaction(signedHex: signed)
-            guard returned.lowercased() == hash.lowercased() else { throw RPCError.badResponse }
-            pendingAccepted = true
-            saveDirectRecovery()
-          } catch RPCError.node(let message) {
-            let reason = message.lowercased()
-            if reason.contains("already known") || reason.contains("known transaction") {
-              pendingAccepted = true
-              saveDirectRecovery()
-            } else {
-              if firstAttempt && ClaimSequence.isDefinitiveBroadcastRejection(reason) {
-                pendingHash = nil
-                pendingSigned = nil
-                pendingNonce = nil
-                pendingBroadcastAttempted = nil
-                pendingAccepted = nil
-                saveDirectRecovery()
-              }
-              throw RPCError.node(message)
-            }
-          }
-        }
-        do {
-          try await SwapSigner.waitForReceipt(hash, rpc: network.rpc)
-        } catch SwapExecutionError.reverted {
-          pendingHash = nil
-          pendingSigned = nil
-          pendingNonce = nil
-          pendingBroadcastAttempted = nil
-          pendingAccepted = nil
-          saveDirectRecovery()
-          throw SwapExecutionError.reverted
-        }
-        completedActions += 1
-        pendingHash = nil
-        pendingSigned = nil
-        pendingNonce = nil
-        pendingBroadcastAttempted = nil
-        pendingAccepted = nil
-        saveDirectRecovery()
+      var running = direct
+      try await ClaimSequence.executeDirect(&running, actions: actions, owner: address, network: network,
+        recovery: recovery, canClaim: { canClaim }) { progress in
+        direct = progress
       }
-      UserDefaults.standard.removeObject(forKey: directRecoveryKey)
       submitted = true
       onClaimed()
     } catch {
@@ -698,30 +550,6 @@ struct ClaimClaimablePanel: View {
     }
   }
 
-  @MainActor private func claimSponsored(_ action: AddysClaimable.Action) async throws -> Bool {
-    guard canClaim, try WalletService.shared.ethereumAddress().lowercased() == address.lowercased(),
-          let base = URL(string: Env.addysBaseURL), let rawURL = action.url,
-          let url = URL(string: rawURL), url.scheme == "https",
-          url.host?.lowercased() == base.host?.lowercased(), url.port == base.port,
-          let method = action.method, method == "GET" || method == "POST",
-          !Env.addysAPIKey.isEmpty else { throw URLError(.badURL) }
-    if model.account?.ledgerDeviceID == nil {
-      _ = try await WalletService.shared.signingKey()
-    }
-    guard canClaim, try WalletService.shared.ethereumAddress().lowercased() == address.lowercased() else {
-      throw WalletError.invalidAddress
-    }
-    var request = URLRequest(url: url)
-    request.httpMethod = method
-    request.setValue("Bearer \(Env.addysAPIKey)", forHTTPHeaderField: "Authorization")
-    let (data, response) = try await URLSession.shared.data(for: request)
-    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-      throw URLError(.badServerResponse)
-    }
-    let payload = try JSONDecoder().decode(SponsoredClaimResponse.self, from: data).payload
-    guard payload.success else { throw URLError(.badServerResponse) }
-    return payload.claimTransactionStatus?.transactionHash == nil
-  }
 }
 
 private struct ClaimDoneButton: View {
@@ -759,18 +587,6 @@ private struct ClaimDoneButton: View {
   }
 }
 
-private struct SponsoredClaimResponse: Decodable {
-  struct Payload: Decodable {
-    struct TransactionStatus: Decodable {
-      let transactionHash: String?
-      enum CodingKeys: String, CodingKey { case transactionHash = "transaction_hash" }
-    }
-    let success: Bool
-    let claimTransactionStatus: TransactionStatus?
-    enum CodingKeys: String, CodingKey { case success; case claimTransactionStatus = "claim_transaction_status" }
-  }
-  let payload: Payload
-}
 
 private struct ClaimValueShimmer: View {
   @State private var phase: CGFloat = -1.5

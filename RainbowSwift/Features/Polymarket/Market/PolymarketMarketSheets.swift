@@ -184,7 +184,7 @@ struct PolymarketTradeSheet: View {
     .task(id: detailsAttempt) { await resolveDetails() }
     .task(id: balanceAttempt) { await loadBalance() }
     .task(id: event.id) { await wallet.loadTeams(for: event) }
-    .sheet(isPresented: $showingDeposit, onDismiss: { balanceAttempt += 1 }) {
+    .rainbowSheet(isPresented: $showingDeposit, onDismiss: { balanceAttempt += 1 }) {
       PolymarketDepositScreen(refreshBalance: { await loadBalance() })
     }
   }

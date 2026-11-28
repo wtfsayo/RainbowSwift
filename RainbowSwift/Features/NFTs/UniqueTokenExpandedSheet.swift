@@ -98,7 +98,7 @@ struct UniqueTokenExpandedSheet: View {
   @State private var panStart: CGSize = .zero
   @State private var pinchBlocksExit = false
   @State private var photoError: String?
-  @State private var explanation: ExplainType?
+  @State private var explanation: ExplainContent?
   @State private var imageAspectRatio: CGFloat = 1
 
   private var imageURLs: NFTImageURLs {
@@ -296,7 +296,7 @@ struct UniqueTokenExpandedSheet: View {
   }
 
   var body: some View {
-    ScrollView {
+    PanModalScrollView {
       VStack(alignment: .leading, spacing: 30) {
         Capsule().fill(Color.white.opacity(0.24)).frame(width: 36, height: 5)
           .frame(maxWidth: .infinity)
@@ -315,7 +315,6 @@ struct UniqueTokenExpandedSheet: View {
         .padding(.bottom, 42)
       }
       .padding(.horizontal, 24)
-      .panModalContent()
     }
     .overlay {
       artworkOverlay
@@ -872,7 +871,7 @@ struct UniqueTokenExpandedSheet: View {
     .accessibilityHidden(true)
   }
 
-  private func ensConfigurationRow(_ label: String, value: String, explanation type: ExplainType) -> some View {
+  private func ensConfigurationRow(_ label: String, value: String, explanation type: ExplainContent) -> some View {
     HStack(spacing: 24) {
       Button { explanation = type } label: {
         HStack(spacing: 4) {

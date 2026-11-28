@@ -158,9 +158,8 @@ struct ChooseWalletGroup: View {
         }
       }
     }
-    .sheet(isPresented: $showingBackup, onDismiss: {
+    .rainbowSheet(isPresented: $showingBackup, onDismiss: {
       BackupsStore.recordPromptDismissal()
-      router.sheetDidDismiss()
       onComplete()
     }) {
       if BackupsStore.backupProvider == .cloud {

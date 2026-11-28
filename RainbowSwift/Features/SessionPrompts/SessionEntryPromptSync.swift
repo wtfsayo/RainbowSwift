@@ -29,9 +29,8 @@ struct SessionEntryPromptSync: ViewModifier {
         ReviewPrompt.handle(.viewedWalletScreen) { requestReview() }
         unlockedIcon = await SettingsAppIcon.checkUnlocks(wallets: app.wallets)
       }
-      .sheet(isPresented: $showBackup, onDismiss: {
+      .rainbowSheet(isPresented: $showBackup, onDismiss: {
         BackupsStore.recordPromptDismissal()
-        router.sheetDidDismiss()
         ReviewPrompt.handle(.viewedWalletScreen) { requestReview() }
       }) {
         if BackupsStore.backupProvider == .cloud {

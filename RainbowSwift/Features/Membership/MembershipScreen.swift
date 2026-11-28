@@ -146,7 +146,7 @@ struct MembershipScreen: View {
   }
 
   private var availableRnbw: Decimal {
-    let wallet = app.userAssets?.first {
+    let wallet = app.assetStore.userAssets?.first {
       $0.chainId == StakingStore.chainID && $0.address.lowercased() == StakingStore.token
     }?.amount ?? 0
     return wallet + AmountFormatting.decimalAmount(raw: store.rewards?.claimableRnbw ?? "0", decimals: 18)
@@ -181,7 +181,7 @@ struct MembershipScreen: View {
                 guard router.allowsWalletAction(inSheet: router.sheet == .membership(nil), isReadOnly: app.account?.isReadOnly) else { return }
                 if hasPosition { router.present(.staking) } else { showStakingLearn = true }
               } else {
-                let asset = app.userAssets?.first { $0.chainId == StakingStore.chainID && $0.address.lowercased() == StakingStore.token } ?? WalletAsset(token: StakingStore.token, chainId: StakingStore.chainID, chainName: "Base", symbol: "RNBW", name: "Rainbow", decimals: 18, iconURL: StakingStore.iconURL, primaryColor: "#F2C745")
+                let asset = app.assetStore.userAssets?.first { $0.chainId == StakingStore.chainID && $0.address.lowercased() == StakingStore.token } ?? WalletAsset(token: StakingStore.token, chainId: StakingStore.chainID, chainName: "Base", symbol: "RNBW", name: "Rainbow", decimals: 18, iconURL: StakingStore.iconURL, primaryColor: "#F2C745")
                 router.presentSwap(SwapPrefill(inputAsset: nil, outputAsset: asset))
               }
             } label: {

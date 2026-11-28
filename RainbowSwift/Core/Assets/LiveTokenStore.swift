@@ -47,6 +47,15 @@ import Observation
   static let refreshInterval: Duration = .seconds(5)
   private var batchKey: String?
 
+  func poll(assets: () -> [WalletAsset], currency: () -> String) async {
+    while !Task.isCancelled {
+      do { try await refresh(assets: assets(), currency: currency()) }
+      catch { }
+      do { try await Task.sleep(for: Self.refreshInterval) }
+      catch { return }
+    }
+  }
+
   func refresh(assets: [WalletAsset], currency: String) async throws {
     let ids = Array(Set(assets.map { "\($0.address):\($0.chainId)".lowercased() })).sorted()
     let requestKey = ids.joined(separator: ",") + "|\(currency)"

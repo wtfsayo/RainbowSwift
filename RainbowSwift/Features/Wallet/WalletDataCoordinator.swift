@@ -1,0 +1,137 @@
+// Port of src/screens/WalletScreen/WalletScreen.tsx
+import Foundation
+import Observation
+
+@MainActor @Observable
+final class WalletDataCoordinator {
+  let ethCard = EthCardLoader()
+  var ethBadgeURL: URL? = BackendNetworksStore.shared.networks.first { $0.id == 1 }?.icons?.badgeURL.flatMap(URL.init(string:))
+  let nftStore = NFTStore()
+  let liveTokens = LiveTokenStore()
+  let balancePositions = PositionsStore()
+  let balanceClaimables = ClaimablesStore()
+  let perps = PerpsStore.shared
+  let polymarket = PolymarketBrowseStore()
+  let polymarketWallet = PolymarketStore()
+  var summaryBalance: Decimal? = {
+    let wallets = AccountStorage.accounts()
+    guard let address = WalletDataCache.selectedAddress else { return nil }
+    return WalletSummaryClient.cachedBalance(address: address, addresses: wallets.map(\.address), currency: NativeCurrency.selected.code)
+  }()
+  var summaryKey = (WalletDataCache.selectedAddress ?? "").lowercased() + "|" + NativeCurrency.selected.code.lowercased()
+  private var accountGeneration = 0
+
+  func currentSummary(app: AppModel, currency: String) -> Decimal? {
+    guard let address = app.account?.address else { return nil }
+    let key = address.lowercased() + "|" + currency.lowercased()
+    return key == summaryKey ? summaryBalance : WalletSummaryClient.cachedBalance(address: address, addresses: app.wallets.map(\.address), currency: currency)
+  }
+
+  func restore(address: String, currency: String) {
+    accountGeneration += 1
+    balancePositions.restore(address: address, currency: currency)
+    perps.restore(address: address)
+    polymarketWallet.restoreWallet(owner: address)
+    polymarket.restorePositions(address: polymarketWallet.walletAddress)
+    balanceClaimables.restore(address: address, currency: currency)
+  }
+
+  func pollSummary(app: AppModel, currency: String) async {
+    guard let address = app.account?.address else { summaryBalance = nil; return }
+    summaryBalance = WalletSummaryClient.cachedBalance(address: address, addresses: app.wallets.map(\.address), currency: currency)
+    summaryKey = address.lowercased() + "|" + currency.lowercased()
+    while !Task.isCancelled {
+      let balance = try? await QueryRetry.run(retries: 10) {
+        try await WalletSummaryClient().balance(address: address, addresses: app.wallets.map(\.address), currency: currency)
+      }
+      guard !Task.isCancelled, app.account?.address == address else { return }
+      if let balance {
+        summaryBalance = balance
+        WalletSummaryClient.saveBalance(balance, address: address, addresses: app.wallets.map(\.address), currency: currency)
+      }
+      do { try await Task.sleep(for: .seconds(120)) } catch { return }
+    }
+  }
+
+  func loadSections(app: AppModel, currency: String, currentCurrency: @escaping () -> String) async {
+    guard let address = app.account?.address else { return }
+    let generation = accountGeneration
+    guard let chains = try? await WalletSummaryClient().supportedChains(),
+          !Task.isCancelled, accountGeneration == generation,
+          app.account?.address == address, currentCurrency() == currency else { return }
+    async let positions: Void = { @MainActor in
+      guard !Task.isCancelled, accountGeneration == generation, app.account?.address == address, currentCurrency() == currency else { return }
+      await balancePositions.load(address: address, currency: currency, chainIds: chains.positions)
+    }()
+    async let claimables: Void = { @MainActor in
+      guard !Task.isCancelled, accountGeneration == generation, app.account?.address == address, currentCurrency() == currency else { return }
+      await balanceClaimables.load(address: address, currency: currency, chainIds: chains.all)
+    }()
+    _ = await (positions, claimables)
+  }
+
+  func loadEth() async {
+    async let networks = try? BackendNetworksClient().fetchNetworks()
+    await ethCard.load()
+    if let loadedNetworks = await networks {
+      ethBadgeURL = loadedNetworks.first { $0.id == 1 }?.icons?.badgeURL.flatMap(URL.init(string:))
+    }
+  }
+
+  func loadFeatures(app: AppModel, perpsEnabled: () -> Bool, polymarketEnabled: () -> Bool) async {
+    await app.assetStore.refresh(app: app)
+    if !AppEnvironment.isTest, perpsEnabled(), let address = app.account?.address {
+      await perps.refreshMarkets()
+      await perps.refresh(address: address)
+    }
+    if !AppEnvironment.isTest && polymarketEnabled(), let address = app.account?.address {
+      await polymarketWallet.loadWallet(owner: address)
+      await polymarket.loadPositions(address: polymarketWallet.walletAddress)
+    }
+  }
+
+  func refreshAll(app: AppModel, currency: String, currentCurrency: @escaping () -> String) async {
+    async let minimum: Void = { do { try await Task.sleep(for: .milliseconds(1250)) } catch {} }()
+    async let assets: Void = app.assetStore.refresh(app: app)
+    async let eth: Void = ethCard.load()
+    async let walletInfo: Void = app.refreshWalletInfo()
+    async let networks = try? BackendNetworksClient().fetchNetworks()
+    if let address = app.account?.address {
+      let generation = accountGeneration
+      let addresses = app.wallets.map(\.address)
+      Task { await nftStore.refreshTokenPreferences(address: address) }
+      Task {
+        if let balance = try? await WalletSummaryClient().balance(address: address, addresses: addresses, currency: currency),
+           accountGeneration == generation, app.account?.address == address, currentCurrency() == currency {
+          summaryBalance = balance
+          WalletSummaryClient.saveBalance(balance, address: address, addresses: addresses, currency: currency)
+        }
+      }
+      async let nfts: Void = nftStore.load(address: address, staleTime: 5)
+      async let perpRefresh: Void = perps.refresh(address: address)
+      async let marketRefresh: Void = {
+        await polymarketWallet.loadWallet(owner: address)
+        await polymarket.loadPositions(address: polymarketWallet.walletAddress)
+      }()
+      async let sectionRefresh: Void = { @MainActor in
+        guard let chains = try? await WalletSummaryClient().supportedChains(),
+              accountGeneration == generation, app.account?.address == address, currentCurrency() == currency else { return }
+        async let positions: Void = { @MainActor in
+          guard accountGeneration == generation, app.account?.address == address, currentCurrency() == currency else { return }
+          await balancePositions.load(address: address, currency: currency, chainIds: chains.positions)
+        }()
+        async let claimables: Void = { @MainActor in
+          guard accountGeneration == generation, app.account?.address == address, currentCurrency() == currency else { return }
+          await balanceClaimables.load(address: address, currency: currency, chainIds: chains.all)
+        }()
+        _ = await (positions, claimables)
+      }()
+      _ = await (nfts, perpRefresh, marketRefresh, sectionRefresh)
+    }
+    if let loadedNetworks = await networks {
+      ethBadgeURL = loadedNetworks.first { $0.id == 1 }?.icons?.badgeURL.flatMap(URL.init(string:))
+    }
+    _ = await (minimum, assets, eth, walletInfo)
+    await app.refreshWalletInfo(useCachedENS: true)
+  }
+}

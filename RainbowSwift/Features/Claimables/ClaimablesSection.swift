@@ -47,7 +47,7 @@ struct ClaimablesSection: View {
       isOpen = Preference<Bool>.claimablesOpen(address).value
       if let networks = try? await BackendNetworksClient().fetchNetworks() { self.networks = networks }
     }
-    .sheet(item: $selected) { claimable in
+    .rainbowSheet(item: $selected) { claimable in
       ClaimClaimablePanel(claimable: claimable, address: address, onClaimed: {
         store.markClaimed(claimable.uniqueID, address: address, currency: NativeCurrency.selected.code)
       }, onSponsoredSettled: {

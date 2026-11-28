@@ -49,7 +49,7 @@ struct DiscoverScreen: View {
               if visitedTabs.contains(tab.id) {
                 DiscoverSections(surface: surface, tab: tab.id, scrollToTop: scrollToTop[tab.id, default: 0], isActive: !searching && activeTab == tab.id,
                   scrollOffset: Binding(get: { scrollOffsets[tab.id, default: 0] }, set: { scrollOffsets[tab.id] = $0 }), onSelect: { token in
-                    selectedAsset = app.userAssets?.first { $0.chainId == token.chainId && $0.address.lowercased() == token.address.lowercased() }
+                    selectedAsset = app.assetStore.userAssets?.first { $0.chainId == token.chainId && $0.address.lowercased() == token.address.lowercased() }
                       ?? token.walletAsset(networks: store.networks)
                   }, onTapSearch: {
                     searching = true
@@ -69,7 +69,7 @@ struct DiscoverScreen: View {
           if searching {
             DiscoverSearchResults(store: store, query: query) { token in
               searchFocused = false
-              selectedAsset = app.userAssets?.first { $0.chainId == token.chainId && $0.address.lowercased() == token.address.lowercased() }
+              selectedAsset = app.assetStore.userAssets?.first { $0.chainId == token.chainId && $0.address.lowercased() == token.address.lowercased() }
                 ?? token.walletAsset(networks: store.networks)
             }
             .task(id: query) { await store.search(query) }

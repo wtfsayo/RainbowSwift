@@ -31,12 +31,12 @@ struct TransactionRow: View {
             }
             RText(pending.activityTitle, .deprecated14, weight: .semibold, resolvedColor: { [self] mode, contextAccent in pending.resolution == "failed" ? RColor.Legacy.red : pending.resolution == nil ? RColor.Legacy.appleBlue : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
             Spacer(minLength: 8)
-            RText(pending.activityValues(assets: app.userAssets).0, .deprecated14, weight: .regular, token: .labelTertiary, numberOfLines: 1, align: .trailing)
+            RText(pending.activityValues(assets: app.assetStore.userAssets).0, .deprecated14, weight: .regular, token: .labelTertiary, numberOfLines: 1, align: .trailing)
           }
           HStack {
             RText(pending.action == "swap" ? pending.swapOutput.map { "\(pending.symbol) 􀄫 \($0.symbol)" } ?? pending.assetName : pending.assetName, .deprecated16, weight: .regular, token: .label, numberOfLines: 1)
             Spacer(minLength: 8)
-            RText(pending.activityValues(assets: app.userAssets).1, .deprecated16, weight: .regular, token: .labelSecondary, numberOfLines: 1, align: .trailing)
+            RText(pending.activityValues(assets: app.assetStore.userAssets).1, .deprecated16, weight: .regular, token: .labelSecondary, numberOfLines: 1, align: .trailing)
           }
         }
         Spacer()

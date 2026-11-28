@@ -65,8 +65,21 @@ private struct PanModalContentModifier: ViewModifier {
   }
 }
 
+struct PanModalScrollView<Content: View>: View {
+  var topPaddingAfterMeasurement: CGFloat = 0
+  @ViewBuilder var content: () -> Content
+
+  var body: some View {
+    ScrollView {
+      content()
+        .panModalContent()
+        .padding(.top, topPaddingAfterMeasurement)
+    }
+  }
+}
+
 extension View {
-  // Apply to the intrinsic content inside a ScrollView, not the ScrollView itself.
+  // Use for intrinsic content that is not contained in a PanModalScrollView.
   func panModalContent() -> some View { modifier(PanModalContentModifier()) }
 
   func panModalSheet<Item: Identifiable, Sheet: View>(
@@ -77,7 +90,7 @@ extension View {
     transitionDuration: Double = 0.35, springDamping: CGFloat = 0.8, avoidsKeyboard: Bool = false,
     @ViewBuilder content: @escaping (Item) -> Sheet
   ) -> some View {
-    fullScreenCover(item: item, onDismiss: onDismiss) { item in
+    rainbowFullScreenCover(item: item, onDismiss: onDismiss) { item in
       PanModalPresentation(longFormHeight: longFormHeight, topOffset: topOffset, cornerRadius: cornerRadius,
                            backdropOpacity: backdropOpacity, background: background, showsHandle: showsHandle, handleStyle: handleStyle,
                            transitionDuration: transitionDuration, springDamping: springDamping, avoidsKeyboard: avoidsKeyboard) { content(item) }
@@ -95,7 +108,7 @@ extension View {
     transitionDuration: Double = 0.35, springDamping: CGFloat = 0.8, avoidsKeyboard: Bool = false,
     @ViewBuilder content: @escaping () -> Sheet
   ) -> some View {
-    fullScreenCover(isPresented: isPresented, onDismiss: onDismiss) {
+    rainbowFullScreenCover(isPresented: isPresented, onDismiss: onDismiss) {
       PanModalPresentation(longFormHeight: longFormHeight, topOffset: topOffset, cornerRadius: cornerRadius,
                            backdropOpacity: backdropOpacity, background: background, showsHandle: showsHandle, handleStyle: handleStyle,
                            transitionDuration: transitionDuration, springDamping: springDamping, avoidsKeyboard: avoidsKeyboard, content: content)
@@ -108,6 +121,7 @@ extension View {
 
 private struct PanModalPresentation<Content: View>: View {
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.sheetDismissal) private var sheetDismissal
   @Environment(\.colorScheme) private var colorScheme
   let longFormHeight: PanModalHeight
   let topOffset: CGFloat?
@@ -146,6 +160,9 @@ private struct PanModalPresentation<Content: View>: View {
         content()
           .environment(\.panModalBottomInset, geometry.safeAreaInsets.bottom)
           .environment(\.panModalDismiss, { close() })
+          .environment(\.dismissThen, { action in
+            sheetDismissal?.dismissThen(action) { close() }
+          })
           .environment(\.panModalHandlers, PanModalHandlers(
             changed: { dragOffset = $0 },
             ended: { offset, velocity, completed in finish(offset: offset, velocity: velocity, completed: completed, height: height) }

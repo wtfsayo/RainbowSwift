@@ -13,6 +13,22 @@ private enum DappBridgeProtocol {
   static let handlerName = "rainbowProvider"
 }
 
+protocol DappBridgeDelivery: AnyObject {
+  var url: URL? { get }
+  func deliver(_ script: String)
+  func deliver(_ script: String, arguments: [String: Any])
+}
+
+extension WKWebView: DappBridgeDelivery {
+  func deliver(_ script: String) {
+    evaluateJavaScript(script, completionHandler: nil)
+  }
+
+  func deliver(_ script: String, arguments: [String: Any]) {
+    callAsyncJavaScript(script, arguments: arguments, in: nil, in: .page, completionHandler: nil)
+  }
+}
+
 final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
   static let shared = DappProvider()
   let queue = DappRequestQueue()
@@ -37,14 +53,14 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
   func updateAccount(_ selected: Account?) {
     guard lastNotifiedAccount != selected else { return }
     lastNotifiedAccount = selected
-    for view in views.allObjects {
+    for case let view as DappBridgeDelivery in views.allObjects {
       guard let origin = view.url else { continue }
       let address = connectedAddress(for: origin)
       let accounts = address.map { [$0] } ?? []
       emit("accountsChanged", value: accounts, origin: origin)
     }
   }
-  private var views = NSHashTable<WKWebView>.weakObjects()
+  private var views = NSHashTable<AnyObject>.weakObjects()
 
   enum Route: Equatable {
     case connect, accounts, chainID, networkVersion, switchChain, personalSign, typedData, sendTransaction, read, unsupported
@@ -122,12 +138,12 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     return chainByOrigin[sessionKey] ?? (Preference<[String: Any]>.dappOriginChains.value(in: defaults)[sessionKey] as? Int) ?? 1
   }
 
-  func setPanelChainID(_ chainID: Int, origin: URL, pageURL: URL?, webView: WKWebView) {
+  func setPanelChainID(_ chainID: Int, origin: URL, pageURL: URL?, webView: DappBridgeDelivery) {
     guard let key = originKey(origin), pageURL.flatMap(originKey) == key else { return }
     saveChainID(chainID, key: chainKey(key, address: connectedAddress(for: origin)))
-    webView.callAsyncJavaScript("""
+    webView.deliver("""
       if (window.location.origin === origin && window.ethereum) window.ethereum.emit('chainChanged', chainId);
-      """, arguments: ["origin": key, "chainId": "0x" + String(chainID, radix: 16)], in: nil, in: .page, completionHandler: nil)
+      """, arguments: ["origin": key, "chainId": "0x" + String(chainID, radix: 16)])
   }
 
   private func chainKey(_ origin: String, address: String?) -> String {
@@ -144,7 +160,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
 
   // ControlPanel.tsx:214–225,238–265 sends panel events to the active tab,
   // not through the request messenger or to every tab at the origin.
-  func setPanelConnection(_ address: String?, origin: URL, pageURL: URL?, webView: WKWebView) -> Bool {
+  func setPanelConnection(_ address: String?, origin: URL, pageURL: URL?, webView: DappBridgeDelivery) -> Bool {
     guard let key = originKey(origin), pageURL.flatMap(originKey) == key,
           webView.url.map({ originKey($0) == key }) ?? true else { return false }
     let previous = connectedAddress(for: origin)
@@ -155,12 +171,12 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
       "origin": key, "accounts": address.map { [$0] } ?? [],
       "wasConnected": previous != nil, "chainId": "0x" + String(chainID, radix: 16)
     ]
-    webView.callAsyncJavaScript("""
+    webView.deliver("""
       if (window.location.origin !== origin || !window.ethereum) return;
       window.ethereum.emit('accountsChanged', accounts);
       if (!accounts.length) window.ethereum.emit('disconnect', []);
       else if (!wasConnected) window.ethereum.emit('connect', {address: accounts[0], chainId});
-      """, arguments: arguments, in: nil, in: .page, completionHandler: nil)
+      """, arguments: arguments)
     return true
   }
 
@@ -186,7 +202,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: DappBridgeProtocol.handlerName)
   }
 
-  func register(_ view: WKWebView) { views.add(view) }
+  func register(_ view: DappBridgeDelivery) { views.add(view) }
 
   private func emit(_ event: String, value: Any, origin: URL) {
     guard let host = origin.host else { return }
@@ -194,8 +210,8 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     let payload: Any
     if event == "accountsChanged", let accounts = value as? [String] {
       if accounts.isEmpty {
-        for view in views.allObjects where view.url.flatMap(originKey) == originKey(origin) {
-          view.evaluateJavaScript("window.rainbow && window.rainbow.emit('accountsChanged', [])", completionHandler: nil)
+        for case let view as DappBridgeDelivery in views.allObjects where view.url.flatMap(originKey) == originKey(origin) {
+          view.deliver("window.rainbow && window.rainbow.emit('accountsChanged', [])")
         }
         return
       }
@@ -204,8 +220,8 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     else { payload = value }
     guard let data = try? JSONSerialization.data(withJSONObject: ["topic": "> \(event):\(sourceHost)", "payload": payload]),
           let json = String(data: data, encoding: .utf8) else { return }
-    for view in views.allObjects where view.url.flatMap(originKey) == originKey(origin) {
-      view.evaluateJavaScript("window.postMessage(\(json), '*')", completionHandler: nil)
+    for case let view as DappBridgeDelivery in views.allObjects where view.url.flatMap(originKey) == originKey(origin) {
+      view.deliver("window.postMessage(\(json), '*')")
     }
   }
 
@@ -246,15 +262,10 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
   func requestApproval(origin: URL, kind: DappRequest.Kind, queue: DappRequestQueue? = nil, chainID: Int = 1, dappName: String? = nil, dappImageURL: URL? = nil, action: @escaping (DappRequest.Approval) async throws -> Any) async throws -> Any {
     try await withCheckedThrowingContinuation { continuation in
       (queue ?? self.queue).enqueue(DappRequest(origin: origin, kind: kind, chainID: chainID, isBrowser: queue == nil, dappName: dappName, dappImageURL: dappImageURL, approve: { fee in
-        do {
-          let result = try await action(fee)
-          continuation.resume(returning: result)
-          return result
-        } catch {
-          continuation.resume(throwing: error)
-          throw error
-        }
-      }, reject: { continuation.resume(throwing: self.error(4001, "User rejected the request.")) }))
+        let result = try await action(fee)
+        continuation.resume(returning: result)
+        return result
+      }, reject: { failure in continuation.resume(throwing: failure ?? self.error(4001, "User rejected the request.")) }))
     }
   }
 

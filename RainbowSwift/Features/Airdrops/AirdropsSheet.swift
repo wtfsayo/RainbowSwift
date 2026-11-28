@@ -12,6 +12,7 @@ struct AirdropsSheet: View {
   @Environment(\.colorMode) private var colorMode
   @State private var store = AirdropsStore()
   @State private var selected: Airdrop?
+  @State private var selectedAsset: WalletAsset?
   @State private var networks: [Int: BackendNetwork] = [:]
   @State private var networkError: String?
 
@@ -70,7 +71,15 @@ struct AirdropsSheet: View {
       } catch { networkError = error.localizedDescription }
     }
     .sheet(item: $selected) { item in
-      ClaimAirdropSheet(airdrop: item, network: networks[item.claimable.network]) { store.markClaimed(item.id) }
+      ClaimAirdropSheet(airdrop: item, network: networks[item.claimable.network], onViewToken: {
+        selectedAsset = WalletAsset(token: item.asset.assetCode, chainId: item.claimable.network,
+          chainName: networks[item.claimable.network]?.label, symbol: item.asset.symbol, name: item.asset.name,
+          decimals: item.asset.decimals, iconURL: item.asset.iconURL.flatMap(URL.init(string:)),
+          primaryColor: item.asset.colors?.primary)
+      }) { store.markClaimed(item.id) }
+      .expandedAssetSheet(item: $selectedAsset) { asset in
+        ExpandedAssetSheet(asset: asset, hideClaimSection: true) { selectedAsset = nil }
+      }
     }
   }
 

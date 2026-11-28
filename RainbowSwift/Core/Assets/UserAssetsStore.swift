@@ -4,17 +4,32 @@ import Foundation
 // @storesjs/stores getStatus: initial load ends after success or error.
 
 /// Loads Rainbow platform assets for the current account, retaining loaded data on refresh failure.
-@MainActor
 @Observable
 final class UserAssetsStore {
   private var networks: [BackendNetwork]? = BackendNetworksStore.currentNetworks
   private var networksTask: Task<[BackendNetwork], Error>?
   private var requestID = 0
   private var cacheKey: String?
+  private(set) var userAssets: [WalletAsset]?
+  private(set) var userAssetsLoading = true
+
+  func restore(account: Account?) {
+    requestID += 1
+    cacheKey = nil
+    userAssets = account.flatMap {
+      WalletDataCache.load([WalletAsset].self, name: "assets", address: $0.address,
+        currency: NativeCurrency.selected.code, version: 2)
+    }
+    userAssetsLoading = userAssets == nil
+  }
+
+  func nativeAssetPrice(chainId: Int = 1) -> Double? {
+    userAssets?.first { $0.chainId == chainId && $0.isNativeAsset }?.priceUSD
+  }
   private(set) var error: String?
   private(set) var networkRefreshError: String?
 
-  nonisolated init() {}
+  init() {}
   static func chainsWithBalance(assets: [WalletAsset], positions: DisplayPositions?) -> [Int] {
     let poolAddresses = Set((positions?.positions ?? []).flatMap {
       ($0.deposits + $0.pools + $0.stakes + $0.borrows + $0.rewards).compactMap { $0.poolAddress?.lowercased() }
@@ -27,18 +42,18 @@ final class UserAssetsStore {
   }
 
 
-  func refresh(app: AppModel) async {
+  @MainActor func refresh(app: AppModel) async {
     guard let address = app.account?.address else { return }
     let currency = NativeCurrency.selected.code
     let key = address.lowercased() + "|" + currency.lowercased()
     if cacheKey != key {
       cacheKey = key
-      app.userAssets = WalletDataCache.load([WalletAsset].self, name: "assets", address: address, currency: currency, version: 2)
+      userAssets = WalletDataCache.load([WalletAsset].self, name: "assets", address: address, currency: currency, version: 2)
     }
     requestID += 1
     let currentRequest = requestID
-    if app.userAssets == nil { app.userAssetsLoading = true }
-    defer { if requestID == currentRequest { app.userAssetsLoading = false } }
+    if userAssets == nil { userAssetsLoading = true }
+    defer { if requestID == currentRequest { userAssetsLoading = false } }
     error = nil
     networkRefreshError = nil
     // RN resources/assets/anvilAssets.ts:22-24 loads Anvil assets separately.
@@ -46,7 +61,7 @@ final class UserAssetsStore {
       do {
         let assets = try await anvilAssets(address: address)
         guard !Task.isCancelled, requestID == currentRequest, app.account?.address == address, NativeCurrency.selected.code == currency, TransferNetwork.connectedToAnvil else { return }
-        app.userAssets = assets
+        userAssets = assets
         WalletDataCache.save(assets, name: "assets", address: address, currency: currency, version: 2)
       } catch {
         guard requestID == currentRequest else { return }
@@ -78,10 +93,10 @@ final class UserAssetsStore {
       guard !Task.isCancelled, requestID == currentRequest, app.account?.address == address, NativeCurrency.selected.code == currency, !TransferNetwork.connectedToAnvil else { return }
       if let assets {
         let networksByID = Dictionary(availableNetworks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        app.userAssets = assets.map { WalletAsset($0, networks: networksByID) }
-        WalletDataCache.save(app.userAssets!, name: "assets", address: address, currency: currency, version: 2)
-      } else if app.userAssets == nil {
-        app.userAssets = []
+        userAssets = assets.map { WalletAsset($0, networks: networksByID) }
+        WalletDataCache.save(userAssets!, name: "assets", address: address, currency: currency, version: 2)
+      } else if userAssets == nil {
+        userAssets = []
         WalletDataCache.save([WalletAsset](), name: "assets", address: address, currency: currency, version: 2)
       }
       let refreshedNetworks: [BackendNetwork]?
@@ -102,23 +117,23 @@ final class UserAssetsStore {
            ) {
           guard !Task.isCancelled, requestID == currentRequest, app.account?.address == address, NativeCurrency.selected.code == currency, !TransferNetwork.connectedToAnvil else { return }
           let networksByID = Dictionary(refreshedNetworks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-          app.userAssets = updatedAssets.map { WalletAsset($0, networks: networksByID) }
-          WalletDataCache.save(app.userAssets!, name: "assets", address: address, currency: currency, version: 2)
+          userAssets = updatedAssets.map { WalletAsset($0, networks: networksByID) }
+          WalletDataCache.save(userAssets!, name: "assets", address: address, currency: currency, version: 2)
         }
       }
     } catch {
       guard !Task.isCancelled, requestID == currentRequest, app.account?.address == address, NativeCurrency.selected.code == currency, !TransferNetwork.connectedToAnvil else { return }
       networksTask = nil
       self.error = error.localizedDescription
-      if app.userAssets == nil {
-        app.userAssets = []
+      if userAssets == nil {
+        userAssets = []
         WalletDataCache.save([WalletAsset](), name: "assets", address: address, currency: currency, version: 2)
       }
     }
   }
 
   // testnet-assets-by-chain.ts:13-210 and anvilAssets.ts:45-67.
-  private func anvilAssets(address: String) async throws -> [WalletAsset] {
+  @MainActor private func anvilAssets(address: String) async throws -> [WalletAsset] {
     let rpc = TransferNetwork.mainnet.rpc
     let entries: [(String, String, String, String, String, Double, Double)] = [
       (EthereumAssetMetadata.address, EthereumAssetMetadata.name, EthereumAssetMetadata.symbol, EthereumAssetMetadata.iconURL, "#808088", 2590.2, -4.586615622469276),

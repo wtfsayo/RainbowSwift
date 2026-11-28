@@ -40,7 +40,7 @@ struct SendGasButton: View {
   let speeds: [GasSpeed]
   let allowsCustomSettings: Bool
   let openCustom: () -> Void
-  @State private var explanation: ExplainType?
+  @State private var explanation: ExplainContent?
   @State private var network: BackendNetwork?
 
   init(suggestions: GasSuggestions?, speed: Binding<GasSpeed>, gasLimit: Int?,
@@ -165,7 +165,7 @@ struct CustomGasSheet: View {
   @State private var base: String
   @State private var priority: String
   @State private var showingWarning = false
-  @State private var explanation: ExplainType?
+  @State private var explanation: ExplainContent?
   @State private var network: BackendNetwork?
   @State private var keyboardHeight: CGFloat = 0
   // GasSpeedButton.tsx:179,489: the Done border is makeColorMoreChill(useColorForAsset(asset, fallbackColor, false, true), shadowBlack) || colors.appleBlue.
@@ -214,7 +214,7 @@ struct CustomGasSheet: View {
     if priorityWei > urgent * 2 { return L.t("gas.higher_than_suggested") }
     return nil
   }
-  private var trend: ExplainType.BaseFeeTrend {
+  private var trend: ExplainContent.BaseFeeTrend {
     switch suggestions.data.baseFeeTrend {
     case -1: return .falling
     case 0: return .stable
@@ -556,7 +556,7 @@ struct SendConfirmation: View {
   @State private var progress: CGFloat = 0
   @State private var shimmer = false
   @State private var biometry: LABiometryType = .none
-  @State private var explanation: ExplainType?
+  @State private var explanation: ExplainContent?
   private enum InteractionHistory {
     case loading
     case loaded(total: Int, chain: Int)

@@ -22,61 +22,25 @@ struct RainbowSwiftApp: App {
 
   var body: some Scene {
     WindowGroup {
-      RootView()
-        .environment(app)
-        .environment(router)
-        .environment(activity)
-        .environment(remoteConfig)
-        .overlay {
-          if SandboxDiagnosticsOverlay.isAvailable { SandboxDiagnosticsOverlay() }
-        }
-        .modifier(RainbowToastMount(app: app, router: router, activity: activity, config: remoteConfig, theme: theme))
-        .background(LedgerSigningWindowInstaller(theme: theme).frame(width: 0, height: 0))
-        .background(OverlayWindowInstaller(theme: theme, makeWindow: { scene in
-          let window = NotificationActivityWindow(windowScene: scene)
-          window.router = router
-          return window
-        }, content: AnyView(NotificationActivityWindowContent()
-          .environment(app).environment(router).environment(activity).environment(remoteConfig))).frame(width: 0, height: 0))
-        .onOpenURL { url in
-          Task { @MainActor in
-            do {
-              if let uri = DeepLinks.walletConnectURI(from: url) {
-                try await WalletConnectService.shared.pair(uri: uri)
-              } else {
-                try TestDeepLinkHandler.handle(url, app: app, router: router)
-              }
-            } catch { deepLinkError = error.localizedDescription }
-          }
-        }
-        .alert("Unable to open link", isPresented: Binding(get: { deepLinkError != nil }, set: { if !$0 { deepLinkError = nil } })) {
-          Button("OK") { deepLinkError = nil }
-        } message: { Text(deepLinkError ?? "") }
-        .task {
-          NotificationHandler.shared.configure(app: app, router: router)
-          DappProvider.shared.updateAccount(app.account)
-          do { try walletConnect.configure() } catch { walletConnect.errorMessage = error.localizedDescription }
-        }
-        .task { await refreshCloudBackups() }
-        .onChange(of: scenePhase) { _, phase in
-          if phase == .active { Task { await refreshCloudBackups() } }
-        }
-        .onChange(of: app.account) { _, account in
-          DappProvider.shared.updateAccount(account)
-          NotificationHandler.shared.walletReadinessChanged()
-        }
-        .onChange(of: app.onboardingComplete) { _, _ in NotificationHandler.shared.walletReadinessChanged() }
-        .sheet(item: Binding(get: { walletConnect.proposals.first }, set: { _ in })) { proposal in
+      observedRootContent
+        .sheet(item: Binding<WalletConnectService.Proposal?>(get: {
+          guard case .proposal(let proposal) = walletConnect.requestQueue.presentation(proposals: walletConnect.proposals, notice: walletConnect.notice) else { return nil }
+          return proposal
+        }, set: { _ in })) { proposal in
           WalletConnectApprovalSheet(input: .proposal(proposal)).environment(app)
         }
-        .sheet(item: Binding(get: { walletConnect.requestQueue.current }, set: { _ in })) { request in
+        .sheet(item: Binding<DappRequest?>(get: {
+          guard case .request(let request) = walletConnect.requestQueue.presentation(proposals: walletConnect.proposals, notice: walletConnect.notice) else { return nil }
+          return request
+        }, set: { _ in })) { request in
           DappRequestPresenter(request: request, queue: walletConnect.requestQueue).environment(app)
             .id(request.id).interactiveDismissDisabled()
         }
-        .sheet(item: Binding(get: {
-          walletConnect.proposals.isEmpty && walletConnect.requestQueue.current == nil ? walletConnect.notice : nil
+        .sheet(item: Binding<WalletConnectService.Notice?>(get: {
+          guard case .notice(let notice) = walletConnect.requestQueue.presentation(proposals: walletConnect.proposals, notice: walletConnect.notice) else { return nil }
+          return notice
         }, set: { value in
-          if value == nil && walletConnect.proposals.isEmpty && walletConnect.requestQueue.current == nil {
+          if value == nil, case .notice = walletConnect.requestQueue.presentation(proposals: walletConnect.proposals, notice: walletConnect.notice) {
             walletConnect.dismissNotice()
           }
         }), onDismiss: { walletConnect.noticeDidDismiss() }) { notice in
@@ -89,6 +53,57 @@ struct RainbowSwiftApp: App {
         .preferredColorScheme(theme == "dark" ? .dark : theme == "light" ? .light : nil)
         .tint(Color.blue50)
     }
+  }
+
+  private var observedRootContent: some View {
+    rootContent
+      .alert("Unable to open link", isPresented: Binding(get: { deepLinkError != nil }, set: { if !$0 { deepLinkError = nil } })) {
+        Button("OK") { deepLinkError = nil }
+      } message: { Text(deepLinkError ?? "") }
+      .task {
+        NotificationHandler.shared.configure(app: app, router: router)
+        DappProvider.shared.updateAccount(app.account)
+        do { try walletConnect.configure() } catch { walletConnect.errorMessage = error.localizedDescription }
+      }
+      .task { await refreshCloudBackups() }
+      .onChange(of: scenePhase) { _, phase in
+        if phase == .active { Task { await refreshCloudBackups() } }
+      }
+      .onChange(of: app.account) { _, account in
+        DappProvider.shared.updateAccount(account)
+        NotificationHandler.shared.walletReadinessChanged()
+      }
+      .onChange(of: app.onboardingComplete) { _, _ in NotificationHandler.shared.walletReadinessChanged() }
+  }
+
+  private var rootContent: some View {
+    RootView()
+      .environment(app)
+      .environment(router)
+      .environment(activity)
+      .environment(remoteConfig)
+      .overlay {
+        if SandboxDiagnosticsOverlay.isAvailable { SandboxDiagnosticsOverlay() }
+      }
+      .modifier(RainbowToastMount(app: app, router: router, activity: activity, config: remoteConfig, theme: theme))
+      .background(LedgerSigningWindowInstaller(theme: theme).frame(width: 0, height: 0))
+      .background(OverlayWindowInstaller(theme: theme, makeWindow: { scene in
+        let window = NotificationActivityWindow(windowScene: scene)
+        window.router = router
+        return window
+      }, content: AnyView(NotificationActivityWindowContent()
+        .environment(app).environment(router).environment(activity).environment(remoteConfig))).frame(width: 0, height: 0))
+      .onOpenURL { url in
+        Task { @MainActor in
+          do {
+            if let uri = DeepLinks.walletConnectURI(from: url) {
+              try await WalletConnectService.shared.pair(uri: uri)
+            } else {
+              try TestDeepLinkHandler.handle(url, app: app, router: router)
+            }
+          } catch { deepLinkError = error.localizedDescription }
+        }
+      }
   }
 
   private func refreshCloudBackups() async {
@@ -125,7 +140,7 @@ private struct NotificationActivityWindowContent: View {
     }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7,
        background: RColor.surfacePrimaryElevated, handleStyle: .slackBlur) { row in
       TransactionDetailsSheet(row: row) {
-        retrySwap = (router.notificationOverlay.generation, row.swapRetryPrefill(assets: app.userAssets ?? []))
+        retrySwap = (router.notificationOverlay.generation, row.swapRetryPrefill(assets: app.assetStore.userAssets ?? []))
         router.notificationOverlay.transaction = nil
       }
       .accessibilityIdentifier("transaction-details-sheet")
@@ -135,6 +150,8 @@ private struct NotificationActivityWindowContent: View {
 
 private struct ActivityOverlay: View {
   @Binding var isPresented: Bool
+  var onDismiss: (() -> Void)? = nil
+  @State private var visible = false
   @State private var dragOffset: CGFloat = 0
 
   var body: some View {
@@ -142,7 +159,7 @@ private struct ActivityOverlay: View {
       let topOffset = geometry.safeAreaInsets.top + 15
       let sheetHeight = geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom - topOffset
       ZStack(alignment: .top) {
-        if isPresented {
+        if visible {
           Color.black.opacity(0.8)
             .ignoresSafeArea()
             .onTapGesture { isPresented = false }
@@ -168,9 +185,17 @@ private struct ActivityOverlay: View {
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
       .ignoresSafeArea()
     }
-    .animation(.spring(response: 0.3, dampingFraction: 1), value: isPresented)
-    .onChange(of: isPresented) { _, presented in
-      if presented { dragOffset = 0 }
+    .onChange(of: isPresented, initial: true) { _, presented in
+      if presented {
+        dragOffset = 0
+        withAnimation(.spring(response: 0.3, dampingFraction: 1)) { visible = true }
+      } else if visible {
+        withAnimation(.spring(response: 0.3, dampingFraction: 1), completionCriteria: .removed) {
+          visible = false
+        } completion: {
+          if !isPresented { onDismiss?() }
+        }
+      }
     }
   }
 }
@@ -239,7 +264,7 @@ struct RootView: View {
         }
     }
     .task(id: connectedToAnvil) {
-      if app.account != nil { await app.refreshUserAssets() }
+      if app.account != nil { await app.assetStore.refresh(app: app) }
     }
     .modifier(SessionEntryPromptSync())
     .animation(.spring(response: 0.3, dampingFraction: 1), value: notificationPending)
@@ -254,7 +279,7 @@ struct RootView: View {
         do {
           if try await activity.pollPending(address: address) {
             Task {
-              await app.refreshUserAssets()
+              await app.assetStore.refresh(app: app)
               await activity.refresh(address: address)
             }
           }
@@ -318,18 +343,14 @@ struct MainTabView: View {
       ActivityOverlay(isPresented: Binding(
         get: { router.sheet == .activity },
         set: { if !$0 && router.sheet == .activity { router.sheet = nil } }
-      ))
-    }
-    .onChange(of: router.sheet) { old, sheet in
-      // The activity overlay and the swap pan modal aren't `.sheet`s, so their dismissal runs the handoff here.
-      if sheet == nil, old == .activity || old == .swap(nil) { router.sheetDidDismiss() }
+      ), onDismiss: router.sheetDidDismiss)
     }
     .background(router.selectedTab.backgroundColor(isDark: colorScheme == .dark).ignoresSafeArea())
     // AppRouter.presentAfterDismiss: RN goBack → navigate handoffs present the next route once this one is gone.
-    .sheet(item: route(fullScreen: false), onDismiss: router.sheetDidDismiss, content: present)
-    .fullScreenCover(item: route(fullScreen: true), onDismiss: router.sheetDidDismiss, content: present)
+    .rainbowSheet(item: route(fullScreen: false), onDismiss: router.sheetDidDismiss, content: present)
+    .rainbowFullScreenCover(item: route(fullScreen: true), onDismiss: router.sheetDidDismiss, content: present)
     // navigation/config.tsx:252-263: swap uses a full-height PanModal, .3s and damping 1.
-    .panModalSheet(isPresented: swapPresented, longFormHeight: .full, topOffset: 0, cornerRadius: 0,
+    .panModalSheet(isPresented: swapPresented, onDismiss: router.sheetDidDismiss, longFormHeight: .full, topOffset: 0, cornerRadius: 0,
                    backdropOpacity: 0.9, background: .clear, showsHandle: false,
                    transitionDuration: 0.3, springDamping: 1) {
       if case .some(.swap(let prefill)) = router.sheet { present(.swap(prefill)) }
@@ -361,7 +382,7 @@ struct MainTabView: View {
       case .rewards: RewardsScreen()
       case .membership(let destination): MembershipScreen(destination: destination)
       case .iconUnlock(let icon):
-        AppIconUnlockSheet(icon: icon) { router.presentSettingsAfterPrompt(.appIcon) }
+        AppIconUnlockSheet(icon: icon) { router.presentAfterDismiss(.settings(.appIcon)) }
       case .staking: RnbwStakingScreen()
       case .airdrops: AirdropsSheet()
       case .rnbwAirdrop: RnbwAirdropScreen()
@@ -370,7 +391,7 @@ struct MainTabView: View {
         case ("EDIT", let name?): RegisterENSFlow(editing: name, focus: focus)
         case ("RENEW", let name?): RegisterENSFlow(renewing: name, expiry: nil, avatarURL: avatar)
         case ("SET_NAME", let name?): RegisterENSFlow(settingPrimary: name, avatarURL: avatar) {
-          Task { await app.refreshUserAssets() }
+          Task { await app.assetStore.refresh(app: app) }
         }
         case ("SEARCH", _): RegisterENSFlow(initialName: name ?? "")
         default: RegisterENSFlow()
@@ -443,7 +464,7 @@ struct MainTabView: View {
 
 private struct WatchingModeAlert: ViewModifier {
   @Environment(AppRouter.self) private var router
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.dismissThen) private var dismissThen
   let inSheet: Bool
 
   func body(content: Content) -> some View {
@@ -454,8 +475,7 @@ private struct WatchingModeAlert: ViewModifier {
       )) {
         Button(L.t("wallet.alert.finish_importing")) {
           if inSheet {
-            dismiss()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { router.present(.importWallet(watch: false)) }
+            dismissThen { router.dismissThen { router.present(.importWallet(watch: false)) } }
           } else {
             router.present(.importWallet(watch: false))
           }

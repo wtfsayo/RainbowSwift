@@ -21,7 +21,7 @@ struct WalletConnectApprovalSheet: View {
   @State private var submitting = false
   @State private var error: String?
   @State private var errorTitle = ""
-  @State private var explanation: ExplainType?
+  @State private var explanation: ExplainContent?
   @State private var approvalAccount: Account?
   @State private var showingWallets = false
   @State private var showingNetworks = false
@@ -175,7 +175,7 @@ struct WalletConnectApprovalSheet: View {
     }
     .sheet(item: $explanation, onDismiss: {
       if let proposal { WalletConnectService.shared.finishInvalidProposal(proposal) }
-    }) { ExplainSheet(type: $0) }
+    }) { ExplainSheet(content: $0) }
     .alert(errorTitle, isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
       Button(L.t("walletconnect.go_back")) { error = nil }
     } message: { Text(error ?? "") }

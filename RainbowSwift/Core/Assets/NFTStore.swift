@@ -214,6 +214,19 @@ final class NFTStore {
     NFTInvalidation.shared.register(self)
   }
 
+  func poll(address: String, isCurrent: () -> Bool) async {
+    while !Task.isCancelled, isCurrent() {
+      let fetch = Task { await load(address: address) }
+      await fetch.value
+      do { try await Task.sleep(for: .seconds(600)) } catch { return }
+    }
+  }
+
+  func refreshRequested(address: String) async {
+    await load(address: address, staleTime: 0)
+    await loadCollection(id: "mainnet_0x57f1887a8bf19b14fc0df6fd9b2acc9af147ea85", force: true)
+  }
+
   fileprivate func refreshAfterSend(address: String, collectionID: String) {
     guard self.address.caseInsensitiveCompare(address) == .orderedSame else { return }
     Task {

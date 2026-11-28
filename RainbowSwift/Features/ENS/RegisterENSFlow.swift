@@ -94,7 +94,7 @@ struct RegisterENSFlow: View {
   @State private var nftStore = NFTStore()
   @State private var avatarAccent: Color?
   @State private var hasSeenExplainSheet = ENSProfilePreferences.seenOnchainDisclaimer
-  @State private var explain: ExplainType?
+  @State private var explain: ExplainContent?
   @FocusState private var focusedField: String?
 
   private var service: ENSRegistration {
@@ -237,7 +237,7 @@ struct RegisterENSFlow: View {
                    backdropOpacity: 1, background: .clear, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
       if let gasSuggestions {
         CustomGasSheet(suggestions: gasSuggestions, gasLimit: gasLimit, initial: customGas,
-                       ethPrice: app.nativeAssetPrice(), speed: $gasSpeed) {
+                       ethPrice: app.assetStore.nativeAssetPrice(), speed: $gasSpeed) {
           customGas = $0
           gasSpeed = .custom
         }
@@ -418,13 +418,13 @@ struct RegisterENSFlow: View {
         HStack {
           searchIndicator(L.t("profiles.search.available"), color: RColor.Legacy.green, availability: true)
           Spacer()
-          if let price, let nativePrice = app.nativeAssetPrice() {
+          if let price, let nativePrice = app.assetStore.nativeAssetPrice() {
             searchIndicator(L.t("profiles.search.price", ["content": AmountFormatting.nativeDisplay(price / Decimal(string: "1000000000000000000")! * Decimal(nativePrice))]), color: RColor.Legacy.blueGreyDark, availability: false)
               .accessibilityIdentifier("ens-registration-price")
           }
         }
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1).padding(.horizontal, 19)
-        if let price, let estimatedFee, let nativePrice = app.nativeAssetPrice() {
+        if let price, let estimatedFee, let nativePrice = app.assetStore.nativeAssetPrice() {
           RText(L.t("profiles.search.estimated_total_cost_1") + " " + AmountFormatting.nativeDisplay((price + estimatedFee) / Decimal(string: "1000000000000000000")! * Decimal(nativePrice)) + " " + L.t("profiles.search.estimated_total_cost_2"), .deprecated16, weight: .bold, token: .secondary60)
             .accessibilityIdentifier("ens-registration-fees").frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 15)
         } else {
@@ -629,7 +629,7 @@ struct RegisterENSFlow: View {
       }
       if authorizationStep != nil {
         SendGasButton(suggestions: gasSuggestions, speed: $gasSpeed, gasLimit: gasLimit,
-                      customFee: customGas, ethPrice: app.nativeAssetPrice()) { editingGas = true }
+                      customFee: customGas, ethPrice: app.assetStore.nativeAssetPrice()) { editingGas = true }
           .padding(.top, 10)
       }
       if confirmation == .committing, pendingCommit != nil {
@@ -976,7 +976,7 @@ struct RegisterENSFlow: View {
   }
 
   private func fiat(_ wei: Decimal?) -> String? {
-    guard let wei, let nativePrice = app.nativeAssetPrice() else { return nil }
+    guard let wei, let nativePrice = app.assetStore.nativeAssetPrice() else { return nil }
     return AmountFormatting.nativeDisplay(wei / Decimal(string: "1000000000000000000")! * Decimal(nativePrice))
   }
 

@@ -55,7 +55,7 @@ struct PendingSend: Codable, Identifiable {
 
   var activityTitle: String {
     let type = ["speed_up", "cancel", "swap"].contains(action) ? action : "send"
-    return TransactionPresentation.title(type: type, status: resolution == "confirmed" || resolution == "failed" ? resolution : nil)
+    return TransactionPresentation.title(type: type, status: resolution == "confirmed" || resolution == "failed" ? resolution : "pending")
   }
 
   func hasSamePendingIdentity(as other: PendingSend) -> Bool {

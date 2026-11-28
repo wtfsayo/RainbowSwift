@@ -111,7 +111,7 @@ struct SwapReviewPanel: View {
 // SettingsPanel.tsx:117–120 and ReviewPanel.tsx SlippageRow.
 struct SwapSlippageRow: View {
   @Binding var slippageTenths: Int
-  @State private var explanation: ExplainType?
+  @State private var explanation: ExplainContent?
   @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
@@ -164,10 +164,10 @@ struct SwapGasPanel: View {
   let ethPrice: Double?
   var isEIP1559 = true
   var supportsPriorityFee = true
-  @State private var explanation: ExplainType?
+  @State private var explanation: ExplainContent?
 
   private var current: Decimal { Decimal(string: suggestions.data.currentBaseFee) ?? 0 }
-  private var trend: (type: ExplainType.BaseFeeTrend, text: String, color: Color)? {
+  private var trend: (type: ExplainContent.BaseFeeTrend, text: String, color: Color)? {
     switch suggestions.data.baseFeeTrend {
     case -1: return (.falling, "􀄱 \(L.t("gas.card.falling"))", .green60)
     case 0: return (.stable, "􀆮  \(L.t("gas.card.stable"))", RColor.Legacy.yellowFavorite)
@@ -254,7 +254,7 @@ struct SwapGasPanel: View {
     RText(text, .sub15, weight: .heavy, token: .labelSecondary)
   }
 
-  private func explainLabel(_ title: String, type: ExplainType) -> some View {
+  private func explainLabel(_ title: String, type: ExplainContent) -> some View {
     Button { explanation = type } label: {
       HStack(spacing: 4) {
         RText(title, .sub15, weight: .semibold, token: .labelTertiary)

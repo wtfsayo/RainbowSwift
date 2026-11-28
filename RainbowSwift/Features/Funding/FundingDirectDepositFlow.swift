@@ -136,7 +136,7 @@ final class FundingDirectDepositFlow {
   }
   func refreshGas(app: AppModel) async {
     guard let chainID = asset?.chainId else { return }
-    if let held = app.nativeAssetPrice(chainId: chainID) { nativePrice = held }
+    if let held = app.assetStore.nativeAssetPrice(chainId: chainID) { nativePrice = held }
     while !Task.isCancelled {
       do {
         let suggestions = try await GasSuggestions.fetch(chainID: chainID)

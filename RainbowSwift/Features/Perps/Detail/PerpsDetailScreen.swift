@@ -215,15 +215,15 @@ struct PerpsDetailScreen: View {
             }.buttonStyle(.pressAnimation(scaleTo: 0.96))
           } else {
             Button {
-              if app.userAssets?.isEmpty == true { router.presentBuy() }
+              if app.assetStore.userAssets?.isEmpty == true { router.presentBuy() }
               else if store.availableBalance == 0 {
                 showDeposit = true
               } else { showNewPosition = true }
             } label: {
-              let label = app.userAssets?.isEmpty == true ? "perps.actions.fund_wallet" : store.availableBalance == 0 ? "perps.deposit.title" : "perps.actions.open_position"
+              let label = app.assetStore.userAssets?.isEmpty == true ? "perps.actions.fund_wallet" : store.availableBalance == 0 ? "perps.deposit.title" : "perps.actions.open_position"
               RText(L.t(label), .title20, weight: .black, color: colorScheme == .dark ? .black : .white)
                 .frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16))
-            }.disabled(store.availableBalance == nil && app.userAssets?.isEmpty != true).buttonStyle(.pressAnimation(scaleTo: 0.96))
+            }.disabled(store.availableBalance == nil && app.assetStore.userAssets?.isEmpty != true).buttonStyle(.pressAnimation(scaleTo: 0.96))
           }
         }.padding(.horizontal, 24).padding(.bottom, 12).background(perpsBackground)
       } else if store.isLoading { ProgressView().tint(RColor.label) }
@@ -251,7 +251,7 @@ struct PerpsDetailScreen: View {
     .panModalSheet(isPresented: $showAddPosition, longFormHeight: .content, cornerRadius: 0, background: .clear, showsHandle: false, avoidsKeyboard: true) {
       if let position, let market { PerpsAddToPositionSheet(market: market, position: position).panModalContent() }
     }
-    .sheet(isPresented: $showDeposit) { NavigationStack { PerpsDepositScreen() } }
+    .rainbowSheet(isPresented: $showDeposit) { NavigationStack { PerpsDepositScreen() } }
     .panModalSheet(isPresented: $showTakeProfit, longFormHeight: .content, cornerRadius: 0, background: .clear, showsHandle: false, avoidsKeyboard: true) {
       if let position, let market { PerpsTriggerOrderSheet(market: market, position: position, takeProfit: true).panModalContent() }
     }

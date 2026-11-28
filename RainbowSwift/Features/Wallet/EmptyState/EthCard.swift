@@ -210,47 +210,8 @@ private struct EthCardChart: View {
 
   // useChartThrottledPoints: resample in time, then retain the original extrema.
   static func interpolated(_ data: [EthChartPoint]) -> [EthChartPoint] {
-    guard data.count > 1, let first = data.first, let last = data.last, last.x > first.x else { return data }
-    let count = data.count
-    var slopes = [Double](repeating: 0, count: count - 1)
-    var tangents = [Double](repeating: 0, count: count)
-    for i in 0..<(count - 1) {
-      let dx = data[i + 1].x - data[i].x
-      guard dx > 0 else { return data }
-      slopes[i] = (data[i + 1].y - data[i].y) / dx
-      if i > 0 { tangents[i] = (slopes[i - 1] + slopes[i]) / 2 }
-    }
-    tangents[0] = slopes[0]
-    tangents[count - 1] = slopes[count - 2]
-    for i in slopes.indices where slopes[i] == 0 {
-      tangents[i] = 0
-      tangents[i + 1] = 0
-    }
-    for i in slopes.indices where slopes[i] != 0 {
-      let alpha = tangents[i] / slopes[i]
-      let beta = tangents[i + 1] / slopes[i]
-      let distance = alpha * alpha + beta * beta
-      if distance > 9 {
-        let tau = 3 / sqrt(distance)
-        tangents[i] = tau * alpha * slopes[i]
-        tangents[i + 1] = tau * beta * slopes[i]
-      }
-    }
-    var sampled: [EthChartPoint] = []
-    sampled.reserveCapacity(102)
-    var i = 0
-    for j in 0..<100 {
-      let x = first.x + (last.x - first.x) * Double(j) / 99
-      while i + 1 < count - 1 && data[i + 1].x <= x { i += 1 }
-      let h = data[i + 1].x - data[i].x
-      let t = (x - data[i].x) / h
-      let t2 = t * t, t3 = t2 * t
-      let y = (2 * t3 - 3 * t2 + 1) * data[i].y
-        + (t3 - 2 * t2 + t) * h * tangents[i]
-        + (-2 * t3 + 3 * t2) * data[i + 1].y
-        + (t3 - t2) * h * tangents[i + 1]
-      sampled.append(EthChartPoint(x: x, y: y))
-    }
+    guard var sampled = ChartSampler.sample(data, x: \.x, y: \.y,
+      make: { EthChartPoint(x: $0, y: $1) }, tangentPolicy: .sequential) else { return data }
     guard let high = data.max(by: { $0.y < $1.y }), let low = data.min(by: { $0.y < $1.y }) else { return sampled }
     for extreme in [high, low].sorted(by: { $0.x < $1.x }) {
       guard let index = sampled.firstIndex(where: { $0.x >= extreme.x }) else {

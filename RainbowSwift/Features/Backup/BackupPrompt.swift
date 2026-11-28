@@ -17,6 +17,7 @@ struct BackupPrompt: View {
   let onBackup: (() -> Void)?
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
+  @Environment(\.dismissThen) private var dismissThen
   @State private var latestBackup: Result<Date?, Error>?
 
   init(variant: BackupPromptVariant, onDone: @escaping () -> Void) {
@@ -44,8 +45,7 @@ struct BackupPrompt: View {
           Button {
             if let onBackup { onBackup() }
             else if let account = app.account {
-              onDone()
-              router.presentSettingsAfterPrompt(.secretWarning(account))
+              dismissThen { router.dismissThen { router.selectedTab = .wallet; router.presentSettings(.secretWarning(account)) } }
             }
           } label: {
             RText(L.t("back_up.manual.back_up_now"), .title20, weight: .bold, token: .action)
@@ -69,8 +69,7 @@ struct BackupPrompt: View {
           RColor.separatorSecondary.frame(height: 1).padding(.horizontal, -24)
           Button {
             guard let account = app.account else { return }
-            onDone()
-            router.presentSettingsAfterPrompt(.backup(account, addToCurrentBackup: true))
+            dismissThen { router.dismissThen { router.selectedTab = .wallet; router.presentSettings(.backup(account, addToCurrentBackup: true)) } }
           } label: {
             HStack(spacing: 5) {
               RText("\u{1003BD}", .title20, weight: .bold, token: .action)
@@ -118,6 +117,7 @@ struct BackupChoicePrompt: View {
   let onDone: () -> Void
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
+  @Environment(\.dismissThen) private var dismissThen
   @Environment(\.colorMode) private var colorMode
   @Environment(\.colorScheme) private var colorScheme
   @State private var cloudBackupsState = CloudBackupsState.shared
@@ -143,8 +143,7 @@ struct BackupChoicePrompt: View {
       RColor.separatorSecondary.frame(height: 1).padding(.horizontal, -24)
       Button {
         guard let account = app.account else { return }
-        onDone()
-        router.presentSettingsAfterPrompt(.backup(account, addToCurrentBackup: false))
+        dismissThen { router.dismissThen { router.selectedTab = .wallet; router.presentSettings(.backup(account, addToCurrentBackup: false)) } }
       } label: {
         HStack(spacing: 8) {
           VStack(alignment: .leading, spacing: 12) {
@@ -172,8 +171,7 @@ struct BackupChoicePrompt: View {
       RColor.separatorSecondary.frame(height: 1).padding(.horizontal, -24)
       Button {
         guard let account = app.account else { return }
-        onDone()
-        router.presentSettingsAfterPrompt(.secretWarning(account))
+        dismissThen { router.dismissThen { router.selectedTab = .wallet; router.presentSettings(.secretWarning(account)) } }
       } label: {
         HStack(spacing: 8) {
           VStack(alignment: .leading, spacing: 12) {

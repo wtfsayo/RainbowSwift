@@ -104,7 +104,7 @@ struct SwapScreen: View {
   @State private var extractedBuyColor: Color?
   @State private var networks = BackendNetworksStore.currentNetworks
   private var executing: Bool { get { workflow.executing } nonmutating set { workflow.executing = newValue } }
-  @State private var explain: ExplainType?
+  @State private var explain: ExplainContent?
   private var transactionHash: String? { workflow.transactionHash }
   private var quoteUpdatedAt: Date? { workflow.quoteUpdatedAt }
   @State private var atomicReview: DelegationCallsReview?
@@ -762,7 +762,7 @@ struct SwapScreen: View {
     .task(id: rewardsTaskID) { await loadRewardsEstimate() }
     .task(id: sell?.chainId) { await loadGasSuggestions() }
     .task(id: reserveInputsID) { updateNativeGasReserve() }
-    .task(id: app.userAssets?.count) { initializeFromAssets() }
+    .task(id: app.assetStore.userAssets?.count) { initializeFromAssets() }
     .task(id: "\(sell?.id ?? "")|\(currencyCode)") { await loadInputNativePrice() }
     .task(id: "\(buy?.id ?? "")|\(currencyCode)") { await loadOutputNativePrice() }
     .onChange(of: outputQuotesDisabled) { _, disabled in
@@ -780,7 +780,7 @@ struct SwapScreen: View {
 
   /// Initial input/output selection once the user's assets are known (swap-provider.tsx initial state).
   private func initializeFromAssets() {
-    guard !initialized, let assets = app.userAssets else { return }
+    guard !initialized, let assets = app.assetStore.userAssets else { return }
     let initial = prefill
     let preferredNative: WalletAsset? = assets.filter { $0.isNativeAsset && $0.chainId == preferredNetwork }.max { $0.nativeValue < $1.nativeValue }
     let native: WalletAsset? = assets.filter(\.isNativeAsset).max { $0.nativeValue < $1.nativeValue }
@@ -1149,7 +1149,7 @@ struct SwapScreen: View {
         SwapGasPanel(suggestions: gasSuggestions, speed: $draftGasSpeed,
           customFee: Binding(get: { draftCustomFee }, set: { draftCustomFee = $0; gasPanelEdited = true }),
           legacyGasPrice: Binding(get: { draftLegacyGasPrice }, set: { draftLegacyGasPrice = $0; gasPanelEdited = true }),
-          gasLimit: gasLimit, ethPrice: app.nativeAssetPrice(chainId: sell?.chainId ?? 1),
+          gasLimit: gasLimit, ethPrice: app.assetStore.nativeAssetPrice(chainId: sell?.chainId ?? 1),
           isEIP1559: gasSuggestions.isEIP1559, supportsPriorityFee: gasSuggestions.supportsPriorityFee)
         Button {
           closeGasPanel()
@@ -1247,7 +1247,7 @@ struct SwapScreen: View {
         HStack(spacing: 4) {
           RText("􀵟", RainbowType(size: 11, lineHeight: 14, tracking: 0, weight: .heavy), token: .labelQuaternary).frame(width: 18)
           if gasSuggestions != nil, let gasLimit, let chain = sell?.chainId,
-             let price = app.nativeAssetPrice(chainId: chain) {
+             let price = app.assetStore.nativeAssetPrice(chainId: chain) {
             RText(AmountFormatting.nativeDisplay(selectedGasPrice * Decimal(gasLimit) / pow(10, 18) * Decimal(price)), .sub15, weight: .bold, token: .labelTertiary)
           } else {
             RText("--", .sub15, weight: .bold, token: .labelTertiary)
@@ -1275,7 +1275,7 @@ struct SwapScreen: View {
                 .frame(width: 16, height: 16).clipShape(Circle())
             }
             if let suggestions = gasSuggestions, let gasLimit, let chain = sell?.chainId,
-               let price = app.nativeAssetPrice(chainId: chain) {
+               let price = app.assetStore.nativeAssetPrice(chainId: chain) {
               RText(AmountFormatting.nativeDisplay(selectedGasPrice * Decimal(gasLimit) / pow(10, 18) * Decimal(price)), .sub15, weight: .heavy)
               if let time = suggestions.estimatedTime(for: gasSpeed, custom: customFee) {
                 RText(time, .sub15, weight: .bold, token: .labelTertiary, numberOfLines: 1)

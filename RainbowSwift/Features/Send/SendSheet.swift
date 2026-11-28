@@ -87,7 +87,7 @@ struct SendSheet: View {
   @State private var sponsoredResolvedKey: String?
   @State private var sponsorshipSupported = false
   @State private var confirmation: SendQuote?
-  @State private var explanation: ExplainType?
+  @State private var explanation: ExplainContent?
   @State private var sending = false
   @State private var dismissAfterSend = false
   @State private var error: String?
@@ -113,7 +113,7 @@ struct SendSheet: View {
 
   private var groupedSendAssets: (above: [WalletAsset], below: [WalletAsset]) {
     WalletAssetGrouping.group(
-      (app.userAssets ?? []).filter { !coinPreferences.hidden.contains($0.id) },
+      (app.assetStore.userAssets ?? []).filter { !coinPreferences.hidden.contains($0.id) },
       pinned: coinPreferences.pinned, currency: NativeCurrency.selected.code
     )
   }
@@ -291,7 +291,7 @@ struct SendSheet: View {
             Color.clear.frame(height: 18).padding(.top, 19)
           } else {
             SendGasButton(suggestions: gasSuggestions, speed: $gasSpeed, gasLimit: gasLimit, customFee: customFee,
-                          ethPrice: app.nativeAssetPrice(chainId: asset.chainId), l1Fee: l1Fee, chainId: asset.chainId) { editingGas = true }
+                          ethPrice: app.assetStore.nativeAssetPrice(chainId: asset.chainId), l1Fee: l1Fee, chainId: asset.chainId) { editingGas = true }
               .padding(.top, 19)
           }
         }.padding(.horizontal, 19).padding(.bottom, keyboardVisible ? 63 : 19)
@@ -346,7 +346,7 @@ struct SendSheet: View {
             }.allowsHitTesting(false)
           }
         }
-      } else if app.userAssets?.isEmpty == true && nftStore.collections.isEmpty {
+      } else if app.assetStore.userAssets?.isEmpty == true && nftStore.collections.isEmpty {
         Color.clear
       } else {
         ScrollView {
@@ -405,7 +405,7 @@ struct SendSheet: View {
     }
     .overlay {
       if resolved != nil && selected == nil && selectedNFT == nil &&
-          app.userAssets?.isEmpty == true && nftStore.collections.isEmpty {
+          app.assetStore.userAssets?.isEmpty == true && nftStore.collections.isEmpty {
         VStack(spacing: 16) {
           Text("👻").font(.system(size: 26))
           VStack(spacing: 12) {
@@ -517,7 +517,7 @@ struct SendSheet: View {
           guard !Task.isCancelled else { return }
           // useMaxSendableBalance.ts:20-23 uses the account asset balance.
           NSLog("Send balance unavailable, using cached balance: %@", String(describing: error))
-          balance = .cached((app.userAssets?.first { $0.chainId == asset.chainId && $0.isNativeAsset }?.amount ?? 0) * pow(10, 18))
+          balance = .cached((app.assetStore.userAssets?.first { $0.chainId == asset.chainId && $0.isNativeAsset }?.amount ?? 0) * pow(10, 18))
         }
         if !Task.isCancelled { gasEstimate = estimate; lastGasLimit = limit; gasLimitAssetID = asset.id; l1Fee = fee; gasBalanceState = balance }
       } catch {
@@ -562,9 +562,8 @@ struct SendSheet: View {
         showRestore = false
       }
     }
-    .sheet(isPresented: $showBackupPrompt, onDismiss: {
+    .rainbowSheet(isPresented: $showBackupPrompt, onDismiss: {
       BackupsStore.recordPromptDismissal()
-      router.sheetDidDismiss()
     }) {
       BackupPrompt(variant: .cloud) { showBackupPrompt = false }
     }
@@ -572,7 +571,7 @@ struct SendSheet: View {
                    background: .clear, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
       if let suggestions = gasSuggestions {
         CustomGasSheet(suggestions: suggestions, gasLimit: gasLimit, initial: customFee,
-                       ethPrice: selected.flatMap { app.nativeAssetPrice(chainId: $0.chainId) }, l1Fee: l1Fee,
+                       ethPrice: selected.flatMap { app.assetStore.nativeAssetPrice(chainId: $0.chainId) }, l1Fee: l1Fee,
                        chainId: selected?.chainId ?? 1, asset: selected, speed: $gasSpeed) { fee in
           customFee = fee
         }
@@ -677,7 +676,7 @@ struct SendSheet: View {
     selectedNFT = prefill.nft
     if let recipient = prefill.recipient { self.recipient = recipient }
     if let address = prefill.assetAddress?.lowercased() {
-      selected = app.userAssets?.first { $0.address.lowercased() == address && (prefill.chainId == nil || $0.chainId == prefill.chainId) }
+      selected = app.assetStore.userAssets?.first { $0.address.lowercased() == address && (prefill.chainId == nil || $0.chainId == prefill.chainId) }
     }
     if let value = prefill.amount, selected != nil {
       amount = AmountFormatting.plainString(value)
@@ -726,7 +725,7 @@ struct SendSheet: View {
     let price = gasSpeed == .custom ? (customFee.map { $0.base + $0.priority } ?? suggestions.maxFee(for: .normal)) : suggestions.maxFee(for: gasSpeed)
     let cost = price * Decimal(limit) + l1Fee
     if gasBalance < cost {
-      let symbol = app.userAssets?.first { $0.chainId == asset.chainId && $0.isNativeAsset }?.symbol ?? ""
+      let symbol = app.assetStore.userAssets?.first { $0.chainId == asset.chainId && $0.isNativeAsset }?.symbol ?? ""
       return (false, L.t("button.confirm_exchange.insufficient_token", ["tokenName": symbol]))
     }
     let basePrice = gasSpeed == .custom ? (customFee?.base ?? suggestions.maxBaseFee(for: .normal)) : suggestions.maxBaseFee(for: gasSpeed)
@@ -975,7 +974,7 @@ struct SendSheet: View {
           relayExecutionID: status.executionId, relayDestinationTxHashes: status.destinationHashes))
         dismissAfterSend = true
         confirmation = nil
-        await app.refreshUserAssets()
+        await app.assetStore.refresh(app: app)
         return
       }
       guard let gasSuggestions else { return }
@@ -1007,7 +1006,7 @@ struct SendSheet: View {
                                         call: call))
       dismissAfterSend = true
       confirmation = nil
-      await app.refreshUserAssets()
+      await app.assetStore.refresh(app: app)
     } catch {
       let sponsorshipFailure: Bool
       switch error {

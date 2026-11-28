@@ -313,7 +313,7 @@ struct SettingsSheet: View {
     .sheet(isPresented: $cloudState.showingBackupLearn) {
       LearnWebViewScreen(url: URL(string: "https://learn.rainbow.me/the-importance-of-backups")!)
     }
-    .sheet(isPresented: $creationState.showingNewWalletBackup, onDismiss: {
+    .rainbowSheet(isPresented: $creationState.showingNewWalletBackup, onDismiss: {
       BackupsStore.recordPromptDismissal()
       if let account = creationState.pendingNewWalletManualBackup {
         creationState.pendingNewWalletManualBackup = nil

@@ -1142,7 +1142,7 @@ struct ENSTransferConfirmationDetails: View {
   let ensEstimating: Bool
   let fee: String
   private let assetColor = RColor.Legacy.appleBlue
-  @State private var explanation: ExplainType?
+  @State private var explanation: ExplainContent?
 
   init(ensAvailableOptions: Set<ENSTransferOption>, ensOptions: Binding<Set<ENSTransferOption>>, ensEstimating: Bool, fee: String) {
     self.ensAvailableOptions = ensAvailableOptions

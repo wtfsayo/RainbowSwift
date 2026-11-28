@@ -3,27 +3,7 @@
 // Search.tsx:50–71,148–167; SearchInput.tsx:308–331,411–480; SearchResults.tsx:167–249.
 // SearchInput.tsx:207-215,323-328,465-476; SearchResults.tsx:182-192,233-236; TabButton.tsx:88-127.
 import SwiftUI
-import OSLog
 
-private enum BrowserSession {
-  static var restored = false
-}
-
-private struct SavedBrowserTab: Codable, Equatable {
-  var id: UUID? = nil
-  let url: String?
-  let isHome: Bool
-  var screenshot: String? = nil
-  var title: String? = nil
-  var favicon: String? = nil
-  var screenshotURL: String? = nil
-  var screenshotDate: Date? = nil
-}
-
-private struct SavedBrowserSession: Codable, Equatable {
-  let tabs: [SavedBrowserTab]
-  let activeIndex: Int
-}
 private struct BrowserScrollOffsetKey: PreferenceKey {
   static var defaultValue: CGFloat = 0
   static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
@@ -47,9 +27,6 @@ struct DappBrowserScreen: View {
   @State private var tabScrollOffset: CGFloat = 0
   @State private var recenterGeneration = 0
   @State private var showingControlPanel = false
-  @State private var screenshotPaths: [UUID: String] = [:]
-  @State private var screenshotURLs: [UUID: String] = [:]
-  @State private var screenshotDates: [UUID: Date] = [:]
   @State private var tabDragOffsets: [UUID: CGFloat] = [:]
   @State private var draggingTab: UUID?
   @FocusState private var addressFocused: Bool
@@ -117,13 +94,14 @@ struct DappBrowserScreen: View {
       measuredKeyboardHeight = frame.height
     }
     .onAppear {
-      restoreTabs()
+      store.restoreTabs()
+      syncAddress()
       openRequestedURL()
     }
     .task {
       // screenshots.ts:98-109 defers pruning until after startup.
       do { try await Task.sleep(for: .seconds(10)) } catch { return }
-      pruneScreenshots()
+      store.pruneScreenshots()
     }
     .onChange(of: store.requestedURL) { _, _ in openRequestedURL() }
     .task {
@@ -139,14 +117,11 @@ struct DappBrowserScreen: View {
       syncAddress()
     }
     .onChange(of: store.active.url) { _, _ in if !addressFocused { syncAddress() } }
-    .onChange(of: savedSession) { _, session in
-      if BrowserSession.restored {
-        do { Preference<Data?>.browserOpenTabs.set(try JSONEncoder().encode(session)) }
-        catch { Logger(subsystem: "Rainbow", category: "Browser").error("Failed to save browser session: \(error.localizedDescription, privacy: .public)") }
-      }
+    .onChange(of: store.savedSession) { _, _ in
+      store.saveSession()
     }
     .onChange(of: scenePhase) { _, phase in
-      if phase != .active { captureScreenshot(store.active) }
+      if phase != .active { store.captureScreenshot(store.active) }
     }
     .onChange(of: addressFocused) { _, focused in
       if focused {
@@ -155,7 +130,7 @@ struct DappBrowserScreen: View {
         DispatchQueue.main.async { UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil) }
       } else { syncAddress() }
     }
-    .fullScreenCover(isPresented: $showingControlPanel) {
+    .rainbowFullScreenCover(isPresented: $showingControlPanel) {
       DappControlPanel(origin: store.active.isHome ? nil : store.active.url)
         .presentationBackground(.clear)
     }
@@ -261,11 +236,11 @@ struct DappBrowserScreen: View {
         if !addressFocused {
           if store.tabs.count > 1 {
             Button(store.tabs.count == 2 ? L.t("dapp_browser.menus.close_both_tabs") : L.t("dapp_browser.menus.close_all_tabs", ["numberOfClosableTabs": String(store.tabs.count)]), systemImage: "xmark", role: .destructive) {
-              for tab in store.tabs { closeTab(tab) }
+              for tab in store.tabs { store.closeTab(tab.id) }
             }
           }
           if !store.active.isHome || store.tabs.count > 1 {
-            Button(L.t("dapp_browser.menus.close_this_tab"), systemImage: "xmark", role: .destructive) { closeTab(store.active) }
+            Button(L.t("dapp_browser.menus.close_this_tab"), systemImage: "xmark", role: .destructive) { store.closeTab(store.active.id) }
           }
           Button(L.t("dapp_browser.menus.new_tab"), systemImage: "plus.square.on.square") { store.newTab() }
         }
@@ -280,7 +255,7 @@ struct DappBrowserScreen: View {
 
   private var siteMenu: some View {
     Menu {
-      Button(L.t("dapp_browser.menus.close_tab"), systemImage: "xmark", role: .destructive) { closeTab(store.active) }
+      Button(L.t("dapp_browser.menus.close_tab"), systemImage: "xmark", role: .destructive) { store.closeTab(store.active.id) }
       if let url = store.active.url {
         ShareLink(item: url) { Label(L.t("dapp_browser.menus.share"), systemImage: "square.and.arrow.up") }
         if !BrowserSearch.isSearch(url) {
@@ -506,8 +481,8 @@ struct DappBrowserScreen: View {
         BrowserWebView(tab: tab, store: store) { router.present(.noNeedWC) }
           .frame(width: size.width, height: size.height + (showingTabs ? 62 : 0))
         if showingTabs, let screenshot = tab.screenshot,
-           screenshotURLs[tab.id] == tab.url?.absoluteString,
-           Date().timeIntervalSince(screenshotDates[tab.id] ?? .distantPast) < 60 {
+           store.screenshotURLs[tab.id] == tab.url?.absoluteString,
+           Date().timeIntervalSince(store.screenshotDates[tab.id] ?? .distantPast) < 60 {
           Image(uiImage: screenshot).resizable().scaledToFit()
             .frame(width: size.width, height: size.height + 62, alignment: .top)
             .allowsHitTesting(false)
@@ -526,7 +501,7 @@ struct DappBrowserScreen: View {
           .frame(maxWidth: .infinity, maxHeight: .infinity)
           .background(RColor.surfacePrimary)
         }
-      } else if let screenshot = tab.screenshot, screenshotURLs[tab.id] == tab.url?.absoluteString {
+      } else if let screenshot = tab.screenshot, store.screenshotURLs[tab.id] == tab.url?.absoluteString {
         Image(uiImage: screenshot).resizable().scaledToFit()
           .frame(width: size.width, height: size.height + 62, alignment: .top)
       }
@@ -578,17 +553,11 @@ struct DappBrowserScreen: View {
       tabViewProgress = visible ? 100 : 0
     } completion: {
       guard showingTabs == visible else { return }
-      if visible { captureScreenshotIfNeeded(store.active) }
+      if visible { store.captureScreenshotIfNeeded(store.active) }
       else { recenterGeneration += 1 }
     }
   }
 
-  private func captureScreenshotIfNeeded(_ tab: BrowserTab) {
-    guard !tab.isHome, !tab.isLoading,
-      tab.screenshot == nil || screenshotURLs[tab.id] != tab.url?.absoluteString ||
-        Date().timeIntervalSince(screenshotDates[tab.id] ?? .distantPast) >= 60 else { return }
-    captureScreenshot(tab)
-  }
 
   private var tabSwitchGesture: some Gesture {
     DragGesture(minimumDistance: 16)
@@ -606,7 +575,7 @@ struct DappBrowserScreen: View {
           }
         }
         if switchState.translationX == 0 && value.translation.width != 0 {
-          captureScreenshotIfNeeded(store.active)
+          store.captureScreenshotIfNeeded(store.active)
         }
         switchState.translationX = value.translation.width
         switchState.gestureProgress = BrowserTabAnimation.gestureProgress(
@@ -660,7 +629,7 @@ struct DappBrowserScreen: View {
           store.activeID = targetID
           switchState = BrowserTabSwitchState()
           if entering {
-            if showingTabs { captureScreenshotIfNeeded(store.active) }
+            if showingTabs { store.captureScreenshotIfNeeded(store.active) }
           } else if !showingTabs {
             recenterGeneration += 1
           }
@@ -668,127 +637,24 @@ struct DappBrowserScreen: View {
       }
   }
 
-  private var savedSession: SavedBrowserSession {
-    SavedBrowserSession(
-      tabs: store.tabs.map { SavedBrowserTab(id: $0.id, url: $0.url?.absoluteString, isHome: $0.isHome,
-        screenshot: screenshotPaths[$0.id], title: $0.title, favicon: $0.favicon,
-        screenshotURL: screenshotURLs[$0.id], screenshotDate: screenshotDates[$0.id]) },
-      activeIndex: store.tabs.firstIndex(where: { $0.id == store.activeID }) ?? 0
-    )
-  }
 
   private func openRequestedURL() {
-    guard BrowserSession.restored, let requestedURL = store.requestedURL else { return }
+    guard store.restored, let requestedURL = store.requestedURL else { return }
     store.requestedURL = nil
     store.newTab()
     store.open(requestedURL.absoluteString)
   }
 
-  private func restoreTabs() {
-    guard let data = Preference<Data?>.browserOpenTabs.value,
-          let session = try? JSONDecoder().decode(SavedBrowserSession.self, from: data),
-          !session.tabs.isEmpty else { BrowserSession.restored = true; return }
-    if BrowserSession.restored {
-      for saved in session.tabs {
-        guard let id = saved.id, let tab = store.tabs.first(where: { $0.id == id }),
-              let name = saved.screenshot, saved.screenshotURL == tab.url?.absoluteString else { continue }
-        if let image = UIImage(contentsOfFile: Self.screenshotDirectory.appendingPathComponent(name).path) {
-          tab.screenshot = image
-          screenshotPaths[id] = name
-          screenshotURLs[id] = saved.screenshotURL
-          screenshotDates[id] = saved.screenshotDate
-        }
-      }
-      return
-    }
-    defer { BrowserSession.restored = true }
-    for (index, saved) in session.tabs.enumerated() {
-      if index > 0 { store.newTab() }
-      if !saved.isHome, let url = saved.url { store.open(url) }
-      let tab = store.active
-      if let id = saved.id { tab.id = id; store.activeID = id }
-      tab.title = saved.title ?? ""
-      tab.favicon = saved.favicon
-      if let name = saved.screenshot, saved.screenshotURL == saved.url {
-        let file = Self.screenshotDirectory.appendingPathComponent(name)
-        tab.screenshot = UIImage(contentsOfFile: file.path)
-        if tab.screenshot != nil {
-          screenshotPaths[tab.id] = name
-          screenshotURLs[tab.id] = saved.screenshotURL
-          screenshotDates[tab.id] = saved.screenshotDate
-        }
-      }
-    }
-    store.activeID = store.tabs[min(max(session.activeIndex, 0), store.tabs.count - 1)].id
-    syncAddress()
-  }
-
-  private static var screenshotDirectory: URL {
-    FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent("BrowserScreenshots", isDirectory: true)
-  }
 
   private func animateCloseTab(_ tab: BrowserTab) {
     withAnimation(.easeOut(duration: 0.8), completionCriteria: .logicallyComplete) {
       tabDragOffsets[tab.id] = -UIScreen.main.bounds.width
     } completion: {
-      closeTab(tab)
+      store.closeTab(tab.id)
       tabDragOffsets.removeValue(forKey: tab.id)
     }
   }
 
-  private func captureScreenshot(_ tab: BrowserTab) {
-    guard !tab.isHome, let url = tab.url?.absoluteString else { return }
-    tab.webView.takeSnapshot(with: nil) { image, _ in
-      guard let image, tab.url?.absoluteString == url, !tab.isHome,
-            store.tabs.contains(where: { $0.id == tab.id }),
-            let data = image.jpegData(compressionQuality: 0.8) else { return }
-      do {
-        try FileManager.default.createDirectory(at: Self.screenshotDirectory, withIntermediateDirectories: true)
-        let oldName = screenshotPaths[tab.id]
-        let name = "screenshot-\(UUID().uuidString).jpg"
-        try data.write(to: Self.screenshotDirectory.appendingPathComponent(name), options: .atomic)
-        tab.screenshot = image
-        screenshotPaths[tab.id] = name
-        screenshotURLs[tab.id] = url
-        screenshotDates[tab.id] = Date()
-        if let oldName { try? FileManager.default.removeItem(at: Self.screenshotDirectory.appendingPathComponent(oldName)) }
-      } catch {
-        tab.screenshot = image
-      }
-    }
-  }
-
-  private func pruneScreenshots() {
-    for tab in store.tabs {
-      guard let name = screenshotPaths[tab.id], screenshotURLs[tab.id] != tab.url?.absoluteString || tab.isHome else { continue }
-      do { try FileManager.default.removeItem(at: Self.screenshotDirectory.appendingPathComponent(name)) }
-      catch { Logger(subsystem: "Rainbow", category: "Browser").error("Failed to remove screenshot: \(error.localizedDescription, privacy: .public)"); continue }
-      screenshotPaths.removeValue(forKey: tab.id)
-      screenshotURLs.removeValue(forKey: tab.id)
-      screenshotDates.removeValue(forKey: tab.id)
-      tab.screenshot = nil
-    }
-    guard Date().timeIntervalSince1970 - Preference<Double>.browserScreenshotLastCleanup.value >= 86400,
-          FileManager.default.fileExists(atPath: Self.screenshotDirectory.path) else { return }
-    do {
-      let files = try FileManager.default.contentsOfDirectory(at: Self.screenshotDirectory, includingPropertiesForKeys: nil)
-      let retained = Set(screenshotPaths.values)
-      for file in files where file.lastPathComponent.hasPrefix("screenshot-") && !retained.contains(file.lastPathComponent) {
-        try FileManager.default.removeItem(at: file)
-      }
-      Preference<Double>.browserScreenshotLastCleanup.set(Date().timeIntervalSince1970)
-    } catch { Logger(subsystem: "Rainbow", category: "Browser").error("Screenshot cleanup failed: \(error.localizedDescription, privacy: .public)") }
-  }
-
-  private func closeTab(_ tab: BrowserTab) {
-    if let name = screenshotPaths.removeValue(forKey: tab.id) {
-      try? FileManager.default.removeItem(at: Self.screenshotDirectory.appendingPathComponent(name))
-    }
-    screenshotURLs.removeValue(forKey: tab.id)
-    screenshotDates.removeValue(forKey: tab.id)
-    store.closeTab(tab.id)
-  }
 
   private func syncAddress() {
     guard !store.active.isHome, let url = store.active.url else { address = ""; return }

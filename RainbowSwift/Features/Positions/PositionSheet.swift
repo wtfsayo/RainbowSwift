@@ -73,7 +73,7 @@ struct PositionSheet: View {
         let firstSymbol = ordered.first?.asset.symbol.lowercased()
         let asset = item.isLP && ordered.count == 2 && item.allocation?.count == 2 && native != nil && (firstSymbol == native || firstSymbol == "w" + native!)
           ? ordered[1].asset : (item.underlying.first?.asset ?? item.asset)
-        let owned = model.userAssets?.first { $0.chainId == asset.chainId.value && $0.address.lowercased() == asset.address.lowercased() }
+        let owned = model.assetStore.userAssets?.first { $0.chainId == asset.chainId.value && $0.address.lowercased() == asset.address.lowercased() }
         let chain = networks.first { $0.id == asset.chainId.value }
         Button {
           selectedAsset = owned ?? WalletAsset(token: asset.address, chainId: asset.chainId.value, chainName: asset.network,

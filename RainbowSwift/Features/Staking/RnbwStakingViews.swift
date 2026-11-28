@@ -118,7 +118,7 @@ struct RnbwStakingScreen: View {
   @State private var rewards = RewardsStore()
   @State private var flow = FundingDirectDepositFlow()
 
-  private var asset: WalletAsset? { model.userAssets?.first { $0.chainId == StakingStore.chainID && $0.address.lowercased() == StakingStore.token } }
+  private var asset: WalletAsset? { model.assetStore.userAssets?.first { $0.chainId == StakingStore.chainID && $0.address.lowercased() == StakingStore.token } }
   private var rewardAmount: Decimal {
     guard let balance = rewards.balance, !balance.hasPendingClaim,
           let raw = Decimal(string: balance.claimableRnbw) else { return 0 }
@@ -262,7 +262,7 @@ struct RnbwStakingScreen: View {
                               sponsoredReview: flow.directQuote?.sponsoredReview, remoteConfig: remoteConfig)
       }
     if success {
-      await model.refreshUserAssets()
+      await model.assetStore.refresh(app: model)
       dismiss()
     }
   }
@@ -420,7 +420,7 @@ struct RnbwUnstakeSheet: View {
           dismiss()
         }
         await onConfirmed(address)
-        await model.refreshUserAssets()
+        await model.assetStore.refresh(app: model)
       } catch {
         if submitted {
           NSLog("Unstake confirmation failed: %@", error.localizedDescription)

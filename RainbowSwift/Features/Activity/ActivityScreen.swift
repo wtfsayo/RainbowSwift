@@ -139,7 +139,7 @@ struct ActivityScreen: View {
     }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7, background: RColor.surfacePrimaryElevated, handleStyle: .slackBlur) { row in
       let current = store.rows.first(where: { $0.id == row.id }) ?? row
       TransactionDetailsSheet(row: current) {
-        retrySwap = (router.notificationOverlay.generation, current.swapRetryPrefill(assets: app.userAssets ?? []))
+        retrySwap = (router.notificationOverlay.generation, current.swapRetryPrefill(assets: app.assetStore.userAssets ?? []))
         selectedTransaction = nil
       }
         .accessibilityElement(children: .contain)

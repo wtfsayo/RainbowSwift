@@ -59,7 +59,7 @@ struct PolymarketDepositScreen: View {
     } message: { content in
       Text(content.message)
     }
-    .task(id: app.userAssets?.count) { flow.configureInitialAsset(from: app.userAssets) }
+    .task(id: app.assetStore.userAssets?.count) { flow.configureInitialAsset(from: app.assetStore.userAssets) }
     .task(id: owner) { await flow.loadRecipient(owner: owner) }
     .onChange(of: owner) { _, _ in flow.resetForAccountChange() }
     .task(id: flow.asset?.chainId) { await flow.refreshGas(app: app) }

@@ -29,7 +29,7 @@ struct PerpsDepositScreen: View {
   @State private var review: PerpsDepositExecution.Review?
   @State private var lastInteractionWasSlider = true
 
-  private var assets: [WalletAsset] { (app.userAssets ?? []).filter { $0.amount > 0 && $0.chainId != PerpsDepositExecution.hypercoreChainID } }
+  private var assets: [WalletAsset] { (app.assetStore.userAssets ?? []).filter { $0.amount > 0 && $0.chainId != PerpsDepositExecution.hypercoreChainID } }
   private var maxSwappable: Decimal {
     guard let selected else { return 0 }
     guard selected.isNativeAsset, let gasSuggestions, let gasLimit else { return selected.amount }
@@ -167,7 +167,7 @@ struct PerpsDepositScreen: View {
     }
     .background(perpsBackground.ignoresSafeArea())
     .watchingModeAlert(inSheet: true)
-    .task(id: app.userAssets?.count) {
+    .task(id: app.assetStore.userAssets?.count) {
       if selected == nil {
         selected = assets.filter(\.isNativeAsset).max { $0.nativeValue < $1.nativeValue } ?? assets.max { $0.nativeValue < $1.nativeValue }
         setProgress(progress)
@@ -234,7 +234,7 @@ struct PerpsDepositScreen: View {
   @MainActor private func refreshGas() async {
     guard let chainID = selected?.chainId else { return }
     gasLimit = GasPolicy.defaultSwapLimit(chainID: chainID)
-    nativePrice = app.nativeAssetPrice(chainId: chainID)
+    nativePrice = app.assetStore.nativeAssetPrice(chainId: chainID)
     while !Task.isCancelled {
       do {
         let suggestions = try await GasSuggestions.fetch(chainID: chainID)

@@ -3,6 +3,7 @@ import Foundation
 import Observation
 import UIKit
 import WebKit
+import OSLog
 
 extension Preference where Value == Data? {
   static var browserOpenTabs: Self { Self(key: "browserOpenTabs", defaultValue: nil) }
@@ -84,6 +85,21 @@ struct BrowserFeaturedResult: Codable {
   let ctas: [CTA]?
 }
 
+struct SavedBrowserTab: Codable, Equatable {
+  var id: UUID? = nil
+  let url: String?
+  let isHome: Bool
+  var screenshot: String? = nil
+  var title: String? = nil
+  var favicon: String? = nil
+  var screenshotURL: String? = nil
+  var screenshotDate: Date? = nil
+}
+
+struct SavedBrowserSession: Codable, Equatable {
+  let tabs: [SavedBrowserTab]
+  let activeIndex: Int
+}
 @Observable
 final class BrowserTab: Identifiable {
   var id = UUID()
@@ -126,6 +142,10 @@ final class BrowserStore {
   var featured: BrowserFeaturedResult?
   let requestQueue = DappProvider.shared.queue
   var requestedURL: URL?
+  private(set) var restored = false
+  private var screenshotPaths: [UUID: String] = [:]
+  private(set) var screenshotURLs: [UUID: String] = [:]
+  private(set) var screenshotDates: [UUID: Date] = [:]
 
   init() {
     let tab = BrowserTab()
@@ -141,6 +161,102 @@ final class BrowserStore {
 
   var active: BrowserTab { tabs.first(where: { $0.id == activeID }) ?? tabs[0] }
 
+  var savedSession: SavedBrowserSession {
+    SavedBrowserSession(
+      tabs: tabs.map { SavedBrowserTab(id: $0.id, url: $0.url?.absoluteString, isHome: $0.isHome,
+        screenshot: screenshotPaths[$0.id], title: $0.title, favicon: $0.favicon,
+        screenshotURL: screenshotURLs[$0.id], screenshotDate: screenshotDates[$0.id]) },
+      activeIndex: tabs.firstIndex(where: { $0.id == activeID }) ?? 0
+    )
+  }
+
+  func saveSession() {
+    guard restored else { return }
+    do { Preference<Data?>.browserOpenTabs.set(try JSONEncoder().encode(savedSession)) }
+    catch { Logger(subsystem: "Rainbow", category: "Browser").error("Failed to save browser session: \(error.localizedDescription, privacy: .public)") }
+  }
+
+  func restoreTabs() {
+    guard !restored else { return }
+    defer { restored = true }
+    guard let data = Preference<Data?>.browserOpenTabs.value,
+          let session = try? JSONDecoder().decode(SavedBrowserSession.self, from: data),
+          !session.tabs.isEmpty else { return }
+    for (index, saved) in session.tabs.enumerated() {
+      if index > 0 { newTab() }
+      if !saved.isHome, let url = saved.url { open(url) }
+      let tab = active
+      if let id = saved.id { tab.id = id; activeID = id }
+      tab.title = saved.title ?? ""
+      tab.favicon = saved.favicon
+      if let name = saved.screenshot, saved.screenshotURL == saved.url {
+        tab.screenshot = UIImage(contentsOfFile: Self.screenshotDirectory.appendingPathComponent(name).path)
+        if tab.screenshot != nil {
+          screenshotPaths[tab.id] = name
+          screenshotURLs[tab.id] = saved.screenshotURL
+          screenshotDates[tab.id] = saved.screenshotDate
+        }
+      }
+    }
+    activeID = tabs[min(max(session.activeIndex, 0), tabs.count - 1)].id
+  }
+
+  private static var screenshotDirectory: URL {
+    FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("BrowserScreenshots", isDirectory: true)
+  }
+
+  func captureScreenshotIfNeeded(_ tab: BrowserTab) {
+    guard !tab.isHome, !tab.isLoading,
+          tab.screenshot == nil || screenshotURLs[tab.id] != tab.url?.absoluteString ||
+            Date().timeIntervalSince(screenshotDates[tab.id] ?? .distantPast) >= 60 else { return }
+    captureScreenshot(tab)
+  }
+
+  func captureScreenshot(_ tab: BrowserTab) {
+    guard !tab.isHome, let url = tab.url?.absoluteString else { return }
+    tab.webView.takeSnapshot(with: nil) { image, _ in
+      guard let image, tab.url?.absoluteString == url, !tab.isHome,
+            self.tabs.contains(where: { $0.id == tab.id }),
+            let data = image.jpegData(compressionQuality: 0.8) else { return }
+      do {
+        try FileManager.default.createDirectory(at: Self.screenshotDirectory, withIntermediateDirectories: true)
+        let oldName = self.screenshotPaths[tab.id]
+        let name = "screenshot-\(UUID().uuidString).jpg"
+        try data.write(to: Self.screenshotDirectory.appendingPathComponent(name), options: .atomic)
+        tab.screenshot = image
+        self.screenshotPaths[tab.id] = name
+        self.screenshotURLs[tab.id] = url
+        self.screenshotDates[tab.id] = Date()
+        if let oldName { try? FileManager.default.removeItem(at: Self.screenshotDirectory.appendingPathComponent(oldName)) }
+      } catch {
+        tab.screenshot = image
+      }
+    }
+  }
+
+  func pruneScreenshots() {
+    for tab in tabs {
+      guard let name = screenshotPaths[tab.id], screenshotURLs[tab.id] != tab.url?.absoluteString || tab.isHome else { continue }
+      do { try FileManager.default.removeItem(at: Self.screenshotDirectory.appendingPathComponent(name)) }
+      catch { Logger(subsystem: "Rainbow", category: "Browser").error("Failed to remove screenshot: \(error.localizedDescription, privacy: .public)"); continue }
+      screenshotPaths.removeValue(forKey: tab.id)
+      screenshotURLs.removeValue(forKey: tab.id)
+      screenshotDates.removeValue(forKey: tab.id)
+      tab.screenshot = nil
+    }
+    guard Date().timeIntervalSince1970 - Preference<Double>.browserScreenshotLastCleanup.value >= 86400,
+          FileManager.default.fileExists(atPath: Self.screenshotDirectory.path) else { return }
+    do {
+      let files = try FileManager.default.contentsOfDirectory(at: Self.screenshotDirectory, includingPropertiesForKeys: nil)
+      let retained = Set(screenshotPaths.values)
+      for file in files where file.lastPathComponent.hasPrefix("screenshot-") && !retained.contains(file.lastPathComponent) {
+        try FileManager.default.removeItem(at: file)
+      }
+      Preference<Double>.browserScreenshotLastCleanup.set(Date().timeIntervalSince1970)
+    } catch { Logger(subsystem: "Rainbow", category: "Browser").error("Screenshot cleanup failed: \(error.localizedDescription, privacy: .public)") }
+  }
+
   func newTab() {
     let tab = BrowserTab()
     tabs.append(tab)
@@ -148,6 +264,11 @@ final class BrowserStore {
   }
 
   func closeTab(_ id: UUID) {
+    if let name = screenshotPaths.removeValue(forKey: id) {
+      try? FileManager.default.removeItem(at: Self.screenshotDirectory.appendingPathComponent(name))
+    }
+    screenshotURLs.removeValue(forKey: id)
+    screenshotDates.removeValue(forKey: id)
     guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
     tabs.remove(at: index)
     if tabs.isEmpty { newTab() }

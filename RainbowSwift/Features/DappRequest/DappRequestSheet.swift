@@ -11,7 +11,6 @@ struct DappRequestSheet: View {
   @Environment(\.scenePhase) private var scenePhase
   @State private var submitting = false
   @State private var resolved = false
-  @State private var error: String?
   @State private var copied = false
   @State private var detailsExpanded = false
   private enum ExpandedCard { case simulation, message, details }
@@ -73,7 +72,7 @@ struct DappRequestSheet: View {
   }
   private var nativeAsset: WalletAsset? {
     guard app.account?.address.lowercased() == signingAddress?.lowercased() else { return nil }
-    return app.userAssets?.first { $0.isNativeAsset && $0.chainId == chainID }
+    return app.assetStore.userAssets?.first { $0.isNativeAsset && $0.chainId == chainID }
   }
   private var nativeBalanceDisplay: String? {
     if let balanceWei {
@@ -140,9 +139,6 @@ struct DappRequestSheet: View {
       }
     }
     .interactiveDismissDisabled()
-    .alert("Oops!", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-      Button(L.t("button.ok"), role: .cancel) { error = nil }
-    } message: { Text(error ?? "") }
     .task(id: request.id) { await pollGas() }
     .task(id: request.id) { await loadSimulation() }
     .task(id: request.id) { await loadRequestMetadata() }
@@ -152,7 +148,7 @@ struct DappRequestSheet: View {
     .panModalSheet(isPresented: $showingCustomGas, longFormHeight: .content, backdropOpacity: 1,
                    background: .clear, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
       if let suggestions {
-        CustomGasSheet(suggestions: suggestions, gasLimit: gasLimit, initial: customFee, ethPrice: app.nativeAssetPrice(chainId: chainID), chainId: chainID, fallbackColor: simulation?.error == nil ? nil : (colorScheme == .dark ? "#FF584D" : "#FA423C"), speed: $gasSpeed) { fee in
+        CustomGasSheet(suggestions: suggestions, gasLimit: gasLimit, initial: customFee, ethPrice: app.assetStore.nativeAssetPrice(chainId: chainID), chainId: chainID, fallbackColor: simulation?.error == nil ? nil : (colorScheme == .dark ? "#FF584D" : "#FA423C"), speed: $gasSpeed) { fee in
           customFee = fee
           gasSpeed = .custom
         }
@@ -208,7 +204,7 @@ struct DappRequestSheet: View {
       .background(colorScheme == .dark ? Color(hex: 0x191A1C) : RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 39, style: .continuous))
       if case .sendTransaction = request.kind {
         VStack(spacing: 4) {
-          SendGasButton(suggestions: suggestions, speed: $gasSpeed, gasLimit: gasLimit, customFee: customFee, ethPrice: app.nativeAssetPrice(chainId: chainID), chainId: chainID) {
+          SendGasButton(suggestions: suggestions, speed: $gasSpeed, gasLimit: gasLimit, customFee: customFee, ethPrice: app.assetStore.nativeAssetPrice(chainId: chainID), chainId: chainID) {
             showingCustomGas = true
           }
           if let gasError {
@@ -504,11 +500,13 @@ struct DappRequestSheet: View {
     guard !submitting, !resolved else { return }
     submitting = true
     do {
-      try await queue.approve(request, with: isTransaction ? .transaction(chosenFee) : .standard)
+      // RN SignTransactionSheet.tsx:288-302,447-450 delays cancellation and keeps hardware failures open.
+      try await queue.approve(request, with: isTransaction ? .transaction(chosenFee) : .standard,
+                              keepOnFailure: signingAccount?.ledgerDeviceID != nil, failureDelay: .milliseconds(300))
+      resolved = true
     } catch {
-      self.error = error.localizedDescription
+      if signingAccount?.ledgerDeviceID == nil { resolved = true }
     }
-    resolved = true
     submitting = false
   }
   private func reject() {

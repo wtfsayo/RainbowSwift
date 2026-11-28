@@ -77,7 +77,7 @@ struct ExpandedAssetSheet: View {
 
 
   var body: some View {
-    ScrollView {
+    PanModalScrollView {
       VStack(alignment: .leading, spacing: 32) {
         VStack(alignment: .leading, spacing: 20) {
           HStack {
@@ -121,7 +121,6 @@ struct ExpandedAssetSheet: View {
       .padding(.horizontal, 24)
       .padding(.top, 96)
       .padding(.bottom, 32)
-      .panModalContent()
     }
     .scrollIndicators(.visible)
     .background((colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white).ignoresSafeArea())
@@ -189,11 +188,11 @@ struct ExpandedAssetSheet: View {
         }
       }
     }
-    .sheet(isPresented: $showSendSheet) {
+    .rainbowSheet(isPresented: $showSendSheet) {
       SendSheet(prefill: SendPrefill(recipient: nil, assetAddress: asset.address, chainId: asset.chainId, amount: nil))
     }
     .sheet(item: $selectedClaim) { claim in
-      ClaimAirdropSheet(airdrop: claim, network: claimNetwork, hideViewTokenButton: true) { airdrops.markClaimed(claim.id) }
+      ClaimAirdropSheet(airdrop: claim, network: claimNetwork) { airdrops.markClaimed(claim.id) }
     }
     .sheet(item: $selectedPnl) { selection in
       SpotPnlSheet(asset: asset, wallet: selection.address, initialTrade: selection.trade, marketCap: metadata?.marketCap?.value)
@@ -484,7 +483,7 @@ struct ExpandedAssetSheet: View {
   }
 
   private var showBuyEth: Bool {
-    remoteConfig.bool("f2c_enabled") && UserAssetsStore.chainsWithBalance(assets: model.userAssets ?? [], positions: balancePositions.positions).isEmpty
+    remoteConfig.bool("f2c_enabled") && UserAssetsStore.chainsWithBalance(assets: model.assetStore.userAssets ?? [], positions: balancePositions.positions).isEmpty
   }
 
   private var showSend: Bool {
@@ -545,7 +544,7 @@ struct ExpandedAssetSheet: View {
     }
   }
   private var accountAsset: WalletAsset? {
-    model.userAssets?.first { $0.id == asset.id }
+    model.assetStore.userAssets?.first { $0.id == asset.id }
   }
 
   private var isOwnedAsset: Bool { accountAsset != nil }
