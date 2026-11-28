@@ -103,12 +103,15 @@ final class AppRouter {
   private var dismissingNotificationGeneration: Int?
   private var actionsAfterNotificationActivity: [() -> Void] = []
 
-  /// Called once per notification that opens Activity: it supersedes any handoff queued behind an older presentation.
+  /// Called once per notification that navigates (Activity or a marketing route): like a newer RN navigation action on
+  /// the root stack, it supersedes handoffs still queued behind an older presentation or sheet dismissal.
   @discardableResult
-  func notificationWillPresentActivity() -> Int {
+  func notificationNavigationBegan() -> Int {
     notificationGeneration += 1
     dismissingNotificationGeneration = nil
     actionsAfterNotificationActivity.removeAll()
+    actionAfterDismiss = nil
+    pendingAfterDismiss = nil
     return notificationGeneration
   }
 

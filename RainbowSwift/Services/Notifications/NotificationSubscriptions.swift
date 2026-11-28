@@ -118,6 +118,7 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
       guard let propsData = propsString.data(using: .utf8),
             let props = try? JSONSerialization.jsonObject(with: propsData) as? [String: Any] else { return }
       guard Self.marketingRoutes.contains(route) else { return }
+      router.notificationNavigationBegan()
       if route == "PROFILE_SCREEN" {
         navigate(route, props: props, router: router)
       } else {
@@ -283,7 +284,7 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
 
   @discardableResult
   private func openActivity(_ router: AppRouter) -> Int {
-    let generation = router.notificationWillPresentActivity()
+    let generation = router.notificationNavigationBegan()
     let showSports = !AppEnvironment.isTest &&
       (RemoteConfigStore.shared.bool("polymarket_enabled") || ExperimentalFlags.isOn(.polymarket))
     if showSports {
