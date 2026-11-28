@@ -64,7 +64,7 @@ struct UniqueTokenExpandedSheet: View {
   let ownerAddress: String
   let store: NFTStore
   let presentingColorScheme: ColorScheme
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.panModalDismiss) private var dismiss
   @Environment(\.openURL) private var openURL
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
@@ -298,7 +298,8 @@ struct UniqueTokenExpandedSheet: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 30) {
         Capsule().fill(Color.white.opacity(0.24)).frame(width: 36, height: 5)
-          .frame(maxWidth: .infinity).padding(.top, 10)
+          .frame(maxWidth: .infinity)
+          .padding(.top, (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.safeAreaInsets.top ?? 0) + 17)
         media
         VStack(alignment: .leading, spacing: 30) {
           header
@@ -313,6 +314,7 @@ struct UniqueTokenExpandedSheet: View {
         .padding(.bottom, 42)
       }
       .padding(.horizontal, 24)
+      .panModalContent()
     }
     .overlay {
       artworkOverlay
@@ -530,7 +532,8 @@ struct UniqueTokenExpandedSheet: View {
                 }
               } label: {
                 RText("􀍡", RainbowType(size: 23, lineHeight: 27, tracking: 0, weight: .heavy), color: actionColor, align: .center)
-                  .frame(width: 44, height: 44).contentShape(Rectangle())
+                  // UniqueTokenExpandedStateHeader.tsx:358-385: 27pt glyph with 15pt hitSlop on every side.
+                  .frame(width: 27, height: 27).padding(15).contentShape(Rectangle()).padding(-15)
               }
               .accessibilityIdentifier("unique-token-expanded-state-context-menu-button")
             }
@@ -569,7 +572,7 @@ struct UniqueTokenExpandedSheet: View {
             if canEditENS {
               Button { editingRecord = nil; editingENS = true } label: {
                 RText("􀉮 \(L.t("expanded_state.unique_expanded.edit"))", .title20, weight: .heavy, color: actionTextColor)
-                  .frame(maxWidth: .infinity).padding(.vertical, 18).background(actionColor, in: RoundedRectangle(cornerRadius: 20))
+                  .frame(maxWidth: .infinity).frame(height: 46).background(actionColor, in: Capsule())
                   .shadow(color: .black.opacity(0.3), radius: 30, x: 0, y: 10)
               }.buttonStyle(.pressAnimation(scaleTo: 0.96))
             } else if let raw = token.websiteUrl, raw.contains("party.app"), let url = URL(string: raw) {
@@ -578,13 +581,13 @@ struct UniqueTokenExpandedSheet: View {
                   Image("NFTPartyLogo").resizable().scaledToFit().frame(width: 25, height: 25)
                   RText("Party", .title20, weight: .heavy, color: actionTextColor)
                 }
-                .frame(maxWidth: .infinity).padding(.vertical, 18).background(actionColor, in: RoundedRectangle(cornerRadius: 20))
+                .frame(maxWidth: .infinity).frame(height: 46).background(actionColor, in: Capsule())
                 .shadow(color: .black.opacity(0.3), radius: 30, x: 0, y: 10)
               }.buttonStyle(.pressAnimation(scaleTo: 0.96))
             } else if let marketplace {
               Button { openURL(marketplace.url) } label: {
                 RText("􀮶 \(token.isSendable == true ? marketplace.name : L.t("expanded_state.unique_expanded.view_on_marketplace_name", ["marketplaceName": marketplace.name]))", .title20, weight: .heavy, color: actionTextColor)
-                  .frame(maxWidth: .infinity).padding(.vertical, 18).background(actionColor, in: RoundedRectangle(cornerRadius: 20))
+                  .frame(maxWidth: .infinity).frame(height: 46).background(actionColor, in: Capsule())
                   .shadow(color: .black.opacity(0.3), radius: 30, x: 0, y: 10)
               }.buttonStyle(.pressAnimation(scaleTo: 0.96))
             }
@@ -595,7 +598,7 @@ struct UniqueTokenExpandedSheet: View {
                 dismiss()
               } label: {
                 RText(L.t("button.send"), .title20, weight: .heavy, color: actionTextColor)
-                  .frame(maxWidth: .infinity).padding(.vertical, 18).background(actionColor, in: RoundedRectangle(cornerRadius: 20))
+                  .frame(maxWidth: .infinity).frame(height: 46).background(actionColor, in: Capsule())
                   .shadow(color: .black.opacity(0.4), radius: 30, x: 0, y: 10)
               }.buttonStyle(.pressAnimation(scaleTo: 0.96))
               .accessibilityIdentifier("send-action-button")

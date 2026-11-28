@@ -219,7 +219,9 @@ struct ProfileSheet: View {
     .fullScreenCover(item: $zoomedImage) { image in
       ProfileImageZoom(url: image.url)
     }
-    .sheet(item: $selectedNFT) { token in
+    .panModalSheet(item: $selectedNFT, longFormHeight: .full, topOffset: 0, cornerRadius: 30,
+                   backdropOpacity: 1, background: .clear, showsHandle: false,
+                   transitionDuration: 0.28, springDamping: 1) { token in
       if let address { UniqueTokenExpandedSheet(token: token, ownerAddress: address, store: nftStore, presentingColorScheme: colorScheme) }
     }
     .sheet(isPresented: $editingProfile, onDismiss: { Task { await load() } }) {

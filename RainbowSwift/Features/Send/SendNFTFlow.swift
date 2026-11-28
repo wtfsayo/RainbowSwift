@@ -145,9 +145,12 @@ struct SendNFTFlow: View {
             if let collection = token.collectionName { RText(collection, .caption13, token: .labelSecondary, numberOfLines: 1) }
           }
           Spacer()
-          RText("􀁴", RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), weight: .heavy, color: RColor.Legacy.dark)
-        }.frame(height: 70).contentShape(Rectangle())
-      }.buttonStyle(.pressAnimation(scaleTo: 0.98))
+          RText("􀁴", RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), weight: .heavy, color: nftColor)
+        }.padding(.horizontal, 15).frame(height: 70).contentShape(Rectangle())
+      }
+      // SendAssetForm.js:105-110: ShadowStack backgroundColor colors.white (#FFFFFF / dark #12131A), scaleTo 0.925.
+      .background(RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 20))
+      .buttonStyle(.pressAnimation(scaleTo: 0.925))
       Spacer(minLength: 20)
       artwork
         .frame(width: previewSize.width, height: previewSize.height)
@@ -172,7 +175,7 @@ struct SendNFTFlow: View {
                     ethPrice: network.flatMap { app.nativeAssetPrice(chainId: $0.id) }, l1Fee: preparedQuote?.l1Fee,
                     chainId: network?.id ?? 1, networkName: network?.label ?? "Ethereum") { editingGas = true }
     }
-    .padding(.horizontal, 19).padding(.bottom, 24)
+    .padding(.horizontal, 19).padding(.bottom, 53)
     .task(id: "\(token.id)|\(recipient ?? "")|\(network?.id ?? 0)|\(app.account?.address ?? "")|\(profilesEnabled)") {
       await prepare()
     }

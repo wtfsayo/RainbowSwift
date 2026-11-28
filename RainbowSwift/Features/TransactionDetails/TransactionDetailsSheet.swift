@@ -858,6 +858,7 @@ private struct PendingTransactionDetailsSheet: View {
         }
       }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, 20).padding(.bottom, 20)
         .panModalContent()
+        .padding(.top, 17)
     }
     .background(RColor.surfacePrimaryElevated.ignoresSafeArea())
     .panModalSheet(item: $replacement, onDismiss: {
