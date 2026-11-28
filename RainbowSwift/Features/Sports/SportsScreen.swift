@@ -9,9 +9,13 @@ struct SportsScreen: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
   @Environment(\.colorScheme) private var colorScheme
+  @AppStorage("nativeCurrency") private var currencyCode = NativeCurrency.usd.code
   var initialScope = "live"
   var predictionsHost = false
   @State private var store = SportsStore()
+  @State private var predictionsWallet = PolymarketStore()
+  @State private var predictionsPositions = PolymarketBrowseStore()
+  @State private var usdToNativeRate: Decimal?
   @State private var expanded: Set<String> = []
   @State private var category = "live"
   @State private var path: [String] = []
@@ -50,6 +54,38 @@ struct SportsScreen: View {
     }
     .sheet(item: $selectedOutcome) { selection in
       SportsOutcomeTradeSheet(outcome: selection.outcome)
+    }
+    .task(id: app.account?.address) {
+      guard !predictionsHost, let address = app.account?.address else { return }
+      await predictionsWallet.loadWallet(owner: address)
+    }
+    .task(id: predictionsWallet.walletAddress) {
+      guard !predictionsHost else { return }
+      await predictionsPositions.loadPositions(address: predictionsWallet.walletAddress)
+    }
+    .task(id: currencyCode) {
+      guard !predictionsHost else { return }
+      usdToNativeRate = nil
+      if currencyCode.uppercased() == "USD" {
+        usdToNativeRate = 1
+      } else {
+        struct RateResponse: Decodable {
+          struct Result: Decodable { let conversionRate: String }
+          let result: Result
+        }
+        let response: RateResponse? = try? await PlatformClient().get("/rates/GetConversionRate", query: [
+          URLQueryItem(name: "fromCurrency", value: "usd"),
+          URLQueryItem(name: "toCurrency", value: currencyCode.lowercased())
+        ])
+        guard !Task.isCancelled else { return }
+        usdToNativeRate = response.flatMap { Decimal(string: $0.result.conversionRate) }
+      }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PolymarketSellPositionsChanged"))) { notification in
+      refreshPredictions(notification)
+    }
+    .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PolymarketRedeemPositionsChanged"))) { notification in
+      refreshPredictions(notification)
     }
     .task {
       await store.load(initialScope)
@@ -311,15 +347,54 @@ struct SportsScreen: View {
       }
       Spacer()
       if !predictionsHost {
-        Button { router.present(.polymarket) } label: {
-          Image("polymarketLogo").resizable().frame(width: 20, height: 20).frame(width: 36, height: 36)
-        }.buttonStyle(.pressAnimation(scaleTo: 0.86)).accessibilityLabel("Portfolio")
+        portfolioButton
         if let account = app.account {
-          Text(account.emoji).font(.system(size: 20)).frame(width: 36, height: 36)
-            .background(account.accentColor, in: Circle()).accessibilityLabel(account.displayName)
+          Button { router.present(.changeWallet) } label: {
+            Group {
+              if let url = account.avatarURL {
+                AccountAvatarImage(url: url) { RColor.Legacy.skeleton }.clipShape(Circle())
+              } else {
+                Text(account.emoji).font(.system(size: 20)).frame(width: 36, height: 36)
+                  .background(account.accentColor, in: Circle())
+              }
+            }.frame(width: 36, height: 36)
+          }.buttonStyle(.pressAnimation(scaleTo: 0.8)).accessibilityLabel(account.displayName)
         }
       }
     }.padding(.horizontal, 20).frame(height: 44)
+  }
+
+  private var portfolioButton: some View {
+    let positions = predictionsPositions.positions.filter { !$0.redeemable || $0.currentValue != 0 }
+    let total = (predictionsWallet.collateralBalance ?? 0) + Decimal(positions.reduce(0) { $0 + $1.currentValue })
+    let value = usdToNativeRate.map { AmountFormatting.nativeDisplay(total * $0) } ?? "—"
+    let count = total == 0 ? 0 : positions.count
+    let label = count == 0 ? "label" : (count == 1 ? "label_positions_singular" : "label_positions_plural")
+    return Button {
+      router.polymarketInitialPage = .portfolio
+      router.present(.polymarket)
+    } label: {
+      HStack(spacing: 6) {
+        Image("polymarketLogo").resizable().frame(width: 20, height: 20).opacity(total == 0 ? 0.4 : 1)
+        RText(value, .sub15, weight: .bold, token: total == 0 ? .labelQuaternary : .label)
+        if count > 0 {
+          RText(String(count), .mini11, weight: .heavy, token: .labelSecondary)
+            .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20).background(RColor.fill, in: Capsule())
+        }
+      }.padding(10).frame(height: 40).background(RColor.surfaceSecondary, in: Capsule()).monospacedDigit()
+    }
+    .buttonStyle(.pressAnimation(scaleTo: 0.9))
+    .accessibilityLabel(L.t("predictions.portfolio_button.\(label)", ["value": value, "count": String(count)]))
+  }
+
+  private func refreshPredictions(_ notification: Notification) {
+    guard !predictionsHost, let proxy = notification.object as? String,
+          predictionsWallet.walletAddress?.caseInsensitiveCompare(proxy) == .orderedSame else { return }
+    Task {
+      async let positions: Void = predictionsPositions.loadPositions(address: proxy)
+      async let balance: Void = predictionsWallet.refreshWithdrawalBalance(proxyAddress: proxy)
+      _ = await (positions, balance)
+    }
   }
 
   private var categories: some View {

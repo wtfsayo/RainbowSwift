@@ -261,7 +261,7 @@ struct MembershipScreen: View {
       RText(L.t("rnbw_membership.shared.tier_label", ["tierName": store.tier.name]), .heading22, weight: .heavy)
       MembershipProgress(tier: store.tier, index: store.tierIndex, count: store.tiers.count, progress: store.progress)
       VStack(spacing: 16) {
-        membershipRow(L.t("rnbw_membership.shared.fee_cashback"), "\(store.tier.cashbackBps / 100)%")
+        membershipRow(L.t("rnbw_membership.shared.fee_cashback"), "\(AmountFormatting.plainString(Decimal(store.tier.cashbackBps) / 100))%")
         Rectangle().fill(RColor.separatorTertiary).frame(height: 1)
         membershipRow(L.t("rnbw_membership.membership_tier_card.stake_to_next_tier"), "\(membershipNumber(store.nextStake)) RNBW")
       }.padding(.horizontal, 4)

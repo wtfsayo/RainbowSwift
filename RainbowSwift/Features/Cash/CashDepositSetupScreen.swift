@@ -108,6 +108,18 @@ struct CashDepositSetupScreen: View {
             .padding(.horizontal, 8)
         }.accessibilityElement(children: .contain)
           .accessibilityIdentifier(statusContainerID(notice) + "-overlay")
+      } else if setup.step == .review && setup.busy {
+        ZStack(alignment: .bottom) {
+          Color.black.opacity(0.44).ignoresSafeArea()
+          verifyingSheet
+            .background(RColor.listPanelBackground, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
+            .overlay(alignment: .top) {
+              Capsule().fill(colorScheme == .dark ? Color(red: 245 / 255, green: 248 / 255, blue: 1).opacity(0.3) : Color(red: 59 / 255, green: 66 / 255, blue: 83 / 255).opacity(0.3)).frame(width: 36, height: 5).padding(.top, 8)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 42, style: .continuous))
+            .padding(.horizontal, 8)
+        }.accessibilityElement(children: .contain)
+          .accessibilityIdentifier("cash-setup-kyc-verifying-overlay")
       }
     }
     .onChange(of: setup.step) { _, step in
@@ -243,7 +255,10 @@ struct CashDepositSetupScreen: View {
       }
       VStack(alignment: .leading, spacing: 12) {
         RText(L.t("cash.deposit_setup.identity.date_of_birth"), .body17, weight: .bold).padding(.leading, 14)
-        Button { showDate = true } label: {
+        Button {
+          selectedDate = setup.birthDate ?? (Calendar.current.date(byAdding: .year, value: -18, to: Date()) ?? Date())
+          showDate = true
+        } label: {
           RText(setup.birthDate.map { $0.formatted(.dateTime.month(.twoDigits).day(.twoDigits).year()) } ?? L.t("cash.deposit_setup.identity.date_of_birth_placeholder"), .body17, weight: .bold, token: setup.birthDate == nil ? .labelQuaternary : .label)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).frame(height: 45).background(RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 20))
         }.accessibilityIdentifier("cash-setup-dob-input")
@@ -453,6 +468,15 @@ struct CashDepositSetupScreen: View {
     }.padding(.horizontal, 32).padding(.top, 52).padding(.bottom, cardBusy ? 32 : 20)
       .accessibilityIdentifier(cardBusy ? "cash-setup-card-adding" : "cash-setup-card-error")
   }
+  private var verifyingSheet: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      RText("􀖇", .heading44, weight: .heavy, token: .blue).frame(height: 64)
+      RText(L.t("cash.deposit_setup.kyc.verifying_title"), .heading26, weight: .heavy).padding(.top, 32)
+      RText(L.t("cash.deposit_setup.kyc.verifying_description"), .body17, weight: .bold, token: .labelQuaternary).padding(.top, 24)
+    }.padding(.horizontal, 32).padding(.top, 52).padding(.bottom, 32)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .accessibilityIdentifier("cash-setup-kyc-verifying")
+  }
   private var noticeBinding: Binding<CashSetupSession.Notice?> {
     Binding(get: {
       if setup.notice == .alreadyRegistered || (setup.notice == .error && (setup.step == .phone || setup.step == .confirmPhone)) { return nil }
@@ -480,7 +504,7 @@ struct CashDepositSetupScreen: View {
             catch { setup.notice = .existingAccount }
           }
         case .passkeyError: Task { await setup.enrollPasskey() }
-        case .identityMismatch: setup.step = .identity
+        case .identityMismatch: setup.step = .review
         case .error: Task { await setup.submitReview(reviewDelay: reviewDelay) }
         default: break
         }

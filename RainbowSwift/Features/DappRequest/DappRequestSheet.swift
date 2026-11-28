@@ -362,8 +362,8 @@ struct DappRequestSheet: View {
       VStack(alignment: .leading, spacing: 24) {
         Button { withAnimation(.timingCurve(0.2, 0, 0, 1, duration: 0.3)) { detailsExpanded = true } } label: {
           HStack(spacing: 12) {
-            RText("􁙠", .sub15, weight: .bold, resolvedColor: { [self] mode, contextAccent in detailsExpanded || noChanges ? RForeground.label.resolve(mode: mode, accent: contextAccent) : .blue50 }).frame(width: 20, height: 20)
-            RText(L.t("walletconnect.simulation.details_card.title"), .body17, weight: .bold, resolvedColor: { [self] mode, contextAccent in detailsExpanded || noChanges ? RForeground.label.resolve(mode: mode, accent: contextAccent) : .blue50 })
+            RText("􁙠", .sub15, weight: .bold, resolvedColor: { [self] mode, contextAccent in detailsExpanded || noChanges ? RForeground.label.resolve(mode: mode, accent: contextAccent) : simulationLoading ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : .blue50 }).frame(width: 20, height: 20)
+            RText(L.t("walletconnect.simulation.details_card.title"), .body17, weight: .bold, resolvedColor: { [self] mode, contextAccent in detailsExpanded || noChanges ? RForeground.label.resolve(mode: mode, accent: contextAccent) : simulationLoading ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : .blue50 })
             Spacer()
           }
         }.buttonStyle(.pressAnimation(scaleTo: 0.96)).disabled(simulationLoading)
@@ -459,8 +459,8 @@ struct DappRequestSheet: View {
         if isTransaction && hasEnoughBalance == false { showingFiatOnRamp = true }
         else { Task { await approve() } }
       } label: {
-        if submitting { ProgressView().tint(.white) }
-        else { Text(isTransaction && !simulationLoading && hasEnoughBalance == false ? L.t("walletconnect.simulation.buttons.buy_native_token", ["symbol": nativeSymbol]) : confirmLabel).font(.custom(RainbowWeight.heavy.rawValue, size: 17)) }
+        if submitting && isConnect { ProgressView().tint(.white) }
+        else { Text(submitting ? L.t("walletconnect.simulation.buttons.confirming") : isTransaction && !simulationLoading && hasEnoughBalance == false ? L.t("walletconnect.simulation.buttons.buy_native_token", ["symbol": nativeSymbol]) : confirmLabel).font(.custom(RainbowWeight.heavy.rawValue, size: 17)) }
       }.foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 52)
         .background(isConnect ? (app.account?.accentColor ?? .blue50) : simulation?.scanning?.result == "WARNING" ? RColor.Legacy.orange : simulation?.scanning?.result == "MALICIOUS" || simulation?.error != nil ? RColor.Legacy.red : RColor.Legacy.appleBlue, in: RoundedRectangle(cornerRadius: 26))
         .opacity(confirmDisabled ? 0.6 : 1)
@@ -474,6 +474,16 @@ struct DappRequestSheet: View {
       .shadow(color: colorScheme == .dark ? .black : RColor.Legacy.dark.opacity(0.12), radius: 27, x: 0, y: 18)
   }
   private func avatar(_ account: Account, size: CGFloat) -> some View {
+    Group {
+      if let url = account.avatarURL {
+        AccountAvatarImage(url: url) { avatarFallback(account, size: size) }
+          .clipShape(Circle())
+      } else {
+        avatarFallback(account, size: size)
+      }
+    }.frame(width: size, height: size)
+  }
+  private func avatarFallback(_ account: Account, size: CGFloat) -> some View {
     Text(account.emoji).font(.system(size: size * 0.55)).frame(width: size, height: size)
       .background(account.accentColor, in: Circle())
   }

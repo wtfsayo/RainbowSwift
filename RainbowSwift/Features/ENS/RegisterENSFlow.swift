@@ -57,6 +57,7 @@ struct RegisterENSFlow: View {
   @State private var showSelectName = false
   @State private var ownedNames: [String]?
   @State private var ownedNamesError: String?
+  @State private var suggestedProfileExists = false
   @State private var editing = false
   @State private var initialRecords: [String: String] = [:]
   @State private var setReverseRecord = false
@@ -95,6 +96,13 @@ struct RegisterENSFlow: View {
   private let yearSeconds = 31_536_000
   private let defaultAccent = Color(hex: 0x735CFF)
   private var accent: Color { avatarAccent ?? defaultAccent }
+
+  private var suggestedName: String? {
+    guard let ownedNames else { return nil }
+    if let primary = app.account?.ens,
+       let owned = ownedNames.first(where: { $0.caseInsensitiveCompare(primary) == .orderedSame }) { return owned }
+    return ownedNames.count == 1 ? ownedNames[0] : nil
+  }
 
   private enum Page { case intro, search, assign, confirm }
   private enum SearchState { case idle, loading, available, pending(ENSCommitment), taken, invalid(String), failed(String) }
@@ -152,6 +160,27 @@ struct RegisterENSFlow: View {
         await beginEdit(editName)
         if let initialFocusKey { selected.insert(initialFocusKey); focusedField = initialFocusKey }
       } else if primaryNameToSet == nil, renewName == nil { await loadOwnedNames() }
+    }
+    .task(id: suggestedName) {
+      suggestedProfileExists = false
+      guard let name = suggestedName else { return }
+      let resolver = EnsResolver(rpc: TransferNetwork.mainnet.rpc)
+      let keys = ENSRecordField.all.map(\.key).filter { !["BTC", "LTC", "DOGE", "contenthash"].contains($0) } + ["avatar", "header", "me.rainbow.displayName", "content"]
+      await withTaskGroup(of: Bool.self) { group in
+        for key in keys {
+          group.addTask { (try? await resolver.text(forName: name, key: key))?.isEmpty == false }
+        }
+        for key in ["BTC", "LTC", "DOGE"] {
+          group.addTask { (try? await resolver.coinAddress(forName: name, key: key))?.isEmpty == false }
+        }
+        group.addTask { (try? await resolver.contenthash(forName: name))?.isEmpty == false }
+        for await exists in group where exists {
+          guard !Task.isCancelled else { return }
+          suggestedProfileExists = true
+          group.cancelAll()
+          return
+        }
+      }
     }
     .task(id: app.account?.address) {
       guard let address = app.account?.address.lowercased() else { return }
@@ -256,12 +285,22 @@ struct RegisterENSFlow: View {
             action("􀠎 " + L.t("profiles.intro.find_your_name"), color: RColor.Legacy.appleBlue) { startNewName() }
               .padding(.horizontal, 19).padding(.bottom, 15)
           } else {
-            action(ownedNames.count == 1 ? L.t("profiles.intro.use_name", ["name": ownedNames[0]]) : L.t("profiles.intro.use_existing_name"), color: RColor.Legacy.appleBlue) {
-              if ownedNames.count == 1 { Task { await beginEdit(ownedNames[0]) } }
+            action(suggestedName.map { L.t(suggestedProfileExists ? "profiles.intro.edit_name" : "profiles.intro.use_name", ["name": $0]) } ?? L.t("profiles.intro.use_existing_name"), color: RColor.Legacy.appleBlue) {
+              if let suggestedName { Task { await beginEdit(suggestedName) } }
               else { showSelectName = true }
             }.padding(.horizontal, 19)
-            action(L.t("profiles.intro.search_new_name"), color: RColor.fill) { startNewName() }
-              .padding(.horizontal, 19).padding(.top, 12).padding(.bottom, 15)
+            if ownedNames.count > ((app.account?.ens).map { primary in ownedNames.contains { $0.caseInsensitiveCompare(primary) == .orderedSame } } == true ? 1 : 0) {
+              Menu {
+                Button(L.t("profiles.intro.my_ens_names"), systemImage: "rectangle.stack.badge.person.crop") { showSelectName = true }
+                Button(L.t("profiles.intro.search_new_ens"), systemImage: "magnifyingglass") { startNewName() }
+              } label: {
+                RText(L.t("profiles.intro.choose_another_name"), .body17Semibold, weight: .bold, token: .action)
+                  .frame(maxWidth: .infinity).frame(height: 52)
+              }.padding(.horizontal, 19).padding(.top, 12).padding(.bottom, 15)
+            } else {
+              action(L.t("profiles.intro.search_new_name"), color: RColor.fill) { startNewName() }
+                .padding(.horizontal, 19).padding(.top, 12).padding(.bottom, 15)
+            }
           }
         } else if let ownedNamesError {
           RText(ownedNamesError, .caption13, color: RColor.negative, align: .center)
@@ -560,7 +599,7 @@ struct RegisterENSFlow: View {
       case .register:
         hold(gasLabel("profiles.confirm.hold_to_register"), disabled: !canAuthorize) { Task { await register() } }
       case .renew:
-        hold(gasLabel("profiles.confirm.hold_to_extend"), disabled: !canAuthorize) { Task { await renew() } }
+        hold(gasLabel("profiles.confirm.hold_to_extend"), disabled: !canAuthorize || !sufficientRegistrationBalance) { Task { await renew() } }
           .accessibilityIdentifier("ens-transaction-action-RENEW")
       case .records:
         hold(gasLabel("profiles.confirm.hold_to_confirm"), disabled: !canAuthorize) { Task { await writeRecords() } }
@@ -636,7 +675,7 @@ struct RegisterENSFlow: View {
     app.account != nil && app.account?.isReadOnly == false && validGas && sufficientGas
   }
   private func gasLabel(_ key: String) -> String {
-    let insufficientTotal = confirmation == .details && price != nil && estimatedFee != nil && !sufficientRegistrationBalance
+    let insufficientTotal = (confirmation == .details || confirmation == .renew) && price != nil && estimatedFee != nil && !sufficientRegistrationBalance
     return L.t(validGas && (!sufficientGas || insufficientTotal) ? "profiles.confirm.insufficient_eth" : key)
   }
 
@@ -777,13 +816,9 @@ struct RegisterENSFlow: View {
         HStack {
           RText(L.t("profiles.confirm.registration_duration"), .deprecated16, weight: .bold, token: .secondary80)
           Spacer()
-          Button { years = max(1, years - 1) } label: {
-            RText("􀁏", .deprecated16, weight: .heavy, token: years == 1 ? .secondary20 : .action)
-          }.disabled(years == 1)
+          ENSDurationButton(years: $years, increment: false)
           RText(years == 1 ? L.t("profiles.confirm.duration_singular") : L.t("profiles.confirm.duration_plural", ["content": String(years)]), .deprecated16, weight: .bold)
-          Button { years = min(99, years + 1) } label: {
-            RText("􀁍", .deprecated16, weight: .heavy, token: .action)
-          }.disabled(years == 99)
+          ENSDurationButton(years: $years, increment: true)
         }
         reviewCostRow("profiles.confirm.registration_cost", value: fiat(price))
         reviewCostRow("profiles.confirm.estimated_fees", value: fiat(estimatedFee))
@@ -857,13 +892,9 @@ struct RegisterENSFlow: View {
       HStack {
         RText(L.t("profiles.confirm.extend_by"), .deprecated16, weight: .heavy, token: .primary)
         Spacer()
-        Button { years = max(1, years - 1) } label: {
-          RText("􀁏", .deprecated16, weight: .heavy, token: years == 1 ? .secondary20 : .action)
-        }.disabled(years == 1)
+        ENSDurationButton(years: $years, increment: false)
         RText(years == 1 ? L.t("profiles.confirm.duration_singular") : L.t("profiles.confirm.duration_plural", ["content": String(years)]), .deprecated16, weight: .heavy)
-        Button { years = min(99, years + 1) } label: {
-          RText("􀁍", .deprecated16, weight: .heavy, token: .action)
-        }.disabled(years == 99)
+        ENSDurationButton(years: $years, increment: true)
       }
       reviewCostRow("profiles.confirm.new_expiration_date", value: renewExpiry.map {
         $0.addingTimeInterval(TimeInterval(years * yearSeconds)).formatted(.dateTime.month(.abbreviated).day().year())
@@ -1300,6 +1331,50 @@ struct RegisterENSFlow: View {
         confirmation = .records
       }
     }
+  }
+}
+
+private struct ENSDurationButton: View {
+  @Binding var years: Int
+  let increment: Bool
+  @State private var repeatTask: Task<Void, Never>?
+  @State private var repeated = false
+
+  private var disabled: Bool { increment ? years >= 99 : years <= 1 }
+
+  var body: some View {
+    Button {
+      if !repeated { step() }
+      repeated = false
+    } label: {
+      RText(increment ? "􀁍" : "􀁏", .deprecated16, weight: .heavy, token: disabled ? .secondary20 : .action)
+    }
+    .disabled(disabled)
+    .simultaneousGesture(DragGesture(minimumDistance: 0)
+      .onChanged { _ in
+        guard repeatTask == nil, !disabled else { return }
+        repeated = false
+        repeatTask = Task { @MainActor in
+          do {
+            try await Task.sleep(for: .milliseconds(200))
+            while !Task.isCancelled {
+              try await Task.sleep(for: .milliseconds(69))
+              repeated = true
+              step()
+              if disabled { break }
+            }
+          } catch {}
+        }
+      }
+      .onEnded { _ in repeatTask?.cancel(); repeatTask = nil })
+    .onChange(of: disabled) { _, value in
+      if value { repeatTask?.cancel(); repeatTask = nil }
+    }
+    .onDisappear { repeatTask?.cancel(); repeatTask = nil }
+  }
+
+  private func step() {
+    years = min(99, max(1, years + (increment ? 1 : -1)))
   }
 }
 

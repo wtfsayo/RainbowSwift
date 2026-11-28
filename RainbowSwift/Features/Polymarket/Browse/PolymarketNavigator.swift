@@ -21,6 +21,7 @@ struct PolymarketNavigator: View {
   @State private var showingDeposit = false
   @State private var showingWithdrawal = false
   @State private var page: Page = .browse
+  @State private var hasConsumedInitialPage = false
   @State private var category = "trending"
   @State private var sportsScope = "live"
   @State private var searchText = ""
@@ -82,6 +83,12 @@ struct PolymarketNavigator: View {
       footer
     }
     .background(background.ignoresSafeArea())
+    .onAppear {
+      guard !hasConsumedInitialPage else { return }
+      hasConsumedInitialPage = true
+      page = router.polymarketInitialPage == .portfolio ? .portfolio : .browse
+      router.polymarketInitialPage = .browse
+    }
     .task {
       if let requested = router.polymarketCategory, categories.contains(where: { $0.id == requested }) {
         category = requested

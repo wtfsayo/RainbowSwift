@@ -24,6 +24,7 @@ struct ProfileSheet: View {
   @State private var nftStore = NFTStore()
   @State private var nftLoaded = false
   @State private var zoomedImage: ProfileZoomImage?
+  @State private var selectedNFT: UniqueToken?
   @State private var dominantColor: Color?
   @State private var firstTransaction: Date?
   @State private var actionError: String?
@@ -171,6 +172,9 @@ struct ProfileSheet: View {
     .fullScreenCover(item: $zoomedImage) { image in
       ProfileImageZoom(url: image.url)
     }
+    .sheet(item: $selectedNFT) { token in
+      if let address { UniqueTokenExpandedSheet(token: token, ownerAddress: address, store: nftStore) }
+    }
     .sheet(isPresented: $editingProfile, onDismiss: { Task { await load() } }) {
       if let name { RegisterENSFlow(editing: name) }
     }
@@ -297,12 +301,43 @@ struct ProfileSheet: View {
     let image = AsyncImage(url: url) { image in
       image.resizable().scaledToFill()
     } placeholder: { Color.clear }
-    if isPreview {
-      image
-    } else {
+    if let token = nftForRecord(records[circular ? "avatar" : "header"]) {
+      Button { selectedNFT = token } label: { image }
+        .buttonStyle(.plain)
+        .accessibilityLabel(circular ? "View profile picture NFT" : "View cover image NFT")
+    } else if !isPreview {
       Button { zoomedImage = ProfileZoomImage(url: url) } label: { image }
         .buttonStyle(.plain)
         .accessibilityLabel(circular ? "View profile picture" : "View cover image")
+    } else {
+      image
+    }
+  }
+
+  private func nftForRecord(_ record: String?) -> UniqueToken? {
+    guard let record, ENSNFTRecord.isRecord(record) else { return nil }
+    let parts = record.replacingOccurrences(of: "eip155:1/", with: "").split(whereSeparator: { $0 == ":" || $0 == "/" })
+    guard parts.count >= 3 else { return nil }
+    return nftStore.tokens.values.lazy.flatMap { $0 }.first {
+      $0.contractAddress?.caseInsensitiveCompare(String(parts[1])) == .orderedSame &&
+      $0.tokenId.caseInsensitiveCompare(String(parts[2])) == .orderedSame
+    }
+  }
+
+  private func loadImageNFTs() async {
+    let contracts = Set(["avatar", "header"].compactMap { key -> String? in
+      guard let record = records[key], ENSNFTRecord.isRecord(record) else { return nil }
+      let parts = record.replacingOccurrences(of: "eip155:1/", with: "").split(whereSeparator: { $0 == ":" || $0 == "/" })
+      return parts.count >= 3 ? String(parts[1]).lowercased() : nil
+    })
+    guard !contracts.isEmpty else { return }
+    while !Task.isCancelled {
+      for collection in nftStore.collections where contracts.contains(where: { collection.id.lowercased().contains($0) }) {
+        await nftStore.loadCollection(id: collection.id)
+      }
+      guard let cursor = nftStore.nextPageKey, nftStore.error == nil else { break }
+      await nftStore.loadNextPage()
+      if nftStore.nextPageKey == cursor { break }
     }
   }
 
@@ -402,8 +437,9 @@ struct ProfileSheet: View {
       if let address {
         firstTransaction = await fetchFirstTransaction(address: address)
       }
-      if !isPreview, let address {
+      if let address {
         await nftStore.load(address: address)
+        await loadImageNFTs()
         nftLoaded = true
       }
     } catch {

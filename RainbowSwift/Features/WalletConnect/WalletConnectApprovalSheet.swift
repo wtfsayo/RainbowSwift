@@ -94,7 +94,15 @@ struct WalletConnectApprovalSheet: View {
           } label: {
             HStack(spacing: 5) {
               if let account = approvalAccount {
-                Text(account.emoji).frame(width: 22, height: 22).background(account.accentColor, in: Circle())
+                Group {
+                  if let url = account.avatarURL {
+                    AccountAvatarImage(url: url) {
+                      Text(account.emoji).frame(width: 22, height: 22).background(account.accentColor, in: Circle())
+                    }.clipShape(Circle())
+                  } else {
+                    Text(account.emoji).frame(width: 22, height: 22).background(account.accentColor, in: Circle())
+                  }
+                }.frame(width: 22, height: 22)
                 RText(account.displayName, .sub15, weight: .bold, numberOfLines: 1)
               }
               if isConnect { RText("􀁰", RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .bold)) }

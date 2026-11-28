@@ -385,7 +385,14 @@ struct RewardsScreen: View {
             RText(L.t(wasAirdropped ? "rnbw_rewards.airdrop.already_claimed_description" : "rnbw_rewards.airdrop.no_airdrop_description"), .body17, weight: .semibold, token: .labelTertiary, align: .center)
           } else {
             RText(L.t(scene == .airdropClaimed ? "rnbw_rewards.airdrop_claim_finished.airdrop_claimed" : "rnbw_rewards.rewards_claim_finished.rewards_claimed"), RainbowType(size: 30, lineHeight: 36, tracking: 0, weight: .heavy), weight: .heavy, align: .center)
-            RText(L.t(scene == .airdropClaimed ? "rnbw_rewards.airdrop_claim_finished.you_claimed" : "rnbw_rewards.rewards_claim_finished.you_claimed") + " \(claimedAmount) RNBW", .body17, weight: .semibold, align: .center)
+            (Text(L.t(scene == .airdropClaimed ? "rnbw_rewards.airdrop_claim_finished.you_claimed" : "rnbw_rewards.rewards_claim_finished.you_claimed"))
+              .foregroundColor(RColor.labelTertiary)
+             + Text(" \(claimedAmount) RNBW")
+              .font(.custom(RainbowWeight.bold.rawValue, size: 17))
+              .foregroundColor(RColor.label))
+              .font(.custom(RainbowWeight.semibold.rawValue, size: 17))
+              .multilineTextAlignment(.center)
+              .modifier(CapsizeTrim(size: 17, lineHeight: 23))
           }
         }.padding(.horizontal, 40).padding(.top, scene == .rewardsClaimed ? 314 : 312)
         if scene != .rewardsClaimed {

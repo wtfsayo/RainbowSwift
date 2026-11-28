@@ -94,7 +94,7 @@ struct PolymarketSellPositionSheet: View {
       }.padding(.horizontal, 12)
       outcomeCard
       VStack(spacing: 12) {
-        row("predictions.cash_out.spread", cents(quote?.spread ?? 0), color: RColor.labelSecondary)
+        row("predictions.cash_out.spread", "\(NSDecimalNumber(decimal: (quote?.spread ?? 0) * 100).stringValue)¢", color: RColor.labelSecondary)
         Divider()
         row("predictions.cash_out.average_price", cents(quote?.average ?? 0), color: RColor.labelSecondary)
         Divider()

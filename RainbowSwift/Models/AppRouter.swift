@@ -152,6 +152,8 @@ final class AppRouter {
     case market(PerpsMarket)
   }
   var perpsDestination: PerpsDestination?
+  enum PolymarketPage { case browse, portfolio }
+  var polymarketInitialPage: PolymarketPage = .browse
   var polymarketCategory: String?
   var polymarketSportsScope: String?
 

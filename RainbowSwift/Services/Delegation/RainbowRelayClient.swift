@@ -103,7 +103,7 @@ struct RainbowRelayClient {
     guard (200..<300).contains(http.statusCode) else {
       let message = json?["message"] as? String
       let code = json?["error"] as? String
-      throw Failure.http(http.statusCode, message?.isEmpty == false ? code : nil, message ?? "")
+      throw Failure.http(http.statusCode, code, message ?? "")
     }
     guard let json else { throw Failure.invalidResponse }
     return json

@@ -360,7 +360,7 @@ struct UniqueTokenExpandedSheet: View {
   private var media: some View {
         GeometryReader { geometry in
           let width: CGFloat = artworkAspectRatio < 1 ? min(geometry.size.width, UIScreen.main.bounds.height / 2 * artworkAspectRatio) : geometry.size.width
-          NFTExpandedMedia(token: token)
+          NFTExpandedMedia(token: token, imageColor: actionColor)
             .frame(width: width, height: width / artworkAspectRatio)
             .clipShape(RoundedRectangle(cornerRadius: 20))
             .scaleEffect(focusedArtwork ? 1 : zoom)
@@ -716,7 +716,7 @@ struct UniqueTokenExpandedSheet: View {
           let height: CGFloat = width / artworkAspectRatio
           ZStack {
             Color.black.opacity(0.9).ignoresSafeArea().onTapGesture { exitArtworkFocus() }
-            NFTExpandedMedia(token: token)
+            NFTExpandedMedia(token: token, imageColor: actionColor)
               .frame(width: width, height: height)
               .scaleEffect(zoom)
               .offset(pan)
@@ -1023,12 +1023,46 @@ private struct ENSInfoSkeleton: View {
 
 private struct NFTExpandedMedia: View {
   let token: UniqueToken
+  let imageColor: Color
   @State private var gif: UIImage?
   @State private var loading = true
   private var animatedURL: URL? { token.images.animatedUrl.flatMap(URL.init(string:)) }
   private var imageURI: String? { token.images.highResUrl ?? token.images.lowResUrl }
   private var isGIF: Bool {
     (token.images.animatedMimeType ?? token.images.mimeType ?? "").lowercased().contains("gif") || (token.images.animatedUrl ?? imageURI ?? "").lowercased().contains(".gif")
+  }
+  private var background: Color {
+    token.backgroundColor.flatMap { UInt32($0.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) }
+      .map(Color.init(hex:)) ?? imageColor
+  }
+  private var fallbackTextColor: Color {
+    var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+    UIColor(background).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+    func linear(_ value: CGFloat) -> CGFloat {
+      value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+    }
+    let light = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue) > 0.5
+    return light ? Color.white.opacity(0.25) : RColor.Legacy.blueGreyDark.opacity(0.25)
+  }
+  private var fallbackName: String {
+    if let name = token.name, !name.isEmpty { return name }
+    if let collection = token.collectionName, !collection.isEmpty { return "\(collection) #\(token.uniqueId)" }
+    return "\(token.contractAddress ?? "")_\(token.tokenId)"
+  }
+
+  private var stillImage: some View {
+    ZStack {
+      background
+      NFTArtworkImage(uri: token.images.highResUrl) { image in
+        image.resizable().scaledToFit()
+      } placeholder: { failed in
+        if failed {
+          RText(fallbackName, .sub15, color: fallbackTextColor, align: .center)
+        } else if let lowRes = token.images.lowResUrl {
+          NFTArtworkImage(uri: lowRes) { $0.resizable().scaledToFit() } placeholder: { _ in Color.clear }
+        }
+      }
+    }
   }
   var body: some View {
     ZStack {
@@ -1049,7 +1083,7 @@ private struct NFTExpandedMedia: View {
       } else if let gif {
         NFTAnimatedImage(image: gif)
       } else {
-        NFTArtworkImage(uri: imageURI) { $0.resizable().scaledToFit() } placeholder: { _ in Color.clear }
+        stillImage
       }
     }
     .task(id: token.uniqueId) {

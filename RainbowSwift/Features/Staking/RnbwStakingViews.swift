@@ -286,6 +286,15 @@ struct RnbwUnstakeSheet: View {
       DelegationExecutionService(remoteConfig: remoteConfig).canUseDelegatedExecution(account: model.account)
   }
 
+  private func formattedBalance(_ balance: Decimal) -> String {
+    guard balance != 0 else { return "0" }
+    var value = balance
+    var truncated = Decimal()
+    NSDecimalRound(&truncated, &value, 1, .down)
+    guard truncated >= Decimal(string: "0.01")! else { return "< 0.01" }
+    return AmountFormatting.grouped(truncated, fractionDigits: AmountFormatting.decimalPlaces(truncated))
+  }
+
   var body: some View {
     VStack {
       if let fee = store.exitFeePercentage, let bps = store.exitFeeBps, let position = store.position {
@@ -296,7 +305,7 @@ struct RnbwUnstakeSheet: View {
             VStack(spacing: 24) {
               RainbowCoinIcon(icon: StakingStore.iconURL, symbol: "RNBW", size: 80)
               VStack(spacing: 12) {
-                RText(AmountFormatting.plainString(values.balance), .heading44, weight: .heavy)
+                RText(formattedBalance(values.balance), .heading44, weight: .heavy)
                 RText(AmountFormatting.nativeDisplay(Decimal(string: position.stakedValueInCurrency) ?? 0), .body17, weight: .bold, token: .labelTertiary)
               }
             }.padding(.top, 44)
