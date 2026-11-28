@@ -122,11 +122,13 @@ final class AppRouter {
       actionsAfterNotificationActivity.append(action)
       return true
     }
-    guard notificationActivityPresented else { return false }
+    // The notification's transaction details cover sits in the same overlay window: it goes too.
+    guard notificationActivityPresented || notificationTransaction != nil else { return false }
     dismissingNotificationGeneration = generation
     actionsAfterNotificationActivity = [action]
     withAnimation(.spring(response: 0.3, dampingFraction: 1), completionCriteria: .removed) {
       notificationActivityPresented = false
+      notificationTransaction = nil
     } completion: { [self] in
       // A newer notification superseded this presentation; its own dismissal owns the queue now.
       guard dismissingNotificationGeneration == generation else { return }

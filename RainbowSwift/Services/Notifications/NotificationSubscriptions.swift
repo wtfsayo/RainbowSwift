@@ -89,7 +89,7 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
             let type = payload["transaction_type"] as? String, !type.isEmpty,
             let wallet = app.wallets.first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame }) else { return }
       if app.account?.address.caseInsensitiveCompare(address) != .orderedSame { app.select(wallet) }
-      let generation = openActivity(router)
+      openActivity(router)
       Task {
         do {
           let response: NotificationTransactionResponse = try await PlatformClient().get(
@@ -101,8 +101,8 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
               URLQueryItem(name: "chainIds", value: String(chainID))
             ]
           )
-          // A newer notification opened Activity meanwhile: this result is stale.
-          guard let transaction = response.result, router.notificationGeneration == generation else { return }
+          // NotificationsHandler.tsx:137-150: the details open when the lookup completes, over whatever is current.
+          guard let transaction = response.result else { return }
           let network = (try? BackendNetworksClient.bundledNetworks())?.first { $0.id == chainID }
           router.notificationTransaction = ActivityRowModel(source: .platform(PlatformActivityRowModel(transaction: transaction, network: network)))
         } catch PlatformAPIError.http(404, _) {
