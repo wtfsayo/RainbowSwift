@@ -9,6 +9,8 @@ struct Contact: Codable, Identifiable, Hashable {
 }
 
 @Observable final class ContactsStore {
+  static let shared = ContactsStore()
+
   private(set) var contacts: [Contact]
   private let defaults: UserDefaults
   private let key = "contacts"

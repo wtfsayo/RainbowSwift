@@ -84,6 +84,9 @@ struct DappBrowserScreen: View {
             }.frame(height: 2).allowsHitTesting(false)
           }
         }
+        .frame(height: store.active.toolbarCollapsed && !addressFocused && !showingTabs && !store.active.isHome ? 26 : 88, alignment: .bottom)
+        .offset(y: store.active.toolbarCollapsed && !addressFocused && !showingTabs && !store.active.isHome ? 62 : 0)
+        .clipped()
         .overlay {
           if store.active.toolbarCollapsed && !store.active.isHome && !addressFocused && !showingTabs {
             Color.clear.contentShape(Rectangle()).onTapGesture {
@@ -93,7 +96,7 @@ struct DappBrowserScreen: View {
             }
           }
         }
-        .frame(height: store.active.toolbarCollapsed && !addressFocused && !showingTabs && !store.active.isHome ? 26 : 88, alignment: .top)
+        .contentShape(Rectangle())
         .padding(.bottom, addressFocused ? max(0, keyboardHeight - TabBarMetrics.height) : 0)
         .opacity(showingTabs ? 0 : 1)
         .allowsHitTesting(!showingTabs)
@@ -282,7 +285,7 @@ struct DappBrowserScreen: View {
         ShareLink(item: url) { Label(L.t("dapp_browser.menus.share"), systemImage: "square.and.arrow.up") }
         if !(url.host == "www.google.com" && url.path == "/search") {
           let site = menuFavorite(url)
-          let isFavorite = store.favorites.contains { $0.url == site.url }
+          let isFavorite = store.isFavorite(site.url)
           Button(L.t(isFavorite ? "dapp_browser.menus.undo_favorite" : "dapp_browser.menus.favorite"), systemImage: isFavorite ? "star.slash" : "star") {
             store.toggleFavorite(site)
           }
@@ -519,7 +522,7 @@ struct DappBrowserScreen: View {
         BrowserHomepage(store: store)
       } else if tab.id == store.activeID {
         BrowserWebView(tab: tab, store: store) { router.present(.noNeedWC) }
-          .frame(width: size.width, height: size.height + (tab.toolbarCollapsed && !showingTabs ? 0 : 62))
+          .frame(width: size.width, height: size.height + (showingTabs ? 62 : 0))
         if showingTabs, let screenshot = tab.screenshot,
            screenshotURLs[tab.id] == tab.url?.absoluteString,
            Date().timeIntervalSince(screenshotDates[tab.id] ?? .distantPast) < 60 {

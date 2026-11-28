@@ -60,6 +60,20 @@ final class BrowserStore {
   var featured: BrowserFeaturedResult?
   let requestQueue = DappProvider.shared.queue
   var requestedURL: URL?
+  private var panelAddresses: [String: String] {
+    get { UserDefaults.standard.dictionary(forKey: "browserPanelAddresses") as? [String: String] ?? [:] }
+    set { UserDefaults.standard.set(newValue, forKey: "browserPanelAddresses") }
+  }
+
+  func panelAddress(for origin: URL?) -> String? {
+    panelAddresses[origin?.host?.lowercased() ?? "RAINBOW_HOME"]
+  }
+
+  func setPanelAddress(_ address: String, for origin: URL?) {
+    var addresses = panelAddresses
+    addresses[origin?.host?.lowercased() ?? "RAINBOW_HOME"] = address
+    panelAddresses = addresses
+  }
 
   init() {
     let tab = BrowserTab()
@@ -214,8 +228,28 @@ final class BrowserStore {
     } catch { return }
   }
 
+  private static func standardizedFavoriteURL(_ url: String, stripPath: Bool = false) -> String {
+    var value = url.trimmingCharacters(in: .whitespacesAndNewlines)
+    if value.hasPrefix("https://") { value.removeFirst(8) }
+    else if value.hasPrefix("http://") { value.removeFirst(7) }
+    if value.hasPrefix("www.") { value.removeFirst(4) }
+    if value.hasSuffix("/") { value.removeLast() }
+    if let query = value.firstIndex(of: "?") { value = String(value[..<query]) }
+    if stripPath, let slash = value.firstIndex(of: "/") { value = String(value[..<slash]) }
+    return value
+  }
+
+  private func favoriteIndex(for url: String) -> Int? {
+    let standardized = Self.standardizedFavoriteURL(url)
+    if let index = favorites.firstIndex(where: { Self.standardizedFavoriteURL($0.url) == standardized }) { return index }
+    let base = Self.standardizedFavoriteURL(url, stripPath: true)
+    return favorites.firstIndex { Self.standardizedFavoriteURL($0.url).hasPrefix(base) }
+  }
+
+  func isFavorite(_ url: String) -> Bool { favoriteIndex(for: url) != nil }
+
   func toggleFavorite(_ site: BrowserSite) {
-    if favorites.contains(where: { $0.url == site.url }) { favorites.removeAll { $0.url == site.url } }
+    if let index = favoriteIndex(for: site.url) { favorites.remove(at: index) }
     else { favorites.append(site) }
   }
 

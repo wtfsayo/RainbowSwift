@@ -30,7 +30,7 @@ struct ProfileSheet: View {
   @State private var editingProfile = false
   @State private var avatarURL: URL?
   @State private var headerURL: URL?
-  @State private var contacts = ContactsStore()
+  @State private var contacts = ContactsStore.shared
   @State private var showingContactEditor = false
   @State private var removingContact: Contact?
 
@@ -41,6 +41,17 @@ struct ProfileSheet: View {
     app.wallets.first { $0.isReadOnly && $0.address.caseInsensitiveCompare(address ?? "") == .orderedSame }
   }
   private var showHeaderLoading: Bool { loading || (!isPreview && error == nil && !nftLoaded) }
+
+  private var contactDeletionName: String {
+    guard let contact = removingContact else { return "" }
+    var nickname = contact.nickname
+    if let first = nickname.first, first.unicodeScalars.contains(where: {
+      $0.value > 0xFFFF || ($0.properties.isEmoji && $0.value > 0x7F) || $0.value == 0x20E3
+    }) {
+      nickname = String(nickname.dropFirst(2))
+    }
+    return nickname.isEmpty ? contact.address : nickname
+  }
 
   private static let keys = ["avatar", "header", "description", "name", "me.rainbow.displayName", "url", "com.twitter", "email", "com.instagram", "com.discord", "com.github", "com.snapchat", "org.telegram", "com.reddit", "notice", "keywords"]
   private static let tags = ["name", "me.rainbow.displayName", "url", "com.twitter", "email", "com.instagram", "com.discord", "com.github", "BTC", "com.snapchat", "org.telegram", "com.reddit", "notice", "keywords", "LTC", "DOGE"]
@@ -168,7 +179,7 @@ struct ProfileSheet: View {
       }
     }
     .confirmationDialog(
-      "Are you sure you want to delete \"\(removingContact?.nickname ?? "")\" from your contacts?",
+      "Are you sure you want to delete \"\(contactDeletionName)\" from your contacts?",
       isPresented: Binding(get: { removingContact != nil }, set: { if !$0 { removingContact = nil } }),
       titleVisibility: .visible
     ) {
@@ -187,6 +198,7 @@ struct ProfileSheet: View {
           Button(L.t("profiles.details.open_wallet"), systemImage: "iphone.and.arrow.forward") {
             app.select(wallet)
             router.selectedTab = .wallet
+            app.dismissModalsToWallet += 1
             dismiss()
           }
         }

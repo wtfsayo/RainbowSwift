@@ -50,6 +50,7 @@ struct TransactionRow: View {
 private struct PlatformTransactionRow: View {
   let row: PlatformActivityRowModel
   @Environment(\.colorScheme) private var colorScheme
+  private static let networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
 
   var body: some View {
     HStack(spacing: 10) {
@@ -101,7 +102,8 @@ private struct PlatformTransactionRow: View {
 
   @ViewBuilder private var activityIcon: some View {
     let asset = row.asset
-    let contractIcon = row.type == "approve" ? nil : row.transaction.meta?.contractIconUrl
+    let contractIcon = row.type != "approve" && row.type != "launch" && !(row.transaction.meta?.contractName?.isEmpty ?? true)
+      ? row.transaction.meta?.contractIconUrl : nil
     let icon = contractIcon ?? asset?.iconUrl
     let badge = row.transaction.chainId.value == 1 ? nil : row.network?.icons?.badgeURL.flatMap(URL.init(string:))
     if row.type == "delegate" || row.type == "revoke_delegation" {
@@ -116,12 +118,17 @@ private struct PlatformTransactionRow: View {
        let outIcon = outgoing.iconUrl.flatMap(URL.init(string:)) {
       ZStack(alignment: .topLeading) {
         RainbowCoinIcon(icon: outIcon, symbol: outgoing.symbol ?? "", size: 30)
-        RainbowCoinIcon(icon: inIcon, symbol: incoming.symbol ?? "", size: 34, chainBadge: badge)
+        RainbowCoinIcon(icon: inIcon, symbol: incoming.symbol ?? "", size: 34)
           .padding(2).background(RColor.surfacePrimary, in: Circle())
           .offset(x: 4, y: 4)
-      }.frame(width: 40, height: 40).padding(.top, 9)
+      }
+      .frame(width: 40, height: 40)
+      .overlay(alignment: .bottomLeading) {
+        chainBadge(row.transaction.chainId.value == 1 ? nil : badgeURL(for: incoming.chainId?.value), x: -9)
+      }
+      .padding(.top, 9)
     } else if let contractIcon, let url = URL(string: contractIcon) {
-      RainbowCoinIcon(icon: url, symbol: asset?.symbol ?? "", color: assetColor, size: 40)
+      RainbowCoinIcon(icon: url, symbol: asset?.symbol ?? "", color: assetColor, size: 40, chainBadge: (asset?.chainId?.value ?? 1) == 1 ? nil : badgeURL(for: asset?.chainId?.value))
         .padding(.top, 9)
     } else if row.type == "contract_interaction" && contractIcon == nil {
       RoundedRectangle(cornerRadius: 10).fill(RColor.fillSecondary)
@@ -153,14 +160,20 @@ private struct PlatformTransactionRow: View {
     }
   }
 
-  @ViewBuilder private func chainBadge(_ url: URL?) -> some View {
+  private func badgeURL(for chainID: Int?) -> URL? {
+    guard let chainID, chainID != 0 else { return nil }
+    let network = row.network?.id == chainID ? row.network : Self.networks.first { $0.id == chainID }
+    return network?.icons?.badgeURL.flatMap(URL.init(string:))
+  }
+
+  @ViewBuilder private func chainBadge(_ url: URL?, x: CGFloat = -10) -> some View {
     if let url {
       AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
         .frame(width: 32, height: 32)
         .offset(x: -6, y: -4)
         .frame(width: 20, height: 20, alignment: .topLeading)
         .clipShape(RoundedRectangle(cornerRadius: colorScheme == .dark ? 10 : 0))
-        .offset(x: -10)
+        .offset(x: x)
     }
   }
   private var assetColor: Color? {

@@ -131,6 +131,7 @@ struct RegisterENSFlow: View {
     .onChange(of: confirmation) { _, value in
       if value == .complete { finishRegistration() }
     }
+    .onChange(of: app.dismissModalsToWallet) { _, _ in dismiss() }
     .onChange(of: setReverseRecord) { _, value in
       if let commitment { UserDefaults.standard.set(value, forKey: reversePreferenceKey(commitment)) }
     }
@@ -799,31 +800,31 @@ struct RegisterENSFlow: View {
         RText(L.t("profiles.confirm.last_step_description"), .deprecated16, weight: .semibold, token: .secondary60, align: .center)
         if confirmation == .register {
           Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
-          Toggle(isOn: $setReverseRecord) {
-            HStack(spacing: 4) {
-              RText(L.t("profiles.confirm.set_ens_name"), .deprecated16, weight: .bold, token: .secondary80)
-              Button { explain = .ensPrimaryName } label: {
-                RText("􀅵", .deprecated16, weight: .bold, token: .secondary30)
-              }
-            }
-          }.tint(accent).disabled(!validGas || !sufficientGas)
+          reverseRecordControl
         }
       }.padding(.top, 90)
     case .editing:
       VStack(spacing: 24) {
         if app.account?.ens?.lowercased() != fullName.lowercased() {
-          Toggle(isOn: $setReverseRecord) {
-            HStack(spacing: 4) {
-              RText(L.t("profiles.confirm.set_ens_name"), .deprecated16, weight: .bold, token: .secondary80)
-              Button { explain = .ensPrimaryName } label: {
-                RText("􀅵", .deprecated16, weight: .bold, token: .secondary30)
-              }
-            }
-          }.tint(accent).disabled(!validGas || !sufficientGas)
+          reverseRecordControl
         }
       }.padding(.top, 30)
     case .complete:
       RText("Registration complete", .heading22, weight: .heavy).padding(.top, 90)
+    }
+  }
+
+  private var reverseRecordControl: some View {
+    HStack(spacing: 4) {
+      RText(L.t("profiles.confirm.set_ens_name"), .deprecated16, weight: .bold, token: .secondary80)
+      Button { explain = .ensPrimaryName } label: {
+        RText("􀅵", .deprecated16, weight: .bold, token: .secondary30)
+      }
+      Spacer()
+      Toggle(L.t("profiles.confirm.set_ens_name"), isOn: $setReverseRecord)
+        .labelsHidden()
+        .tint(accent)
+        .disabled(!validGas || !sufficientGas)
     }
   }
 
@@ -1028,22 +1029,24 @@ struct RegisterENSFlow: View {
     error = nil
     let changes = changedRecords
     do {
-      _ = try await service.setRecords(name: fullName, records: changes)
-      if setReverseRecord { await writePrimary() } else { confirmation = .complete }
+      let nonce = try await TransferNetwork.mainnet.rpc.nonce(address: WalletService.shared.ethereumAddress())
+      _ = try await service.setRecords(name: fullName, records: changes, waitForReceipts: false, nonce: nonce)
+      if setReverseRecord { await writePrimary(nonce: changes.isEmpty ? nonce : nonce + 1) }
+      else { confirmation = .complete }
     } catch { self.error = error.localizedDescription; confirmation = .editing }
   }
 
-  private func writePrimary() async {
+  private func writePrimary(nonce: Int? = nil) async {
     confirmation = .settingPrimary
     error = nil
     do {
       if primaryNameToSet != nil {
-        _ = try await service.setPrimaryName(fullName)
+        _ = try await service.setPrimaryName(fullName, waitForReceipts: false, nonce: nonce)
         onPrimarySet?()
         dismiss()
         return
       }
-      _ = try await service.setPrimaryName(fullName)
+      _ = try await service.setPrimaryName(fullName, waitForReceipts: false, nonce: nonce)
       if let commitment {
         try service.discard(commitment)
         UserDefaults.standard.removeObject(forKey: reversePreferenceKey(commitment))
@@ -1162,9 +1165,10 @@ struct RegisterENSFlow: View {
     confirmation = .registering
     error = nil
     do {
-      _ = try await service.register(commitment)
+      let nonce = try await TransferNetwork.mainnet.rpc.nonce(address: commitment.owner)
+      _ = try await service.register(commitment, waitForReceipts: false, nonce: nonce)
       if commitment.records.isEmpty {
-        if setReverseRecord { await writePrimary() }
+        if setReverseRecord { await writePrimary(nonce: nonce + 1) }
         else {
           try service.discard(commitment)
           UserDefaults.standard.removeObject(forKey: reversePreferenceKey(commitment))
@@ -1173,19 +1177,23 @@ struct RegisterENSFlow: View {
       }
       else {
         confirmation = .records
-        await writeRecords()
+        await writeRecords(nonce: nonce + 1, afterRegistration: true)
       }
     } catch { self.error = error.localizedDescription; confirmation = .register }
   }
 
-  private func writeRecords() async {
+  private func writeRecords(nonce: Int? = nil, afterRegistration: Bool = false) async {
     guard let commitment else { return }
     confirmation = .settingRecords
     error = nil
     do {
-      _ = try await service.setRecords(name: commitment.name, records: commitment.records)
+      let recordsNonce: Int
+      if let nonce { recordsNonce = nonce }
+      else { recordsNonce = try await TransferNetwork.mainnet.rpc.nonce(address: commitment.owner) }
+      _ = try await service.setRecords(name: commitment.name, records: commitment.records,
+                                       waitForReceipts: false, nonce: recordsNonce, afterRegistration: afterRegistration)
       UserDefaults.standard.set(true, forKey: recordsAppliedKey(commitment))
-      if setReverseRecord { await writePrimary() }
+      if setReverseRecord { await writePrimary(nonce: recordsNonce + 1) }
       else {
         try service.discard(commitment)
         UserDefaults.standard.removeObject(forKey: reversePreferenceKey(commitment))

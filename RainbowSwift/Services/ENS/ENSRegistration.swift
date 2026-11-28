@@ -111,7 +111,7 @@ struct ENSRegistration {
     return updated
   }
 
-  func register(_ commitment: ENSCommitment) async throws -> String {
+  func register(_ commitment: ENSCommitment, waitForReceipts: Bool = true, nonce: Int? = nil) async throws -> String {
     let secret = try loadSecret(commitment)
     guard try WalletService.shared.ethereumAddress().lowercased() == commitment.owner.lowercased() else { throw ENSRegistrationError.invalidOwner }
     let label = try Self.label(commitment.name)
@@ -134,29 +134,40 @@ struct ENSRegistration {
     var buffered = price * Decimal(string: "1.1")!
     var rounded = Decimal()
     NSDecimalRound(&rounded, &buffered, 0, .up)
-    let transaction = try await send(to: Self.controller, data: data, value: rounded, owner: commitment.owner)
+    let transaction = try await send(to: Self.controller, data: data, value: rounded, owner: commitment.owner,
+                                     waitForConfirmation: waitForReceipts, nonce: nonce, action: "ens_registration")
     return transaction
   }
 
   @discardableResult
-  func setRecords(name: String, records: [String: String]) async throws -> String? {
+  func setRecords(name: String, records: [String: String], waitForReceipts: Bool = true,
+                  nonce: Int? = nil, afterRegistration: Bool = false) async throws -> String? {
     try Self.validateRecords(records)
     guard !records.isEmpty else { return nil }
     let data = try Self.recordCall(name: name, records: records)
     let owner = try WalletService.shared.ethereumAddress()
-    guard let resolver = try await EnsResolver(rpc: network.rpc).configuration(forName: name)?.resolver else {
-      throw ENSRegistrationError.invalidResponse
+    let resolver: String
+    if afterRegistration {
+      resolver = Self.resolver
+    } else {
+      guard let current = try await EnsResolver(rpc: network.rpc).configuration(forName: name)?.resolver else {
+        throw ENSRegistrationError.invalidResponse
+      }
+      resolver = current
     }
-    return try await send(to: resolver, data: data, value: 0, owner: owner)
+    return try await send(to: resolver, data: data, value: 0, owner: owner,
+                          waitForConfirmation: waitForReceipts, nonce: nonce, action: "ens_records",
+                          senderlessEstimate: afterRegistration)
   }
 
   @discardableResult
-  func setPrimaryName(_ name: String) async throws -> String {
+  func setPrimaryName(_ name: String, waitForReceipts: Bool = true, nonce: Int? = nil) async throws -> String {
     let input = name.contains(".") ? name : name + ".eth"
     guard let fullName = AddressValidation.normalizedASCIIName(input), !fullName.isEmpty else { throw ENSRegistrationError.invalidName }
     let owner = try WalletService.shared.ethereumAddress()
     let data = Self.encode("setName(string)", [.dynamic(Data(fullName.utf8))])
-    return try await send(to: Self.reverseRegistrar, data: data, value: 0, owner: owner)
+    return try await send(to: Self.reverseRegistrar, data: data, value: 0, owner: owner,
+                          waitForConfirmation: waitForReceipts, nonce: nonce, action: "ens_set_name")
   }
 
   func estimatePrimaryNameFee(name: String, owner: String) async throws -> (fee: Decimal, sufficient: Bool) {
@@ -387,10 +398,14 @@ struct ENSRegistration {
     return data
   }
 
-  private func send(to: String, data: Data, value: Decimal, owner: String, waitForConfirmation: Bool = true, onBroadcast: ((String, Int) throws -> Void)? = nil) async throws -> String {
+  private func send(to: String, data: Data, value: Decimal, owner: String, waitForConfirmation: Bool = true,
+                    nonce: Int? = nil, action: String = "ens_commit", senderlessEstimate: Bool = false,
+                    onBroadcast: ((String, Int) throws -> Void)? = nil) async throws -> String {
     try await checkNetwork()
     let rpc = network.rpc
-    let gas = try await rpc.estimateGas(from: owner, to: to, value: value, data: data)
+    let gas: Decimal
+    if senderlessEstimate { gas = try await estimateCommitRecordsGas(data) }
+    else { gas = try await rpc.estimateGas(from: owner, to: to, value: value, data: data) }
     let suggestions: SendGasSuggestions
     if let gasSuggestions { suggestions = gasSuggestions }
     else { suggestions = try await SendGasSuggestions.fetch(network: network) }
@@ -406,21 +421,23 @@ struct ENSRegistration {
     let paddedLimit = (limit * 11 + 9) / 10
     let required = value + Decimal(paddedLimit) * maximum
     guard try await rpc.balance(address: owner) >= required else { throw ENSRegistrationError.insufficientETH }
-    let nonce = try await rpc.nonce(address: owner)
+    let transactionNonce: Int
+    if let nonce { transactionNonce = nonce }
+    else { transactionNonce = try await rpc.nonce(address: owner) }
     let input = try TransferSigner.contractCallInput(to: to, valueWei: AmountFormatting.plainString(value), data: data,
       fee: .eip1559(maxFee: AmountFormatting.plainString(maximum),
                     priorityFee: AmountFormatting.plainString(priority)), gasLimit: paddedLimit,
-      nonce: nonce, chainId: network.chainID)
+      nonce: transactionNonce, chainId: network.chainID)
     try await checkNetwork()
     let hash = try await rpc.sendRawTransaction(signedHex: TransferSigner.sign(input))
     if !waitForConfirmation {
       PendingSendStore.save(PendingSend(hash: hash, from: owner, to: to, contract: nil, amountUnits: AmountFormatting.plainString(value),
-        gasLimit: paddedLimit, nonce: nonce, chainID: network.chainID, symbol: "ETH", assetName: "Ethereum",
-        iconURL: nil, decimals: 18, createdAt: Date(), action: "ens_commit",
+        gasLimit: paddedLimit, nonce: transactionNonce, chainID: network.chainID, symbol: "ETH", assetName: "Ethereum",
+        iconURL: nil, decimals: 18, createdAt: Date(), action: action,
         maxFee: AmountFormatting.plainString(maximum), priorityFee: AmountFormatting.plainString(priority),
         gasPricingType: "eip1559", call: PendingSend.Call(to: to, value: AmountFormatting.plainString(value), data: data)))
     }
-    try onBroadcast?(hash, nonce)
+    try onBroadcast?(hash, transactionNonce)
     if waitForConfirmation { try await SwapSigner.waitForReceipt(hash, rpc: rpc) }
     return hash
   }

@@ -23,7 +23,7 @@ struct DappControlPanel: View {
   private var site: BrowserSite {
     BrowserSite(name: browser.active.title, url: origin?.absoluteString ?? "", image: browser.active.favicon)
   }
-  private var favorite: Bool { browser.favorites.contains { $0.url == origin?.absoluteString } }
+  private var favorite: Bool { origin.map { browser.isFavorite($0.absoluteString) } ?? false }
   private var selected: Account? {
     app.wallets.first { $0.address.lowercased() == selectedAddress?.lowercased() } ?? app.account
   }
@@ -72,7 +72,7 @@ struct DappControlPanel: View {
     .accessibilityAction(.escape) { dismiss() }
     .onAppear {
       if let origin { connectedAddress = DappProvider.shared.connectedAddress(for: origin) }
-      selectedAddress = connectedAddress ?? app.account?.address
+      selectedAddress = connectedAddress ?? browser.panelAddress(for: origin) ?? app.account?.address
       selectedChainID = DappProvider.shared.panelChainID(for: origin)
     }
     .task { if let fetched = try? await BackendNetworksClient().fetchNetworks() { networks = fetched } }
@@ -130,6 +130,7 @@ struct DappControlPanel: View {
                 connectedAddress = wallet.address
               }
               selectedAddress = wallet.address
+              browser.setPanelAddress(wallet.address, for: origin)
               showingWallets = false
             } label: {
               HStack(spacing: 12) {

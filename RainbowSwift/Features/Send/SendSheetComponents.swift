@@ -673,7 +673,7 @@ struct SendConfirmation: View {
   @State private var explanation: ExplainType?
   @State private var interactionCounts: (total: Int, chain: Int)?
   @State private var recipientAvatarURL: URL?
-  @State private var contacts = ContactsStore()
+  @State private var contacts = ContactsStore.shared
   @AppStorage("experimental.ENS Profiles") private var profilesEnabled = true
   @State private var historyLoading = false
   @State private var supportsNetwork = false

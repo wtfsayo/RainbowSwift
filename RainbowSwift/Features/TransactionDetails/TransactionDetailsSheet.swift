@@ -320,7 +320,7 @@ private struct TransactionIdentityTile: View {
   @State private var ensName: String?
   @State private var ensImage: URL?
   @State private var dominantColor: Color?
-  @State private var contacts = ContactsStore()
+  @State private var contacts = ContactsStore.shared
 
   private var contact: Contact? { address.flatMap { contacts.contact(for: $0) } }
 

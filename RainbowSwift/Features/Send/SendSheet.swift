@@ -28,6 +28,7 @@ struct SendSheet: View {
   @State private var amount = ""
   @State private var usd = ""
   @State private var maxEnabled = false
+  @State private var maxRequest = 0
   @State private var showNativeBalance = true
   @State private var showWalletError = false
   @State private var showRestore = false
@@ -48,7 +49,7 @@ struct SendSheet: View {
   @State private var sending = false
   @State private var dismissAfterSend = false
   @State private var error: String?
-  @State private var contacts = ContactsStore()
+  @State private var contacts = ContactsStore.shared
   @State private var editingContact: Contact?
   @State private var savedContact: Contact?
   @State private var recipientAvatarURL: URL?
@@ -201,7 +202,7 @@ struct SendSheet: View {
       }
       if canSelectAsset, let nft = selectedNFT {
         SendNFTFlow(token: nft, recipient: resolved, recipientLabel: recipient, clear: { selectedNFT = nil },
-                    validateRecipient: { validateRecipient(contract: nft.contractAddress) }) {
+                    validateRecipient: { validateRecipient(contract: nil) }) {
           if let address = app.account?.address { await nftStore.load(address: address) }
         }
       } else if canSelectAsset, let asset = selected {
@@ -415,7 +416,7 @@ struct SendSheet: View {
       maxEnabled = false
       showNativeBalance = true
     }
-    .task(id: "\(maxEnabled)|\(selected?.id ?? "")|\(resolved ?? "")|\(gasEstimateID)") {
+    .task(id: "\(maxEnabled)|\(maxRequest)|\(selected?.id ?? "")|\(resolved ?? "")|\(gasEstimateID)|\(gasLimit?.description ?? "")|\(l1Fee?.description ?? "")") {
       if maxEnabled { await setMax() }
     }
     .task(id: selected?.id) {
@@ -431,7 +432,8 @@ struct SendSheet: View {
         try? await Task.sleep(for: .seconds(15))
       }
     }
-    .task(id: "\(selected?.id ?? "")|\(resolved ?? "")|\(amount)") {
+    .task(id: "\(selected?.id ?? "")|\(resolved ?? "")|\(amount)|\(maxEnabled)") {
+      guard !maxEnabled || selected?.isNativeAsset != true else { return }
       let previousLimit = gasLimitAssetID == selected?.id ? lastGasLimit : nil
       gasLimit = nil
       l1Fee = nil
@@ -566,7 +568,7 @@ struct SendSheet: View {
         .accessibilityLabel("Amount in \(title)")
         .accessibilityIdentifier(field == .usd ? "selected-asset-field-native-input" : "selected-asset-field-input")
       if focusedField == field && confirmation == nil {
-        Button(L.t("wallet.transaction.max")) { maxEnabled = true }
+        Button(L.t("wallet.transaction.max")) { maxEnabled = true; maxRequest += 1 }
           .font(.custom(RainbowWeight.heavy.rawValue, size: 14))
           .foregroundStyle(field == .usd ? RColor.Legacy.blueGreyDark.opacity(0.6) : tokenColor)
           .padding(.horizontal, 10).frame(height: 28)
@@ -597,7 +599,11 @@ struct SendSheet: View {
     var converted = value / Decimal(price)
     var rounded = Decimal()
     NSDecimalRound(&rounded, &converted, asset.decimals, .down)
-    let next = AmountFormatting.plainString(rounded)
+    let nativeString = AmountFormatting.plainString(value)
+    let nativeDecimals = nativeString.split(separator: ".", omittingEmptySubsequences: false).dropFirst().first?.count ?? 0
+    var formatted = Decimal()
+    NSDecimalRound(&formatted, &rounded, max(8, nativeDecimals), .plain)
+    let next = AmountFormatting.plainString(formatted)
     if amount != next { amount = next }
   }
 
@@ -700,10 +706,17 @@ struct SendSheet: View {
       guard let suggestions = gasSuggestions else { return }
       let price = gasSpeed == .custom ? (customFee.map { $0.base + $0.priority } ?? suggestions.maxFee(for: .normal)) : suggestions.maxFee(for: gasSpeed)
       let balance = try await network.rpc.balance(address: account.address)
-      let estimate = try await estimateGas(rpc: network.rpc, from: account.address, to: address, value: 0, data: Data())
-      let fee = try await Self.calculateL1Fee(network: network, from: account.address, to: address, value: balance, data: Data(), gasLimit: estimate)
+      let estimate: Int
+      let fee: Decimal
+      if let gasLimit, let l1Fee {
+        estimate = gasLimit
+        fee = l1Fee
+      } else {
+        estimate = try await estimateGas(rpc: network.rpc, from: account.address, to: address, value: 0, data: Data())
+        fee = try await Self.calculateL1Fee(network: network, from: account.address, to: address, value: balance, data: Data(), gasLimit: estimate)
+      }
       guard !Task.isCancelled, maxEnabled, selected?.id == asset.id, resolved == address else { return }
-      gasLimit = estimate; l1Fee = fee
+      gasLimit = estimate; l1Fee = fee; gasBalance = balance
       amount = AmountFormatting.plainString(max(0, balance - price * Decimal(estimate) - fee) / pow(10, 18))
       updateUSD(amount)
     } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
@@ -770,7 +783,8 @@ struct SendSheet: View {
       return false
     }
     if let wallet = app.wallets.first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame }),
-       !wallet.isReadOnly, (try? WalletService.shared.hasSecret(for: wallet.id)) == false {
+       !wallet.isReadOnly, wallet.ledgerDeviceID == nil,
+       (try? WalletService.shared.hasSecret(for: wallet.groupID ?? wallet.id)) == false {
       showWalletError = true
       return false
     }

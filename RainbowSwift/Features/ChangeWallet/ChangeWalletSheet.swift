@@ -216,7 +216,10 @@ struct ChangeWalletSheet: View {
         NativeContextMenu(title: walletMenuTitle(wallet), actions: { walletMenuActions(wallet) }) {
           Button {
             guard !isSelected(wallet) || (watchOnly && onChangeWallet != nil) else { return }
-            if let onChangeWallet { onChangeWallet(wallet) }
+            if let onChangeWallet {
+              if watchOnly { app.select(wallet) }
+              onChangeWallet(wallet)
+            }
             else if !watchOnly { app.select(wallet) }
             dismiss()
           } label: {
@@ -339,7 +342,10 @@ struct ChangeWalletSheet: View {
       NativeContextMenu(title: walletMenuTitle(wallet), actions: { walletMenuActions(wallet) }) {
         Button {
           guard !isSelected(wallet) || (watchOnly && onChangeWallet != nil) else { return }
-          if let onChangeWallet { onChangeWallet(wallet) }
+          if let onChangeWallet {
+            if watchOnly { app.select(wallet) }
+            onChangeWallet(wallet)
+          }
           else if !watchOnly { app.select(wallet) }
           dismiss()
         } label: {

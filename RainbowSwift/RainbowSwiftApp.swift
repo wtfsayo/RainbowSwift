@@ -60,6 +60,7 @@ struct RainbowSwiftApp: App {
           DappProvider.shared.updateAccount(app.account)
           do { try walletConnect.configure() } catch { walletConnect.errorMessage = error.localizedDescription }
         }
+        .task { try? await CloudBackupsState.shared.refresh() }
         .onChange(of: app.account) { _, account in DappProvider.shared.updateAccount(account) }
         .sheet(item: Binding(get: { walletConnect.proposals.first }, set: { _ in })) { proposal in
           WalletConnectApprovalSheet(proposal: proposal).environment(app)

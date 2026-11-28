@@ -81,13 +81,14 @@ struct SettingsSheet: View {
   @State private var cloudUnavailable = false
   @State private var showingCloudBackup = false
   @State private var selectedCloudBackup: CloudBackupFile?
-  @State private var cloudLoading = false
+  @State private var cloudBackupsState = CloudBackupsState.shared
   @State private var cloudCreating = false
   @State private var showingCloudManagement = false
   @State private var confirmingCloudDeletion = false
   @State private var cloudDeletionComplete = false
   @State private var showingBackupLearn = false
-  @State private var cloudFiles: [CloudBackupFile] = []
+  private var cloudFiles: [CloudBackupFile] { cloudBackupsState.files }
+  private var cloudLoading: Bool { cloudBackupsState.isLoading }
   @State private var cloudListError: String?
   @State private var showingNewWalletGroup = false
   @State private var newWalletGroupID: UUID?
@@ -327,6 +328,7 @@ struct SettingsSheet: View {
       backupAccount = account
       hasPhrase = account.groupID != nil
     }
+    .onChange(of: app.dismissModalsToWallet) { _, _ in dismiss() }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active { Task { await refreshNotificationAuthorization() } }
       if phase != .active { secret = nil; if path.last == .secret { path.removeLast() } }
@@ -828,7 +830,6 @@ struct SettingsSheet: View {
     }
     .background(RColor.surfacePrimary)
     .onAppear {
-      refreshCloudBackups()
       startPendingCloudBackup()
     }
   }
@@ -838,15 +839,17 @@ struct SettingsSheet: View {
         if cloudLoading {
           ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
         } else if cloudFiles.isEmpty {
-          RText(L.t("back_up.cloud.latest_backup"), .caption14, weight: .bold, token: .secondary60).padding(.horizontal, 16)
-          group { row(L.t("back_up.cloud.no_backups"), height: 52) {}.disabled(true) }
+          VStack(alignment: .leading, spacing: 20) {
+            RText(L.t("back_up.cloud.latest_backup"), RainbowType(size: 16, lineHeight: 22, tracking: 0, weight: .bold), weight: .bold, token: .secondary60).padding(.horizontal, 16)
+            group { row(L.t("back_up.cloud.no_backups"), height: 52) {}.disabled(true) }
+          }
         } else {
           if let latest = cloudFiles.first {
             VStack(alignment: .leading, spacing: 12) {
               group {
                 backupAction(L.t("back_up.cloud.most_recent_backup"), icon: "􀣔") { selectedCloudBackup = latest }
               }
-              RText(L.t("back_up.cloud.latest_backup", ["date": (latest.lastModified ?? latest.date).formatted(date: .abbreviated, time: .shortened)]), .caption14, token: .secondary60).padding(.horizontal, 16)
+              RText(L.t("back_up.cloud.latest_backup", ["date": backupDate(latest.lastModified ?? latest.date, format: "M/d/yy 'at' h:mm a")]), .caption14, token: .secondary60).padding(.horizontal, 16)
             }
           }
           RText(L.t("back_up.cloud.older_backups"), .caption14, weight: .bold, token: .secondary60).padding(.horizontal, 16)
@@ -858,7 +861,7 @@ struct SettingsSheet: View {
                 if index > 0 { separator }
                 Button { selectedCloudBackup = file } label: {
                   HStack {
-                    RText(L.t("back_up.cloud.older_backups_title", ["date": file.date.formatted(date: .numeric, time: .omitted), "time": file.date.formatted(date: .omitted, time: .shortened)]), itemType, token: .action, numberOfLines: 1)
+                    RText(L.t("back_up.cloud.older_backups_title", ["date": backupDate(file.date, format: "M/d/yy"), "time": backupDate(file.date, format: "h:mm a")]), itemType, token: .action, numberOfLines: 1)
                     Spacer(minLength: 0)
                   }.padding(.horizontal, 16).frame(height: 52).contentShape(Rectangle())
                 }.buttonStyle(.pressAnimation(scaleTo: 0.96))
@@ -869,7 +872,13 @@ struct SettingsSheet: View {
         }
       }.padding(.horizontal, 19).padding(.top, 12)
     }.background(RColor.surfacePrimary)
-      .onAppear { refreshCloudBackups() }
+  }
+
+  private func backupDate(_ date: Date, format: String) -> String {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = format
+    return formatter.string(from: date)
   }
 
   private func deleteCloudBackups() {
@@ -882,7 +891,7 @@ struct SettingsSheet: View {
         try await Task.detached {
           for file in try CloudBackupService.list() { try CloudBackupService.delete(file) }
         }.value
-        cloudFiles = []
+        cloudBackupsState.clear()
         cloudDeletionComplete = true
       } catch { cloudBackupError = error.localizedDescription }
     }
@@ -946,19 +955,9 @@ struct SettingsSheet: View {
   }
 
   private func refreshCloudBackups() {
-    guard CloudBackupService.available else { cloudFiles = []; return }
-    cloudLoading = true
     Task {
-      defer { cloudLoading = false }
-      do {
-        let files = try await Task.detached { try CloudBackupService.list() }.value
-        let latest = files.max { ($0.lastModified ?? .distantPast) < ($1.lastModified ?? .distantPast) }
-        cloudFiles = files.sorted { left, right in
-          if left.id == latest?.id { return right.id != latest?.id }
-          if right.id == latest?.id { return false }
-          return left.date > right.date
-        }
-      } catch { cloudListError = error.localizedDescription }
+      do { try await cloudBackupsState.refresh() }
+      catch { cloudListError = error.localizedDescription }
     }
   }
 
@@ -983,7 +982,7 @@ struct SettingsSheet: View {
           }.padding(.horizontal, 19).padding(.top, 12)
         }
         if !account.isReadOnly && (!isBackedUp(account) || account.backupType == BackupProvider.manual.rawValue) {
-          VStack(alignment: .leading, spacing: 12) {
+          VStack(alignment: .leading, spacing: 17) {
             group {
               backupAction(L.t("back_up.cloud.back_up_all_wallets_to_cloud", ["cloudPlatformName": "iCloud"]), icon: "􀎽") {
                 beginCloudBackup(account: account, addToCurrentBackup: false)
@@ -1005,7 +1004,7 @@ struct SettingsSheet: View {
               }
             }
             if !isBackedUp(account), BackupsStore.backupProvider == .cloud, let latest = cloudFiles.first {
-              RText(L.t("back_up.cloud.latest_backup", ["date": (latest.lastModified ?? latest.date).formatted(date: .abbreviated, time: .shortened)]), .caption14, token: .secondary60)
+              RText(L.t("back_up.cloud.latest_backup", ["date": backupDate(latest.lastModified ?? latest.date, format: "M/d/yy 'at' h:mm a")]), .caption14, token: .secondary60)
                 .padding(.horizontal, 16)
             }
           }.padding(.horizontal, 19).padding(.top, 36)
@@ -1068,7 +1067,6 @@ struct SettingsSheet: View {
         }
       }
     }.background(RColor.surfacePrimary)
-      .onAppear { refreshCloudBackups() }
   }
 
   private var currency: some View {

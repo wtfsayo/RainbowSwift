@@ -149,7 +149,7 @@ struct BrowserHomepage: View {
           .overlay(alignment: .topTrailing) {
             if recent {
             Menu {
-              let isFavorite = store.favorites.contains { $0.url == site.url }
+              let isFavorite = store.isFavorite(site.url)
               Button(L.t(isFavorite ? "dapp_browser.menus.undo_favorite" : "dapp_browser.menus.favorite"), systemImage: isFavorite ? "star.slash" : "star") { store.toggleFavorite(site) }
               Button(L.t("dapp_browser.menus.remove"), systemImage: "trash") { store.recents.removeAll { $0.url == site.url } }
             } label: {
