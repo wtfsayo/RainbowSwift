@@ -71,6 +71,7 @@ struct PolymarketMarket: Codable, Identifiable {
 struct PolymarketEvent: Codable, Identifiable {
   let id: String
   let title: String
+  let subtitle: String?
   let description: String?
   let icon: String?
   let image: String?

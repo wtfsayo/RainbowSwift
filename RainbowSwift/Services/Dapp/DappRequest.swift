@@ -13,7 +13,7 @@ struct DappRequest: Identifiable {
     case connect
     case switchNetwork(address: String)
     case personalSign(message: Data, address: String)
-    case signTypedData(json: String, address: String)
+    case signTypedData(json: String, address: String, method: String)
     case sendTransaction(DappTransaction)
   }
 

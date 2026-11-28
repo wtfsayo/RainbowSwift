@@ -117,6 +117,8 @@ struct BackupChoicePrompt: View {
   let onDone: () -> Void
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
+  @Environment(\.colorMode) private var colorMode
+  @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -130,9 +132,16 @@ struct BackupChoicePrompt: View {
       } label: {
         HStack(spacing: 8) {
           VStack(alignment: .leading, spacing: 12) {
-            Image("WalletsAndBackup").resizable().frame(width: 72, height: 72).padding(.bottom, -8)
+            Image("WalletsAndBackup").resizable().frame(width: 72, height: 72).padding(.horizontal, -12).padding(.bottom, -8)
             RText(L.t("back_up.cloud.cloud_backup"), RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .heavy), weight: .heavy)
-            RText(L.t("back_up.cloud.recommended_for_beginners") + " " + L.t("back_up.cloud.choose_backup_cloud_description", ["cloudPlatform": "iCloud"]), .deprecated14, weight: .medium, token: .labelSecondary)
+            (Text(L.t("back_up.cloud.recommended_for_beginners"))
+              .font(.custom(RainbowWeight.bold.rawValue, size: 14))
+              .foregroundColor(RForeground.action.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light)))
+             + Text(" " + L.t("back_up.cloud.choose_backup_cloud_description", ["cloudPlatform": "iCloud"]))
+              .font(.custom(RainbowWeight.medium.rawValue, size: 14))
+              .foregroundColor(RForeground.labelSecondary.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light))))
+              .tracking(RainbowType.deprecated14.tracking)
+              .modifier(CapsizeTrim(size: 14, lineHeight: 19))
           }
           Spacer(minLength: 0)
           Image("SettingsCaret").renderingMode(.template).resizable().frame(width: 7, height: 16).foregroundStyle(RColor.Legacy.dark)
@@ -146,7 +155,7 @@ struct BackupChoicePrompt: View {
       } label: {
         HStack(spacing: 8) {
           VStack(alignment: .leading, spacing: 12) {
-            Image("ManuallyBackedUp").resizable().frame(width: 72, height: 72).padding(.bottom, -8)
+            Image("ManuallyBackedUp").resizable().frame(width: 72, height: 72).padding(.horizontal, -12).padding(.bottom, -8)
             RText(L.t("back_up.cloud.manual_backup"), RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .heavy), weight: .heavy)
             RText(L.t("back_up.cloud.choose_backup_manual_description"), .deprecated14, weight: .medium, token: .labelSecondary)
           }

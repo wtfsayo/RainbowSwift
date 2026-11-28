@@ -141,6 +141,15 @@ enum RColor {
     static let surfacePrimary = themed(0xFFFFFF, 0x171E20)
   }
 
+  /// features/discover/components/markets/cards/PredictionMarketTileCard.tsx:50-56 ASSET_ACCENT_COLORS.
+  enum PredictionAccent {
+    static let bitcoin = Color(hex: 0xF8931A)
+    static let ethereum = Color(hex: 0x9CA4AD)
+    static let silver = Color(hex: 0xC0C1CC)
+    static let gold = Color(hex: 0xD6A438)
+    static let solana = Color(hex: 0x7A70FF)
+  }
+
   /// rnbw-rewards hero/intro colors (AirdropIntroScene.tsx, RnbwHeroCoin.tsx).
   enum Rewards {
     static let introText = Color(hex: 0x989A9E)

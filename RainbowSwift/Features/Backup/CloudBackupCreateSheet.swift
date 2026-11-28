@@ -8,7 +8,7 @@ import SwiftUI
 private let cloudBackupPasswordMinLength = 8
 
 func isCloudBackupPasswordValid(_ password: String) -> Bool {
-  password.count >= cloudBackupPasswordMinLength
+  password.utf16.count >= cloudBackupPasswordMinLength
 }
 
 struct CloudBackupCreateSheet: View {
@@ -37,12 +37,12 @@ struct CloudBackupCreateSheet: View {
 
   private var passwordsMismatch: Bool {
     isCloudBackupPasswordValid(password) && isCloudBackupPasswordValid(confirmPassword)
-      && confirmPassword.count >= password.count && password != confirmPassword
+      && confirmPassword.utf16.count >= password.utf16.count && password != confirmPassword
   }
 
   private var validationLabel: String {
     if validPassword { return "" }
-    if password.count < cloudBackupPasswordMinLength {
+    if password.utf16.count < cloudBackupPasswordMinLength {
       return L.t("back_up.cloud.password.minimum_characters", ["minimumLength": "\(cloudBackupPasswordMinLength)"])
     }
     return passwordsMismatch ? L.t("back_up.cloud.password.passwords_dont_match") : ""

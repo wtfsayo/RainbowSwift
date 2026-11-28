@@ -92,7 +92,7 @@ struct ExpandedAssetSheet: View {
                   let rate = usdToNativeRate,
                   let pnl = SpotCalculation(trade: ownTrade, balance: 0, price: 0),
                   let amount = pnl.realized {
-            unownedPnlPill(address: address, trade: ownTrade, amount: amount * rate, percentage: pnl.realizedPercentage)
+            pnlPill(address: address, trade: ownTrade, amount: amount * rate, percentage: pnl.realizedPercentage, realized: true)
           }
           if !hideClaimSection, let claimable { claimSection(claimable); separator }
           if hasLaunchpadDetails && !deferAbout { aboutSection; separator }
@@ -236,7 +236,7 @@ struct ExpandedAssetSheet: View {
       networkSupport = AssetSheetAPI.bundledNetworkSupport(chainId: asset.chainId)
       if let updated = try? await AssetSheetAPI.networkSupport(chainId: asset.chainId) { networkSupport = updated }
     }
-    .task(id: asset.id) {
+    .task(id: "\(asset.id)|\(NativeCurrency.selected.code)") {
       while !Task.isCancelled {
         try? await liveTokens.refresh(address: asset.address, chainId: asset.chainId)
         try? await Task.sleep(for: LiveTokenStore.refreshInterval)
@@ -322,16 +322,27 @@ struct ExpandedAssetSheet: View {
   }
 
 
-  private func unownedPnlPill(address: String, trade: SpotTrade, amount: Decimal, percentage: Decimal?) -> some View {
-    Button { selectedPnl = SpotSelection(address: address, trade: trade) } label: {
+  private func pnlPill(address: String, trade: SpotTrade, amount: Decimal, percentage: Decimal?, realized: Bool) -> some View {
+    let display = pnlAmountDisplay(abs(amount))
+    let flat = display == AmountFormatting.nativeDisplay(0)
+    let color = flat ? RColor.labelSecondary : (amount < 0 ? RColor.negative : RColor.positive)
+    let label = realized ? (amount < 0 && !flat ? "realized_loss" : "realized_profit") : (amount < 0 && !flat ? "loss" : "profit")
+    return Button { selectedPnl = SpotSelection(address: address, trade: trade) } label: {
       HStack(spacing: 10) {
-        RText(L.t(amount < 0 ? "expanded_state.asset.spot_pnl.realized_loss" : "expanded_state.asset.spot_pnl.realized_profit"),
-              .sub15, weight: .bold, token: .labelTertiary)
-        RText(AmountFormatting.nativeDisplay(amount), .sub15, weight: .bold,
-              color: amount >= 0 ? RColor.positive : RColor.negative)
-        if let percentage {
-          RText(AmountFormatting.percentChange(NSDecimalNumber(decimal: percentage).doubleValue), .sub15, weight: .bold,
-                color: amount >= 0 ? RColor.positive : RColor.negative)
+        HStack(spacing: 6) {
+          RText(L.t("expanded_state.asset.spot_pnl.\(label)"), .sub15, weight: .bold, token: .labelTertiary)
+          HStack(spacing: 8) {
+            HStack(spacing: 3) {
+              if !flat { RText(amount < 0 ? "-" : "+", .sub15, weight: .bold, color: color) }
+              RText(display, .sub15, weight: .bold, color: color)
+            }
+            if let percentage {
+              HStack(spacing: 3) {
+                if !flat { RText(amount < 0 ? "􀄩" : "􀄨", .mini11, weight: .heavy, color: color) }
+                RText(pnlPercentageDisplay(percentage), .sub15, weight: .bold, color: color)
+              }
+            }
+          }
         }
         RText("􀆊", .mini11, weight: .heavy, token: .labelQuaternary)
       }
@@ -343,6 +354,38 @@ struct ExpandedAssetSheet: View {
     .buttonStyle(.pressAnimation(scaleTo: 0.94))
   }
 
+  private func pnlCompact(_ value: Decimal) -> String {
+    let tiers: [(Decimal, String)] = [(1_000, "K"), (1_000_000, "M"), (1_000_000_000, "B"), (1_000_000_000_000, "T")]
+    var tier = 0
+    while tier < tiers.count - 1 && AmountFormatting.round(value / tiers[tier].0, places: 1) >= 1000 { tier += 1 }
+    return AmountFormatting.grouped(AmountFormatting.round(value / tiers[tier].0, places: 1), fractionDigits: 1) + tiers[tier].1
+  }
+
+  private func pnlAmountDisplay(_ magnitude: Decimal) -> String {
+    let currency = NativeCurrency.selected
+    if AmountFormatting.round(magnitude, places: 0) >= 100_000 {
+      let value = pnlCompact(magnitude)
+      return currency.code == "RUB" ? "\(value) \(currency.symbol)" : "\(currency.symbol)\(value)"
+    }
+    let minorUnit = 1 / pow(Decimal(10), currency.decimals)
+    if magnitude < minorUnit && magnitude != 0 {
+      let value = AmountFormatting.significantDecimals(magnitude, decimals: currency.decimals)
+      return currency.code == "RUB" ? value + currency.symbol : currency.symbol + value
+    }
+    let rounded = AmountFormatting.round(magnitude, places: currency.decimals)
+    if currency.decimals > 2 || rounded < 1 { return AmountFormatting.nativeDisplay(rounded, currency: currency) }
+    let value = AmountFormatting.grouped(AmountFormatting.round(magnitude, places: 0), fractionDigits: 0)
+    return currency.code == "RUB" ? value + currency.symbol : currency.symbol + value
+  }
+
+  private func pnlPercentageDisplay(_ value: Decimal) -> String {
+    let magnitude = abs(value)
+    if magnitude == 0 { return "0%" }
+    if magnitude < 1 { return "<1%" }
+    if AmountFormatting.round(magnitude, places: 0) >= 1000 { return "\(pnlCompact(magnitude))%" }
+    return "\(AmountFormatting.grouped(AmountFormatting.round(magnitude, places: 0), fractionDigits: 0))%"
+  }
+
   private var balance: some View {
     let ownedAsset = accountAsset ?? asset
     let livePrice = liveTokens.quote.flatMap { Decimal(string: $0.price) }
@@ -352,6 +395,7 @@ struct ExpandedAssetSheet: View {
     let cap = liveTokens.quote?.reliability?.metadata?.liquidityCap.flatMap { Decimal(string: $0) }
     let capped = cap.map { uncapped > $0 } ?? false
     return VStack(spacing: 12) {
+    VStack(spacing: 12) {
       HStack {
         RText(L.t("expanded_state.asset.balance"), .sub15, weight: .bold, token: .labelTertiary)
         Spacer()
@@ -362,16 +406,6 @@ struct ExpandedAssetSheet: View {
         RText(ownedAsset.balanceDisplay, .title20, weight: .bold, color: accent, numberOfLines: 1)
         Spacer(minLength: 0)
         RText(AmountFormatting.nativeDisplay(cap.map { min(uncapped, $0) } ?? uncapped), .title20, weight: .heavy, align: .trailing)
-      }
-      if let ownTrade, let address = model.account?.address,
-        let pnl = SpotCalculation(trade: ownTrade, balance: ownedAsset.amount, price: Decimal(asset.priceUSD ?? 0)) {
-        Button { selectedPnl = SpotSelection(address: address, trade: ownTrade) } label: {
-          let amount = pnl.position?.amount ?? pnl.realized ?? 0
-          RText(AmountFormatting.nativeDisplay(amount, currency: .usd), .caption13, weight: .bold,
-                color: amount >= 0 ? RColor.positive : RColor.negative)
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(accent.opacity(0.12), in: Capsule())
-        }.buttonStyle(.pressAnimation(scaleTo: 0.96))
       }
     }
     .padding(16)
@@ -388,6 +422,15 @@ struct ExpandedAssetSheet: View {
       }
     }
     .padding(.bottom, capped ? 32 : 0)
+    if let ownTrade, let address = model.account?.address, let rate = usdToNativeRate, rate > 0,
+       let pnl = SpotCalculation(trade: ownTrade, balance: ownedAsset.amount, price: (livePrice ?? fallbackPrice) / rate) {
+      if let position = pnl.position {
+        pnlPill(address: address, trade: ownTrade, amount: position.amount * rate, percentage: position.percentage, realized: false)
+      } else if let amount = pnl.realized {
+        pnlPill(address: address, trade: ownTrade, amount: amount * rate, percentage: pnl.realizedPercentage, realized: true)
+      }
+    }
+    }
   }
 
   private var sheetBackground: Color {
@@ -496,7 +539,7 @@ struct ExpandedAssetSheet: View {
                     icon: "􀐞", neutralTitle: true, valueIconURL: launchpad.launchpad?.protocolIconURL)
           }
           if let platform = launchpad.launchpad?.platform {
-            infoRow(L.t("expanded_state.sections.about.created_via"), value: platform, highlighted: true,
+            infoRow(L.t("expanded_state.sections.about.created_via"), value: platform, highlighted: launchpad.launchpad?.name != nil,
                     icon: "􁝸", neutralTitle: true, valueIconURL: launchpad.launchpad?.platformIconURL)
           }
         }
@@ -620,6 +663,10 @@ struct ExpandedAssetSheet: View {
       HStack(spacing: 3) {
         ForEach(marketStats.indices, id: \.self) { index in
           let entry = marketStats[index]
+          let shape = UnevenRoundedRectangle(topLeadingRadius: index == 0 ? 15 : 10,
+                                             bottomLeadingRadius: 10, bottomTrailingRadius: 10,
+                                             topTrailingRadius: index == marketStats.count - 1 ? 15 : 10)
+          if index > 0 { Rectangle().fill(accent.opacity(0.06)).frame(width: 1, height: 20) }
           Button {
             selectedMarketTimeframe = entry.duration
           } label: {
@@ -629,7 +676,8 @@ struct ExpandedAssetSheet: View {
                     resolvedColor: { [self] mode, contextAccent in (entry.stats?.priceChangePct?.value ?? 0) > 0 ? RForeground.green.resolve(mode: mode, accent: contextAccent) : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
             }
             .frame(maxWidth: .infinity).frame(height: 42)
-            .background(selectedMarketTimeframe == entry.duration ? accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 10))
+            .background(selectedMarketTimeframe == entry.duration ? accent.opacity(0.12) : .clear, in: shape)
+            .overlay(shape.stroke(selectedMarketTimeframe == entry.duration ? accent.opacity(0.06) : .clear, lineWidth: 1.33))
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))
         }
       }
@@ -652,6 +700,7 @@ struct ExpandedAssetSheet: View {
     }
     .padding(3)
     .background(accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
+    .overlay(RoundedRectangle(cornerRadius: 18).stroke(accent.opacity(0.06), lineWidth: 1))
   }
 
   private func marketNumber(_ number: FlexibleNumber?, currency: Bool) -> String {
@@ -853,13 +902,7 @@ struct ExpandedAssetSheet: View {
           VStack(spacing: 4) {
             ForEach(Array(detailLinks.enumerated()), id: \.offset) { index, item in
               Button {
-                if item.key == "other" || (item.key == "website" && metadata?.rainbow != true) {
-                  BrowserStore.shared.requestedURL = item.url
-                  router.selectedTab = .browser
-                  dismissAsset()
-                } else {
-                  openURL(item.url)
-                }
+                openURL(item.url)
               } label: {
                 infoRow(L.t("expanded_state.asset.social.\(item.key)"), value: item.value,
                         highlighted: index.isMultiple(of: 2), icon: detailIcon(item.key), external: true)

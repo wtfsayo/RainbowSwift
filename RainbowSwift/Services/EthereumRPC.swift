@@ -103,8 +103,9 @@ struct EthereumRPC {
   }
 
   /// Estimates gas for a transaction; value is an integer amount in wei.
-  func estimateGas(from: String, to: String, value: Decimal?, data: Data?) async throws -> Decimal {
-    var transaction = ["from": from, "to": to]
+  func estimateGas(from: String, to: String?, value: Decimal?, data: Data?) async throws -> Decimal {
+    var transaction = ["from": from]
+    if let to { transaction["to"] = to }
     if let value {
       var input = value
       var whole = Decimal()

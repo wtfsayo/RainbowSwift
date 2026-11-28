@@ -27,7 +27,11 @@ struct UniqueTokenExpandedSheet: View {
   @State private var ensCoins: [(String, String)] = []
   @State private var hasENSProfileRecords = false
   @State private var ensRecordsLoading = false
-  @State private var ensConfigurationLoading = false
+  @State private var ensConfigurationLoading = true
+  @State private var ensRegistrationDate: Date?
+  @State private var ensRegistrationLoading = true
+  @State private var showExpiryDistance = true
+  @State private var renewingENS = false
   @State private var primaryName: String?
   @State private var confirmingPrimary = false
   @State private var ownerName: String?
@@ -268,6 +272,13 @@ struct UniqueTokenExpandedSheet: View {
     .sheet(isPresented: $editingENS) {
       if let name = token.name { RegisterENSFlow(editing: name, focus: editingRecord) }
     }
+    .sheet(isPresented: $renewingENS) {
+      if let name = token.name {
+        RegisterENSFlow(renewing: String(name.split(separator: " ").first ?? Substring(name)),
+                        expiry: ensConfiguration?.expiry, avatarURL: token.images.lowResUrl.flatMap(URL.init(string:)))
+          .presentationDetents([.height(token.images.lowResUrl == nil ? 560 : 630)])
+      }
+    }
     .sheet(isPresented: $confirmingPrimary) {
       if let name = token.name {
         RegisterENSFlow(settingPrimary: name, avatarURL: token.images.lowResUrl.flatMap(URL.init(string:))) { primaryName = name }
@@ -289,7 +300,17 @@ struct UniqueTokenExpandedSheet: View {
         }
       }
     }
+    .onChange(of: renewingENS) { _, isRenewing in
+      if !isRenewing, let name = token.name {
+        Task {
+          ensConfigurationLoading = true
+          ensConfiguration = try? await EnsResolver().configuration(forName: name)
+          ensConfigurationLoading = false
+        }
+      }
+    }
     .explainSheet(item: $explanation)
+    .watchingModeAlert(inSheet: true)
     .accessibilityIdentifier("unique-token-expanded-state")
     .onDisappear {
       if sendAfterDismiss { router.presentSend(SendPrefill(nft: token)) }
@@ -319,6 +340,13 @@ struct UniqueTokenExpandedSheet: View {
         if let owner = ensConfiguration?.owner { ownerName = try? await EnsResolver().name(forAddress: owner) }
         if let registrant = ensConfiguration?.registrant { registrantName = try? await EnsResolver().name(forAddress: registrant) }
       }
+    }
+    .task {
+      if token.type == "ens", let name = token.name {
+        let label = name.lowercased().hasSuffix(".eth") ? String(name.dropLast(4)) : name
+        ensRegistrationDate = try? await ENSRegistrationMetadata.fetch(name: label)
+      }
+      ensRegistrationLoading = false
     }
     .task {
       if token.type == "ens", let name = token.name {
@@ -482,8 +510,9 @@ struct UniqueTokenExpandedSheet: View {
                   .shadow(color: .black.opacity(0.3), radius: 30, x: 0, y: 10)
               }.buttonStyle(.pressAnimation(scaleTo: 0.96))
             }
-            if token.isSendable == true, app.account?.address.caseInsensitiveCompare(ownerAddress) == .orderedSame, app.account?.isReadOnly == false {
+            if token.isSendable == true {
               Button {
+                guard router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) else { return }
                 sendAfterDismiss = true
                 dismiss()
               } label: {
@@ -515,13 +544,68 @@ struct UniqueTokenExpandedSheet: View {
               }.padding(10).background(RadialGradient(colors: RColor.Gradients.lightGreyWhite, center: .bottomLeading, startRadius: 0, endRadius: 600), in: RoundedRectangle(cornerRadius: 16))
             }.buttonStyle(.pressAnimation(scaleTo: 0.95))
           }
-          if let expiry = ensConfiguration?.expiry {
-            HStack {
-              RText(L.t("expanded_state.unique_expanded.expires_on"), .sub15, token: .labelSecondary)
-              Spacer()
-              RText(expiry.formatted(date: .abbreviated, time: .omitted), .sub15Semibold)
+          if token.type == "ens" {
+            ensDates
+          }
+  }
+
+  private var ensDates: some View {
+    HStack(alignment: .top, spacing: 10) {
+      VStack(alignment: .leading, spacing: 6) {
+        RText(L.t("ens.registered_on"), .deprecated16, weight: .bold, token: .labelSecondary)
+        ensDateValue(ensRegistrationDate, loading: ensRegistrationLoading)
+      }.frame(maxWidth: .infinity, alignment: .leading)
+      VStack(alignment: .trailing, spacing: 6) {
+        RText(L.t(showExpiryDistance ? "expanded_state.unique_expanded.expires_in" : "expanded_state.unique_expanded.expires_on"),
+              .deprecated16, weight: .bold, token: .labelSecondary)
+        HStack(spacing: 4) {
+          Button { showExpiryDistance.toggle() } label: {
+            if ensConfigurationLoading {
+              Skeleton { RoundedRectangle(cornerRadius: 4) }.frame(width: 50, height: 16)
+            } else {
+              RText(ensConfiguration?.expiry.map { showExpiryDistance ? expiryDistance($0) : ensDate($0) } ?? "—",
+                    .deprecated16, weight: .heavy)
             }
           }
+          if !ensConfigurationLoading, app.account?.isReadOnly == false, ExperimentalFlags.isOn(.profiles) {
+            Button { renewingENS = true } label: {
+              RText("􀌆", .deprecated16, weight: .heavy, color: actionColor)
+            }.accessibilityIdentifier("unique-token-expanded-state-extend-duration")
+          }
+        }
+      }.frame(maxWidth: .infinity, alignment: .trailing)
+    }
+  }
+
+  @ViewBuilder private func ensDateValue(_ date: Date?, loading: Bool) -> some View {
+    if loading {
+      Skeleton { RoundedRectangle(cornerRadius: 4) }.frame(width: 50, height: 16)
+    } else {
+      RText(date.map(ensDate) ?? "—", .deprecated16, weight: .heavy)
+    }
+  }
+
+  private func ensDate(_ date: Date) -> String {
+    date.formatted(.dateTime.month(.abbreviated).day().year())
+  }
+
+  private func expiryDistance(_ date: Date) -> String {
+    let seconds = abs(date.timeIntervalSinceNow)
+    let unit: Calendar.Component
+    let divisor: Double
+    switch seconds {
+    case ..<60: (unit, divisor) = (.second, 1)
+    case ..<3600: (unit, divisor) = (.minute, 60)
+    case ..<86400: (unit, divisor) = (.hour, 3600)
+    case ..<2_592_000: (unit, divisor) = (.day, 86400)
+    case ..<31_536_000: (unit, divisor) = (.month, 2_592_000)
+    default: (unit, divisor) = (.year, 31_536_000)
+    }
+    var components = DateComponents()
+    components.setValue(Int((seconds / divisor).rounded()), for: unit)
+    let formatter = DateComponentsFormatter()
+    formatter.unitsStyle = .full
+    return formatter.string(from: components) ?? "—"
   }
 
   @ViewBuilder private var descriptionSection: some View {
@@ -770,13 +854,25 @@ struct UniqueTokenExpandedSheet: View {
 
   private func traitTag(_ trait: (name: String, text: String, original: String, lowercase: Bool)) -> some View {
     VStack(alignment: .leading, spacing: 1) {
-      SwiftUI.Text(trait.name.uppercased()).font(.custom(RainbowWeight.heavy.rawValue, size: 10))
+      SwiftUI.Text(traitTitle(trait.name)).font(.custom(RainbowWeight.heavy.rawValue, size: 10))
         .foregroundStyle(actionColor)
       SwiftUI.Text(trait.lowercase ? trait.text : trait.text.prefix(1).uppercased() + String(trait.text.dropFirst()))
         .font(.custom(RainbowWeight.semibold.rawValue, size: 15))
     }
     .padding(.vertical, 8).padding(.horizontal, 10)
     .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(actionColor, lineWidth: 2))
+  }
+
+  private func traitTitle(_ name: String) -> String {
+    name.folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX"))
+      .replacingOccurrences(of: "['’]", with: "", options: .regularExpression)
+      .replacingOccurrences(of: "([\\p{Ll}\\d])(\\p{Lu})", with: "$1 $2", options: .regularExpression)
+      .replacingOccurrences(of: "(\\p{Lu})(\\p{Lu}\\p{Ll})", with: "$1 $2", options: .regularExpression)
+      .replacingOccurrences(of: "(\\p{L})(\\d)|(\\d)(\\p{L})", with: "$1$3 $2$4", options: .regularExpression)
+      .components(separatedBy: CharacterSet.alphanumerics.inverted)
+      .filter { !$0.isEmpty }
+      .joined(separator: " ")
+      .uppercased()
   }
 
   private func section<Content: View>(_ title: String, emoji: String, imageURL: String? = nil, showEdit: Bool = false, @ViewBuilder content: () -> Content) -> some View {

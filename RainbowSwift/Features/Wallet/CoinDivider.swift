@@ -47,7 +47,7 @@ struct CoinDivider: View {
         .accessibilityLabel(isOpen ? "Show fewer assets" : "Show all assets")
       }
       Spacer()
-      if !preferences.isEditing && isOpen && hasSmallBalances {
+      if isOpen || !hasSmallBalances {
         Text(AmountFormatting.nativeDisplay(balance))
           .font(.custom(RainbowWeight.medium.rawValue, size: 15))
           .tracking(0.6)

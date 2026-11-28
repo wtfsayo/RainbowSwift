@@ -310,16 +310,14 @@ struct SportsScreen: View {
         RText(currentScope?.name ?? L.t(store.destination == "live" ? "sports.live" : "sports.all_sports"), currentScope == nil ? .heading30 : .title20, weight: .heavy, numberOfLines: 1)
       }
       Spacer()
-      Button { router.present(.polymarket) } label: {
-        Image("polymarketLogo").resizable().frame(width: 20, height: 20).frame(width: 36, height: 36)
-      }.buttonStyle(.pressAnimation(scaleTo: 0.86)).accessibilityLabel("Portfolio")
-      Button { searching = true; searchFocused = true; Task { await store.search("") } } label: {
-        RText("􀊫", RainbowType(size: 19, lineHeight: 24, tracking: 0, weight: .bold), token: .label)
-          .frame(width: 36, height: 36)
-      }.buttonStyle(.pressAnimation(scaleTo: 0.86)).accessibilityLabel(L.t("sports.search"))
-      if let account = app.account {
-        Text(account.emoji).font(.system(size: 20)).frame(width: 36, height: 36)
-          .background(account.accentColor, in: Circle()).accessibilityLabel(account.displayName)
+      if !predictionsHost {
+        Button { router.present(.polymarket) } label: {
+          Image("polymarketLogo").resizable().frame(width: 20, height: 20).frame(width: 36, height: 36)
+        }.buttonStyle(.pressAnimation(scaleTo: 0.86)).accessibilityLabel("Portfolio")
+        if let account = app.account {
+          Text(account.emoji).font(.system(size: 20)).frame(width: 36, height: 36)
+            .background(account.accentColor, in: Circle()).accessibilityLabel(account.displayName)
+        }
       }
     }.padding(.horizontal, 20).frame(height: 44)
   }
@@ -332,6 +330,12 @@ struct SportsScreen: View {
           if let scope = store.catalog?.scope(id) { categoryButton(scope.name, id: id) }
         }
         categoryButton(L.t("sports.more"), id: "all")
+        if !predictionsHost {
+          Button { searching = true; searchFocused = true; Task { await store.search("") } } label: {
+            RText("􀊫", RainbowType(size: 19, lineHeight: 24, tracking: 0, weight: .bold), token: .label)
+              .frame(width: 38, height: 38)
+          }.buttonStyle(.pressAnimation(scaleTo: 0.86)).accessibilityLabel(L.t("sports.search"))
+        }
       }.padding(5)
     }
     .background {
@@ -389,7 +393,7 @@ struct SportsScreen: View {
   private var sections: [(name: String, games: [SportsGame])] {
     if searching {
       guard store.searchQuery == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return [] }
-      return store.games.isEmpty ? [] : [(L.t("sports.search_results"), Array(store.games.prefix(30)))]
+      return store.games.isEmpty ? [] : [(L.t("sports.search_results"), store.games)]
     }
     if store.destination == "live" {
       let catalog = store.catalog

@@ -69,7 +69,7 @@ struct DappRequestSheet: View {
   }
   private var signingAddress: String? {
     switch request.kind {
-    case .personalSign(_, let address), .signTypedData(_, let address): return address
+    case .personalSign(_, let address), .signTypedData(_, let address, _): return address
     case .sendTransaction(let transaction): return transaction.from
     case .connect: return app.account?.address
     case .switchNetwork(let address): return address
@@ -91,7 +91,7 @@ struct DappRequestSheet: View {
   private var message: String {
     switch request.kind {
     case .personalSign(let data, _): return String(data: data, encoding: .utf8) ?? "0x" + data.hexString
-    case .signTypedData(let json, _):
+    case .signTypedData(let json, _, _):
       guard let data = json.data(using: .utf8),
             var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return json }
       if let primaryType = object["primaryType"] as? String,
@@ -111,7 +111,7 @@ struct DappRequestSheet: View {
     }
   }
   private var rawMessage: String {
-    if case .signTypedData(let json, _) = request.kind { return json }
+    if case .signTypedData(let json, _, _) = request.kind { return json }
     return message
   }
 
@@ -613,9 +613,9 @@ struct DappRequestSheet: View {
                    "domain": request.origin.absoluteString, "currency": NativeCurrency.selected.code.lowercased()]
       query = DappSimulationResult.query
       operation = "simulateTransactions"
-    case .signTypedData(let json, let address):
+    case .signTypedData(let json, let address, let method):
       variables = ["address": address, "chainId": chainID,
-                   "message": ["method": "eth_signTypedData_v4", "params": [json]],
+                   "message": ["method": method, "params": [json]],
                    "domain": request.origin.absoluteString]
       query = DappSimulationResult.messageQuery
       operation = "simulateMessage"
@@ -630,8 +630,11 @@ struct DappRequestSheet: View {
       }
       let data = try await TransactionSimulationClient.request(query: query, operation: operation, variables: variables)
       let payload = try JSONDecoder().decode(DappSimulationEnvelope.self, from: data).data
-      guard let result = operation == "simulateMessage" ? payload?.simulateMessage : payload?.simulateTransactions?.first ?? nil else {
+      guard var result = operation == "simulateMessage" ? payload?.simulateMessage : payload?.simulateTransactions?.first ?? nil else {
         throw RPCError.badResponse
+      }
+      if result.simulation == nil && result.error == nil {
+        result.simulation = .init(inbound: [], out: [], approvals: [], meta: nil)
       }
       simulation = result
       await resolveAssets(result)
@@ -658,10 +661,10 @@ struct DappRequestSheet: View {
       async let fetchedSuggestions = SendGasSuggestions.fetch(network: network)
       let limit: Decimal
       if let gas = transaction.gas, let supplied = Decimal(hexQuantity: gas) { limit = supplied }
-      else if let to = transaction.to {
+      else {
         let data = transaction.data.flatMap { Data(hexString: $0.hasPrefix("0x") ? String($0.dropFirst(2)) : $0) }
-        limit = try await rpc.estimateGas(from: transaction.from, to: to, value: transaction.value.flatMap(Decimal.init(hexQuantity:)), data: data)
-      } else { throw RPCError.badResponse }
+        limit = try await rpc.estimateGas(from: transaction.from, to: transaction.to, value: transaction.value.flatMap(Decimal.init(hexQuantity:)), data: data)
+      }
       guard limit > 0, limit <= Decimal(Int.max) else { throw RPCError.badResponse }
       gasLimit = NSDecimalNumber(decimal: limit).intValue
       suggestions = try await fetchedSuggestions
@@ -751,7 +754,7 @@ private struct DappSimulationResult: Decodable {
   }
   let error: Failure?
   let scanning: Scan?
-  let simulation: Changes?
+  var simulation: Changes?
 
   static let query = """
     query simulateTransactions($chainId: Int!, $transactions: [Transaction!], $domain: String, $currency: String) {

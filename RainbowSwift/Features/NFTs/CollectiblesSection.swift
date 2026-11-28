@@ -82,7 +82,7 @@ struct NFTFamilies: View {
       }
       ForEach(store.collections) { collection in
         let key = collection.id.lowercased()
-        let specialCount = onSelect == nil && app.account?.isReadOnly == false ? Set(store.hiddenTokens + store.showcaseTokens).filter { $0.hasPrefix(key + "_") }.count : 0
+        let specialCount = onSelect == nil ? Set(store.hiddenTokens + store.showcaseTokens).filter { $0.hasPrefix(key + "_") }.count : 0
         let visibleCount = max(0, (Int(collection.totalCount) ?? 0) - specialCount)
         if visibleCount > 0 {
           familyHeader(collection, key: key, count: visibleCount)
@@ -98,7 +98,7 @@ struct NFTFamilies: View {
           if open.contains(key) {
             if let tokens = store.tokens[key] {
               LazyVGrid(columns: [GridItem(.flexible(), spacing: 15), GridItem(.flexible(), spacing: 15)], spacing: 15) {
-                ForEach(tokens.filter { onSelect != nil || app.account?.isReadOnly != false || (!store.hiddenTokens.contains($0.id) && !store.showcaseTokens.contains($0.id)) }) { token in
+                ForEach(tokens.filter { onSelect != nil || (!store.hiddenTokens.contains($0.id) && !store.showcaseTokens.contains($0.id)) }) { token in
                   NFTCard(token: token, hidden: store.hiddenTokens.contains(token.id), onSelect: { token in
                     if let onSelect { onSelect(token) } else { selectedToken = token }
                   })

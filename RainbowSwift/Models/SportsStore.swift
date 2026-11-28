@@ -134,8 +134,8 @@ private struct SportsResponse: Decodable { let result: SportsResult }
       guard requestID == id else { return }
       if let catalog = result.catalog { self.catalog = catalog }
       var seen = Set(games.map(\.id))
-      games.append(contentsOf: (result.games ?? []).filter { seen.insert($0.id).inserted }.prefix(max(0, 30 - games.count)))
-      nextPageToken = result.nextPageToken == token || games.count >= 30 ? nil : result.nextPageToken
+      games.append(contentsOf: (result.games ?? []).filter { seen.insert($0.id).inserted })
+      nextPageToken = result.nextPageToken
       isLoading = false
     } catch {
       guard requestID == id else { return }

@@ -1209,6 +1209,14 @@ struct SwapScreen: View {
     }
   }
 
+  private var selectedGasPrice: Decimal {
+    guard let suggestions = gasSuggestions else { return 0 }
+    guard gasSpeed == .custom else { return suggestions.estimatedFee(for: gasSpeed) }
+    guard suggestions.isEIP1559 else { return legacyGasPrice ?? 0 }
+    let priority = customFee?.priority ?? 0
+    return min(customFee?.base ?? 0, Decimal(string: suggestions.data.currentBaseFee) ?? 0) + priority
+  }
+
   private var bottomGasControl: some View {
     Menu {
       gasSpeedMenuItems
@@ -1223,9 +1231,9 @@ struct SwapScreen: View {
         }
         HStack(spacing: 4) {
           RText("􀵟", RainbowType(size: 11, lineHeight: 14, tracking: 0, weight: .heavy), token: .labelQuaternary).frame(width: 18)
-          if let suggestions = gasSuggestions, let gasLimit, let chain = sell?.chainId,
+          if gasSuggestions != nil, let gasLimit, let chain = sell?.chainId,
              let price = app.nativeAssetPrice(chainId: chain) {
-            RText(AmountFormatting.nativeDisplay(suggestions.estimatedFee(for: gasSpeed) * Decimal(gasLimit) / pow(10, 18) * Decimal(price)), .sub15, weight: .bold, token: .labelTertiary)
+            RText(AmountFormatting.nativeDisplay(selectedGasPrice * Decimal(gasLimit) / pow(10, 18) * Decimal(price)), .sub15, weight: .bold, token: .labelTertiary)
           } else {
             RText("--", .sub15, weight: .bold, token: .labelTertiary)
           }
@@ -1253,13 +1261,7 @@ struct SwapScreen: View {
             }
             if let suggestions = gasSuggestions, let gasLimit, let chain = sell?.chainId,
                let price = app.nativeAssetPrice(chainId: chain) {
-              let gasPrice = gasSpeed == .custom
-                ? (suggestions.isEIP1559
-                    ? min((customFee?.base ?? 0) + (customFee?.priority ?? 0),
-                          (Decimal(string: suggestions.data.currentBaseFee) ?? 0) + (customFee?.priority ?? 0))
-                    : (legacyGasPrice ?? 0))
-                : suggestions.estimatedFee(for: gasSpeed)
-              RText(AmountFormatting.nativeDisplay(gasPrice * Decimal(gasLimit) / pow(10, 18) * Decimal(price)), .sub15, weight: .heavy)
+              RText(AmountFormatting.nativeDisplay(selectedGasPrice * Decimal(gasLimit) / pow(10, 18) * Decimal(price)), .sub15, weight: .heavy)
               if let time = suggestions.estimatedTime(for: gasSpeed, custom: customFee) {
                 RText(time, .sub15, weight: .bold, token: .labelTertiary, numberOfLines: 1)
               }

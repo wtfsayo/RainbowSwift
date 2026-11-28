@@ -149,6 +149,19 @@ struct ENSRegistration {
   }
 
   @discardableResult
+  func renew(name: String, owner: String, duration: Int) async throws -> String {
+    guard duration > 0 else { throw ENSRegistrationError.invalidDuration }
+    guard try WalletService.shared.ethereumAddress().lowercased() == owner.lowercased() else { throw ENSRegistrationError.invalidOwner }
+    let label = try Self.label(name)
+    let data = Self.encode("renew(string,uint256)", [.dynamic(Data(label.utf8)), .word(Self.uint(duration))])
+    var buffered = try await rentPrice(label, duration: duration) * Decimal(string: "1.1")!
+    var value = Decimal()
+    NSDecimalRound(&value, &buffered, 0, .up)
+    return try await send(to: Self.controller, data: data, value: value, owner: owner,
+                          waitForConfirmation: false, action: "ens_renewal")
+  }
+
+  @discardableResult
   func setRecords(name: String, records: [String: String], waitForReceipts: Bool = true,
                   nonce: Int? = nil, afterRegistration: Bool = false) async throws -> String? {
     try Self.validateRecords(records)
@@ -248,7 +261,7 @@ struct ENSRegistration {
     return gas
   }
 
-  enum EstimateStep { case commit, register, records, primary }
+  enum EstimateStep { case commit, register, renew, records, primary }
 
   func estimateStep(_ step: EstimateStep, name: String, owner: String, duration: Int,
                     records: [String: String], reverse: Bool, commitment: ENSCommitment?) async throws -> (step: Int, total: Int?, value: Decimal) {
@@ -314,6 +327,15 @@ struct ENSRegistration {
       let reverseGas: Int
       if reverse { reverseGas = try await reverseLimit() } else { reverseGas = 0 }
       return (current + recordGas + reverseGas, current + recordGas + reverseGas, value)
+    case .renew:
+      guard duration > 0 else { throw ENSRegistrationError.invalidDuration }
+      let label = try Self.label(name)
+      let data = Self.encode("renew(string,uint256)", [.dynamic(Data(label.utf8)), .word(Self.uint(duration))])
+      var buffered = try await rentPrice(label, duration: duration) * Decimal(string: "1.1")!
+      var value = Decimal()
+      NSDecimalRound(&value, &buffered, 0, .up)
+      let current = try await limit(Self.controller, data, value)
+      return (current, current, value)
     case .records:
       let current = try await recordsLimit()
       let reverseGas: Int

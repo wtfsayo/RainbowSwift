@@ -298,7 +298,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
       if let string = payload as? String { json = string }
       else if JSONSerialization.isValidJSONObject(payload), let text = String(data: try JSONSerialization.data(withJSONObject: payload), encoding: .utf8) { json = text }
       else { throw error(-32602, "Invalid typed data.") }
-      return try await requestApproval(origin: origin, kind: .signTypedData(json: json, address: authorized), queue: requestQueue, chainID: network.chainID, dappName: dappName, dappImageURL: dappImageURL) { _ in
+      return try await requestApproval(origin: origin, kind: .signTypedData(json: json, address: authorized, method: method), queue: requestQueue, chainID: network.chainID, dappName: dappName, dappImageURL: dappImageURL) { _ in
         guard authorize() else { throw self.error(4100, "The requested account is not authorized.") }
         _ = try self.requireAccount(origin, requested: authorized, sessionAddress: sessionAddress)
         guard let account = self.walletAccount(authorized) else { throw self.error(4100, "The requested account is not authorized.") }

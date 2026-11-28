@@ -167,6 +167,15 @@ struct SwapGasPanel: View {
   @State private var explanation: ExplainType?
 
   private var current: Decimal { Decimal(string: suggestions.data.currentBaseFee) ?? 0 }
+  private var trend: (type: ExplainType.BaseFeeTrend, text: String, color: Color)? {
+    switch suggestions.data.baseFeeTrend {
+    case -1: return (.falling, "􀄱 \(L.t("gas.card.falling"))", .green60)
+    case 0: return (.stable, "􀆮  \(L.t("gas.card.stable"))", RColor.Legacy.yellowFavorite)
+    case 1: return (.rising, "􀰾  \(L.t("gas.card.rising"))", .orange60)
+    case 2: return (.surging, "􀇿  \(L.t("gas.card.surging"))", .red60)
+    default: return nil
+    }
+  }
   private var base: Decimal { speed == .custom ? (customFee?.base ?? suggestions.maxBaseFee(for: .normal)) : suggestions.maxBaseFee(for: speed) }
   private var priority: Decimal { speed == .custom ? (customFee?.priority ?? suggestions.priority(for: .normal)) : suggestions.priority(for: speed) }
   private var step: Decimal {
@@ -191,9 +200,15 @@ struct SwapGasPanel: View {
       VStack(spacing: 24) {
         if isEIP1559 {
           HStack {
-            explainLabel(L.t("gas.current_base_fee"), type: .currentBaseFee(trend: .none, value: AmountFormatting.plainString(current / pow(10, 9))))
+            explainLabel(L.t("gas.current_base_fee"), type: .currentBaseFee(trend: trend?.type ?? .none, value: AmountFormatting.plainString(current / pow(10, 9))))
             Spacer()
-            value("\(AmountFormatting.plainString(current / pow(10, 9))) Gwei")
+            VStack(alignment: .trailing, spacing: 8) {
+              if let trend {
+                RText(trend.text, .caption13, weight: .bold, color: trend.color)
+              }
+              value("\(AmountFormatting.plainString(current / pow(10, 9))) Gwei")
+            }
+            .padding(.top, trend == nil ? 0 : -16)
           }
           HStack {
             VStack(alignment: .leading, spacing: 8) {

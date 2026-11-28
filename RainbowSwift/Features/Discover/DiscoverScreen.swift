@@ -29,6 +29,7 @@ struct DiscoverScreen: View {
     VStack(spacing: 0) {
       if searching { searchHeader } else { header }
       VStack(spacing: 0) {
+        GeometryReader { geometry in
         ZStack {
           if surface.tabs.isEmpty {
             DiscoverSections(surface: surface, tab: activeTab, scrollToTop: 0, scrollOffset: .constant(0), onSelect: { _ in }, onTapSearch: {})
@@ -43,7 +44,9 @@ struct DiscoverScreen: View {
                     searching = true
                     searchFocused = true
                   })
-                  .opacity(!searching && activeTab == tab.id ? 1 : 0)
+                  .offset(x: CGFloat((surface.tabs.firstIndex { $0.id == tab.id } ?? 0) - (surface.tabs.firstIndex { $0.id == activeTab } ?? 0)) * geometry.size.width)
+                  .animation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70, initialVelocity: 0), value: activeTab)
+                  .opacity(searching ? 0 : 1)
                   .allowsHitTesting(!searching && activeTab == tab.id)
                   .accessibilityHidden(searching || activeTab != tab.id)
               }
@@ -57,6 +60,9 @@ struct DiscoverScreen: View {
             }
             .task(id: query) { await store.search(query) }
           }
+        }
+        .frame(width: geometry.size.width, height: geometry.size.height)
+        .clipped()
         }
       }
       // DiscoverScreenContent.tsx:27-28: the sections pager keeps its own testID inside discover-home.
@@ -119,7 +125,10 @@ struct DiscoverScreen: View {
               ForEach(surface.tabs) { tab in
                 Button {
                   if activeTab == tab.id { scrollToTop[tab.id, default: 0] += 1 }
-                  else { activeTab = tab.id }
+                  else {
+                    visitedTabs.insert(tab.id)
+                    DispatchQueue.main.async { activeTab = tab.id }
+                  }
                 } label: {
                   RText(tabTitle(tab), .heading22, weight: .heavy,
                     resolvedColor: { [self] mode, contextAccent in activeTab == tab.id ? RForeground.label.resolve(mode: mode, accent: contextAccent) : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })

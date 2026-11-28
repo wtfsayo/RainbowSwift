@@ -6,9 +6,10 @@ struct DappRequestPresenter: View {
   let queue: DappRequestQueue
 
   var body: some View {
-    if case .switchNetwork = request.kind {
+    switch request.kind {
+    case .connect, .switchNetwork:
       WalletConnectApprovalSheet(request: request, queue: queue)
-    } else {
+    default:
       DappRequestSheet(request: request, queue: queue)
     }
   }

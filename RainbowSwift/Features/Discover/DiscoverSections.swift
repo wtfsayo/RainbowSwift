@@ -426,9 +426,28 @@ private struct DiscoverPredictionCard: View {
   let isActive: Bool
   let onPress: () -> Void
   @State private var trade: PredictionTrade?
-  @State private var accent = RColor.blue
+  @State private var eventColor: PolymarketThemeColor?
   @State private var livePrices = PolymarketLivePrices()
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.colorMode) private var colorMode
+
+  private var semanticAccent: Color? {
+    let target = [event.title, event.ticker ?? "", event.slug ?? "", event.subtitle ?? ""].joined(separator: " ")
+    let patterns: [(String, Color)] = [
+      ("\\b(bitcoin|btc)\\b", RColor.PredictionAccent.bitcoin),
+      ("\\b(ethereum|eth)\\b", RColor.PredictionAccent.ethereum),
+      ("\\b(silver|xagusd|xag)\\b", RColor.PredictionAccent.silver),
+      ("\\b(gold|xauusd|xau)\\b", RColor.PredictionAccent.gold),
+      ("\\b(solana|sol)\\b", RColor.PredictionAccent.solana),
+    ]
+    return patterns.first { target.range(of: $0.0, options: [.regularExpression, .caseInsensitive]) != nil }?.1
+  }
+
+  private var accent: Color {
+    semanticAccent ?? (eventColor ?? PolymarketTeamColors.colorBySeed(event.id))
+      .color(isDark: colorMode?.isDark ?? (colorScheme == .dark))
+  }
 
   private struct PredictionTrade: Identifiable {
     let market: PolymarketMarket
@@ -459,8 +478,26 @@ private struct DiscoverPredictionCard: View {
     let selected = aboveFive.count >= 2 ? aboveFive : aboveOne.count >= 2 ? aboveOne : markets
     return selected.prefix(2).compactMap { market in
       guard !market.tokenIDs.isEmpty else { return nil }
-      return (market, 0, market.groupItemTitle ?? market.outcomeNames.first ?? market.question, market.prices.first.flatMap(Double.init) ?? odds(market))
+      let title = [market.groupItemTitle, market.outcomeNames.first, market.question].compactMap { $0 }.first { !$0.isEmpty } ?? market.question
+      return (market, 0, formatOutcomeTitle(title), market.prices.first.flatMap(Double.init) ?? odds(market))
     }
+  }
+
+  private func formatOutcomeTitle(_ title: String) -> String {
+    let pattern = try? NSRegularExpression(pattern: "^([↑↓])\\s*(\\$)?\\s*(.+)$")
+    let range = NSRange(title.startIndex..., in: title)
+    guard let match = pattern?.firstMatch(in: title, range: range),
+          let arrow = Range(match.range(at: 1), in: title),
+          let value = Range(match.range(at: 3), in: title) else { return title }
+    return "\(title[arrow]) $\(title[value])"
+  }
+
+  private func volumeText(_ volume: Double) -> String {
+    let suffixes = ["", "K", "M", "B", "T"]
+    let order = volume.isFinite && abs(volume) >= 1
+      ? min(4, max(0, Int(floor(log10(abs(volume)) / 3)))) : 0
+    let scaled = volume / pow(1000, Double(order))
+    return "$" + scaled.formatted(.number.locale(Locale(identifier: "en_US")).precision(.fractionLength(0))) + suffixes[order]
   }
 
   var body: some View {
@@ -474,7 +511,7 @@ private struct DiscoverPredictionCard: View {
           RText(event.title, .title20, weight: .heavy, numberOfLines: 2)
           HStack(spacing: 8) {
             if let volume = event.volume {
-              RText("\(AmountFormatting.nativeDisplay(Decimal(volume))) \(L.t("market_data.vol"))", .caption13, weight: .bold, token: .labelTertiary)
+              RText("\(volumeText(volume)) \(L.t("market_data.vol"))", .caption13, weight: .bold, token: .labelTertiary)
             }
             if let change = outcomes.first?.0.oneDayPriceChange, (abs(change) * 1000).rounded() > 0 {
               let color = change > 0 ? RColor.positive : RColor.negative
@@ -521,8 +558,9 @@ private struct DiscoverPredictionCard: View {
       await livePrices.poll(tokenIDs: outcomes.map { $0.0.tokenIDs[$0.1] }, includeBuy: false)
     }
     .task(id: event.id) {
-      if let url = (event.icon ?? event.image).flatMap(URL.init(string:)),
-         let color = await AssetColor.dominantColor(imageURL: url) { accent = color }
+      guard semanticAccent == nil else { return }
+      let url = (event.image?.isEmpty == false ? event.image : event.icon).flatMap(URL.init(string:))
+      eventColor = await PolymarketRedeemImageColor.card(url: url)
     }
   }
 }

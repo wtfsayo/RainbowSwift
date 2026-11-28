@@ -180,7 +180,7 @@ struct RestorePasswordStep: View {
   @FocusState private var focused: Bool
 
   private var trimmed: String { password.trimmingCharacters(in: .whitespacesAndNewlines) }
-  private var validPassword: Bool { isCloudBackupPasswordValid(trimmed) }
+  private var validPassword: Bool { isCloudBackupPasswordValid(password) }
 
   var body: some View {
     ScrollView {

@@ -60,7 +60,7 @@ struct SwapTokenList: View {
   private var bridge: DiscoverToken? {
     guard let inputAsset, let chain = store.selectedChain, inputAsset.chainId != chain,
           let metadata = inputMetadata, let token = metadata.onNetwork(chain),
-          metadata.bridging?.networks?[String(chain)]?.bridgeable != false,
+          metadata.bridging?.networks?[String(chain)]?.bridgeable == true,
           matches(token.name, token.symbol, token.address) else { return nil }
     return token
   }

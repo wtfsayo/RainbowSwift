@@ -1171,6 +1171,8 @@ private struct ActionButton: View {
 // MARK: - NavbarOverlay (RecyclerAssetList2/index.tsx) + Navbar + NavbarTextIcon
 
 private struct NavbarOverlay: View {
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.colorMode) private var colorMode
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @AppStorage("experimental.Polymarket") private var polymarketEnabled = false
   let accent: Color
@@ -1191,11 +1193,13 @@ private struct NavbarOverlay: View {
     let past = scrollY >= yOffset
     let shadowProgress = min(max((scrollY - yOffset) / 19, 0), 1)
     let titleProgress = min(max((scrollY - yOffset) / 38, 0), 1)
+    let isDark = colorMode?.isDark ?? (scheme == .dark)
 
     ZStack(alignment: .top) {
       RColor.surfacePrimary
         .frame(height: safeTop + 60)
-        .shadow(color: .black.opacity(0.2 * shadowProgress), radius: 20, x: 0, y: 4)
+        .shadow(color: (isDark ? Color.black.opacity(0.2) : RColor.Legacy.rowDividerExtraLight).opacity(shadowProgress),
+                radius: isDark ? 20 : 0, x: 0, y: isDark ? 4 : 1)
         .opacity(past ? 1 : 0)
         .ignoresSafeArea(edges: .top)
         .allowsHitTesting(false)

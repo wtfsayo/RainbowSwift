@@ -14,6 +14,8 @@ struct RegisterENSFlow: View {
   var initialName: String? = nil
   private var editName: String? = nil
   private var primaryNameToSet: String? = nil
+  private var renewName: String? = nil
+  private var renewExpiry: Date? = nil
   private var externalAvatarURL: URL? = nil
   private var initialFocusKey: String? = nil
   private var onPrimarySet: (() -> Void)? = nil
@@ -31,6 +33,12 @@ struct RegisterENSFlow: View {
     self.primaryNameToSet = name
     self.externalAvatarURL = avatarURL
     self.onPrimarySet = onComplete
+  }
+
+  init(renewing name: String, expiry: Date?, avatarURL: URL?) {
+    self.renewName = name
+    self.renewExpiry = expiry
+    self.externalAvatarURL = avatarURL
   }
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
@@ -90,7 +98,7 @@ struct RegisterENSFlow: View {
 
   private enum Page { case intro, search, assign, confirm }
   private enum SearchState { case idle, loading, available, pending(ENSCommitment), taken, invalid(String), failed(String) }
-  private enum Confirmation { case details, editing, committing, waiting, register, registering, records, settingRecords, primary, settingPrimary, complete }
+  private enum Confirmation { case details, editing, committing, waiting, register, registering, renew, renewing, records, settingRecords, primary, settingPrimary, complete }
 
   var body: some View {
     Group {
@@ -125,7 +133,11 @@ struct RegisterENSFlow: View {
         confirmation = .primary
         page = .confirm
       }
-      if editName == nil, primaryNameToSet == nil, let initialName, query.isEmpty { query = initialName.replacingOccurrences(of: ".eth", with: ""); page = .search }
+      if renewName != nil {
+        confirmation = .renew
+        page = .confirm
+      }
+      if editName == nil, primaryNameToSet == nil, renewName == nil, let initialName, query.isEmpty { query = initialName.replacingOccurrences(of: ".eth", with: ""); page = .search }
       refreshPending()
     }
     .onChange(of: confirmation) { _, value in
@@ -139,7 +151,7 @@ struct RegisterENSFlow: View {
       if let editName {
         await beginEdit(editName)
         if let initialFocusKey { selected.insert(initialFocusKey); focusedField = initialFocusKey }
-      } else if primaryNameToSet == nil { await loadOwnedNames() }
+      } else if primaryNameToSet == nil, renewName == nil { await loadOwnedNames() }
     }
     .task(id: app.account?.address) {
       guard let address = app.account?.address.lowercased() else { return }
@@ -547,6 +559,9 @@ struct RegisterENSFlow: View {
         hold(gasLabel("profiles.confirm.hold_to_confirm"), disabled: !canAuthorize) { Task { await saveEdits() } }
       case .register:
         hold(gasLabel("profiles.confirm.hold_to_register"), disabled: !canAuthorize) { Task { await register() } }
+      case .renew:
+        hold(gasLabel("profiles.confirm.hold_to_extend"), disabled: !canAuthorize) { Task { await renew() } }
+          .accessibilityIdentifier("ens-transaction-action-RENEW")
       case .records:
         hold(gasLabel("profiles.confirm.hold_to_confirm"), disabled: !canAuthorize) { Task { await writeRecords() } }
       case .primary:
@@ -580,6 +595,7 @@ struct RegisterENSFlow: View {
     case .details: .commit
     case .editing, .records: .records
     case .register: .register
+    case .renew: .renew
     case .primary: .primary
     default: nil
     }
@@ -775,6 +791,8 @@ struct RegisterENSFlow: View {
         reviewCostRow("profiles.confirm.estimated_total", value: price.flatMap { price in estimatedFee.flatMap { fiat(price + $0) } }, emphasized: true)
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
       }.padding(.top, 30)
+    case .renew:
+      renewalContent
     case .committing:
       VStack(spacing: 34) {
         registrationStepIndicator(1)
@@ -784,7 +802,7 @@ struct RegisterENSFlow: View {
           RText(L.t("profiles.confirm.transaction_pending_description"), .deprecated16, weight: .semibold, token: .secondary60, align: .center)
         }
       }.padding(.top, 24)
-    case .registering, .settingRecords, .settingPrimary:
+    case .registering, .renewing, .settingRecords, .settingPrimary:
       VStack(spacing: 24) {
         ProgressView()
         RText(L.t("profiles.confirm.transaction_pending"), .heading22, weight: .heavy, align: .center)
@@ -833,6 +851,30 @@ struct RegisterENSFlow: View {
     }
   }
 
+  private var renewalContent: some View {
+    VStack(spacing: 30) {
+      Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
+      HStack {
+        RText(L.t("profiles.confirm.extend_by"), .deprecated16, weight: .heavy, token: .primary)
+        Spacer()
+        Button { years = max(1, years - 1) } label: {
+          RText("􀁏", .deprecated16, weight: .heavy, token: years == 1 ? .secondary20 : .action)
+        }.disabled(years == 1)
+        RText(years == 1 ? L.t("profiles.confirm.duration_singular") : L.t("profiles.confirm.duration_plural", ["content": String(years)]), .deprecated16, weight: .heavy)
+        Button { years = min(99, years + 1) } label: {
+          RText("􀁍", .deprecated16, weight: .heavy, token: .action)
+        }.disabled(years == 99)
+      }
+      reviewCostRow("profiles.confirm.new_expiration_date", value: renewExpiry.map {
+        $0.addingTimeInterval(TimeInterval(years * yearSeconds)).formatted(.dateTime.month(.abbreviated).day().year())
+      } ?? "—")
+      reviewCostRow("profiles.confirm.registration_cost", value: fiat(price))
+      reviewCostRow("profiles.confirm.estimated_fees", value: fiat(estimatedFee))
+      reviewCostRow("profiles.confirm.estimated_total", value: price.flatMap { price in estimatedFee.flatMap { fiat(price + $0) } }, emphasized: true)
+      Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
+    }.padding(.top, 30)
+  }
+
   private var reverseRecordControl: some View {
     HStack(spacing: 4) {
       RText(L.t("profiles.confirm.set_ens_name"), .deprecated16, weight: .bold, token: .secondary80)
@@ -848,6 +890,7 @@ struct RegisterENSFlow: View {
   }
 
   private var stepTitle: String {
+    if renewName != nil { return L.t("profiles.confirm.extend_registration") }
     if primaryNameToSet != nil { return L.t("profiles.confirm.set_name_registration") }
     return switch confirmation {
     case .details: L.t("profiles.confirm.registration_details")
@@ -860,6 +903,7 @@ struct RegisterENSFlow: View {
 
   private var fullName: String {
     if let primaryNameToSet { return primaryNameToSet }
+    if let renewName { return renewName }
     if let editName { return editName }
     let label = query.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ".eth", with: "")
     return label + ".eth"
@@ -954,12 +998,26 @@ struct RegisterENSFlow: View {
   }
 
   private func loadPrice() async {
-    guard page == .confirm, confirmation == .details else { return }
+    guard page == .confirm, confirmation == .details || confirmation == .renew else { return }
     price = nil
     do {
       price = try await service.rentPrice(fullName, duration: years * yearSeconds)
     } catch is CancellationError { return }
     catch { self.error = error.localizedDescription }
+  }
+
+  private func renew() async {
+    guard let owner = app.account?.address else { return }
+    confirmation = .renewing
+    error = nil
+    do {
+      _ = try await service.renew(name: fullName, owner: owner, duration: years * yearSeconds)
+      app.nftRefreshRequest += 1
+      dismiss()
+    } catch {
+      self.error = error.localizedDescription
+      confirmation = .renew
+    }
   }
 
   private func loadOwnedNames() async {
