@@ -93,7 +93,7 @@ struct ChangeWalletSheet: View {
             }
             .padding(.bottom, 67)
           }
-          .scrollIndicators(.hidden)
+          .scrollIndicators(.visible)
           .overlay(alignment: .bottom) {
             HStack {
               Spacer()

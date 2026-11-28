@@ -110,7 +110,7 @@ struct ExpandedAssetSheet: View {
       .padding(.bottom, 32)
       .panModalContent()
     }
-    .scrollIndicators(.hidden)
+    .scrollIndicators(.visible)
     .background((colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white).ignoresSafeArea())
     .overlay(alignment: .top) {
       let safeTop = UIApplication.shared.connectedScenes

@@ -49,7 +49,7 @@ struct DiscoverSections: View {
                         }
                       } else if let perpItems {
                         ForEach(Array(perpItems.prefix(section.limit ?? perpItems.count))) { market in
-                          Button { navigateToPerps(.market(market.symbol)) } label: { DiscoverPerpCard(market: market, tile: true, flexible: true) }
+                          Button { navigateToPerps(.market(market)) } label: { DiscoverPerpCard(market: market, tile: true, flexible: true) }
                             .buttonStyle(.pressAnimation(scaleTo: 0.96))
                         }
                       } else {
@@ -66,7 +66,7 @@ struct DiscoverSections: View {
                           }
                         } else if let perpItems {
                           ForEach(Array(perpItems.prefix(section.limit ?? perpItems.count))) { market in
-                            Button { navigateToPerps(.market(market.symbol)) } label: { DiscoverPerpCard(market: market, tile: isTile) }
+                            Button { navigateToPerps(.market(market)) } label: { DiscoverPerpCard(market: market, tile: isTile) }
                               .buttonStyle(.plain)
                           }
                         } else {
@@ -96,7 +96,7 @@ struct DiscoverSections: View {
                       }
                     } else if let perpItems {
                       ForEach(Array(perpItems.prefix(section.limit ?? perpItems.count))) { market in
-                        Button { navigateToPerps(.market(market.symbol)) } label: {
+                        Button { navigateToPerps(.market(market)) } label: {
                           DiscoverPerpRow(market: market)
                         }.buttonStyle(.plain)
                       }
@@ -649,7 +649,7 @@ struct DiscoverSearchResults: View {
       }
       .padding(.bottom, 24)
     }
-    .scrollIndicators(.hidden)
+    .scrollIndicators(.visible)
     .scrollDismissesKeyboard(.interactively)
     }
     }

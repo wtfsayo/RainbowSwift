@@ -35,7 +35,7 @@ struct PolymarketEventScreen: View {
 
   var body: some View {
     NavigationStack {
-      ScrollView {
+      ScrollView(showsIndicators: false) {
         VStack(alignment: .leading, spacing: 28) {
           if store.event?.closed != true, let currentGame = sports.eventGames[eventId] ?? game {
             sportsOverview(currentGame)

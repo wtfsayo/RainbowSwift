@@ -6,7 +6,7 @@ struct PerpsNavigator: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
   @Environment(\.scenePhase) private var scenePhase
-  @State private var initialMarket: String?
+  @State private var initialMarket: PerpsMarket?
   @State private var initialSearch = false
   @State private var store = PerpsStore.shared
 
@@ -17,14 +17,14 @@ struct PerpsNavigator: View {
       .toolbar(.hidden, for: .navigationBar)
       .navigationDestination(isPresented: $initialSearch) { PerpsSearchScreen() }
       .navigationDestination(isPresented: Binding(get: { initialMarket != nil }, set: { if !$0 { initialMarket = nil } })) {
-        if let initialMarket { PerpsDetailScreen(symbol: initialMarket) }
+        if let initialMarket { PerpsDetailScreen(symbol: initialMarket.symbol, initialMarket: initialMarket) }
       }
     }
     .environment(store)
     .onAppear {
       switch router.perpsDestination {
       case .search: initialSearch = true
-      case .market(let symbol): initialMarket = symbol
+      case .market(let market): initialMarket = market
       case nil: break
       }
       router.perpsDestination = nil
@@ -203,7 +203,7 @@ struct PerpsAccountScreen: View {
       } else {
         VStack(spacing: 20) {
           ForEach(positions, id: \.coin) { position in
-            NavigationLink { PerpsDetailScreen(symbol: position.coin) } label: {
+            NavigationLink { PerpsDetailScreen(symbol: position.coin, initialMarket: store.markets.first { $0.symbol == position.coin }) } label: {
               positionCard(position)
             }.buttonStyle(.pressAnimation(scaleTo: 0.975))
               .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
@@ -291,7 +291,7 @@ struct PerpsAccountScreen: View {
       }.padding(.leading, 4)
       VStack(spacing: 0) {
         ForEach(Array(markets.prefix(8))) { market in
-          NavigationLink { PerpsDetailScreen(symbol: market.symbol) } label: {
+          NavigationLink { PerpsDetailScreen(symbol: market.symbol, initialMarket: market) } label: {
             PerpsMarketRow(market: market)
           }.buttonStyle(.pressAnimation(scaleTo: 0.975))
         }

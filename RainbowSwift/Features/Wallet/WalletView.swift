@@ -109,6 +109,7 @@ struct WalletView: View {
           .padding(.bottom, 100 + geo.safeAreaInsets.bottom)
           .background(WalletScrollConfiguration(state: scrollState))
         }
+        .scrollIndicators(.visible)
         .scrollTargetBehavior(WalletFlickMomentum(state: scrollState))
         .modifier(ScrollOffsetReader(offset: $scrollY))
         .scrollDismissesKeyboard(.never)

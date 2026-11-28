@@ -24,7 +24,7 @@ struct SelectUniqueTokenSheet: View {
             dismiss()
           }
         }
-        .scrollIndicators(.hidden)
+        .scrollIndicators(.visible)
       }
     }
     .rainbowBackgroundMode(.body)

@@ -196,6 +196,7 @@ struct NetworkSelector: View {
           }
         }.padding(.bottom, 18)
       }
+      .scrollIndicators(.hidden)
       .scrollDismissesKeyboard(.interactively)
       .safeAreaInset(edge: .bottom) {
         if expanded && !editing {

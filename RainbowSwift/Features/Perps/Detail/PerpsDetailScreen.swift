@@ -27,6 +27,7 @@ private let perpsNeutralPill = Color(uiColor: UIColor { traits in
 struct PerpsDetailScreen: View {
   @Environment(\.colorScheme) private var colorScheme
   let symbol: String
+  var initialMarket: PerpsMarket? = nil
   @Environment(PerpsStore.self) private var store
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
@@ -47,7 +48,7 @@ struct PerpsDetailScreen: View {
   @State private var showAbout = false
   @State private var descriptionHasThreeLines = false
 
-  private var market: PerpsMarket? { store.markets.first { $0.symbol == symbol } }
+  private var market: PerpsMarket? { store.markets.first { $0.symbol == symbol } ?? initialMarket }
   private var position: PerpsClearinghouse.PositionEntry.Position? {
     store.accounts.values.flatMap(\.assetPositions).map(\.position).first { $0.coin == symbol && (Decimal(string: $0.szi) ?? 0) != 0 }
   }
@@ -60,7 +61,7 @@ struct PerpsDetailScreen: View {
     ZStack(alignment: .bottom) {
       perpsBackground.ignoresSafeArea()
       if let market {
-        ScrollView {
+        ScrollView(showsIndicators: false) {
           VStack(alignment: .leading, spacing: 28) {
             VStack(alignment: .leading, spacing: 20) {
               marketIcon(market, size: 44)
@@ -234,7 +235,7 @@ struct PerpsDetailScreen: View {
           }
         }.padding(.horizontal, 24).padding(.bottom, 12).background(perpsBackground)
       } else if store.isLoading { ProgressView().tint(RColor.label) }
-      else { RText(store.error ?? "Market unavailable", .body17, token: .labelSecondary) }
+      else { EmptyView() }
     }
     .sheet(isPresented: $showAbout) {
       PerpsAboutSheet(symbol: symbol, name: annotation?.displayName ?? market?.metadata?.name, description: annotation?.description, iconURL: market?.metadata?.iconUrl.flatMap(URL.init(string:)))

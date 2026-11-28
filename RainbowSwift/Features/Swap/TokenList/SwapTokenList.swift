@@ -178,7 +178,7 @@ struct SwapTokenList: View {
             .padding(.horizontal, 44).frame(maxWidth: .infinity, minHeight: max(0, geometry.size.height - 28))
           }
         }.padding(.bottom, 28)
-      }.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively)
+      }.scrollIndicators(.visible).scrollDismissesKeyboard(.interactively)
       }
     }
     .background(Color.clear)

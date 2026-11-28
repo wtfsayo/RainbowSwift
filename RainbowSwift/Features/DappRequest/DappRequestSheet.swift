@@ -349,6 +349,7 @@ struct DappRequestSheet: View {
       ScrollView { RText(message, .sub15, weight: .medium, token: .labelTertiary).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
         .background(GeometryReader { proxy in Color.clear.onAppear { messageContentHeight = proxy.size.height }.onChange(of: proxy.size.height) { _, height in messageContentHeight = height } })
       }
+        .scrollIndicators(.hidden)
         .frame(maxHeight: max(0, (expandedCard == .message ? expandedHeight : 176) - messageHeaderHeight - 16 - 45))
     }.padding(22.5).frame(maxWidth: .infinity, alignment: .leading)
       .modifier(DappCardSurface(colorScheme: colorScheme, fullyExpanded: expandedCard == .message))

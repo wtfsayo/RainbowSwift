@@ -149,7 +149,7 @@ final class AppRouter {
   var discoverSearchRequest = 0
   enum PerpsDestination {
     case search
-    case market(String)
+    case market(PerpsMarket)
   }
   var perpsDestination: PerpsDestination?
   var polymarketCategory: String?

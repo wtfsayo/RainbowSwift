@@ -120,7 +120,7 @@ struct PerpsSearchScreen: View {
               } else {
                 NavigationLink {
                   if choosePosition { PerpsNewPositionScreen(symbol: market.symbol, onSuccess: onPositionCreated) }
-                  else { PerpsDetailScreen(symbol: market.symbol) }
+                  else { PerpsDetailScreen(symbol: market.symbol, initialMarket: market) }
                 } label: {
                   PerpsMarketRow(market: market, verticalPadding: 12)
                 }.buttonStyle(.pressAnimation(scaleTo: 0.975))
