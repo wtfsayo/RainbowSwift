@@ -1,3 +1,4 @@
+import CoreText
 import SwiftUI
 import UIKit
 
@@ -9,6 +10,8 @@ struct AnimatedNumber: View {
   var weight: RainbowWeight = .heavy
   var color: Color?
   var disabled = false
+  var tabularNumbers = false
+  var easingMaskColor: Color = .white
   @Environment(\.colorMode) private var colorMode
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.rainbowAccentColor) private var accent
@@ -16,14 +19,20 @@ struct AnimatedNumber: View {
   var body: some View {
     let color = color ?? RForeground.label.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light), accent: accent)
     if disabled || AppEnvironment.isTest {
-      RText(value, type, weight: weight, color: color, numberOfLines: 1)
+      Text(value)
+        .font(tabularNumbers ? .custom(weight.rawValue, size: type.size).monospacedDigit() : .custom(weight.rawValue, size: type.size))
+        .tracking(type.tracking)
+        .foregroundStyle(color)
+        .lineLimit(1)
+        .truncationMode(.tail)
+        .modifier(CapsizeTrim(size: type.size, lineHeight: type.lineHeight))
     } else {
       let characters = Array(value)
       HStack(spacing: 0) {
         ForEach(Array(characters.indices.reversed()), id: \.self) { index in
           let character = characters[characters.count - index - 1]
           if let digit = character.asciiValue, digit >= 48, digit <= 57 {
-            RollingNumberDigit(digit: Int(digit - 48), type: type, weight: weight, color: color)
+            RollingNumberDigit(digit: Int(digit - 48), type: type, weight: weight, color: color, tabularNumbers: tabularNumbers)
           } else {
             Text(String(character))
               .font(.custom(weight.rawValue, size: type.size))
@@ -33,18 +42,26 @@ struct AnimatedNumber: View {
           }
         }
       }
-      .mask {
-        LinearGradient(stops: [
-          .init(color: .clear, location: 0),
-          .init(color: .white, location: 0.1),
-          .init(color: .white, location: 0.9),
-          .init(color: .clear, location: 1)
-        ], startPoint: .top, endPoint: .bottom)
+      .overlay(alignment: .top) {
+        edgeGradient(startPoint: .top, endPoint: .bottom)
+      }
+      .overlay(alignment: .bottom) {
+        edgeGradient(startPoint: .bottom, endPoint: .top)
       }
       .modifier(CapsizeTrim(size: type.size, lineHeight: type.lineHeight))
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(value)
     }
+  }
+
+  private func edgeGradient(startPoint: UnitPoint, endPoint: UnitPoint) -> some View {
+    LinearGradient(stops: (0...16).map { step in
+      let position = Double(step) / 16
+      let opacity = (1 + cos(.pi * position)) / 2
+      return .init(color: easingMaskColor.opacity(opacity), location: position)
+    }, startPoint: startPoint, endPoint: endPoint)
+    .frame(height: type.lineHeight * 0.1)
+    .allowsHitTesting(false)
   }
 }
 
@@ -53,21 +70,23 @@ private struct RollingNumberDigit: View {
   let type: RainbowType
   let weight: RainbowWeight
   let color: Color
+  let tabularNumbers: Bool
   @State private var from: Double
   @State private var target: Double
   @State private var progress: Double = 1
 
-  init(digit: Int, type: RainbowType, weight: RainbowWeight, color: Color) {
+  init(digit: Int, type: RainbowType, weight: RainbowWeight, color: Color, tabularNumbers: Bool) {
     self.digit = digit
     self.type = type
     self.weight = weight
     self.color = color
+    self.tabularNumbers = tabularNumbers
     _from = State(initialValue: Double(digit))
     _target = State(initialValue: Double(digit))
   }
 
   var body: some View {
-    DigitReel(from: from, target: target, progress: progress, type: type, weight: weight, color: color)
+    DigitReel(from: from, target: target, progress: progress, type: type, weight: weight, color: color, tabularNumbers: tabularNumbers)
       .onChange(of: digit) { _, newValue in
         from = target
         target = Double(newValue)
@@ -86,6 +105,7 @@ private struct DigitReel: View, Animatable {
   let type: RainbowType
   let weight: RainbowWeight
   let color: Color
+  let tabularNumbers: Bool
   var animatableData: Double {
     get { progress }
     set { progress = newValue }
@@ -105,12 +125,16 @@ private struct DigitReel: View, Animatable {
     let next = min(index + 1, Self.easing.count - 1)
     let eased = Self.easing[index] + (Self.easing[next] - Self.easing[index]) * (position - Double(index))
     let current = from + (target - from) * eased
-    let font = UIFont(name: weight.rawValue, size: type.size) ?? .systemFont(ofSize: type.size)
+    let baseFont = UIFont(name: weight.rawValue, size: type.size) ?? .systemFont(ofSize: type.size)
+    let descriptor = baseFont.fontDescriptor.addingAttributes([
+      .featureSettings: [[UIFontDescriptor.FeatureKey.type: kNumberSpacingType, UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector]]
+    ])
+    let font = tabularNumbers ? UIFont(descriptor: descriptor, size: type.size) : baseFont
     let width = (String(Int(target)) as NSString).size(withAttributes: [.font: font]).width + type.tracking
     VStack(spacing: 0) {
       ForEach(0..<10) { value in
         Text(String(value))
-          .font(.custom(weight.rawValue, size: type.size))
+          .font(tabularNumbers ? .custom(weight.rawValue, size: type.size).monospacedDigit() : .custom(weight.rawValue, size: type.size))
           .tracking(type.tracking)
           .foregroundStyle(color)
           .frame(width: width, height: type.lineHeight)

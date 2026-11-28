@@ -21,11 +21,17 @@ struct PendingCashPurchase: Codable, Identifiable {
     URL(string: "https://rainbowme-res.cloudinary.com/image/upload/assets/\(network)/\(contract).png")
   }
 
+  var description: String? {
+    guard let fiatAmount else { return nil }
+    let symbol = NativeCurrency.all.first { $0.code == fiatCurrency }?.symbol ?? ""
+    return symbol + fiatAmount
+  }
+
   var toastTransaction: PendingSend {
     let amount = Decimal(string: cryptoAmount, locale: Locale(identifier: "en_US_POSIX")) ?? 0
     return PendingSend(hash: hash, from: walletAddress, to: walletAddress, contract: contract,
                        amountUnits: NSDecimalNumber(decimal: amount * 1_000_000).stringValue,
-                       gasLimit: nil, nonce: nil, chainID: chainID, symbol: "USDC", assetName: "USD Coin",
+                       gasLimit: nil, nonce: nil, chainID: chainID, symbol: "USDC", assetName: description ?? "USD Coin",
                        iconURL: iconURL, decimals: 6, createdAt: createdAt, action: "purchase",
                        resolution: resolution, resolvedAt: resolvedAt)
   }

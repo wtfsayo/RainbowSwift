@@ -47,17 +47,21 @@ struct CoinDivider: View {
         .accessibilityLabel(isOpen ? "Show fewer assets" : "Show all assets")
       }
       Spacer()
-      if isOpen || !hasSmallBalances {
-        Text(AmountFormatting.nativeDisplay(balance))
-          .font(.custom(RainbowWeight.medium.rawValue, size: 15))
-          .tracking(0.6)
-          .foregroundStyle(RColor.secondary60)
-          .padding(.bottom, 1)
-      }
-      if preferences.isEditing || isOpen || !hasSmallBalances {
-        editButton(preferences.isEditing ? L.t("button.done") : L.t("button.edit"),
-                   active: preferences.isEditing, action: preferences.toggleEditing, alwaysVisible: true)
-      }
+      Text(AmountFormatting.nativeDisplay(balance))
+        .font(.custom(RainbowWeight.medium.rawValue, size: 15))
+        .tracking(0.6)
+        .foregroundStyle(RColor.secondary60)
+        .padding(.bottom, 1)
+        .opacity(hasSmallBalances && !isOpen ? 1 : 0)
+        .accessibilityHidden(!hasSmallBalances || isOpen)
+        .overlay(alignment: .trailing) {
+          if preferences.isEditing || isOpen || !hasSmallBalances {
+            // RN positions the Edit/Done button absolutely over the value; it keeps its own intrinsic width.
+            editButton(preferences.isEditing ? L.t("button.done") : L.t("button.edit"),
+                       active: preferences.isEditing, action: preferences.toggleEditing, alwaysVisible: true)
+              .fixedSize()
+          }
+        }
     }
     .padding(.top, 4)
     .padding(.trailing, 19)

@@ -438,7 +438,9 @@ struct ExpandedAssetSheet: View {
         RainbowCoinIcon(icon: asset.iconURL, symbol: asset.symbol, color: accent, size: 20)
         RText(ownedAsset.balanceDisplay, .title20, weight: .bold, color: accent, numberOfLines: 1)
         Spacer(minLength: 0)
-        RText(AmountFormatting.nativeDisplay(cap.map { min(uncapped, $0) } ?? uncapped), .title20, weight: .heavy, align: .trailing)
+        AnimatedNumber(value: AmountFormatting.nativeDisplay(cap.map { min(uncapped, $0) } ?? uncapped),
+                       type: .title20, weight: .heavy, tabularNumbers: true,
+                       easingMaskColor: sheetBackground.interpolated(to: accent, t: 0.06))
       }
     }
     .padding(16)

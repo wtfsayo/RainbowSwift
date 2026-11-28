@@ -113,7 +113,7 @@ struct WalletView: View {
             content
           }
           .padding(.bottom, 100 + geo.safeAreaInsets.bottom)
-          .background(WalletScrollConfiguration(state: scrollState))
+          .background(WalletScrollConfiguration(state: scrollState, onRefresh: refreshWallet))
         }
         .scrollIndicators(.visible)
         .scrollTargetBehavior(WalletFlickMomentum(state: scrollState))
@@ -123,51 +123,6 @@ struct WalletView: View {
         .onChange(of: router.reselections[.wallet]) { _, _ in
           guard let scrollView = scrollState.scrollView else { return }
           scrollView.setContentOffset(CGPoint(x: 0, y: -scrollView.adjustedContentInset.top), animated: true)
-        }
-        .refreshable {
-          async let minimum: Void = { do { try await Task.sleep(for: .milliseconds(1250)) } catch {} }()
-          async let assets: Void = app.refreshUserAssets()
-          async let eth: Void = ethCard.load()
-          async let walletInfo: Void = app.refreshWalletInfo()
-          async let networks = try? BackendNetworksClient().fetchNetworks()
-          if let address = app.account?.address {
-            let currency = currencyCode
-            let generation = accountGeneration
-            let addresses = app.wallets.map(\.address)
-            Task { await nftStore.refreshTokenPreferences(address: address) }
-            Task {
-              if let balance = try? await WalletSummaryClient().balance(address: address, addresses: addresses, currency: currency),
-                 accountGeneration == generation, app.account?.address == address, currencyCode == currency {
-                summaryBalance = balance
-                WalletSummaryClient.saveBalance(balance, address: address, addresses: addresses, currency: currency)
-              }
-            }
-            async let nfts: Void = nftStore.load(address: address, staleTime: 5)
-            async let perpRefresh: Void = perps.refresh(address: address)
-            async let marketRefresh: Void = {
-              await polymarketWallet.loadWallet(owner: address)
-              await polymarket.loadPositions(address: polymarketWallet.walletAddress)
-            }()
-            async let sectionRefresh: Void = {
-              guard let chains = try? await WalletSummaryClient().supportedChains(),
-                    accountGeneration == generation, app.account?.address == address, currencyCode == currency else { return }
-              async let positions: Void = {
-                guard accountGeneration == generation, app.account?.address == address, currencyCode == currency else { return }
-                await balancePositions.load(address: address, currency: currency, chainIds: chains.positions)
-              }()
-              async let claimables: Void = {
-                guard accountGeneration == generation, app.account?.address == address, currencyCode == currency else { return }
-                await balanceClaimables.load(address: address, currency: currency, chainIds: chains.all)
-              }()
-              _ = await (positions, claimables)
-            }()
-            _ = await (nfts, perpRefresh, marketRefresh, sectionRefresh)
-          }
-          let loadedNetworks = await networks
-          ethBadgeURL = loadedNetworks?.first { $0.id == 1 }?.icons?.badgeURL.flatMap(URL.init(string:))
-          _ = await (minimum, assets, eth, walletInfo)
-          await app.refreshWalletInfo(useCachedENS: true)
-          await loadAvatarProfile()
         }
 
         NavbarOverlay(
@@ -384,6 +339,52 @@ struct WalletView: View {
         await polymarket.loadPositions(address: polymarketWallet.walletAddress)
       }
     }
+  }
+
+  private func refreshWallet() async {
+    async let minimum: Void = { do { try await Task.sleep(for: .milliseconds(1250)) } catch {} }()
+    async let assets: Void = app.refreshUserAssets()
+    async let eth: Void = ethCard.load()
+    async let walletInfo: Void = app.refreshWalletInfo()
+    async let networks = try? BackendNetworksClient().fetchNetworks()
+    if let address = app.account?.address {
+      let currency = currencyCode
+      let generation = accountGeneration
+      let addresses = app.wallets.map(\.address)
+      Task { await nftStore.refreshTokenPreferences(address: address) }
+      Task {
+        if let balance = try? await WalletSummaryClient().balance(address: address, addresses: addresses, currency: currency),
+           accountGeneration == generation, app.account?.address == address, currencyCode == currency {
+          summaryBalance = balance
+          WalletSummaryClient.saveBalance(balance, address: address, addresses: addresses, currency: currency)
+        }
+      }
+      async let nfts: Void = nftStore.load(address: address, staleTime: 5)
+      async let perpRefresh: Void = perps.refresh(address: address)
+      async let marketRefresh: Void = {
+        await polymarketWallet.loadWallet(owner: address)
+        await polymarket.loadPositions(address: polymarketWallet.walletAddress)
+      }()
+      async let sectionRefresh: Void = {
+        guard let chains = try? await WalletSummaryClient().supportedChains(),
+              accountGeneration == generation, app.account?.address == address, currencyCode == currency else { return }
+        async let positions: Void = {
+          guard accountGeneration == generation, app.account?.address == address, currencyCode == currency else { return }
+          await balancePositions.load(address: address, currency: currency, chainIds: chains.positions)
+        }()
+        async let claimables: Void = {
+          guard accountGeneration == generation, app.account?.address == address, currencyCode == currency else { return }
+          await balanceClaimables.load(address: address, currency: currency, chainIds: chains.all)
+        }()
+        _ = await (positions, claimables)
+      }()
+      _ = await (nfts, perpRefresh, marketRefresh, sectionRefresh)
+    }
+    let loadedNetworks = await networks
+    ethBadgeURL = loadedNetworks?.first { $0.id == 1 }?.icons?.badgeURL.flatMap(URL.init(string:))
+    _ = await (minimum, assets, eth, walletInfo)
+    await app.refreshWalletInfo(useCachedENS: true)
+    await loadAvatarProfile()
   }
 
   // MARK: - Profile header
@@ -928,16 +929,24 @@ private final class WalletScrollState {
 
 private struct WalletScrollConfiguration: UIViewRepresentable {
   let state: WalletScrollState
+  let onRefresh: () async -> Void
 
-  func makeUIView(context: Context) -> ConfigurationView { ConfigurationView(state: state) }
-  func updateUIView(_ view: ConfigurationView, context: Context) { view.configureScrollView() }
+  func makeUIView(context: Context) -> ConfigurationView { ConfigurationView(state: state, onRefresh: onRefresh) }
+  func updateUIView(_ view: ConfigurationView, context: Context) {
+    view.onRefresh = onRefresh
+    view.configureScrollView()
+  }
 
   final class ConfigurationView: UIView {
     private let state: WalletScrollState
+    private let refreshControl = UIRefreshControl()
+    var onRefresh: () async -> Void
 
-    init(state: WalletScrollState) {
+    init(state: WalletScrollState, onRefresh: @escaping () async -> Void) {
       self.state = state
+      self.onRefresh = onRefresh
       super.init(frame: .zero)
+      refreshControl.addTarget(self, action: #selector(refresh), for: .valueChanged)
     }
 
     @available(*, unavailable)
@@ -953,6 +962,13 @@ private struct WalletScrollConfiguration: UIViewRepresentable {
       configureScrollView()
     }
 
+    @objc private func refresh() {
+      Task { @MainActor in
+        await onRefresh()
+        refreshControl.endRefreshing()
+      }
+    }
+
     func configureScrollView() {
       var ancestor = superview
       while let view = ancestor {
@@ -961,6 +977,9 @@ private struct WalletScrollConfiguration: UIViewRepresentable {
           scrollView.keyboardDismissMode = .none
           scrollView.delaysContentTouches = false
           scrollView.bounces = true
+          if scrollView.refreshControl !== refreshControl {
+            scrollView.refreshControl = refreshControl
+          }
           state.scrollView = scrollView
           return
         }
@@ -1101,9 +1120,9 @@ struct ProfileBalanceRow: View {
       let type: RainbowType = balance.count > 14
         ? RainbowType(size: 26, lineHeight: 32, tracking: 0.36, weight: .heavy)
         : RainbowType(size: 34, lineHeight: 41, tracking: 0.38, weight: .heavy)
-      RText(balance, type, weight: .heavy, token: .label, align: .center)
-        .contentTransition(.numericText())
+      AnimatedNumber(value: balance, type: type, weight: .heavy, easingMaskColor: RColor.surfacePrimary)
         .frame(maxWidth: .infinity)
+        .frame(height: 24)
         .padding(.horizontal, 36)
     } else {
       Skeleton { FakeText(width: 200, height: 24) }

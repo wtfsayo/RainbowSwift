@@ -1,6 +1,8 @@
 // Port of src/features/cash/screens/add-cash-sheet/AddCashSheet.tsx
 // Add cash: authentication gate, amount presets or keypad, funding row, hold to add, order states.
 import SwiftUI
+import UIKit
+import CoreImage
 
 struct AddCashSheet: View {
   let walletAddress: String
@@ -195,11 +197,8 @@ struct AddCashSheet: View {
   private var keypadContent: some View {
     VStack(spacing: 0) {
       VStack {
-        Text("$" + formattedAmount)
-          .font(.custom(RainbowWeight.heavy.rawValue, size: 76))
-          .foregroundStyle(RColor.label)
-          .lineLimit(1).minimumScaleFactor(0.1)
-          .padding(.horizontal, 32)
+        CashAnimatedNumber(value: "$" + formattedAmount, rollMode: .none)
+          .frame(height: 108)
           .accessibilityIdentifier("cash-deposit-add-cash-amount-display")
       }
       .padding(.top, 20)
@@ -389,5 +388,250 @@ struct AddCashSheet: View {
   }
   private func presentError(_ title: String, _ message: String) {
     errorTitle = L.t(title); errorMessage = L.t(message); showError = true
+  }
+}
+
+// Port of SkiaAnimatedNumber.tsx:82-87, 149-199, 301-814 and AmountDisplay.tsx:32-45.
+private struct CashAnimatedNumber: UIViewRepresentable {
+  enum RollMode { case consistent, nearest, none }
+  let value: String
+  let rollMode: RollMode
+
+  func makeUIView(context: Context) -> CashNumberCanvas {
+    CashNumberCanvas(value: value, rollMode: rollMode)
+  }
+
+  func updateUIView(_ view: CashNumberCanvas, context: Context) {
+    view.foregroundColor = UIColor(RColor.label)
+    view.setValue(value, immediate: AppEnvironment.isTest)
+  }
+}
+
+private final class CashNumberCanvas: UIView {
+  private struct CharacterState {
+    var key: String
+    var character: String
+    var digit: Bool
+    var x: CGFloat
+    var width: CGFloat
+    var opacity: CGFloat = 1
+    var scale: CGFloat = 1
+    var offset: CGFloat = 0
+  }
+  private struct Transition {
+    var from: CharacterState
+    var to: CharacterState
+  }
+
+  private let rollMode: CashAnimatedNumber.RollMode
+  private let font = UIFont(name: RainbowWeight.heavy.rawValue, size: 76) ?? .systemFont(ofSize: 76, weight: .heavy)
+  private let imageContext = CIContext()
+  private var value: String
+  private var current: [CharacterState] = []
+  private var transitions: [Transition] = []
+  private var fromWidth: CGFloat = 0
+  private var targetWidth: CGFloat = 0
+  private var fromFitWidth: CGFloat = 0
+  private var started: CFTimeInterval = 0
+  private var displayLink: CADisplayLink?
+  private let edgeMask = CAGradientLayer()
+  var foregroundColor = UIColor.label { didSet { setNeedsDisplay() } }
+
+  init(value: String, rollMode: CashAnimatedNumber.RollMode) {
+    self.value = value
+    self.rollMode = rollMode
+    super.init(frame: .zero)
+    isOpaque = false
+    isAccessibilityElement = true
+    accessibilityLabel = value
+    edgeMask.colors = [UIColor.clear.cgColor, UIColor.white.cgColor, UIColor.white.cgColor, UIColor.clear.cgColor]
+    edgeMask.locations = [0, 0.1375, 0.8625, 1]
+    layer.mask = edgeMask
+    current = layout(value)
+    targetWidth = totalWidth(current)
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    edgeMask.frame = bounds
+    setNeedsDisplay()
+  }
+
+  private func layout(_ value: String) -> [CharacterState] {
+    let characters = Array(value)
+    var counts: [String: Int] = [:]
+    var digits = 0
+    var x: CGFloat = 0
+    return characters.enumerated().map { index, char in
+      let text = String(char)
+      let digit = char.asciiValue.map { $0 >= 48 && $0 <= 57 } ?? false
+      let key: String
+      if digit {
+        key = rollMode == .none ? "digit-\(digits)-\(text)" : "digit-\(digits)"
+        digits += 1
+      } else if char == "." || char == "," || (index != 0 && index != characters.count - 1) {
+        let type = char == "." || char == "," ? "separator" : "unknown"
+        let count = counts[text, default: 0]
+        counts[text] = count + 1
+        key = "\(type)-\(text)-\(count)"
+      } else {
+        key = "\(index == 0 ? "prefix" : "suffix")-\(text)"
+      }
+      let width = (text as NSString).size(withAttributes: [.font: font]).width
+      let state = CharacterState(key: key, character: text, digit: digit, x: x, width: width,
+                                 offset: digit ? -CGFloat(Int(text) ?? 0) * font.lineHeight : 0)
+      x += width
+      return state
+    }
+  }
+
+  private func totalWidth(_ states: [CharacterState]) -> CGFloat {
+    states.last.map { $0.x + $0.width } ?? 0
+  }
+
+  private func progress(at time: CFTimeInterval) -> CGFloat {
+    guard displayLink != nil else { return 1 }
+    let t = max(0, time - started)
+    // Reanimated softerSpringConfig: mass 1.2, damping 50, stiffness 400.
+    let root = sqrt(50.0 * 50.0 - 4.0 * 1.2 * 400.0)
+    let r1 = (-50.0 + root) / 2.4
+    let r2 = (-50.0 - root) / 2.4
+    return CGFloat(1 - (r2 * exp(r1 * t) - r1 * exp(r2 * t)) / (r2 - r1))
+  }
+
+  private func interpolated(_ transition: Transition, _ p: CGFloat) -> CharacterState {
+    let a = transition.from
+    let b = transition.to
+    var state = b
+    state.x = a.x + (b.x - a.x) * p
+    state.width = a.width + (b.width - a.width) * p
+    state.opacity = a.opacity + (b.opacity - a.opacity) * p
+    state.scale = a.scale + (b.scale - a.scale) * p
+    state.offset = a.offset + (b.offset - a.offset) * p
+    return state
+  }
+
+  func setValue(_ newValue: String, immediate: Bool) {
+    guard newValue != value else { return }
+    let p = progress(at: CACurrentMediaTime())
+    let previous = transitions.isEmpty ? current : transitions.map { interpolated($0, p) }.filter { $0.opacity >= 0.01 }
+    let previousWidth = transitions.isEmpty ? targetWidth : fromWidth + (targetWidth - fromWidth) * p
+    let available = max(0, bounds.width - 64)
+    let previousFit = transitions.isEmpty ? max(available, previousWidth) :
+      max(available, previousWidth, fromFitWidth + (max(available, targetWidth) - fromFitWidth) * p)
+    value = newValue
+    accessibilityLabel = newValue
+    current = layout(newValue)
+    targetWidth = totalWidth(current)
+    displayLink?.invalidate()
+    displayLink = nil
+    guard !immediate else {
+      transitions = []
+      setNeedsDisplay()
+      return
+    }
+    let old = Dictionary(previous.map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
+    let newKeys = Set(current.map(\.key))
+    var next: [Transition] = current.map { target in
+      var target = target
+      if let source = old[target.key] {
+        if target.digit && rollMode == .nearest {
+          let distance = (-target.offset + source.offset) / font.lineHeight
+          var delta = distance.truncatingRemainder(dividingBy: 10)
+          if abs(delta) > 5 { delta += delta > 0 ? -10 : 10 }
+          target.offset = source.offset - delta * font.lineHeight
+        }
+        return Transition(from: source, to: target)
+      }
+      var source = target
+      source.opacity = 0
+      source.scale = 0.8
+      return Transition(from: source, to: target)
+    }
+    let removedDigits = previous.filter { $0.digit && !newKeys.contains($0.key) }.count
+    let dissolve = previous.count - current.count > 2 && removedDigits > 2
+    for source in previous where !newKeys.contains(source.key) {
+      var target = source
+      target.opacity = 0
+      target.scale = 0.8
+      if !dissolve {
+        if let anchor = next.first(where: { old[$0.to.key].map { $0.x > source.x } ?? false }) {
+          target.x += anchor.to.x - anchor.from.x
+        } else if let anchor = next.filter({ old[$0.to.key].map { $0.x < source.x } ?? false }).max(by: { $0.from.x < $1.from.x }) {
+          target.x += anchor.to.x - anchor.from.x + anchor.to.width - anchor.from.width
+        }
+      }
+      next.append(Transition(from: source, to: target))
+    }
+    transitions = next
+    fromWidth = previousWidth
+    fromFitWidth = previousFit
+    started = CACurrentMediaTime()
+    let link = CADisplayLink(target: self, selector: #selector(tick))
+    displayLink = link
+    link.add(to: .main, forMode: .common)
+    setNeedsDisplay()
+  }
+
+  @objc private func tick() {
+    if progress(at: CACurrentMediaTime()) >= 0.999 {
+      displayLink?.invalidate()
+      displayLink = nil
+      transitions = []
+    }
+    setNeedsDisplay()
+  }
+
+  override func draw(_ rect: CGRect) {
+    guard let context = UIGraphicsGetCurrentContext() else { return }
+    let p = progress(at: CACurrentMediaTime())
+    let states = transitions.isEmpty ? current : transitions.map { interpolated($0, p) }
+    let width = transitions.isEmpty ? targetWidth : fromWidth + (targetWidth - fromWidth) * p
+    let available = max(0, bounds.width - 64)
+    let fitWidth = transitions.isEmpty ? max(available, width) :
+      max(available, width, fromFitWidth + (max(available, targetWidth) - fromFitWidth) * p)
+    let fit = fitWidth > 0 ? available / fitWidth : 1
+    context.translateBy(x: 32 + (available - width * fit) / 2, y: bounds.height * (1 - fit) / 2)
+    context.scaleBy(x: fit, y: fit)
+    let y = (bounds.height - font.lineHeight) / 2
+    for state in states where state.opacity >= 0.01 {
+      context.saveGState()
+      context.translateBy(x: state.x + (1 - state.scale) * state.width / 2,
+                          y: y + (1 - state.scale) * font.lineHeight / 2)
+      context.scaleBy(x: state.scale, y: state.scale)
+      context.setAlpha(min(1, max(0, state.opacity)))
+      if state.digit && rollMode != .none {
+        let top = Int(floor((-y - state.offset) / font.lineHeight))
+        let bottom = Int(ceil((bounds.height - y - state.offset) / font.lineHeight))
+        for position in top...bottom {
+          drawCharacter(String((position % 10 + 10) % 10), at: CGPoint(x: 0, y: state.offset + CGFloat(position) * font.lineHeight), opacity: state.opacity)
+        }
+      } else {
+        drawCharacter(state.character, at: .zero, opacity: state.opacity)
+      }
+      context.restoreGState()
+    }
+  }
+
+  private func drawCharacter(_ character: String, at point: CGPoint, opacity: CGFloat) {
+    let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: foregroundColor]
+    let blur = max(0, (1 - opacity) * 7)
+    guard blur > 0.01 else {
+      (character as NSString).draw(at: point, withAttributes: attributes)
+      return
+    }
+    let size = (character as NSString).size(withAttributes: attributes)
+    let outset = ceil(blur * 3)
+    let image = UIGraphicsImageRenderer(size: CGSize(width: size.width + outset * 2, height: size.height + outset * 2)).image { _ in
+      (character as NSString).draw(at: CGPoint(x: outset, y: outset), withAttributes: attributes)
+    }
+    guard let input = CIImage(image: image),
+          let filter = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputImageKey: input, kCIInputRadiusKey: blur * image.scale]),
+          let output = filter.outputImage,
+          let cgImage = imageContext.createCGImage(output, from: input.extent) else { return }
+    UIImage(cgImage: cgImage, scale: image.scale, orientation: .up)
+      .draw(at: CGPoint(x: point.x - outset, y: point.y - outset))
   }
 }

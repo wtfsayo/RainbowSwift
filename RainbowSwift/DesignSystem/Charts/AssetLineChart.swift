@@ -84,7 +84,8 @@ struct AssetChart: View {
     VStack(alignment: .leading, spacing: 28) {
       VStack(alignment: .leading, spacing: 20) {
         if let price = showCandles ? (candlePrice ?? liveTokens.quote?.value ?? fallbackPrice) : (selectedPoint?.price ?? liveTokens.quote?.value ?? fallbackPrice), price != 0 {
-          AnimatedNumber(value: priceDisplay(price), type: .heading34, disabled: !showCandles && selectedPoint != nil)
+          AnimatedNumber(value: priceDisplay(price), type: .heading34, disabled: !showCandles && selectedPoint != nil,
+                         easingMaskColor: background)
         } else {
           RText(L.t("expanded_state.chart.no_price_data"), .heading34, weight: .heavy)
         }
@@ -96,7 +97,8 @@ struct AssetChart: View {
               .opacity(change == nil ? 0 : 1)
               .animation(.easeInOut(duration: 0.3), value: (change ?? 0) > 0)
             AnimatedNumber(value: change.map { String(format: "%.2f%%", abs($0)) } ?? " ", type: .title20,
-                           color: color, disabled: !showCandles && selectedPoint != nil)
+                           color: color, disabled: !showCandles && selectedPoint != nil, tabularNumbers: true,
+                           easingMaskColor: background)
           }
           if showCandles {
             RText(candleTimeframe, .sub15, weight: .bold, token: .labelQuaternary, numberOfLines: 1)

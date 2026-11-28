@@ -27,7 +27,7 @@ struct RainbowToast: Identifiable {
     toasts.removeAll { $0.id == id }
     toasts.insert(RainbowToast(id: id, transaction: transaction, updatedAt: Date()), at: 0)
     timers[id] = Task { [weak self] in
-      do { try await Task.sleep(for: .seconds(4)) } catch { return }
+      do { try await Task.sleep(for: .seconds(AppEnvironment.isTest ? 15 : 4)) } catch { return }
       self?.expire(id)
     }
   }
@@ -129,9 +129,10 @@ struct RainbowToastDisplay: View {
             selected = toast.transaction
           } label: {
             ToastExpandedRow(toast: toast, row: platformRow(for: toast), network: network(for: toast), assets: app.userAssets)
+              .contentShape(Rectangle())
           }
           .buttonStyle(.plain)
-          .accessibilityElement(children: .contain)
+          .accessibilityElement(children: .combine)
           .accessibilityIdentifier("toast-expanded-\(toast.id)")
         }
       }
@@ -219,7 +220,7 @@ private struct ToastCapsule: View {
         VStack(alignment: .leading, spacing: 4) {
           RText(toast.title, RainbowType(size: 15, lineHeight: 20, tracking: 0.44, weight: .heavy),
                 color: colorScheme == .dark ? .white : Color(hex: 0x25292E), numberOfLines: 1)
-          RText(toast.transaction.action == "send" || toast.transaction.action == "swap" ? toast.subtitle : (row?.transaction.meta?.contractName ?? (row?.type == "contract_interaction" ? row?.tag : row?.description) ?? toast.subtitle), RainbowType(size: 13, lineHeight: 18, tracking: 0.51, weight: .bold),
+          RText(subtitle, RainbowType(size: 13, lineHeight: 18, tracking: 0.51, weight: .bold),
                 color: toast.transaction.resolution == "failed" ? RColor.Legacy.red : (colorScheme == .dark ? Color.white : Color(hex: 0x25292E)).opacity(0.5),
                 numberOfLines: 1)
         }
@@ -293,6 +294,11 @@ private struct ToastCapsule: View {
       .frame(maxWidth: .infinity)
     }
     .frame(height: 52)
+  }
+
+  private var subtitle: String {
+    if ["send", "swap", "purchase"].contains(toast.transaction.action) { return toast.subtitle }
+    return row?.transaction.meta?.contractName ?? (row?.type == "contract_interaction" ? row?.tag : row?.description) ?? toast.subtitle
   }
 }
 
@@ -391,7 +397,7 @@ private struct ToastExpandedRow: View {
           RText(values.0, RainbowType(size: 13, lineHeight: 17, tracking: 0, weight: .medium), token: .labelTertiary, numberOfLines: 1)
         }
         HStack {
-          RText(toast.transaction.swapOutput.map { "\(toast.transaction.symbol) 􀄫 \($0.symbol)" } ?? (toast.transaction.action == "send" ? toast.transaction.symbol : row?.transaction.meta?.contractName ?? (row?.type == "contract_interaction" ? row?.tag : row?.description) ?? toast.subtitle), .body17, weight: .medium, token: .label, numberOfLines: 1)
+          RText(description, .body17, weight: .medium, token: .label, numberOfLines: 1)
           Spacer(minLength: 8)
           RText(bottomValue, RainbowType(size: 15, lineHeight: 20, tracking: 0, weight: .medium), token: .labelSecondary, numberOfLines: 1)
         }
@@ -399,6 +405,13 @@ private struct ToastExpandedRow: View {
     }
     .padding(.horizontal, 22)
     .frame(height: 66)
+  }
+
+  private var description: String {
+    if let output = toast.transaction.swapOutput { return "\(toast.transaction.symbol) 􀄫 \(output.symbol)" }
+    if toast.transaction.action == "send" { return toast.transaction.symbol }
+    if toast.transaction.action == "purchase" { return toast.subtitle }
+    return row?.transaction.meta?.contractName ?? (row?.type == "contract_interaction" ? row?.tag : row?.description) ?? toast.subtitle
   }
 }
 

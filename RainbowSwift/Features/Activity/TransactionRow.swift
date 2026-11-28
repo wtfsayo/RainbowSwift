@@ -123,7 +123,7 @@ private struct PlatformTransactionRow: View {
         GeometryReader { geometry in
           HStack(alignment: .bottom, spacing: 6) {
             HStack(spacing: 6) {
-              RText(row.description, .deprecated16, weight: .regular, token: .label, numberOfLines: 1)
+              RText(description, .deprecated16, weight: .regular, token: .label, numberOfLines: 1)
               if let tag = row.tag, !tag.isEmpty {
                 RText(tag, .caption13, weight: .regular, token: .labelTertiary, numberOfLines: 1)
                   .fixedSize()
@@ -147,6 +147,11 @@ private struct PlatformTransactionRow: View {
     .padding(.horizontal, 19)
     .frame(height: 59)
     .accessibilityElement(children: .combine)
+  }
+
+  private var description: String {
+    guard row.type == "purchase" else { return row.description }
+    return PendingCashPurchaseStore.find(id: row.id)?.description ?? row.description
   }
 
   @ViewBuilder private var activityIcon: some View {
