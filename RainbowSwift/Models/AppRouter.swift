@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import Observation
 
 /// Send sheet params (RN Routes.SEND_SHEET params: address, asset, nativeAmount from scanner / asset sheet / deeplinks).
@@ -98,6 +98,26 @@ final class AppRouter {
   var notificationActivityPresented = false
   private(set) var pendingAfterDismiss: Sheet?
   private var actionAfterDismiss: (() -> Void)?
+  private var notificationActivityDismissing = false
+  private var actionsAfterNotificationActivity: [() -> Void] = []
+
+  private func dismissNotificationActivityThen(_ action: @escaping () -> Void) -> Bool {
+    guard notificationActivityPresented || notificationActivityDismissing else { return false }
+    actionsAfterNotificationActivity.append(action)
+    guard !notificationActivityDismissing else { return true }
+    notificationActivityDismissing = true
+    withAnimation(.spring(response: 0.3, dampingFraction: 1), completionCriteria: .removed) {
+      notificationActivityPresented = false
+    } completion: { [self] in
+      notificationActivityDismissing = false
+      let actions = actionsAfterNotificationActivity
+      actionsAfterNotificationActivity.removeAll()
+      // A newer notification re-presented Activity during the dismissal: it supersedes the queued navigation.
+      guard !notificationActivityPresented else { return }
+      actions.forEach { $0() }
+    }
+    return true
+  }
   private(set) var settingsRoute: SettingsRoute = .root
 
   func presentSettingsAfterPrompt(_ route: SettingsRoute) {
@@ -111,6 +131,7 @@ final class AppRouter {
     present(.settings)
   }
   func dismissThen(_ action: @escaping () -> Void) {
+    if dismissNotificationActivityThen({ self.dismissThen(action) }) { return }
     guard sheet != nil else { action(); return }
     actionAfterDismiss = action
     pendingAfterDismiss = nil
@@ -119,6 +140,7 @@ final class AppRouter {
 
 
   func presentAfterDismiss(_ next: Sheet) {
+    if dismissNotificationActivityThen({ self.presentAfterDismiss(next) }) { return }
     pendingAfterDismiss = next
     sheet = nil
   }
@@ -153,6 +175,7 @@ final class AppRouter {
   private(set) var sendPrefill: SendPrefill?
 
   func present(_ sheet: Sheet) {
+    if dismissNotificationActivityThen({ self.present(sheet) }) { return }
     switch sheet {
     case .send: presentSend(nil)
     case .swap: presentSwap(nil)
@@ -161,6 +184,7 @@ final class AppRouter {
   }
 
   func presentSend(_ prefill: SendPrefill?) {
+    if dismissNotificationActivityThen({ self.presentSend(prefill) }) { return }
     guard allowsWalletAction() else { return }
     sendPrefill = prefill
     sheet = .send
@@ -172,6 +196,7 @@ final class AppRouter {
   private(set) var swapPrefill: SwapPrefill?
 
   func presentSwap(_ prefill: SwapPrefill?) {
+    if dismissNotificationActivityThen({ self.presentSwap(prefill) }) { return }
     guard allowsWalletAction() else { return }
     swapPrefill = prefill
     sheet = .swap
@@ -184,13 +209,21 @@ final class AppRouter {
 
   // useAddCashRoute.ts:20-27 gates the add-cash route before navigation.
   func presentBuy() {
+    if dismissNotificationActivityThen({ self.presentBuy() }) { return }
     guard allowsWalletAction() else { return }
     sheet = isCashEnabled ? .cash : .fiatOnRamp
   }
 
   /// SwipeNavigator focused route. Lives here (Observation) so the tab bar, the scene switcher and any screen that
   /// navigates to a tab route (e.g. "Discover more") all observe one value.
-  var selectedTab: RainbowTab = .wallet
+  var selectedTab: RainbowTab = .wallet {
+    didSet {
+      let destination = selectedTab
+      if dismissNotificationActivityThen({ self.selectedTab = destination }) {
+        selectedTab = oldValue
+      }
+    }
+  }
 
   var discoverSearchRequest = 0
   var scannerRequested = false

@@ -208,7 +208,7 @@ private struct NotificationActivityWindowContent: View {
     .panModalSheet(item: Binding(get: { router.notificationTransaction }, set: { router.notificationTransaction = $0 }), onDismiss: {
       if retrySwap {
         retrySwap = false
-        router.notificationActivityPresented = false
+        router.selectedTab = .wallet
         router.presentSwap(nil)
       }
     }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7,
