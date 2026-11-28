@@ -59,6 +59,7 @@ struct GasSuggestions: Decodable {
   }
 
   static func fetch(chainID: Int) async throws -> GasSuggestions {
+    // RN features/gas/utils/gasFees.ts:29-33.
     if AppEnvironment.isTest && TransferNetwork.connectedToAnvil {
       return Self(data: Payload(currentBaseFee: "3574694345", baseFeeSuggestion: "4659422459",
         maxPriorityFeeSuggestions: .init(normal: "80328581", fast: "765220124", urgent: "1325069176"),

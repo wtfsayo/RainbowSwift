@@ -1,14 +1,6 @@
 import SwiftUI
 
-// Port of <RainbowCoinIcon> (src/components/coin-icon/RainbowCoinIcon.tsx) and its slots:
-//
-//   View (container, height: size, overflow visible)
-//   ├── FastFallbackCoinIconImage (size×size, radius size/2, shadow disabled by default)
-//   │   ├── ImgixImage (icon_url, circle-clipped)            — when icon loads
-//   │   └── FallbackIcon (absolute, circle, color bg, symbol) — when no icon / load error
-//   └── ChainImage (absolute, size/2, left -chainSize/2, bottom 0) — only if chainId != mainnet
-//
-// Defaults: size 40, chainSize size/2, fallback color theme.colors.purpleUniswap (#FF007A).
+// Port of <RainbowCoinIcon> (src/components/coin-icon/RainbowCoinIcon.tsx).
 struct RainbowCoinIcon: View {
   let icon: URL?
   let symbol: String
@@ -34,7 +26,6 @@ struct RainbowCoinIcon: View {
 
 // MARK: - FastFallbackCoinIconImage
 // (src/components/asset-list/RecyclerAssetList2/FastComponents/FastFallbackCoinIconImage.tsx)
-// Image renders transparent until loaded; fallback only when there's no icon or it errored.
 
 private struct FastFallbackCoinIconImage<Fallback: View>: View {
   let icon: URL?
@@ -82,7 +73,6 @@ private struct FallbackIcon: View {
     .frame(width: size, height: size)
   }
 
-  /// formatSymbol: alphanumerics only, max 5 chars (1 when width < 30), uppercased.
   private var formattedSymbol: String {
     let alnum = symbol.unicodeScalars.filter {
       (65...90).contains($0.value) || (97...122).contains($0.value) || (48...57).contains($0.value)
@@ -104,7 +94,6 @@ private struct FallbackIcon: View {
 }
 
 // MARK: - ChainImage (src/features/network/components/ChainImage.tsx, getChainBadgeStyles)
-// Container size×size, circle-clipped in dark mode; image size×1.6 offset (-Δ/2, -Δ/3).
 
 private struct ChainImage: View {
   @Environment(\.colorScheme) private var colorScheme

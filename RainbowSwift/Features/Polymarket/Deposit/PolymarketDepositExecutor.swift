@@ -163,6 +163,7 @@ enum PolymarketDepositFinalizer {
   private static func scheduleRefreshes(submission: PolymarketDepositExecutor.Submission, refresh: @escaping @MainActor () async -> Void) async {
     _ = await waitForConfirmation(submission, timeout: .seconds(120))
     for delay in PolymarketDepositConfig.refreshDelays {
+      // RN polymarket/depositConfig.ts:51 schedules refreshes at one, three, and six seconds.
       Task { @MainActor in
         try? await Task.sleep(for: delay)
         await refresh()
@@ -197,6 +198,7 @@ enum PolymarketDepositFinalizer {
     }
     guard let hash = submission.hash, let rpc = TransferNetwork.broadcasting(chainId: submission.confirmationChainID)?.rpc else { return false }
     let deadline = ContinuousClock.now + timeout
+    // RN createPolymarketDepositSubmission.ts:20 waits for a transaction receipt.
     while ContinuousClock.now < deadline {
       do {
         if let receipt = try await rpc.transactionReceipt(hash: hash) { return receipt.status }
@@ -213,6 +215,7 @@ enum PolymarketDepositFinalizer {
   /// waitForUsdcBalanceIncrease: poll every 3s for up to 1 minute.
   private static func waitForBalanceIncrease(of address: String, above baseline: Decimal) async throws -> Decimal {
     let deadline = ContinuousClock.now + pollTimeout
+    // RN createPolymarketDepositSubmission.ts:36 waits between balance reads.
     while ContinuousClock.now < deadline {
       let balance = try await usdcBalance(of: address)
       if balance > baseline { return balance }

@@ -42,6 +42,7 @@ struct PerpsNavigator: View {
     }
     .task(id: scenePhase == .active ? (polling.isNewPositionScreenActive ? 2 : 5) : 0) {
       guard scenePhase == .active else { return }
+      // RN liveTokensStore.ts:21-27 polls active-route subscriptions at two or five seconds.
       while !Task.isCancelled {
         await store.refreshMidPrices()
         do { try await Task.sleep(for: polling.isNewPositionScreenActive ? .seconds(2) : LiveTokenStore.refreshInterval) } catch { return }
@@ -323,6 +324,7 @@ private struct PerpsPositionMarkPrice: View {
     }
     .task(id: "\(symbol)-\(scenePhase)") {
       guard scenePhase == .active else { return }
+      // RN liveTokensStore.ts:21-27 polls active-route subscriptions at two or five seconds.
       while !Task.isCancelled {
         do { try await liveTokens.refresh(address: symbol, chainId: PerpsDepositExecution.hypercoreChainID, currency: "USD") }
         catch { if !Task.isCancelled { Log.warn("[perps] mark price refresh failed: \(error.localizedDescription)") } }

@@ -38,7 +38,7 @@ enum RnbwAirdropClaim {
       let response: AirdropClaimResponse = try await client.get("/rewards/GetAirdropClaimStatus", query: [
         URLQueryItem(name: "claimId", value: claim.claimId),
         URLQueryItem(name: "walletAddress", value: address),
-        URLQueryItem(name: "chainId", value: "8453"),
+        URLQueryItem(name: "chainId", value: String(StakingStore.chainID)),
         URLQueryItem(name: "currency", value: currency),
       ])
       return (response.result, response.result.status)

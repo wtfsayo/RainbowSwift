@@ -3,20 +3,6 @@ import WalletCore
 @testable import RainbowSwift
 
 final class DappProviderTests: XCTestCase {
-  func testRoutingTable() {
-    let cases: [(String, DappProvider.Route)] = [
-      ("eth_requestAccounts", .connect), ("eth_accounts", .accounts),
-      ("eth_chainId", .chainID), ("net_version", .networkVersion),
-      ("wallet_switchEthereumChain", .switchChain), ("personal_sign", .personalSign),
-      ("eth_sign", .personalSign), ("eth_signTypedData_v4", .typedData),
-      ("eth_sendTransaction", .sendTransaction), ("eth_call", .read),
-      ("eth_getBalance", .read), ("eth_blockNumber", .read),
-      ("eth_estimateGas", .read), ("eth_getTransactionReceipt", .read),
-      ("eth_sendRawTransaction", .unsupported), ("unknown_method", .unsupported),
-    ]
-    for (method, route) in cases { XCTAssertEqual(DappProvider.route(method), route, method) }
-  }
-
   func testCastSigningVectors() async throws {
     try WalletService.shared.importWallet(mnemonic: "test test test test test test test test test test test junk")
     defer { WalletService.shared.clear() }

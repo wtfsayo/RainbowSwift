@@ -123,6 +123,7 @@ struct ENSRegistration {
       if requireConfirmed && status.confirmedAt == nil { throw ENSRegistrationError.missingCommitment }
       try onStatus?(status.confirmedAt, status.ready)
       if status.ready { return }
+      // RN useENSRegistrationStepHandler.tsx:150-171 checks commitment readiness on a one-second clock.
       try await Task.sleep(for: .seconds(1))
     }
   }

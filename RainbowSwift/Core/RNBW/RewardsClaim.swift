@@ -11,15 +11,15 @@ enum RewardsClaim {
   static func prepare(address: String) async throws -> Prepared {
     let client = PlatformClient()
     let intentResponse: RewardsResponse<ClaimIntent> = try await client.get("/rewards/GetClaimIntent", query: [
-      URLQueryItem(name: "walletAddress", value: address), URLQueryItem(name: "chainId", value: "8453"),
+      URLQueryItem(name: "walletAddress", value: address), URLQueryItem(name: "chainId", value: String(StakingStore.chainID)),
     ])
     let intent = intentResponse.result
-    guard !intent.intentId.isEmpty, intent.intent.domain.chainId == "8453",
+    guard !intent.intentId.isEmpty, intent.intent.domain.chainId == String(StakingStore.chainID),
           intent.intent.message.wallet.lowercased() == address.lowercased(),
           try WalletService.shared.ethereumAddress().lowercased() == address.lowercased() else { throw WalletError.invalidAddress }
     let typed = TypedIntent(types: intent.intent.types, primaryType: intent.intent.domainPrimaryType,
                             domain: .init(name: intent.intent.domain.name, version: intent.intent.domain.version,
-                                          chainId: 8453, verifyingContract: intent.intent.domain.verifyingContract),
+                                          chainId: StakingStore.chainID, verifyingContract: intent.intent.domain.verifyingContract),
                             message: intent.intent.message)
     let json = try JSONEncoder().encode(typed)
     guard let jsonString = String(data: json, encoding: .utf8) else { throw URLError(.cannotDecodeContentData) }
@@ -41,7 +41,7 @@ enum RewardsClaim {
     let address = prepared.address
     guard try WalletService.shared.ethereumAddress().lowercased() == address.lowercased() else { throw WalletError.invalidAddress }
     let response: RewardsResponse<ClaimResult> = try await client.post(endpoint, body: [
-      "chainId": "8453", "currency": currency, "walletAddress": address,
+      "chainId": String(StakingStore.chainID), "currency": currency, "walletAddress": address,
       "intentId": prepared.intentID, "intentSignature": prepared.signature,
     ])
     let claim = response.result
@@ -49,7 +49,7 @@ enum RewardsClaim {
     return try await RnbwClaimPolling.wait {
       let status: RewardsResponse<ClaimResult> = try await client.get(statusEndpoint, query: [
         URLQueryItem(name: "claimId", value: claim.claimId), URLQueryItem(name: "walletAddress", value: address),
-        URLQueryItem(name: "chainId", value: "8453"), URLQueryItem(name: "currency", value: currency),
+        URLQueryItem(name: "chainId", value: String(StakingStore.chainID)), URLQueryItem(name: "currency", value: currency),
       ])
       return (status.result, status.result.status)
     }

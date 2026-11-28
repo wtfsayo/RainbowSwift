@@ -207,6 +207,7 @@ struct RegisterENSFlow: View {
           }
           guard !Task.isCancelled else { return }
           refreshPending()
+          // RN useENSRegistrationStepHandler.tsx:123-131 polls pending confirmations.
           try await Task.sleep(for: .seconds(5))
         } catch is CancellationError {
           return
@@ -483,6 +484,7 @@ struct RegisterENSFlow: View {
     if let hint { search = .invalid(hint); return }
     let name = AddressValidation.normalizedASCIIName(input) ?? input
     do {
+      // RN ENSSearchSheet.tsx:39 debounces the query by 200ms.
       try await Task.sleep(for: .milliseconds(200))
       try Task.checkCancellation()
       search = .loading
@@ -501,6 +503,7 @@ struct RegisterENSFlow: View {
             try Task.checkCancellation()
             estimatedFee = fee
           }
+          // RN createEnsGasEstimateStore.ts:50-52 uses a 15-second stale time without auto-refetching.
           try await Task.sleep(for: .seconds(5))
         }
       } else if !available {
@@ -728,6 +731,7 @@ struct RegisterENSFlow: View {
         estimatedFee = nil
         self.error = error.localizedDescription
       }
+      // RN createEnsGasEstimateStore.ts:50-52 uses a 15-second stale time without auto-refetching.
       do { try await Task.sleep(for: .seconds(5)) } catch { return }
     }
   }
@@ -1208,6 +1212,7 @@ struct RegisterENSFlow: View {
             return
           }
           confirmation = .registering
+          // RN useENSRegistrationStepHandler.tsx:123-131 polls pending confirmations.
           try await Task.sleep(for: .seconds(1))
         }
         if Task.isCancelled { return }
@@ -1469,6 +1474,7 @@ private struct ENSDurationButton: View {
         repeated = false
         repeatTask = Task { @MainActor in
           do {
+            // RN RegistrationReviewRows.tsx:11-12 uses a 200ms hold and 69ms repeat.
             try await Task.sleep(for: .milliseconds(200))
             while !Task.isCancelled {
               try await Task.sleep(for: .milliseconds(69))

@@ -1,7 +1,4 @@
 // Port of src/features/rnbw-staking/screens/rnbw-staking-learn-screen/RnbwStakingLearnScreen.tsx
-// Learn: #090909, 300px gold gradient, horizontal 32; heading gap 24, reasons gap 42,
-// icon width 62, icon/text gap 20, bottom action 48. Unstake: warning inset 20,
-// top 52, sign 81x58, gap 24/20/32, buttons 48; detail top 33, rows 44.
 import SwiftUI
 
 struct RnbwStakingLearnScreen: View {

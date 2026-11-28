@@ -41,6 +41,7 @@ struct DelegationStatusClient {
         continuation.yield(())
         let timer = Task {
           while !Task.isCancelled {
+            // RN SDK useFreshDelegationStatus (ViewWalletDelegations.tsx).
             do { try await Task.sleep(for: .seconds(30)) } catch { return }
             continuation.yield(())
           }

@@ -23,6 +23,7 @@ struct LedgerResolution {
             gate.finish(nil)
           }
         }
+        // RN LedgerSigner.ts:25 bounds transaction resolution to ten seconds.
         let timeoutTask = Task {
           do { try await Task.sleep(nanoseconds: timeout) }
           catch { return }

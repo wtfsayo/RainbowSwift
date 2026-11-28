@@ -1,9 +1,4 @@
 // Port of src/features/spot-pnl/ui/SpotPnlExcludedTokensSheet.tsx
-// PanelSheet (radius 38, inner border 1, horizontal inset 8, PANEL_BACKGROUND_DARK #191A1C / PANEL_BACKGROUND_LIGHT white)
-// ├── handle (36 x 5, top 14, DEFAULT_HANDLE_COLOR_DARK #F5F8FF at 30% / DEFAULT_HANDLE_COLOR_LIGHT #3B4253 at 30%)
-// └── VStack (gap 36, horizontal 32, top 36, bottom 40)
-//     ├── info glyph (26pt heavy, labelSecondary)
-//     └── excluded tokens explanation (17pt/22.95pt bold, labelSecondary)
 import SwiftUI
 
 struct SpotPnlExcludedTokensSheet: View {

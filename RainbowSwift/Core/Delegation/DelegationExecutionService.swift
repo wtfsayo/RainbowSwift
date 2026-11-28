@@ -91,6 +91,7 @@ struct DelegationExecutionService {
       status = RelaySettlement.pending(executionId: review.executionId)
     }
     if let failure = status.failureMessage {
+      // RN features/delegation/utils/managedExecutionFailure.ts:17-25 falls back if the status refresh fails.
       let refreshed = try? await review.client.request(.status(review.executionId))
       let detail = refreshed.flatMap { try? ManagedExecutionStatus(executionId: review.executionId, update: $0) }
       let terminal = detail?.failureMessage == nil ? status : detail!
@@ -121,6 +122,7 @@ struct DelegationExecutionService {
       do { update = try await status(executionId: executionId) }
       catch {
         try Task.checkCancellation()
+        // RN features/delegation/utils/waitForManagedExecution.ts:30.
         lastError = RelaySettlement.StatusFailure(error)
         try await Task.sleep(for: RelaySettlement.interval); continue
       }
@@ -130,6 +132,7 @@ struct DelegationExecutionService {
       if let failure = update.failureMessage {
         throw Failure.terminalExecution(status: update.status, code: update.errorCode, message: failure)
       }
+      // RN features/delegation/utils/waitForManagedExecution.ts:43.
       try await Task.sleep(for: RelaySettlement.interval)
     }
     let detail = lastError.map { ", last error: \($0.message)" } ?? ""

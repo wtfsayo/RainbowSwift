@@ -68,6 +68,7 @@ enum WalletDataCache {
         pending.removeValue(forKey: key)
       }
       pending[key] = work
+      // RN react-query/queryClient.ts:9-21 also debounces persisted query data (at eight seconds).
       writes.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
   }

@@ -51,6 +51,7 @@ enum SwapAtomicCalls {
     if quote.sellTokenAddress.lowercased() != SwapSigner.native && quote.swapType != "wrap" && quote.swapType != "unwrap" {
       let approval = try SwapApproval(quote: quote, swap: swap)
       let allowanceData = try approval.allowanceData(owner: owner)
+      // RN raps/actions/unlock.ts:43-52,80-86 treats an unavailable allowance as needing approval.
       let response = try? await network.rpc.ethCall(to: quote.sellTokenAddress, data: allowanceData)
       let allowance = response.flatMap { Data(hexString: $0.hasPrefix("0x") ? String($0.dropFirst(2)) : $0) }
       let needsApproval: Bool

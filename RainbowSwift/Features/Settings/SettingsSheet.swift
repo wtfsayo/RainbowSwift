@@ -3,15 +3,6 @@
 // NotificationsSection.tsx:60-158,302-405; WalletNotificationsSettings.tsx:28-77,223-249.
 // MenuContainer.tsx:16-37; Separator.tsx:16-29; navigation/config.tsx:756-796.
 // SheetHandle.tsx:9-24; SheetHandleFixedToTop.tsx:9-17; ModalHeaderButton.js:22-40.
-// Main menu: 60pt icon rows, 52pt support rows, 2pt separators, 19pt inset, 36pt spacing.
-// Wallet and backup settings retain their existing layout.
-//     └── AppVersionStamp (14/19 bold)
-// CurrencySection: MenuItem height 52, flags and selected checkmark.
-// SecretWarning: inset 24, top 104, heading gap 20, warning rows gap 36;
-// SecretDisplayCard: radius 25, horizontal 24, height 240 (phrase) / 120 (key).
-// Theme: System / Light / Dark context menu; Language: 52pt rows and selected check.
-// Backup status: 72pt header icon, title and description; wallet rows show warning.
-// AppVersionStamp: 15 presses, reset after 3 seconds without a press.
 import SwiftUI
 import UIKit
 import UserNotifications
@@ -24,6 +15,7 @@ import UniformTypeIdentifiers
 extension Preference where Value == Bool {
   static var doNotTrack: Self { Self(key: "doNotTrack", defaultValue: false) }
   static var developerEnabled: Self {
+    // RN remoteConfig.ts:237 defaults the developer section to IS_DEV.
     #if DEBUG
     Self(key: "dev_section_enabled", defaultValue: !AppEnvironment.isTest)
     #else

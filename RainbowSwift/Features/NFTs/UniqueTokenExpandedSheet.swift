@@ -1,7 +1,4 @@
 // Port of src/components/expanded-state/UniqueTokenExpandedState.tsx
-// Sheet: handle, 24pt horizontal inset, zoomable artwork, 30pt section spacing.
-// Header: share row, 42pt gap, 23/27 heavy title and collection row, 15pt gaps.
-// Description, properties, ENS profile and collection information use 30pt separation.
 // UniqueTokenExpandedStateHeader.tsx:209-243,251-301,320-355,373-415; Tag.js:86-96,155-187; saveToCameraRoll.ts:66-81.
 // graphql/queries/arc.graphql:198-230; handlers/imgix.ts:13-19,38-42; utils/getFullResUrl.ts:6-10.
 import SwiftUI

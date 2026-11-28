@@ -1,6 +1,4 @@
 // Port of src/screens/claimables/ClaimPanel.tsx
-// Panel header, then content top 44 bottom 24, gap 42. Single-token value: icon 40,
-// gap 8, value 44 black. Claim control: 48 high, horizontal inset 18, radius 43.
 import SwiftUI
 
 private enum ClaimGasStatus {
@@ -239,6 +237,7 @@ struct ClaimClaimablePanel: View {
             direct.hash == nil, (sequence?.completed ?? 0) == 0, sequence?.pendingHash == nil else { return }
       await updateQuoteAndGas()
       while !Task.isCancelled {
+        // RN meteorology.ts:85 uses a 12-second gas-data stale time.
         do { try await Task.sleep(for: .seconds(10)) } catch { return }
         guard !busy, !submitted, !swapFailed, (sequence?.completed ?? 0) == 0,
               sequence?.pendingHash == nil, !requiresSwap || quote != nil else { continue }

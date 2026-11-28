@@ -322,6 +322,7 @@ enum PolymarketRelayer {
         if transaction.state == stateMined || transaction.state == stateConfirmed { return transaction }
         if transaction.state == stateFailed { return nil }
       }
+      // RN dependency @polymarket/builder-relayer-client 0.0.10, client.js pollUntilState defaults to 2 s.
       try await Task.sleep(for: pollInterval)
     }
     return nil

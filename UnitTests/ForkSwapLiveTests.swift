@@ -7,8 +7,17 @@ final class ForkSwapLiveTests: XCTestCase {
   private let usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
   private let dai = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
   private var network: TransferNetwork { TransferNetwork.mainnet }
-  override func setUp() { super.setUp(); UserDefaults.standard.set(true, forKey: "connectedToAnvil") }
-  override func tearDown() { UserDefaults.standard.removeObject(forKey: "connectedToAnvil"); super.tearDown() }
+  private var previousAnvilSetting: Any?
+  override func setUp() {
+    super.setUp()
+    previousAnvilSetting = UserDefaults.standard.object(forKey: "connectedToAnvil")
+    UserDefaults.standard.set(true, forKey: "connectedToAnvil")
+  }
+  override func tearDown() {
+    if let previousAnvilSetting { UserDefaults.standard.set(previousAnvilSetting, forKey: "connectedToAnvil") }
+    else { UserDefaults.standard.removeObject(forKey: "connectedToAnvil") }
+    super.tearDown()
+  }
 
   func testEthToUsdcAndBack() async throws {
     do { _ = try await network.rpc.chainID() }

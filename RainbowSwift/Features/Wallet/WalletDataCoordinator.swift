@@ -49,6 +49,7 @@ final class WalletDataCoordinator {
         summaryBalance = balance
         WalletSummaryClient.saveBalance(balance, address: address, addresses: app.wallets.map(\.address), currency: currency)
       }
+      // RN useWalletSummaryStore.ts:58 refreshes stale summaries after two minutes.
       do { try await Task.sleep(for: .seconds(120)) } catch { return }
     }
   }
@@ -80,6 +81,7 @@ final class WalletDataCoordinator {
 
   func loadFeatures(app: AppModel, perpsEnabled: () -> Bool, polymarketEnabled: () -> Bool) async {
     await app.assetStore.refresh(account: { app.account })
+    // RN useWalletSectionsData.ts:62-63 disables these sections in tests.
     if !AppEnvironment.isTest, perpsEnabled(), let address = app.account?.address {
       await perps.refreshMarkets()
       await perps.refresh(address: address)
@@ -91,6 +93,7 @@ final class WalletDataCoordinator {
   }
 
   func refreshAll(app: AppModel, currency: String, currentCurrency: @escaping () -> String) async {
+    // RN useRefreshAccountData.ts:22-23,34-35 keeps pull-to-refresh visible for at least 1250ms.
     async let minimum: Void = { do { try await Task.sleep(for: .milliseconds(1250)) } catch {} }()
     async let assets: Void = app.assetStore.refresh(account: { app.account })
     async let eth: Void = ethCard.load()

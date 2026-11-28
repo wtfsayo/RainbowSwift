@@ -1,7 +1,4 @@
 // Port of src/features/spot-pnl/ui/SpotPnlSheet.tsx
-// Top holders: tabs height 36, gap 8; rows height 58, rank width 40, avatar 32, gap 12.
-// PnL panel: radius 38, header inset 22 and top 22, coin 30; content top 44,
-// cards radius 22, gap 12, figures inset 4 and vertical 20; empty/loading height 252.
 import SwiftUI
 
 
@@ -101,6 +98,7 @@ struct SpotPnlSheet: View {
     .task(id: asset.id) {
       while !Task.isCancelled {
         try? await liveTokens.refresh(address: asset.address, chainId: asset.chainId, currency: "USD")
+        // RN liveTokensStore.ts:21,68-70 uses a five-second default stale time.
         do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
       }
     }

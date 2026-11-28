@@ -199,6 +199,7 @@ struct PolymarketSellPositionSheet: View {
     }
     .task(id: processing) {
       if processing {
+        // RN HoldToActivateButton.tsx:40 delays the spinner by 400 ms.
         try? await Task.sleep(for: .milliseconds(400))
         guard !Task.isCancelled else { return }
         withAnimation(.easeInOut(duration: 0.15)) { showSpinner = true }
@@ -239,6 +240,7 @@ struct PolymarketSellPositionSheet: View {
     } catch { loadError = true }
   }
 
+  // RN polymarketOrderBookStore.ts:50 uses a one-second stale window.
   @MainActor private func pollBook() async {
     while !Task.isCancelled {
       do {

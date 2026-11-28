@@ -261,6 +261,7 @@ struct FundingCaret: View {
       .opacity(visible ? 1 : 0)
       .task(id: value) {
         visible = true
+        // RN InputValueCaret.tsx:32-42 animates the caret on a 400 ms interval.
         while !Task.isCancelled {
           try? await Task.sleep(for: .milliseconds(400))
           guard !Task.isCancelled else { return }

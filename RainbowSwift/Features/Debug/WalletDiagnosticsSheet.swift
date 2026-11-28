@@ -54,6 +54,7 @@ struct WalletDiagnosticsSheet: View {
           UIPasteboard.general.string = deviceID
           UINotificationFeedbackGenerator().notificationOccurred(.success)
           copied = true
+          // RN WalletDiagnosticsSheet.tsx:117 dismisses the copied toast after two seconds.
           Task { try? await Task.sleep(for: .seconds(2)); copied = false }
         } label: {
           RText(deviceID ?? L.t("wallet.diagnostics.loading"), .title20, weight: .semibold)

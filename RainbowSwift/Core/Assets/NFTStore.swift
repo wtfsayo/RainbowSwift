@@ -218,6 +218,7 @@ final class NFTStore {
     while !Task.isCancelled, isCurrent() {
       let fetch = Task { await load(address: address) }
       await fetch.value
+      // RN state/nfts/constants.ts:4 sets the NFT stale time to ten minutes.
       do { try await Task.sleep(for: .seconds(600)) } catch { return }
     }
   }

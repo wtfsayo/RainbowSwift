@@ -531,6 +531,7 @@ private struct WalletDelegationBadge: View {
             if Task.isCancelled { return }
             Logger().error("[ChangeWallet] Delegation refresh failed: \(error.localizedDescription, privacy: .public)")
           }
+          // RN SDK dist/index.js:11496-11508,11528-11530 refreshes delegations every 30 seconds.
           do { try await Task.sleep(for: .seconds(30)) } catch { return }
         }
       }

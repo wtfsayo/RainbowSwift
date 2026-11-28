@@ -1,7 +1,4 @@
 // Port of src/components/asset-list/RecyclerAssetList2/WrappedPositionsListHeader.tsx
-// Header (height 48, inset 19): title 22 heavy, collapsed total 20 regular, caret 8x18.
-// Two-column positions: outer inset 19, gap 16, cards height 117, padding 16, radius 24.
-// Card: dapp icon 32 and up to five 16pt asset icons; gap 16, title 15 bold, value 17 semibold.
 import SwiftUI
 
 struct PositionsSection: View {

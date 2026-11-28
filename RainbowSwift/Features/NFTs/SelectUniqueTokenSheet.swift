@@ -1,7 +1,4 @@
 // Port of src/screens/SelectUniqueTokenSheet.tsx
-// iOS body background, top inset 34; centered sheet handle with vertical padding 10.
-// RecyclerAssetList2 type select-nft: family headers and NFT cards only, no pull-to-refresh;
-// selecting a card calls onSelect with the unique asset and dismisses the sheet.
 import SwiftUI
 
 struct SelectUniqueTokenSheet: View {

@@ -192,6 +192,7 @@ struct SwipeNavigatorTabBar: View {
           .fill(accent.opacity(showBrowserControls ? 0 : (isDark ? 0.2 : 0.1)))
           .frame(width: pillWidth, height: TabBarMetrics.pillHeight)
           .offset(x: pillX, y: TabBarMetrics.innerPadding)
+          // RN animationConfigs.ts:78-91 makes the tab pill immediate in tests.
           .animation(AppEnvironment.isTest ? nil : .interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70), value: focused)
 
         HStack(spacing: 0) {
@@ -273,6 +274,7 @@ private struct BaseTabIcon: View {
     VStack(spacing: 0) {
       Button(action: onPress) {
         Group {
+          // RN ActivityTabIcon.tsx:24-56 suppresses the pending indicator in tests.
           if tab == .activity && !AppEnvironment.isTest && !activity.pendingTransactions.isEmpty {
             ActivityTabIcon(count: activity.pendingTransactions.count, accent: accent)
           } else {

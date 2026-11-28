@@ -42,8 +42,8 @@ import Observation
   private struct Response: Decodable { let result: [String: Quote]? }
   private(set) var quote: Quote?
   private(set) var quotes: [String: Quote] = [:]
-  private(set) var refreshError: String?
   private var tokenID: String?
+  // RN liveTokensStore.ts:21,68-70 polls at the default five-second stale time.
   static let refreshInterval: Duration = .seconds(5)
   private var batchKey: String?
 
@@ -51,6 +51,7 @@ import Observation
     while !Task.isCancelled {
       do { try await refresh(assets: assets(), currency: currency()) }
       catch { }
+      // RN liveTokensStore.ts:21,68-70 uses a five-second default stale time.
       do { try await Task.sleep(for: Self.refreshInterval) }
       catch { return }
     }
@@ -62,22 +63,15 @@ import Observation
     if batchKey != requestKey {
       batchKey = requestKey
       quotes = [:]
-      refreshError = nil
     }
     guard !ids.isEmpty else { return }
-    do {
-      let response: Response = try await PlatformClient().get("/prices/GetCurrentPrices", query: [
-        URLQueryItem(name: "tokenIds", value: ids.joined(separator: ",")),
-        URLQueryItem(name: "currency", value: currency)
-      ])
-      guard !Task.isCancelled, batchKey == requestKey else { return }
-      refreshError = nil
-      if let result = response.result {
-        for (id, quote) in result { quotes[id.lowercased()] = quote }
-      }
-    } catch {
-      if !Task.isCancelled, batchKey == requestKey { refreshError = error.localizedDescription }
-      throw error
+    let response: Response = try await PlatformClient().get("/prices/GetCurrentPrices", query: [
+      URLQueryItem(name: "tokenIds", value: ids.joined(separator: ",")),
+      URLQueryItem(name: "currency", value: currency)
+    ])
+    guard !Task.isCancelled, batchKey == requestKey else { return }
+    if let result = response.result {
+      for (id, quote) in result { quotes[id.lowercased()] = quote }
     }
   }
 

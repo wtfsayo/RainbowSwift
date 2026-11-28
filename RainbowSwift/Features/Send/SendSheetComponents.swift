@@ -1,9 +1,4 @@
 // Port of src/features/transfer/components/SendAssetFormToken.js
-// SendAssetFormToken: centered form minHeight 167; asset amount + max, spacer 15,
-// native currency amount + max; footer contains send button and gas speed.
-// SendCoinRow: icon 40, name and balance; ButtonPressAnimation.
-// SendConfirmationSheet: 24px content inset, 50px icon, 19px to-row margins,
-// recipient, divider, HoldToAuthorizeButton with 19px horizontal inset.
 import SwiftUI
 import LocalAuthentication
 import UIKit
@@ -143,15 +138,13 @@ struct SendGasButton: View {
       }
     }
     .task(id: chainId) {
+      // RN features/network/stores/backendNetworksStore.ts:118-136 retains bundled network data on refresh failure.
       network = try? await BackendNetworksClient().fetchNetworks().first { $0.id == chainId }
     }
     .explainSheet(item: $explanation)
   }
 }
 
-// CustomGasState: FloatingPanel radius 38, content height 342; handle inset 6,
-// FeesPanel inset 19/24/29, trend, current base fee, max base fee and miner tip inputs,
-// max transaction fee, divider inset 24, speed tabs; footer 79 with fee and Done.
 struct CustomGasSheet: View {
   let suggestions: GasSuggestions
   let gasLimit: Int?
@@ -355,6 +348,7 @@ struct CustomGasSheet: View {
       if !Task.isCancelled { doneColor = color }
     }
     .task(id: chainId) {
+      // RN features/network/stores/backendNetworksStore.ts:118-136 retains bundled network data on refresh failure.
       network = try? await BackendNetworksClient().fetchNetworks().first { $0.id == chainId }
     }
     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notification in
@@ -490,6 +484,7 @@ private struct GasStepButton: View {
           action()
           repeatTask = Task { @MainActor in
             while !Task.isCancelled {
+              // RN components/FeesGweiInput.tsx:15.
               try? await Task.sleep(for: .milliseconds(69))
               guard !Task.isCancelled else { break }
               action()
@@ -777,6 +772,7 @@ struct SendConfirmation: View {
     .explainSheet(item: $explanation)
     .task { await loadInteractionHistory() }
     .task {
+      // RN features/network/stores/backendNetworksStore.ts:118-136 retains bundled network data on refresh failure.
       if let refreshed = try? await BackendNetworksClient().fetchNetworks() { networks = refreshed }
     }
     .task(id: recipientAddress) {
@@ -884,6 +880,7 @@ struct SendConfirmation: View {
       .onAppear {
         let context = LAContext()
         biometry = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) ? context.biometryType : .none
+        // RN components/animations/ShimmerAnimation.tsx:121.
         guard !AppEnvironment.isTest else { return }
         withAnimation(.timingCurve(0.76, 0, 0.24, 1, duration: 2.5).repeatForever(autoreverses: false)) {
           shimmer = true

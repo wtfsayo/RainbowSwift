@@ -1,11 +1,5 @@
 // Port of src/features/perps/screens/perps-trade-history/PerpsTradeHistoryScreen.tsx
 // + components/TradeListItem.tsx + stores/hlTradesStore.ts (createTradeHistory / execution type)
-// Screen: background PERPS_BACKGROUND, sheet handle, Navbar 60 at top inset + 16
-// ├─ title "Hyperliquid Activity" 20pt heavy over "N TRADES" 11pt heavy labelQuaternary, gap 12
-// ├─ separatorTertiary 4/3, margin top 8, horizontal 24
-// └─ list: horizontal 24, bottom 32, estimated row 68; separators between rows;
-//    loading spinner / empty state (124, gap 20, bottom 24) inside vertical padding 40
-// Row (TradeListItem): gap 10, optional market icon 36, vertical 16, inner gap 12
 import SwiftUI
 
 

@@ -1,10 +1,4 @@
 // Port of src/features/polymarket/screens/polymarket-navigator/PolymarketNavigator.tsx
-// Navigator: sheet handle, account / Predictions navbar, browse / portfolio pager
-//   Browse: 40pt horizontal categories, two-column event grid, 12pt gaps
-//     event card: 224pt high, radius 26, padding 20/20/12, icon 32 radius 9
-//     outcome pill: radius 14, two 32pt rows, gap 5, horizontal padding 12
-//   Portfolio: horizontal padding 16, top 8, balance / separator / positions gap 20
-//   Footer: Browse and Portfolio pills 106 x 54, search; search field 52pt
 import SwiftUI
 
 struct PolymarketNavigator: View {
@@ -144,6 +138,7 @@ struct PolymarketNavigator: View {
     }
     .task(id: searchText) {
       guard page == .search else { return }
+      // RN PolymarketSearchFooter.tsx:41-46 debounces search by 500 ms.
       do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
       await store.search(searchText)
     }

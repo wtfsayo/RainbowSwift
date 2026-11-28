@@ -267,6 +267,7 @@ final class PolymarketDepositFlow {
         guard !Task.isCancelled, asset?.chainId == chainID else { return }
         nativePrice = fetched
       }
+      // RN createDepositGasStores.ts:97 uses a 12-second gas staleness window.
       try? await Task.sleep(for: .seconds(12))
     }
   }
@@ -289,9 +290,11 @@ final class PolymarketDepositFlow {
     quote = .loading
     quoteUpdatedAt = nil
     do {
+      // RN useDepositController.ts:102 debounces amount changes by 200 ms.
       try await Task.sleep(for: .milliseconds(200))
       while !Task.isCancelled {
         await fetchQuote(owner: owner, recipient: recipient.address, asset: asset, value: value)
+        // RN createDepositQuoteStore.ts:53 uses a 15-second quote staleness window.
         try await Task.sleep(for: .seconds(15))
       }
     } catch {

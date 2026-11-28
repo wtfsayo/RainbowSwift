@@ -287,6 +287,7 @@ struct RootView: View {
         } catch {
           delay += 1
         }
+        // RN useTransactionWatcher.ts:18-25 polls pending transactions every second.
         do { try await Task.sleep(for: .seconds(delay)) } catch { return }
       }
     }

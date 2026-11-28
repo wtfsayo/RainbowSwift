@@ -612,6 +612,7 @@ actor PolymarketClobClient {
         }
       }
       if resolved.count == tradeIDs.count || Date() >= deadline { break }
+      // RN dependency @polymarket/clob-client-v2 1.2.0, client.js:23-24 polls every 250 ms.
       try? await Task.sleep(for: .milliseconds(250))
     }
 

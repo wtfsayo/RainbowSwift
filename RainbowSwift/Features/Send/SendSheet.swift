@@ -1,9 +1,4 @@
 // Port of src/features/transfer/screens/SendSheet.tsx
-// SendFlowNavigator -> SendSheet: fixed sheet handle; SendHeader title marginTop 17;
-// To: address field, paste/resolution; divider inset 19; contacts or SendAssetList;
-// selected token: centered amount + USD inputs, max, send button and gas speed.
-// SendConfirmationSheet: amount, token icon, recipient, fee, hold-to-send.
-// L2 confirmation: network disclaimer (20px badge, 10px inset, 16px radius).
 import SwiftUI
 import UIKit
 import WalletCore
@@ -229,6 +224,7 @@ struct SendSheet: View {
               recipient = value.trimmingCharacters(in: .whitespacesAndNewlines)
             } else {
               invalidPaste = true
+              // RN hooks/useInvalidPaste.ts:17-23.
               Task { try? await Task.sleep(for: .seconds(2)); invalidPaste = false }
             }
           } label: {
@@ -451,6 +447,7 @@ struct SendSheet: View {
     .task(id: recipient) {
       recipientAvatarURL = nil
       guard AddressValidation.getNameService(recipient) == .ens else { return }
+      // RN features/transfer/screens/SendSheet.tsx:576-580 ignores avatar lookup failures.
       guard let url = try? await EnsResolver().avatarURL(forName: recipient), !Task.isCancelled else { return }
       recipientAvatarURL = url
     }
@@ -484,6 +481,7 @@ struct SendSheet: View {
         } catch {
           if !Task.isCancelled { gasSuggestions = nil }
         }
+        // RN features/gas/redux/gas.ts:459-468.
         try? await Task.sleep(for: .seconds(15))
       }
     }
@@ -496,6 +494,7 @@ struct SendSheet: View {
       guard let asset = selected, let network = TransferNetwork.broadcasting(chainId: asset.chainId), let to = resolved, let account = app.account,
             let value = Decimal(string: amount), value > 0, asset.decimals >= 0, asset.decimals <= 38 else { return }
       do {
+        // RN features/transfer/screens/SendSheet.tsx:184 debounces the asset amount.
         try await Task.sleep(for: .milliseconds(300))
         let units = Units.baseUnits(value, decimals: asset.decimals)
         guard let amountUnits = Decimal(string: units) else { return }
@@ -749,6 +748,7 @@ struct SendSheet: View {
     if AddressValidation.isValidAddress(query) { resolved = query; validatedRecipient = query; return }
     guard let service = AddressValidation.getNameService(query) else { return }
     do {
+      // RN features/transfer/screens/SendSheet.tsx:183.
       try await Task.sleep(for: .milliseconds(500))
       resolvingRecipient = true
       let result: String?
@@ -795,6 +795,7 @@ struct SendSheet: View {
     guard let network = sponsorshipNetwork, let asset = selected, let to = resolved, let account = app.account,
           let value = Decimal(string: amount), value > 0, (0...38).contains(asset.decimals) else { return }
     do {
+      // RN features/transfer/screens/SendSheet.tsx:184,252 debounces the sponsored amount.
       try await Task.sleep(for: .milliseconds(300))
       let units = Units.baseUnits(value, decimals: asset.decimals)
       guard Decimal(string: units).map({ $0 / pow(10, asset.decimals) == value }) == true else {

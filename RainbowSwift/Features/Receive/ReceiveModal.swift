@@ -90,9 +90,11 @@ struct ReceiveModal: View {
         }
         .task(id: copyCount) {
           guard copyCount > 0 else { return }
+          // RN FloatingEmojis.tsx:72-76 and CopyFloatingEmojis.tsx:28 clear after 550ms.
           try? await Task.sleep(for: .milliseconds(550))
           guard !Task.isCancelled else { return }
           particles.removeAll()
+          // RN CopyToast.js:11 keeps the toast visible for three seconds total.
           try? await Task.sleep(for: .milliseconds(2450))
           guard !Task.isCancelled else { return }
           toastVisible = false

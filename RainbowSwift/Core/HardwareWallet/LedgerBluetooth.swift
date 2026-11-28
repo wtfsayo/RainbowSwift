@@ -17,6 +17,7 @@ protocol LedgerTransport: AnyObject {
 @MainActor
 final class LedgerBluetooth: ObservableObject {
   static let shared: LedgerBluetooth = {
+    // RN e2e-shims/speculos-transport-ble.ts replaces BLE in the test build.
     if AppEnvironment.isTest { return LedgerBluetooth(transport: SpeculosTransport()) }
     return LedgerBluetooth(transport: LedgerBLETransport())
   }()

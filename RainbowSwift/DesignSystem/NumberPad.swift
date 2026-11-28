@@ -96,6 +96,7 @@ private struct NumberPadKeyView: View {
         pressed = true
         fire()
         if key == .backspace {
+          // RN NumberPadKey.tsx:23-24,75-85 repeats backspace while held.
           repeatTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: style.repeatDelay)
             while !Task.isCancelled {

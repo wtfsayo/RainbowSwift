@@ -75,6 +75,7 @@ final class DappRequestQueue {
       if keepOnFailure {
         resolving = false
       } else {
+        // RN SignTransactionSheet.tsx:288-302 delays rejection after signing failure.
         if let failureDelay { try? await Task.sleep(for: failureDelay) }
         request.reject(error)
         advance()

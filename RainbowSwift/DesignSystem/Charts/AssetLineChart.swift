@@ -171,6 +171,7 @@ struct AssetLineChart: View {
       showLoadingSpinner = false
       spinnerRotating = false
       guard loading else { return }
+      // RN value-chart/LineChart.tsx:154 delays the loading spinner.
       do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
       showLoadingSpinner = true
     }

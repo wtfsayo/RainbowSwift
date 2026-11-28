@@ -2,7 +2,7 @@ import XCTest
 
 final class ScreenWalkerUITest: XCTestCase {
   func testWatchedWalletWalk() throws {
-    let app = XCUIApplication.watching(UITestAddresses.balances)
+    var app = XCUIApplication.watching(UITestAddresses.balances)
     let coinRow = app.descendants(matching: .any)
       .matching(NSPredicate(format: "identifier BEGINSWITH %@", "balance-coin-row-")).firstMatch
     XCTAssertTrue(coinRow.waitForExistence(timeout: 30), "Expected at least one wallet asset")
@@ -59,9 +59,14 @@ final class ScreenWalkerUITest: XCTestCase {
     app.snap("08-send-watching", in: self)
     app.alerts.buttons["Nevermind"].tap()
 
-    XCTAssertFalse(app.buttons["activity-button"].exists, "Activity is a tab in test mode")
+    app.terminate()
+    app = XCUIApplication.watching(UITestAddresses.transactions)
+
     let activity = app.buttons["tab-bar-icon-ProfileScreen"]
     XCTAssertTrue(activity.waitForExistence(timeout: 10), "Activity tab should be available after dismissing Send")
+    // RN useShowSportsTab.ts and SwipeNavigator.tsx: IS_TEST selects Activity instead of Sports.
+    XCTAssertFalse(app.buttons["activity-button"].exists, "Activity is a tab in test mode")
+    XCTAssertFalse(app.buttons["tab-bar-icon-SportsScreen"].exists, "Sports is disabled in test mode")
     activity.tap()
     XCTAssertTrue(app.descendants(matching: .any)["wallet-activity-list"].firstMatch.waitForExistence(timeout: 10))
     let transaction = app.descendants(matching: .any)["transaction-row"].firstMatch
@@ -73,7 +78,6 @@ final class ScreenWalkerUITest: XCTestCase {
     app.snap("15b-transaction-details", in: self)
     app.dismissSheet(details)
     XCTAssertTrue(details.waitForNonExistence(timeout: 10), "Transaction details should dismiss")
-    XCTAssertFalse(app.buttons["tab-bar-icon-SportsScreen"].exists, "Sports is disabled in test mode")
 
     for (tab, route, screenID, screenshot) in [("Discover", "DiscoverScreen", "discover-home", "14-discover"), ("Browser", "DappBrowserScreen", "browser-screen", "16-browser")] {
       let button = app.buttons["tab-bar-icon-\(route)"]

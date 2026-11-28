@@ -1,11 +1,4 @@
 // Port of src/screens/QRScannerScreen.tsx
-// root: trueBlack, full screen; navbar at safe-area top, title "Scan to Connect"
-// |- close and torch: 36 x 36, icon 20 semibold; enabled torch #FFDA24
-// |- back camera, QR metadata only; outside scan window black 90%
-// |  `- window: screen width - 20 high, 10px side strips, inset 16, radius 24
-// |     and yellow 6px corner marks, radius 40, length 60 (CameraMaskSvg)
-// `- permission: centered camera 43, title margin 20.5/8, subtitle,
-//    settings button marginTop 22, padding 20, press scale 1.08
 import SwiftUI
 import AVFoundation
 import UIKit
@@ -227,6 +220,7 @@ struct QRScannerScreen: View {
     torch = false
     dismiss()
     guard uri.split(separator: "?", maxSplits: 1).first?.hasSuffix("@2") == true else { return }
+    // RN useScanner.ts:117-124 logs pairing errors without presenting them.
     Task { try? await WalletConnectService.shared.pair(uri: uri) }
   }
 }

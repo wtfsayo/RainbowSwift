@@ -1,8 +1,4 @@
 // Port of src/features/polymarket/screens/polymarket-market-sheet/PolymarketMarketSheet.tsx
-// PanelSheet: padding 24, top 33; header image 52 radius 12, gap 16;
-// separator 1; chart; timeframe selector; outcomes gap 12, height 56 radius 28.
-// Rules: top 40, horizontal 24, title 26, gap 28, bottom 44, max height 72.5%.
-// Place Bet (PolymarketTradeSheet): see the PolymarketNewPositionSheet port below.
 import SwiftUI
 
 
@@ -121,18 +117,6 @@ struct PolymarketMarketSheet: View {
 // MARK: - PolymarketNewPositionSheet
 //
 // Port of src/features/polymarket/screens/polymarket-new-position-sheet/PolymarketNewPositionSheet.tsx.
-// Quote, liquidity, and submission use live CLOB data and the RN buy execution rules.
-//
-// PolymarketTradeSheet                         RN PolymarketNewPositionSheet (:45-71)
-// ├── background                               :51-63 grey100 / POLYMARKET_BACKGROUND_LIGHT + accent gradient
-// └── VStack padding 32/43/24, gap 28          :64-70 (NewPositionContent children are siblings of the title)
-//     ├── title heading26 heavy                :66-68
-//     └── content                              NewPositionContent :75-110
-//         ├── details failed   → BetDetailsError(retry details)    :96-98
-//         ├── details loading  → NewPositionSkeleton               :95
-//         ├── balance failed   → BetDetailsError(retry balance)    :102
-//         ├── balance loading  → NewPositionSkeleton               :102
-//         └── loaded           → NewPositionForm (keyed by token)  :105-109
 
 /// `undefined` / `null` / value of RN's store reads: `loading` is an unresolved request, `failed` a settled miss.
 private enum NewPositionLoad<Value> {
@@ -344,6 +328,7 @@ private struct NewPositionForm: View {
         Log.warn("[polymarket] Fee refresh failed: \(error.localizedDescription)")
       }
     }
+    // RN polymarketOrderBookStore.ts:50 uses a one-second stale window.
     .task(id: tokenID) {
       while !Task.isCancelled {
         do {
@@ -805,6 +790,7 @@ private struct NewPositionHoldButton: View {
     }
     .task(id: processing) {
       if processing {
+        // RN HoldToActivateButton.tsx:40 delays the spinner by 400 ms.
         try? await Task.sleep(for: .milliseconds(400))
         guard !Task.isCancelled else { return }
         withAnimation(.easeInOut(duration: 0.15)) { showSpinner = true }
@@ -833,15 +819,6 @@ private struct NewPositionBetDetailsError: View {
 }
 
 /// RN NewPositionSkeleton (:365-419). Static fillTertiary shapes, no shimmer.
-// NewPositionSkeleton
-// ├── outcome card height 78, radius 26, padding 20, gap 12      :372-388
-// │   ├── icon 38×38 radius 10                                   :383
-// │   └── column gap 12: bar full×10 r4; bar 75%×12 r4           :384-387
-// ├── input card height 106, radius 28, padding 20, gap 20       :389-400
-// │   ├── row: [Amount 20 heavy accent, bar 96×12 r4] | bar 110×30 r8   :390-398
-// │   └── bar full×10 r10                                        :399
-// ├── NewPositionOrderSummary (all `—`)                          :402
-// └── disabled Place Bet button 48                               :403-416
 private struct NewPositionSkeleton: View {
   let accent: Color
   let cardColor: Color

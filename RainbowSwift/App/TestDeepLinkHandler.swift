@@ -2,6 +2,7 @@
 import Foundation
 
 enum TestDeepLinkHandler {
+  // RN TestDeeplinkHandler.tsx:17-24 handles the same E2E-only URL scheme.
   @MainActor static func handle(_ url: URL, app: AppModel, router: AppRouter) throws {
     guard AppEnvironment.isTest, let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
           components.scheme == "rainbow", components.host == "e2e" else { return }

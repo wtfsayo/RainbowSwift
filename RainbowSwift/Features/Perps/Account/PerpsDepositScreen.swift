@@ -246,6 +246,7 @@ struct PerpsDepositScreen: View {
         Log.warn("[perps] deposit gas unavailable: \(error.localizedDescription)")
       }
       if nativePrice == nil { nativePrice = await GasNativePrice.fetch(chainID: chainID) }
+      // RN createDepositGasStores.ts:97 uses a 12-second gas staleness window.
       do { try await Task.sleep(for: .seconds(12)) } catch { return }
     }
   }
@@ -258,6 +259,7 @@ struct PerpsDepositScreen: View {
     let requestedKey = quoteKey
     loadingQuote = true
     defer { loadingQuote = false }
+    // RN useSwapInputsController.ts:636-641 debounces quote fetches by 300 ms.
     do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
     while !Task.isCancelled {
       do {
@@ -284,6 +286,7 @@ struct PerpsDepositScreen: View {
         quotedKey = nil
       }
       loadingQuote = false
+      // RN createDepositQuoteStore.ts:53 uses a 15-second quote staleness window.
       do { try await Task.sleep(for: .seconds(15)) } catch { return }
     }
   }

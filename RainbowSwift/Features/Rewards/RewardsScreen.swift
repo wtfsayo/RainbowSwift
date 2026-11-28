@@ -1,9 +1,4 @@
 // Port of src/features/rnbw-rewards/screens/rnbw-rewards-screen/RnbwRewardsScreen.tsx
-// Rewards screen: dark #0D0D0D → navbar “Rewards” → overview
-//   overview: coin 108 at top 24 → balance gap 16 → claim gap 24
-//   → earn card height 188, radius 32, horizontal inset 20, bottom 32.
-// Claim panel: top 36, horizontal 24, bottom 20; title 20 → gap 36
-//   → coin 80 → gap 16 → balance 44 / token 17 gap 12 → hold button.
 import SwiftUI
 
 struct RewardsScreen: View {
@@ -233,6 +228,7 @@ struct RewardsScreen: View {
       statusIndex = 0
       statusLongWait = false
       let started = Date()
+      // RN ActionStatusScene.tsx:13-14,33-44 cycles labels every two seconds.
       while !Task.isCancelled {
         try? await Task.sleep(for: .seconds(2))
         guard !Task.isCancelled else { return }
@@ -242,6 +238,7 @@ struct RewardsScreen: View {
     }
     .task(id: scene) {
       guard scene == .rewardsClaimed else { return }
+      // RN RewardsClaimedScene.tsx:18,37-40 advances after two seconds.
       try? await Task.sleep(for: .seconds(2))
       guard !Task.isCancelled, scene == .rewardsClaimed else { return }
       scene = .overview
@@ -526,6 +523,7 @@ struct RewardsScreen: View {
   private func finishStatus(started: Date, labelCount: Int) async {
     let elapsed = Date().timeIntervalSince(started)
     let duration = max(Double(labelCount) * 2, ceil(elapsed / 2) * 2) + 0.5
+    // RN ActionStatusScene.tsx:33-44 waits for the label cycle and exit animation.
     if duration > elapsed { try? await Task.sleep(for: .seconds(duration - elapsed)) }
   }
 

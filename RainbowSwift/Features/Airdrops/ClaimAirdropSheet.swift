@@ -1,7 +1,4 @@
 // Port of src/screens/Airdrops/ClaimAirdropSheet.tsx
-// Panel: height 593, inset 8, radius 42; header top 32, 20 heavy, separator
-// inset 30. Coin 96; value 44 black; amount pill height 44 radius 22;
-// creator 13; footer separator, hold button height 48, 400ms hold, gap 16.
 import SwiftUI
 
 struct ClaimAirdropSheet: View {
@@ -119,6 +116,7 @@ struct ClaimAirdropSheet: View {
       guard try await network.rpc.chainID() == network.chainID else { throw RPCError.badResponse }
       broadcastStarted = true
       let hash = try await network.rpc.sendRawTransaction(signedHex: signed)
+      // RN Airdrops/utils.ts:133 waits for the transaction receipt.
       while !Task.isCancelled {
         if let receipt = try await network.rpc.transactionReceipt(hash: hash) {
           guard receipt.status else { throw RPCError.badResponse }

@@ -16,6 +16,7 @@ struct RainbowToastMount: ViewModifier {
   let theme: String
 
   func body(content: Content) -> some View {
+    // RN RainbowToast.tsx:146-148 avoids FullWindowOverlay in tests.
     if AppEnvironment.isTest {
       content.overlay(alignment: .top) {
         RainbowToastDisplay().environment(app).environment(router).environment(activity).environment(config)

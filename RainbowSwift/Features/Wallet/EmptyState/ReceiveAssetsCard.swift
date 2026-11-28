@@ -2,16 +2,6 @@
 import SwiftUI
 
 // Port of <ReceiveAssetsCard> (src/components/cards/ReceiveAssetsCard.tsx), RECEIVE_CARD_HEIGHT 174.
-//
-// GenericCard type stretch (padding 20, radius 24, surfacePrimaryElevated, shadow 18px)
-// └── Stack space 36
-//     ├── Inline alignHorizontal justify
-//     │   ├── Stack space 16
-//     │   │   ├── Text 22pt heavy label — "Receive assets"
-//     │   │   └── Box maxWidth 210 → Text 15pt semibold labelSecondary, 2 lines —
-//     │   │       "You can also long press your\naddress above to copy it."
-//     │   └── ButtonPressAnimation scaleTo 0.8 → IconOrb accent, icon U+100582, shadow accent
-//     └── TintButton height 36 — "U+100405 Copy Address" (copy + success haptic + toast)
 struct ReceiveAssetsCard: View {
   let accent: Color
   let isAccentLoaded: Bool
@@ -84,6 +74,7 @@ struct ReceiveAssetsCard: View {
       rainbows.append(ReceiveRainbow(index: index, x: .random(in: 0...80), started: Date()))
     }
     clearTask = Task { @MainActor in
+      // RN FloatingEmojis.tsx:72-76 clears after 1.1 times CopyFloatingEmojis.tsx:28's 500ms duration.
       try? await Task.sleep(for: .milliseconds(550))
       guard !Task.isCancelled else { return }
       spawnCount = 0

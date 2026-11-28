@@ -82,6 +82,7 @@ actor SigningWallet {
 
   func signature(for address: String) async throws -> String {
     let signingAddress = CoinType.ethereum.deriveAddress(privateKey: try key())
+    // RN signingWallet.ts:40-55 regenerates a missing or invalid cached signature.
     if let cached = try? encryptedLoad("signature_\(address)"),
        verifies(cached, message: signingAddress, address: address) { return cached }
     Log.debug("[signingWallet]: Creating a signature")

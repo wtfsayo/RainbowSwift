@@ -1,9 +1,4 @@
 // Port of src/components/coin-divider/CoinDivider.js
-// CoinDivider: 41pt row, padding top 4 / right 19 / bottom 5
-// ├── OpenButton: horizontal inset 17, 30pt high, radius 15, blueGreyDark @ 0.06
-// │   └── All / Less, 15pt bold, blueGreyDark @ 0.6; caret 8×18, spring 320/24
-// └── AssetsValue: 30pt high, 15pt medium, blueGreyDark @ 0.6
-// SmallBalancesWrapper: marginTop 13, each coin row 59pt.
 import SwiftUI
 
 struct CoinDivider: View {

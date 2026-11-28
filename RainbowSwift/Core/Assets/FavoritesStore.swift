@@ -109,6 +109,7 @@ struct PersistedToken: Codable {
 
   var pendingFavoriteIDs: [String] {
     guard needsDefaults else { return [] }
+    // RN resources/favorites.ts:24-26 adds WETH to test defaults.
     let addresses = ["eth", Self.defaults[0]] + (AppEnvironment.isTest ? [Self.weth] : []) + Array(Self.defaults[2...3])
     return addresses.map { "1:\($0)" }.filter { !changedDuringLoad.contains($0) }
   }
@@ -149,6 +150,7 @@ struct PersistedToken: Codable {
     loadingDefaults = true
     UserDefaults.standard.set(true, forKey: Self.incompleteKey)
     defer { loadingDefaults = false }
+    // RN resources/favorites.ts:24-26 adds WETH to test defaults.
     let addresses = Self.defaults + (AppEnvironment.isTest ? [Self.weth] : [])
     let fetched = await withTaskGroup(of: DiscoverToken?.self, returning: Int.self) { group in
       for address in addresses {

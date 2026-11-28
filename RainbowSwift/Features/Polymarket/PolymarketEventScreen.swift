@@ -111,6 +111,7 @@ struct PolymarketEventScreen: View {
       }
       .task(id: "\(eventId):\(scenePhase)") {
         guard scenePhase == .active else { return }
+        // RN sportsStore.ts:106,318-320 uses a 60-second event staleness window.
         while !Task.isCancelled {
           await sports.refreshEvent(eventId)
           do { try await Task.sleep(for: .seconds(60)) } catch { break }

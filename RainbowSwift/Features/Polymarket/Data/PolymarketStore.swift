@@ -52,14 +52,16 @@ struct PolymarketMarket: Codable, Identifiable {
 
   /// marketProtocol.ts getMarketTokenIds: CLOB asset ids in outcome order (positionIds for v2, clobTokenIds for v1),
   /// or [] when the version is unknown or the ids do not match the outcomes. Never mixes the two ledgers.
-  var tokenIDs: [String] {
+  var tokenIDs: [String] { Self.tokenIDs(version: version, positionIds: positionIds, clobTokenIds: clobTokenIds, outcomes: outcomes) }
+
+  static func tokenIDs(version: String?, positionIds: [String]?, clobTokenIds: String?, outcomes: String?) -> [String] {
     let ids: [String]
     switch version {
     case "v2": ids = positionIds ?? []
     case "v1": ids = Self.array(clobTokenIds)
     default: return []
     }
-    guard ids.count == outcomeNames.count, ids.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }) else { return [] }
+    guard ids.count == array(outcomes).count, ids.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }) else { return [] }
     return ids
   }
 

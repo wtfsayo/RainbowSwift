@@ -1,8 +1,4 @@
 // Port of src/screens/ProfileSheet.tsx
-// ProfileSheetHeader: cover 126; avatar 70, overlaps cover 38; horizontal inset 19.
-// Header stack 18; name / description / record tags stack 19; tags height 30, gap 10.
-// Profile list: five 30pt skeleton rows, 15pt spacing; loaded NFT family rows and cards.
-// Action row: 36pt round buttons, gap 8; record tags: 30pt capsules, icon 17, gap 6.
 // First transaction: Etherscan ascending first transaction; "Since MMM yyyy" grey tag.
 // Preview omits the separator, asset list, and image zoom.
 import SwiftUI

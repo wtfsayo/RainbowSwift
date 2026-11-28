@@ -15,6 +15,7 @@ enum GasPolicy {
   }
 
   static func approvalLimit(rpc: EthereumRPC, from: String, token: String, data: Data) async -> Decimal {
+    // RN raps/actions/unlock.ts:105-121.
     (try? await rpc.estimateGas(from: from, to: token, value: 0, data: data)) ?? Decimal(basicApproval)
   }
 

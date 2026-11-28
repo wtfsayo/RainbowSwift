@@ -337,6 +337,7 @@ final class RevokeDelegationModel {
         throw DelegationRevokeError.gasOptionsTimeout
       }
       group.addTask {
+        // RN features/delegation/screens/RevokeDelegationPanel.tsx:164-167.
         try await Task.sleep(for: Self.gasWaitTimeout)
         throw DelegationRevokeError.gasOptionsTimeout
       }
@@ -387,6 +388,7 @@ final class RevokeDelegationModel {
 
     let onSuccess = request.onSuccess
     Task { @MainActor in
+      // RN features/delegation/screens/RevokeDelegationPanel.tsx:317-320.
       try? await Task.sleep(for: Self.successDelay)
       onSuccess?()
       goBack()

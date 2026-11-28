@@ -4,7 +4,7 @@ import WalletCore
 /// Signs the exact bytes supplied to personal_sign and EIP-712 v4 payloads.
 enum DappMessageSigner {
   enum SigningError: Error {
-    case invalidMessage, invalidTypedData, signingFailed
+    case invalidTypedData, signingFailed
   }
 
   static func personal(_ message: Data, key: PrivateKey) throws -> String {

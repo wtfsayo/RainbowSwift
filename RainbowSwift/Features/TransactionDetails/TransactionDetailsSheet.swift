@@ -1,9 +1,4 @@
 // Port of src/screens/transaction-details/TransactionDetails.tsx
-// SlackSheet: elevated surface, horizontal 20, bottom 20
-// ├── status: action slot 40, icon 60, gap 16, title 22 heavy, date 17 bold, bottom 24
-// ├── divider; masthead: vertical 10, two 135-high radius-30 tiles, gap 9, center chevrons 32
-// ├── divider; value and network fee: vertical 20, rows gap 20, icons 40
-// └── divider; hash row vertical 12; actions gap 8, bottom 20
 // TransactionDetailsValueAndFeeSection.tsx:61-67 and TransactionDetailsSymbol.tsx:15-20: blue gas symbol.
 import SwiftUI
 import UIKit
@@ -20,6 +15,7 @@ import Observation
     self.message = message
     task?.cancel()
     task = Task {
+      // RN screens/transaction-details/hooks/useTransactionDetailsToasts.ts:14.
       do { try await Task.sleep(for: .seconds(2)) } catch { return }
       self.message = nil
     }
@@ -441,8 +437,6 @@ private struct TransactionIdentityTile: View {
 }
 
 
-// SpeedUpAndCancelSheet: 491/442 high, radius 39; emoji top 30, title and
-// description margins 12/30, divider 24, actions and urgent/custom gas.
 
 
 enum ReplacementKind: String, Identifiable {
@@ -580,6 +574,7 @@ struct ReplacementSheet: View {
           guard !Task.isCancelled else { return }
           if suggestions == nil { self.error = error.localizedDescription }
         }
+        // RN features/gas/redux/gas.ts:459-472.
         do { try await Task.sleep(for: GasPolicy.pollingInterval(chainID: pending.chainID)) } catch { return }
       }
     }

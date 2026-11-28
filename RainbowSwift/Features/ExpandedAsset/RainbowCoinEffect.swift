@@ -24,6 +24,7 @@ private final class CoinMotion {
       let started = previous
       resumeAt = previous + 0.5
       while !Task.isCancelled {
+        // RN rainbow-coin-effect/utils.ts:112-120 drives continuous animation with Reanimated.
         try? await Task.sleep(for: .milliseconds(16))
         let now = Date.timeIntervalSinceReferenceDate
         let dt = min(now - previous, 0.05)

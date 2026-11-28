@@ -273,6 +273,7 @@ final class StakingStore {
 
   private func waitForConfirmation(hash: String, network: TransferNetwork) async throws {
     defer { pendingTransactionHash = nil }
+    // RN waitForWalletTransactions.ts:19 waits for the transaction receipt.
     while !Task.isCancelled {
       if let receipt = try await network.rpc.transactionReceipt(hash: hash) {
         guard receipt.status else { throw RPCError.badResponse }

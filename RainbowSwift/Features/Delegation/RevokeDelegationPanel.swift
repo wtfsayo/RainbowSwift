@@ -1,15 +1,6 @@
 // Port of src/features/delegation/screens/RevokeDelegationPanel.tsx
 // Route: Routes.REVOKE_DELEGATION_PANEL with panelConfig (Routes.ios.tsx:295; navigation/config.tsx:197-208): clear cover over a
 // 0.7 black backdrop, tap / drag to dismiss.
-//
-// PanelSheet (radius 42, handle top 14, horizontal inset 8, bottom max(safeArea, 8))       PanelSheet.tsx:17-24,150-193
-// ├── Box center, top 44, horizontal 20                                                    :373-420
-// │   ├── lock icon 52×52 radius 16 border 1.926 white@0.1, gradient, 20pt heavy glyph     :375-399
-// │   ├── title 26pt heavy label, top 24                                                   :402-406
-// │   └── subtitle 17pt semibold labelSecondary, width 295, top 24                         :409-413
-// ├── Separator separatorTertiary, top 24, horizontal 20                                   :417-419
-// ├── Hold button 48 high, top 24, horizontal 20 (default gradient capsule behind)         :422-458
-// └── gas row: gas-pump glyph 13 heavy + fee text 13, top 24 bottom 24                     :462-486
 import SwiftUI
 import UIKit
 
@@ -160,7 +151,6 @@ struct RevokeDelegationPanel: View {
     }()
 
     return VStack(spacing: 0) {
-      // Header
       VStack(spacing: 0) {
         icon(colors: iconColors, symbol: isSuccess ? "􀆅" : isError ? "􀇿" : "􀎡")
         RText(content.title, .heading26, weight: .heavy, token: .label, align: .center)
@@ -173,12 +163,10 @@ struct RevokeDelegationPanel: View {
       }
       .padding(.top, 44).padding(.horizontal, 20)
 
-      // Separator (thickness 2, separatorTertiary)
       Rectangle().rainbowForeground(.separatorTertiary).frame(height: 2)
         .clipShape(Capsule())
         .padding(.top, 24).padding(.horizontal, 20)
 
-      // Action button
       ZStack {
         if useDefaultButtonGradient {
           Capsule()
@@ -205,7 +193,6 @@ struct RevokeDelegationPanel: View {
       .frame(height: 48)
       .padding(.top, 24).padding(.horizontal, 20)
 
-      // Gas fee preview
       HStack(spacing: 4) {
         RText("􀵟", RainbowType(size: 13, lineHeight: 13, tracking: 0, weight: .heavy), token: .labelTertiary)
         gasFeeText

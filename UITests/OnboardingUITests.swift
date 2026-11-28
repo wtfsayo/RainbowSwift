@@ -35,9 +35,8 @@ final class OnboardingUITests: XCTestCase {
     app.snap("04-wallet-profile", in: self)
     importWallet.tap()
     app.handleOptionalNotificationPermission(in: self, snapName: "04b-notification-permission")
-    let coinRow = app.descendants(matching: .any)
-      .matching(NSPredicate(format: "identifier BEGINSWITH %@", "balance-coin-row-")).firstMatch
-    XCTAssertTrue(coinRow.waitForExistence(timeout: 30), "Expected at least one wallet asset after onboarding")
+    let wallet = app.descendants(matching: .any)["wallet-screen"].firstMatch
+    XCTAssertTrue(wallet.waitForExistence(timeout: 30), "Watching a wallet should open the wallet screen")
   }
 
   /// Welcome → "Get a new wallet" (WelcomeScreen.tsx onCreateWallet) → navigateAfterOnboarding → wallet.

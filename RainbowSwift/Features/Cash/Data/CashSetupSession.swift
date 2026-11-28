@@ -172,6 +172,7 @@ import UIKit
           } catch {
             guard generation == run else { return }
             if attempt == 0 {
+              // RN features/cash/services/kycStatusService.ts:17.
               try await Task.sleep(for: .seconds(2))
               guard generation == run else { return }
             }

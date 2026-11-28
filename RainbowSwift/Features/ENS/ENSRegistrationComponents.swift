@@ -921,6 +921,7 @@ private extension UIImagePickerController {
       }
       scrollView.contentOffset = CGPoint(x: 0, y: -top + offset)
     }
+    // RN expo-image-picker's fixCannotMoveEditingBox repeats this layout workaround.
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
       self?.fixCannotMoveEditingBox()
     }

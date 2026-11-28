@@ -1,7 +1,5 @@
 // Port of src/screens/WelcomeScreen/WelcomeScreen.tsx
 // WelcomeScreen.tsx:160-193, 200-205; onboardingNavigation.ts:5-15
-// ├── Get a new wallet -> initialize first wallet -> notification permission or wallet
-// └── I already have one -> AddWalletSheet -> ImportOrWatchWalletSheet -> notification permission or wallet
 // LoadingOverlay.tsx:22-55: black 70% fade, centered blurred radius-20 panel; spinner 25, gap 8, 20pt semibold.
 // navigation/config.tsx:63-67,398-405: add-wallet cool modal uses an opaque black backdrop.
 import SwiftUI
@@ -51,6 +49,7 @@ struct OnboardingFlow: View {
         .zIndex(1)
         .task {
           defer { isCreatingWallet = false }
+          // RN WelcomeScreen.tsx:168-171 waits one frame for the loading overlay.
           try? await Task.sleep(for: .milliseconds(17))
           guard !Task.isCancelled else { return }
           do {

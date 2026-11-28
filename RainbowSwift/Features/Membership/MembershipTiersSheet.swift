@@ -1,9 +1,4 @@
 // Port of src/features/rnbw-membership/screens/rnbw-membership-tiers-sheet/RnbwMembershipTiersSheet.tsx
-// Panel: top 53 bottom 20; pager page horizontal 32 bottom 42, gap 32
-// ├── tier badge height 42, padding horizontal 16
-// ├── centered tier title 34pt and cashback 17pt, gap 20
-// ├── progress bar height 24
-// └── cashback / stake-to-unlock rows 17pt, separator, gap 16; step indicators
 import SwiftUI
 
 struct MembershipTiersSheet: View {

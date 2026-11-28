@@ -281,6 +281,7 @@ extension PolymarketOrderReconciler {
         }
       }
       Task {
+        // RN polymarketOrderExecution.ts:219 races the fill against the visibility deadline.
         do {
           try await Task.sleep(for: .seconds(Double(secondsDelay) + PolymarketConfig.fillVisibilityGrace))
           if gate.claim() { continuation.resume(returning: nil) }
@@ -410,6 +411,7 @@ enum PolymarketOrderReconciler {
   // MARK: Delayed orders
 
   /// waitForDelayedOrder.
+  // RN polymarketOrderReconciliation.ts:217-247 waits for the matching delay and polls with backoff.
   static func waitForDelayedOrder(client: PolymarketClobClient, orderID: String, market: String, secondsDelay: Int) async throws -> PolymarketOrderFill {
     if secondsDelay > 0 { try await Task.sleep(for: .seconds(secondsDelay)) }
 
@@ -485,6 +487,7 @@ enum PolymarketOrderReconciler {
         return .matched(acceptedAmounts)
       }
 
+      // RN polymarketOrderReconciliation.ts:299-326 polls settlement.
       while Date().timeIntervalSince(startedAt) < pollTimeout {
         let known = acceptedAmounts != nil && !(tradeIDs ?? []).isEmpty
         var order: PolymarketOpenOrder?

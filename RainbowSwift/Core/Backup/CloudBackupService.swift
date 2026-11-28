@@ -88,6 +88,7 @@ enum CloudBackupService {
               listing.finish(result)
             }
           }
+          // RN backupsStore.ts:27,125-131 races each listing against a ten-second timeout.
           DispatchQueue.global().asyncAfter(deadline: .now() + 10) {
             listing.finish(.failure(URLError(.timedOut)))
           }

@@ -14,6 +14,7 @@ struct PerpsTradeDetailsGraphic: View {
   }
 
   @MainActor private func animateSpark(_ index: Int) async {
+    // RN FloatingSparks.tsx:169-187 schedules each spark's idle, travel, and reset cycles.
     do {
       try await Task.sleep(nanoseconds: UInt64(Int.random(in: 0...7500)) * 1_000_000)
       while !Task.isCancelled {

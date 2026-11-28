@@ -1,9 +1,4 @@
 // Port of src/__swaps__/screens/Swap/components/TokenList/TokenToBuyList.tsx
-// Token list: network selector; 40pt section headers (top 20, bottom 10, horizontal 20)
-// └── 56pt CoinRow: horizontal 20, icon 36, gap 10, name 17, subtitle 13
-//     ├── sell: balance and native balance pill
-//     └── buy: info and favorite actions, 12pt leading gap
-// └── ListEmpty: centered ghost 26, gap 16, title 20, liquidity description 14; horizontal 44.
 import SwiftUI
 import Observation
 import UIKit

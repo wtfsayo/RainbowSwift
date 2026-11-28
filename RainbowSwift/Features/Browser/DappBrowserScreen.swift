@@ -567,6 +567,7 @@ struct DappBrowserScreen: View {
           switchState = BrowserTabSwitchState(phase: .active)
           let id = UUID()
           switchGestureID = id
+          // RN useTabSwitchGestures.ts:24 sets the tab-switch hold threshold.
           DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             guard switchGestureID == id, switchState.phase == .active else { return }
             withAnimation(.interpolatingSpring(mass: 0.8, stiffness: 800, damping: 42)) {

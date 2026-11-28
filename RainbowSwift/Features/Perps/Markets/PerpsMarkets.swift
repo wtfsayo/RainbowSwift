@@ -1,8 +1,4 @@
 // Port of src/features/perps/screens/PerpsSearchScreen.tsx
-// Search: subtitle 11pt, separator inset 20/top 20; list inset 20, header 12,
-// rows icon 40/gap 12/padding 12, sort pill height 40/radius 22; footer 48.
-// New position: side selector 36/top 8, content inset 20/gap 24,
-// market icon 40, amount and leverage cards 106, details rows 36, footer 48.
 import SwiftUI
 
 private extension PerpsMarketSortOrder {

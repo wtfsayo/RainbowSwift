@@ -1,13 +1,6 @@
 // Port of src/features/delegation/screens/ViewWalletDelegations.tsx
 // (Routes.VIEW_WALLET_DELEGATIONS, a Settings sheet page).
 // The parent pushes this view on the Settings NavigationStack and sets the nav title (route param `title`).
-//
-// MenuContainer: ScrollView, top 12, horizontal 19, Stack space 20                               MenuContainer.tsx:16-37
-// ├── Smart Wallet status card (Menu surfaceSecondary radius 24, gradient border 1.667)           :276-338
-// │   └── padding 20/36, gap 12: lock icon 36, title 20 heavy, status badge, description 288 wide
-// ├── [rainbow delegations] separator + "Activated Networks" + Menu of 52pt rows                  :341-390
-// ├── [third-party delegations] separator + "Other Smart Accounts" + Menu of 60pt rows            :393-455
-// └── separator + toggle Menu (52pt row + trailing description)                                  :458-488
 import SwiftUI
 
 struct ViewWalletDelegations: View {

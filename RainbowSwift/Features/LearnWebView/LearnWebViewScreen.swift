@@ -1,7 +1,4 @@
 // Port of src/screens/LearnWebViewScreen.tsx
-// SlackSheet: surfacePrimaryElevated, full height, no top padding
-// |- header height 60: centered Learn 20 heavy, share at right 20
-// `- WebView: theme-aware article CSS, loading activity indicator, native scrolling
 import SwiftUI
 import WebKit
 

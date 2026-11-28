@@ -32,10 +32,12 @@ struct DelegationMeteorologyGasSource: DelegationGasSource {
       let task = Task {
         var nativePrice: Double?
         while !Task.isCancelled {
+          // RN features/gas/redux/gas.ts:459-468 ignores polling failures.
           if let suggestions = try? await GasSuggestions.fetch(chainID: chainId) {
             if nativePrice == nil { nativePrice = await GasNativePrice.fetch(chainID: chainId) }
             continuation.yield(Self.quote(suggestions, chainId: chainId, nativePrice: nativePrice))
           }
+          // RN features/gas/redux/gas.ts:459-472.
           do { try await Task.sleep(for: GasPolicy.pollingInterval(chainID: chainId)) } catch { break }
         }
         continuation.finish()

@@ -38,7 +38,7 @@ struct SmartWalletActivationCallout: View {
         sdkWillDelegate = false
         return
       }
-      // useFreshDelegationStatus: refresh on mount and every 15 s while mounted.
+      // RN SDK dist/index.js:11495-11500,11539-11550.
       while !Task.isCancelled {
         let result = await willDelegate(wallet, chainId)
         if Task.isCancelled { return }

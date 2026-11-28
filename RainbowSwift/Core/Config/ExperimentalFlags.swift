@@ -97,6 +97,7 @@ final class RemoteConfigStore {
     await refresh()
     async let updates: Void = listenForUpdates()
     while !Task.isCancelled {
+      // RN remoteConfig.ts:314-316 marks configuration stale after ten minutes.
       await refresh()
       do { try await Task.sleep(for: .seconds(600)) } catch { break }
     }
@@ -109,6 +110,7 @@ final class RemoteConfigStore {
       do {
         try await FirebaseConfigClient.listen { targetVersion in
           for _ in 0..<3 {
+            // RN Firebase iOS RCNConfigRealtime.m:491-493 randomizes this fetch by 0–3 seconds.
             do { try await Task.sleep(for: .seconds(Int.random(in: 0...3))) } catch { return }
             await self.refresh(force: true)
             let current = Int64(Preference<String?>.remoteConfigTemplateVersion.value ?? "") ?? 0
@@ -121,6 +123,7 @@ final class RemoteConfigStore {
         NSLog("Remote Config realtime connection failed: %@", String(describing: error))
         failures += 1
       }
+      // RN Firebase iOS RCNConfigRealtime.m:387-392 and RCNConfigSettings.m:32-33 back off reconnects.
       let base = min(120 * (1 << min(max(failures - 1, 0), 7)), 15360)
       do { try await Task.sleep(for: .seconds(Int.random(in: (base / 2)...(base + base / 2)))) } catch { return }
     }
@@ -155,6 +158,7 @@ final class RemoteConfigStore {
       } catch {
         NSLog("Remote Config fetch failed: %@", String(describing: error))
         if attempt < 3 {
+          // RN remoteConfig.ts:300 uses capped exponential retry delays.
           do { try await Task.sleep(for: .seconds(attempt == 0 ? 1 : min(1 << (attempt + 1), 30))) } catch { return }
         }
       }

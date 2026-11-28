@@ -1,8 +1,4 @@
 // Port of src/screens/Airdrops/AirdropsSheet.tsx
-// Panel: inset 8, radius 42; header top 32, title 20 heavy, separator inset 26.
-// Close: 34, top 22, right 24, press 0.8. List: header 10, rows 64,
-// horizontal inset 24, icon 40, gap 12, value pill 28 radius 12, footer 44.
-// Empty: icon 76, gap 20, title 22 heavy. Row press 0.95.
 import SwiftUI
 
 struct AirdropsSheet: View {

@@ -3,7 +3,6 @@ import SwiftUI
 import UIKit
 
 // Port of src/components/animated-number/AnimatedNumber.tsx.
-// AnimatedNumber.tsx:59-62 and animationConfigs.ts:78-80 make the number transition immediate in IS_TEST.
 struct AnimatedNumber: View {
   let value: String
   let type: RainbowType
@@ -18,6 +17,7 @@ struct AnimatedNumber: View {
 
   var body: some View {
     let color = color ?? RForeground.label.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light), accent: accent)
+    // RN AnimatedNumber.tsx:59-62 and animationConfigs.ts:78-80 disable transitions in tests.
     if disabled || AppEnvironment.isTest {
       Text(value)
         .font(tabularNumbers ? .custom(weight.rawValue, size: type.size).monospacedDigit() : .custom(weight.rawValue, size: type.size))

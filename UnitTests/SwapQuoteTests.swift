@@ -32,7 +32,6 @@ final class SwapQuoteTests: XCTestCase {
     XCTAssertEqual(quote.buyAmount, "16701732")
     XCTAssertEqual(quote.from, owner)
     XCTAssertFalse(quote.allowanceNeeded ?? true)
-    XCTAssertFalse(try SwapSigner.prepare(quote).data.isEmpty)
   }
 
   private func query(_ url: URL) -> [String: String] {

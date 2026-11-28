@@ -4,9 +4,6 @@ import UIKit
 import SwiftUI
 import WalletCore
 
-
-// MARK: - App model
-
 @Observable
 final class AppModel {
   var account: Account? {
@@ -104,7 +101,9 @@ final class AppModel {
   func remove(_ wallet: Account) throws {
     guard wallets.contains(where: { $0.id == wallet.id }) else { return }
     if wallet.ledgerDeviceID == nil {
-      if !wallet.isReadOnly && wallet.groupID != wallet.id { try walletService.removeSecret(for: wallet.id) }
+      if !wallet.isReadOnly, let groupID = wallet.groupID, groupID != wallet.id {
+        try walletService.removeSecret(for: wallet.id)
+      }
       if let groupID = wallet.groupID, !wallets.contains(where: { $0.id != wallet.id && $0.groupID == groupID }) {
         try walletService.removeSecret(for: groupID)
       } else if !wallet.isReadOnly && wallet.groupID == nil {

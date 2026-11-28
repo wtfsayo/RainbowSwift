@@ -16,7 +16,7 @@ struct LedgerSession {
     guard !state.presented else { throw LedgerError.busy }
     state.begin(onCancel: { self.transport.disconnect() })
     defer { state.finish() }
-    // LedgerSigner.ts:91-129 retries transport/app readiness by polling.
+    // RN LedgerSigner.ts:91-129 retries transport readiness; useLedgerConnect.ts:73-91 reconnects every three seconds.
     while true {
       guard state.presented else { throw LedgerError.disconnected }
       do {

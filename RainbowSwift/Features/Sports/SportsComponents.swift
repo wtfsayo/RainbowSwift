@@ -1,9 +1,4 @@
 // Port of src/features/sports/ui/GameCard.tsx
-// GameCard: surface radius 24, 2px border
-//   header height 48, horizontal padding 12/16: competition badge + name | time
-//   divider 2
-//   participant row height 52, horizontal padding 12: logo 42x36 + name + score | odds 60x40
-//   divider 2 + participant row; optional draw row height 39; bottom padding 6
 import SwiftUI
 
 struct SportsGameCard: View {
@@ -63,6 +58,7 @@ struct SportsGameCard: View {
           if Task.isCancelled { return }
           Log.warn("[sports] Failed to fetch live odds: \(error.localizedDescription)")
         }
+        // RN liveTokensStore.ts:21-27 uses a five-second default refresh window.
         do { try await Task.sleep(for: .seconds(5)) } catch { return }
       }
     }

@@ -1,6 +1,4 @@
 // Port of src/components/expanded-state/ContactProfileState.js
-// ProfileModal: inset 19/24; avatar; centered name; address; bottom 30;
-// divider; Add Contact and Cancel buttons height 58.
 import SwiftUI
 import UIKit
 

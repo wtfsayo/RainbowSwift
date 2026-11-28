@@ -88,6 +88,7 @@ enum PolymarketChain {
   /// confirmation.ts awaitPolygonConfirmation: one confirmation within one minute; a reverted receipt is a failed transaction.
   static func awaitConfirmation(hash: String) async throws {
     let deadline = Date().addingTimeInterval(PolymarketConfig.confirmationTimeout)
+    // RN confirmation.ts:14-16 waits for the Polygon receipt.
     while true {
       if let receipt = try await rpc.transactionReceipt(hash: hash) {
         guard receipt.status else { throw PolymarketError.transactionFailed("[polymarket]: Transaction reverted") }

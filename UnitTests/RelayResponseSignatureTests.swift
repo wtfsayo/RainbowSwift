@@ -34,19 +34,29 @@ final class RelayResponseSignatureTests: XCTestCase {
     XCTAssertThrowsError(try RelayResponseSignature.verify(binding, signature: signature, signer: ""))
   }
 
-  func testRelayPreflightRejectsSignerMismatchAndExpiredQuote() {
+  func testRelayPreflightRejectsSignerMismatchAndExpiredQuote() throws {
     let hash = "0x" + String(repeating: "11", count: 32)
     let binding = RelayResponseBinding(quoteDigest: hash, executionDigest: hash, callsHash: hash,
                                        providerContinuationHash: hash, walletCursor: 0, clientRequestId: hash)
     let signer = "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf"
-    XCTAssertThrowsError(try RelayPreparedBinding.validate(response: binding, expected: binding, signature: "0x",
-      responseSigner: signer, expectedSigner: "0x0000000000000000000000000000000000000000",
-      responseChainSetHash: hash, expectedChainSetHash: hash, payer: "sponsor", expectedPayer: "sponsor",
-      issuedAt: 100, expiresAt: 160, maxClockSkewSec: 0, now: 120, walletProgramCount: 0))
-    XCTAssertThrowsError(try RelayPreparedBinding.validate(response: binding, expected: binding, signature: "0x",
+    let key = try XCTUnwrap(PrivateKey(data: Data(repeating: 0, count: 31) + Data([1])))
+    let signature = "0x" + (try XCTUnwrap(key.sign(digest: RelayResponseSignature.digest(binding), curve: .secp256k1))).hexString
+    XCTAssertNoThrow(try RelayPreparedBinding.validate(response: binding, expected: binding, signature: signature,
       responseSigner: signer, expectedSigner: signer, responseChainSetHash: hash, expectedChainSetHash: hash,
       payer: "sponsor", expectedPayer: "sponsor", issuedAt: 100, expiresAt: 160,
-      maxClockSkewSec: 0, now: 156, walletProgramCount: 0))
+      maxClockSkewSec: 0, now: 120, walletProgramCount: 0))
+    XCTAssertThrowsError(try RelayPreparedBinding.validate(response: binding, expected: binding, signature: signature,
+      responseSigner: signer, expectedSigner: "0x0000000000000000000000000000000000000000",
+      responseChainSetHash: hash, expectedChainSetHash: hash, payer: "sponsor", expectedPayer: "sponsor",
+      issuedAt: 100, expiresAt: 160, maxClockSkewSec: 0, now: 120, walletProgramCount: 0)) { error in
+        guard let failure = error as? RelayPreparedBinding.Failure, case .signerMismatch = failure else { return XCTFail("Unexpected error: \(error)") }
+      }
+    XCTAssertThrowsError(try RelayPreparedBinding.validate(response: binding, expected: binding, signature: signature,
+      responseSigner: signer, expectedSigner: signer, responseChainSetHash: hash, expectedChainSetHash: hash,
+      payer: "sponsor", expectedPayer: "sponsor", issuedAt: 100, expiresAt: 160,
+      maxClockSkewSec: 0, now: 156, walletProgramCount: 0)) { error in
+        guard let failure = error as? RelayPreparedBinding.Failure, case .invalidTime = failure else { return XCTFail("Unexpected error: \(error)") }
+      }
   }
 
   func testChainSetHashNormalizesAndRejectsInvalidIDs() throws {

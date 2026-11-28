@@ -21,12 +21,17 @@ extension XCTestCase {
   func withForkSnapshot(_ network: TransferNetwork, _ body: () async throws -> Void) async throws {
     let raw = try await forkRPC(network, "evm_snapshot", [])
     let snapshot = try XCTUnwrap(raw as? String)
+    func revert() async throws {
+      let reverted = try await forkRPC(network, "evm_revert", [snapshot])
+      guard reverted as? Bool == true else { throw RPCError.badResponse }
+    }
     do {
       try await body()
     } catch {
-      _ = try? await forkRPC(network, "evm_revert", [snapshot])
+      do { try await revert() }
+      catch { XCTFail("Failed to revert fork snapshot after test error: \(error)") }
       throw error
     }
-    _ = try await forkRPC(network, "evm_revert", [snapshot])
+    try await revert()
   }
 }

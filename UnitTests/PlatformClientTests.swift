@@ -90,14 +90,34 @@ final class PlatformLiveTests: XCTestCase {
   }
 
   func testLiveBalancesAndTransactions() async throws {
-    let chainIds = try await BackendNetworksClient().fetchNetworks().map(\.id)
-    XCTAssertFalse(chainIds.isEmpty)
+    var probe = URLRequest(url: try XCTUnwrap(URL(string: Env.metadataBaseURL + "/v1/graph")))
+    probe.httpMethod = "POST"
+    probe.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    probe.httpBody = try JSONSerialization.data(withJSONObject: ["query": "{ __typename }"])
+    do {
+      let (_, response) = try await URLSession.shared.data(for: probe)
+      if let status = (response as? HTTPURLResponse)?.statusCode,
+         status == 401 || status == 403 || (500...599).contains(status) {
+        throw XCTSkip("Metadata backend unavailable (HTTP \(status))")
+      }
+    } catch let error as URLError {
+      throw XCTSkip("Metadata backend unreachable: \(error.localizedDescription)")
+    }
 
-    let client = PlatformClient()
-    let assets = try await client.fetchUserAssets(address: Self.balancesAddress, currency: "USD", chainIds: chainIds)
-    XCTAssertGreaterThanOrEqual(try XCTUnwrap(assets).count, 1)
+    do {
+      let chainIds = try await BackendNetworksClient().fetchNetworks().map(\.id)
+      XCTAssertFalse(chainIds.isEmpty)
 
-    let transactions = try await client.fetchTransactions(address: Self.transactionsAddress, currency: "USD", chainIds: chainIds, cursor: nil)
-    XCTAssertGreaterThanOrEqual(transactions.result?.count ?? 0, 1)
+      let client = PlatformClient()
+      let assets = try await client.fetchUserAssets(address: Self.balancesAddress, currency: "USD", chainIds: chainIds)
+      XCTAssertGreaterThanOrEqual(try XCTUnwrap(assets).count, 1)
+
+      let transactions = try await client.fetchTransactions(address: Self.transactionsAddress, currency: "USD", chainIds: chainIds, cursor: nil)
+      XCTAssertGreaterThanOrEqual(transactions.result?.count ?? 0, 1)
+    } catch PlatformAPIError.http(403, _) {
+      throw XCTSkip("Platform API forbidden (HTTP 403)")
+    } catch let error as URLError {
+      throw XCTSkip("Live backend unreachable: \(error.localizedDescription)")
+    }
   }
 }

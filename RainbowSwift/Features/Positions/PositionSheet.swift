@@ -1,7 +1,4 @@
 // Port of src/features/positions/screens/PositionSheet.tsx
-// SimpleSheet: inset 20, bottom 50. Header: vendor icon 48, name 15 heavy,
-// total 26 heavy, open-dapp button height 40, radius 20. Separator gap 24.
-// Sections: headings 17 heavy, rows with 40pt coin and gap 10, vertical gap 20.
 import SwiftUI
 
 struct PositionSheet: View {

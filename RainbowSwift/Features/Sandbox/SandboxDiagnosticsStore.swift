@@ -58,6 +58,7 @@ final class SandboxDiagnosticsStore {
       httpTasks[id] = task
       task.resume()
       if id == .httpBlocked {
+        // RN httpProbes.ts:7,28 classifies an unanswered blocked request after four seconds.
         timeouts[id] = Task { @MainActor in
           do { try await Task.sleep(for: .seconds(4)) } catch { return }
           self.record(id, run: run, result: SandboxClassifier.httpBlocked(.timeout))
@@ -97,6 +98,7 @@ private final class SandboxWebViewProbe: NSObject, WKNavigationDelegate {
   func start() {
     webView.navigationDelegate = self
     webView.load(URLRequest(url: id == .webviewAllowed ? SandboxHosts.allowed : SandboxHosts.blocked))
+    // RN WebViewAllowedProbe.tsx:11,22 and WebViewBlockedProbe.tsx:12,34 set probe timeouts.
     timeout = Task { @MainActor in
       do { try await Task.sleep(for: .seconds(id == .webviewAllowed ? 12 : 8)) } catch { return }
       finish(id == .webviewAllowed ? SandboxClassifier.webViewAllowed(false) : SandboxClassifier.webViewBlocked(false))

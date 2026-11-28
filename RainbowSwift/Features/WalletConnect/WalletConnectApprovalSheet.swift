@@ -27,7 +27,6 @@ struct WalletConnectApprovalSheet: View {
   @State private var showingNetworks = false
   private let networkStore = BackendNetworksStore.shared
   @State private var dappStatus: String?
-  @State private var metadataFailed = false
   private var networks: [BackendNetwork] { networkStore.networks }
   private var dappURL: String { proposal?.value.proposer.url ?? request?.origin.absoluteString ?? "" }
   private var displayName: String {
@@ -221,7 +220,7 @@ struct WalletConnectApprovalSheet: View {
       }
       let data: Payload?
     }
-    guard let endpoint = URL(string: Env.metadataGraphQLURL) else { metadataFailed = true; return }
+    guard let endpoint = URL(string: Env.metadataGraphQLURL) else { return }
     let url = proposal?.verifiedOrigin ?? dappURL
     var query = URLRequest(url: endpoint)
     query.httpMethod = "POST"
@@ -231,12 +230,11 @@ struct WalletConnectApprovalSheet: View {
       "query": "query getdApp($shortName: String!, $url: String!, $status: Boolean!) { dApp(shortName: $shortName, url: $url) { status @include(if: $status) } }",
       "variables": ["shortName": "", "url": url, "status": true]
     ])
-    do {
-      let (data, response) = try await URLSession.shared.data(for: query)
-      guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else { throw RPCError.badResponse }
-      dappStatus = try JSONDecoder().decode(Envelope.self, from: data).data?.dApp?.status
-      metadataFailed = false
-    } catch { metadataFailed = true }
+    // RN WalletConnectApprovalSheet.tsx:177-181 uses metadata only when available.
+    guard let (data, response) = try? await URLSession.shared.data(for: query),
+          let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode),
+          let envelope = try? JSONDecoder().decode(Envelope.self, from: data) else { return }
+    dappStatus = envelope.data?.dApp?.status
   }
 }
 

@@ -14,6 +14,7 @@ final class MembershipDecodeTests: XCTestCase {
     XCTAssertEqual(position.pnl?.exchangeRateGain, "2000000000000000000")
   }
 
+  // Rainbow's published fallback tiers: src/features/rnbw-membership/constants.ts.
   func testFallbackTierThresholds() {
     XCTAssertEqual(MembershipTier.fallback.map(\.cashbackBps), [1000, 2500, 5000, 7500, 10000])
     XCTAssertEqual(MembershipTier.fallback.last?.minStakeAmount, "20000000000000000000000")

@@ -323,6 +323,7 @@ struct DappRequestSheet: View {
         Button {
           UIPasteboard.general.string = rawMessage
           withAnimation(.easeInOut(duration: 0.3)) { copied = true }
+          // RN SignedMessageCard.tsx:39-41 resets the copied indicator after two seconds.
           Task { try? await Task.sleep(for: .seconds(2)); withAnimation(.easeInOut(duration: 0.3)) { copied = false } }
         } label: {
           HStack(spacing: 4) {
@@ -619,6 +620,7 @@ struct DappRequestSheet: View {
     guard isTransaction else { return }
     await loadGas()
     let interval = GasPolicy.pollingInterval(chainID: chainID)
+    // RN features/gas/redux/gas.ts:459-473 refreshes gas prices on the chain's polling interval.
     while !Task.isCancelled {
       do { try await Task.sleep(for: interval) } catch { return }
       guard let network = TransferNetwork.broadcasting(chainId: chainID) else { continue }

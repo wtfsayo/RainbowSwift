@@ -1,12 +1,5 @@
 // Port of src/features/polymarket/funding/screens/PolymarketWithdrawalScreen.tsx
 // -> systems/funding/components/WithdrawalScreen.tsx
-// Page (theme: accent #C55DE7, background dark #0C060D / light #F5F5F7)
-// ├── SheetHandle, Navbar (account image, "Withdraw")
-// ├── "$1,234.56 Available" (15pt bold, labelTertiary / labelQuaternary suffix)
-// ├── centered group (gap 20): 44pt amount + caret, chain selector button (USDC networks)
-// ├── slider (78 high, width screen−40), number pad (209)
-// └── footer (64): hold to withdraw
-//
 // Presenting: `PolymarketWithdrawalScreen(refreshBalance:)` in a full-height sheet. The screen reads the proxy wallet's pUSD + USDC.e
 // balance itself. `refreshBalance` is RN's `refetchPolymarketBalance`; it runs once the relayer transaction has settled
 // (executor `waitForConfirmation`), after the sheet has dismissed.

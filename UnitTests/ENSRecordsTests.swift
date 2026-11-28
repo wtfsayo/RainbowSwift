@@ -37,17 +37,20 @@ final class ENSRecordsTests: XCTestCase {
     let value = ENSRecordsService.decodeCoin(999, Data([0xde, 0xad]))
     XCTAssertEqual(value, "0xdead")
     let calls = try ENSRecordsService.clearRecordsCalls(name: ensName, records: ENSRecords(coins: [999: value]))
-    XCTAssertEqual(calls, [try ENSRecordsService.setAddrCall(name: ensName, coinType: 999, address: "")])
+    let selector = Hash.keccak256(data: Data("setAddr(bytes32,uint256,bytes)".utf8)).prefix(4).hexString
+    XCTAssertEqual(calls.map(\.hexString), [selector + node + word("3e7") + word("60") + word("0")])
   }
   func testClearSequence() throws {
     let records = ENSRecords(text: ["url": "example", "avatar": "image"], coins: [60: "0x1234567890123456789012345678901234567890", 999: "some address"], contenthash: Data([1]))
     let calls = try ENSRecordsService.clearRecordsCalls(name: ensName, records: records)
     XCTAssertEqual(calls.count, 5)
-    let hash = Data(hexString: node)!
-    XCTAssertEqual(calls[0], ENSABI.encode("setContenthash(bytes32,bytes)", [.word(hash), .dynamic(Data())]))
-    XCTAssertEqual(calls[1], try ENSRecordsService.setAddrCall(name: ensName, coinType: 60, address: ""))
-    XCTAssertEqual(calls[2], try ENSRecordsService.setAddrCall(name: ensName, coinType: 999, address: ""))
-    XCTAssertEqual(calls[3], ENSABI.encode("setText(bytes32,string,string)", [.word(hash), .dynamic(Data("avatar".utf8)), .dynamic(Data())]))
-    XCTAssertEqual(calls[4], ENSABI.encode("setText(bytes32,string,string)", [.word(hash), .dynamic(Data("url".utf8)), .dynamic(Data())]))
+    let contentSelector = Hash.keccak256(data: Data("setContenthash(bytes32,bytes)".utf8)).prefix(4).hexString
+    let addrSelector = Hash.keccak256(data: Data("setAddr(bytes32,uint256,bytes)".utf8)).prefix(4).hexString
+    let textSelector = Hash.keccak256(data: Data("setText(bytes32,string,string)".utf8)).prefix(4).hexString
+    XCTAssertEqual(calls[0].hexString, contentSelector + node + word("40") + word("0"))
+    XCTAssertEqual(calls[1].hexString, addrSelector + node + word("3c") + word("60") + word("0"))
+    XCTAssertEqual(calls[2].hexString, addrSelector + node + word("3e7") + word("60") + word("0"))
+    XCTAssertEqual(calls[3].hexString, textSelector + node + word("60") + word("a0") + word("6") + "617661746172" + String(repeating: "0", count: 52) + word("0"))
+    XCTAssertEqual(calls[4].hexString, textSelector + node + word("60") + word("a0") + word("3") + "75726c" + String(repeating: "0", count: 58) + word("0"))
   }
 }

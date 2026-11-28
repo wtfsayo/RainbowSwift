@@ -2,16 +2,6 @@ import SwiftUI
 
 // Port of <Toast> (src/components/toasts/Toast.tsx) inside <ToastPositionContainer>
 // (src/components/toasts/ToastPositionContainer.js), as mounted by WalletScreen.
-//
-// ToastPositionContainer: absolute, left/right 0, height 40, bottom = bottom(0) - 40, pointerEvents none
-// └── Animated.View — spring {damping 14, mass 1, stiffness 121.6}, opacity = progress,
-//     translateY = interpolate(progress, [0, 1], [distance 90, targetTranslate 0])
-//     └── Container: RowWithMargins margin 5, self center, alignItems/justify center
-//         padding 9 / 10 / 11 / 10, borderRadius 20, backgroundColor colors.darkModeDark #404656
-//         bottom = (insets.bottom || 40) + 60, maxWidth deviceWidth - 38, zIndex 100
-//         shadow.buildAsObject(0, 6, 10, colors.shadow #000, 0.14) — raw RN shadowRadius 10
-//         └── TruncatedText 1 line tail — size smedium (14), weight bold, color whiteLabel #FFF,
-//             legacy Text: letterSpacing 'rounded' 0.6, no lineHeight (natural line box, untrimmed)
 struct Toast: View {
   let text: String
   let isVisible: Bool

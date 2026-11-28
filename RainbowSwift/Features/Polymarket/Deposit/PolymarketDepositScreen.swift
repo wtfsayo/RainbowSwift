@@ -1,14 +1,5 @@
 // Port of src/features/polymarket/funding/screens/PolymarketDepositScreen.tsx
 // -> systems/funding/components/DepositScreen.tsx
-// Page (theme: accent #C55DE7, background dark #0C060D / light #F5F5F7)
-// ├── SheetHandle, Navbar (account image, "Deposit")
-// ├── DepositInputContainer (width screen−24, radius 40, border 2.5, padding 20/24)
-// │   ├── DepositAmountInput: coin 40, asset name, balance badge, asset selector; separator;
-// │   │   44pt amount + caret, secondary value toggle; separator; "Receive ~x USDC" row
-// │   └── DepositTokenList overlay (SwapTokenList, sell side)
-// ├── slider (78 high, width screen−40), number pad (209)
-// └── footer (64): GasButton | separator | hold to deposit
-//
 // Presenting: `PolymarketDepositScreen { await store.loadWallet(owner: ...) }` in a full-height sheet. `refreshBalance` is the
 // RN `refetchPolymarketBalance` handler; it runs at +1s/+3s/+6s after the deposit confirms and once after the USDC.e wrap.
 import SwiftUI

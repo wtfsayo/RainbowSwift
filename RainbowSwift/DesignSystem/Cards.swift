@@ -2,11 +2,6 @@ import SwiftUI
 import UIKit
 
 // MARK: - GenericCard (src/components/cards/GenericCard.tsx)
-//
-// ButtonPressAnimation scaleTo 0.96 (only when onPress)
-// └── Box (LinearGradient; background accent if color else surfacePrimaryElevated)
-//     borderRadius 24, padding 20 (default), shadow "18px" / "18px accent" unless ignoreShadow,
-//     borderWidth 1 when borderColor.
 struct GenericCard<Content: View>: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.colorMode) private var colorMode
@@ -54,9 +49,6 @@ struct GenericCard<Content: View>: View {
 }
 
 // MARK: - IconOrb (src/components/cards/reusables/IconOrb.tsx)
-//
-// 36×36 circle, background accent, centered Text (default 17pt bold, color label),
-// shadow "18px accent" / "18px" when shadowColor is set.
 struct IconOrb: View {
   static let size: CGFloat = 36
 
@@ -84,10 +76,6 @@ struct IconOrb: View {
 }
 
 // MARK: - TintButton (src/components/cards/reusables/TintButton.tsx)
-//
-// Dark-tinted accents use accent @ 0.1 and accent text; light-tinted accents use label on accent.
-// ButtonPressAnimation scaleTo 0.92, borderRadius 99, height custom, width full unless given,
-// Text 15pt bold centered.
 struct TintButton: View {
   enum Style { case tint, translucent, solid }
   let title: String

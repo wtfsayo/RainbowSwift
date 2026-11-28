@@ -1,7 +1,4 @@
 // Port of src/components/asset-list/RecyclerAssetList2/ClaimablesListHeader.tsx
-// Header: 48 high, horizontal inset 19, 22pt heavy title, 20pt collapsed total.
-// Claimable rows: horizontal inset 20, 40pt icon, title 17 semibold, amount 13 semibold,
-// value pill 28 high radius 12. Press scale 0.96 opens ClaimClaimablePanel.
 import SwiftUI
 
 struct ClaimablesSection: View {

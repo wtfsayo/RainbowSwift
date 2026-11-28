@@ -36,9 +36,12 @@ final class DelegationExecutionTests: XCTestCase {
     let fraction = RelayFeeDerivation(version: "1", kind: fee.kind, sourceId: fee.sourceId, policyVersion: "1",
       components: [.init(code: "gas", amount: "102")], subsidizedAmount: "1", adjustmentBps: 99,
       adjustmentKind: fee.adjustmentKind, roundingMode: "CEIL")
+    let fractionHeader = ["20", "1", "120", "160", "1", "1a0", "1", "63", "260", "2a0"].map(word).joined()
+    let component = word("1") + word("20") + word("40") + word("66") + stringTail("gas")
+    let fractionDigest = try hash(fractionHeader + stringTail("BACKEND_ESTIMATE") + stringTail("x") + component + stringTail("BUFFER") + stringTail("CEIL"))
     // (102 - 1) * 99 / 10000 = 0.9999, rounded up to one additional unit.
-    XCTAssertNoThrow(try fraction.validate(expectedHash: fraction.hash(), expectedMaxFee: "102", maxAdjustmentBps: 100))
-    XCTAssertThrowsError(try fraction.validate(expectedHash: fraction.hash(), expectedMaxFee: "101"))
+    XCTAssertNoThrow(try fraction.validate(expectedHash: fractionDigest, expectedMaxFee: "102", maxAdjustmentBps: 100))
+    XCTAssertThrowsError(try fraction.validate(expectedHash: fractionDigest, expectedMaxFee: "101"))
   }
 
   func testBatchValueUsesAll256Bits() throws {

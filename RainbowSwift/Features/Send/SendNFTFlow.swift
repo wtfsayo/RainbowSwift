@@ -1,7 +1,4 @@
 // Port of src/features/transfer/components/SendAssetFormCollectible.js
-// SendAssetList -> family header 49, collectible row 59, artwork 40
-// SendAssetFormCollectible -> selected row 70, centered artwork, horizontal inset 19
-// SendConfirmationSheet -> inset 24, artwork 50, recipient, hold-to-send 56
 import SwiftUI
 import UIKit
 
@@ -200,6 +197,7 @@ struct SendNFTFlow: View {
             suggestions = nil
           }
         }
+        // RN features/gas/redux/gas.ts:459-468.
         try? await Task.sleep(for: .seconds(15))
       }
     }

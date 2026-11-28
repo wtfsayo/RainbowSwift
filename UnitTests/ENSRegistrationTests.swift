@@ -5,8 +5,17 @@ import WalletCore
 
 final class ENSRegistrationTests: XCTestCase {
   private var network: TransferNetwork { TransferNetwork.mainnet }
-  override func setUp() { super.setUp(); UserDefaults.standard.set(true, forKey: "connectedToAnvil") }
-  override func tearDown() { UserDefaults.standard.removeObject(forKey: "connectedToAnvil"); super.tearDown() }
+  private var previousAnvilSetting: Any?
+  override func setUp() {
+    super.setUp()
+    previousAnvilSetting = UserDefaults.standard.object(forKey: "connectedToAnvil")
+    UserDefaults.standard.set(true, forKey: "connectedToAnvil")
+  }
+  override func tearDown() {
+    if let previousAnvilSetting { UserDefaults.standard.set(previousAnvilSetting, forKey: "connectedToAnvil") }
+    else { UserDefaults.standard.removeObject(forKey: "connectedToAnvil") }
+    super.tearDown()
+  }
 
   func testCoinAndContenthashVectors() throws {
     let payload = Data(repeating: 0, count: 20)

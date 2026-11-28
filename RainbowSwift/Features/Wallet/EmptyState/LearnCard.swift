@@ -1,14 +1,6 @@
 // Port of src/components/cards/RotatingLearnCard.tsx
 // Sources: src/components/cards/RotatingLearnCard.tsx, LearnCard.tsx,
 // src/components/cards/utils/constants.ts, src/languages/en_US.json (cards.learn).
-// RotatingLearnCard: starts at 0; each press advances after 300 ms, wrapping at 9.
-// GenericCard stretch: padding 20, radius 24, shadow 18, press scale 0.96;
-// horizontal category gradient (constants.ts:5-66, dark/light colorways), white primary except yellow's orange100.
-// └── Stack spacing 36
-//     ├── Box height 65 → Columns spacing 20
-//     │   ├── Stack spacing 12: category 13pt bold; title 22pt heavy
-//     │   └── IconOrb 36×36, category light color, emoji 17pt bold
-//     └── description 13pt semibold, max 3 lines, primary color
 // Recycler list reserves LEARN_CARD_HEIGHT = 185; card height is content-driven.
 
 import SwiftUI
@@ -25,6 +17,7 @@ struct RotatingLearnCard: View {
       gradient: LinearGradient(colors: card.category.gradient(isDark: colorScheme == .dark), startPoint: .leading, endPoint: .trailing),
       onPress: {
         onPress(card.url)
+        // RN RotatingLearnCard.tsx:36 delays rotation by 300ms.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
           index = (index + 1) % Self.cards.count
         }

@@ -117,6 +117,7 @@ struct WelcomeScreen: View {
     animationStart = Date()
     started = true
     withAnimation(.timingCurve(0.165, 0.84, 0.44, 1, duration: 0.12)) { contentScale = 1.2 }
+    // RN WelcomeScreen.tsx:77-102 sequences the entrance and repeating button animations.
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
       guard started else { return }
       withAnimation(.interpolatingSpring(stiffness: 250, damping: 7)) { contentScale = 1 }

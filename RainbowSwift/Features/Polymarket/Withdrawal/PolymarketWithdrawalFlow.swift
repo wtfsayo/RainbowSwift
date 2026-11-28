@@ -138,6 +138,7 @@ final class PolymarketWithdrawalFlow {
         if Task.isCancelled { return }
         Log.warn("[polymarket] withdrawal balance unavailable: \(error.localizedDescription)")
       }
+      // RN polymarketBalanceStore.ts:55 sets staleTime to 10 s; this retry interval is Swift-specific.
       try? await Task.sleep(for: .seconds(10))
     }
   }
@@ -154,6 +155,7 @@ final class PolymarketWithdrawalFlow {
         if Task.isCancelled { return }
         Log.warn("[polymarket] withdrawal token networks unavailable: \(error.localizedDescription)")
       }
+      // RN createWithdrawalTokenStore.ts:25 sets staleTime to 5 min; this retry interval is Swift-specific.
       try? await Task.sleep(for: .seconds(10))
     }
   }
@@ -226,7 +228,7 @@ final class PolymarketWithdrawalFlow {
 
   // MARK: Quote
 
-  /// createWithdrawalQuoteStore: keeps `quote` for the current amount, chain and wallet; refreshes every 15s (staleTime).
+  /// createWithdrawalQuoteStore: keeps `quote` for the current amount, chain and wallet.
   func refreshQuote(owner: String?) async {
     guard route.requiresQuote, let wallet, let owner, let buyToken, let balance else {
       quote = .idle
@@ -246,9 +248,11 @@ final class PolymarketWithdrawalFlow {
     quoteUpdatedAt = nil
     let chainID = selectedChainID
     do {
+      // Swift-specific debounce; RN useWithdrawalController.ts:93-99 synchronizes amounts without one.
       try await Task.sleep(for: .milliseconds(200))
       while !Task.isCancelled {
         await fetchQuote(proxy: wallet.address, recipient: owner, buyToken: buyToken, chainID: chainID, amount: amount)
+        // RN createWithdrawalQuoteStore.ts:64 uses a 15-second quote staleness window.
         try await Task.sleep(for: .seconds(15))
       }
     } catch {

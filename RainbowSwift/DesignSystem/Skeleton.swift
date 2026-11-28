@@ -4,12 +4,12 @@ import SwiftUI
 // src/components/animations/ShimmerAnimation.tsx):
 //   skeleton #F6F7F8 / #191B21, shimmer #EDEEF1 / #1F2229 (light / dark)
 //   children act as the mask (MaskedView), so only fake shapes show the shimmer.
-//   Shimmer disabled under IS_TEST (skeleton/Skeleton.tsx:81).
 struct Skeleton<Mask: View>: View {
   var animated = true
   @ViewBuilder let mask: () -> Mask
 
   var body: some View {
+    // RN skeleton/Skeleton.tsx:81 disables shimmer in tests.
     ShimmerFill(base: RColor.Legacy.skeleton, shimmer: RColor.Legacy.shimmer, animated: animated && !AppEnvironment.isTest)
       .mask(alignment: .topLeading) { mask() }
   }
@@ -66,17 +66,7 @@ struct FakeAvatar: View {
   var body: some View { Circle().frame(width: 40, height: 40) }
 }
 
-// MARK: - AssetListItemSkeleton (src/components/asset-list/AssetListItemSkeleton.tsx)
-//
-// Container height CoinRowHeight 59, opacity 1 - 0.2 * index when descendingOpacity
-// └── Skeleton
-//     └── Wrapper RowWithMargins margin 10, align flex-end, justify space-between, padding 9/19/10/19
-//         ├── FakeAvatar 40
-//         └── ColumnWithMargins flex 1, margin 10
-//             ├── FakeRow (height 10, paddingTop 5, paddingBottom 5, align flex-end, space-between)
-//             │   ├── FakeText 100   └── FakeText 80
-//             └── FakeRow
-//                 ├── FakeText 60    └── FakeText 50
+// RN components/asset-list/AssetListItemSkeleton.tsx.
 struct AssetListItemSkeleton: View {
   var index = 0
   var descendingOpacity = false

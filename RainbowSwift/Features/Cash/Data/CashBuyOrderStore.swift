@@ -174,6 +174,7 @@ import os
       if replay > 0 {
         let backoff = TimeInterval(replay)
         if serverNow.addingTimeInterval(backoff + 2) >= spec.expiresAt { break }
+        // RN features/cash/stores/cashBuyOrderStore.ts:199.
         do { try await Task.sleep(for: .seconds(backoff)) } catch { return }
         guard generation == run, active(spec) else { return }
       }
@@ -202,6 +203,7 @@ import os
     guard generation == run, active(spec) else { return }
     let creationClosed = ceil(spec.expiresAt.timeIntervalSince1970 + 2)
     let wait = creationClosed - serverNow.timeIntervalSince1970
+    // RN features/cash/stores/cashBuyOrderStore.ts:250.
     if wait > 0 { do { try await Task.sleep(for: .seconds(wait)) } catch { return } }
     guard generation == run, active(spec) else { return }
     await probe(spec)
@@ -218,6 +220,7 @@ import os
       await resume()
       guard case .polling = state else { return }
       let interval: TimeInterval = Date().timeIntervalSince(spec.submittedAt) < 300 ? 2 : 15
+      // RN features/cash/screens/add-cash-sheet/AddCashSheet.tsx:450-453.
       do { try await Task.sleep(for: .seconds(interval)) } catch { return }
     }
   }

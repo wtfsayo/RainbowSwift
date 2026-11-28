@@ -9,18 +9,7 @@ struct PolymarketMarketMetadata: Decodable {
   let sportsMarketType: String?
   let icon: String?
   var tokenIDs: [String] {
-    let ids: [String]
-    if version == "v2" {
-      ids = positionIds ?? []
-    } else if version == "v1", let data = clobTokenIds?.data(using: .utf8) {
-      ids = (try? JSONDecoder().decode([String].self, from: data)) ?? []
-    } else {
-      return []
-    }
-    guard let outcomes, let data = outcomes.data(using: .utf8),
-          let labels = try? JSONDecoder().decode([String].self, from: data),
-          ids.count == labels.count, ids.allSatisfy({ !$0.isEmpty && $0.allSatisfy({ $0.isASCII && $0.isNumber }) }) else { return [] }
-    return ids
+    PolymarketMarket.tokenIDs(version: version, positionIds: positionIds, clobTokenIds: clobTokenIds, outcomes: outcomes)
   }
 }
 

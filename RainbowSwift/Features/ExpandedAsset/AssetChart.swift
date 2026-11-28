@@ -53,6 +53,7 @@ struct AssetChart: View {
           NSLog("Asset chart refresh failed: %@", String(describing: error))
         }
         chartLoading = false
+        // RN useChartInfo.ts:43,61 refreshes the chart every 30 seconds.
         do { try await Task.sleep(for: .seconds(30)) } catch { return }
       }
     }
@@ -65,6 +66,7 @@ struct AssetChart: View {
           guard !Task.isCancelled else { return }
           NSLog("Live token refresh failed: %@", String(describing: error))
         }
+        // RN liveTokensStore.ts:21,68-70 uses a five-second default stale time.
         do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
       }
     }

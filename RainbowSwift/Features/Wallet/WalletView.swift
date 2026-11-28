@@ -13,28 +13,7 @@
 // EthCard.tsx:142,257-273: the buy button follows f2c_enabled.
 // ProfileActionButtonsRow.tsx:160,178 and useAddCashRoute.ts: watching actions route through the router.
 //
-// Profile rows are wrapped in ProfileRowWrapper (marginTop -ProfileStickyHeaderHeight 52), which cancels
-// the leading 52pt PROFILE_STICKY_HEADER cell. Content origin is the safe-area top, so the visual
-// positions (from safe-area top) are:
-//   PROFILE_AVATAR_ROW_SPACE_BEFORE 24 → PROFILE_AVATAR_ROW 80 → SPACE_AFTER 15
-//   → PROFILE_NAME_ROW 16 → SPACE_AFTER 19
-//   → [PROFILE_BALANCE_ROW 24 → SPACE_AFTER 24]           only when hasTokens || loading
-//   → PROFILE_ACTION_BUTTONS_ROW 80
-//   → hasTokens ? ACTION_BUTTONS_ROW_SPACE_AFTER 24 : BIG_EMPTY_WALLET_SPACER 32
-//   → content: COIN cells (59) | LOADING_ASSETS ×5 (59) | empty-wallet cards
-//   → CLAIMABLES → POSITIONS, omitted while assets load and when the respective section has no data.
-// Empty wallet: RECEIVE_CARD 174, EMPTY_WALLET_SPACER 20, ETH_CARD 284.3, EMPTY_WALLET_SPACER 20,
-//   LEARN_CARD 185, BIG_EMPTY_WALLET_SPACER 32, DISCOVER_MORE_BUTTON 40 (discover enabled).
-// ExternalScrollView adds paddingBottom 100 + safe-area bottom.
-// CoinDivider: visible pinned coins first, then standard/small; edit mode selects rows,
-// exposes Pin/Unpin and Hide/Unhide, then appends dimmed hidden coins after visible rows.
-// RNBW card: 131 high, radius 28, gradient 340x260 blur 40, outer 62 coin and clipped 61/122 coins.
-//
-// NavbarOverlay (same file): navbar 60 at safe-area top, inset 20, QR (U+1003B9) left, menu (U+100360) right.
-//   background (surfacePrimary): opacity 0 → 1 once scrolled past yOffset (= insets.top)
-//   shadow black, radius 20, y 4, opacity 0 → 0.2 over [yOffset, yOffset + 19]
-//   ProfileNameRow "header" title: opacity 0 → 1 over [yOffset, yOffset + 38]
-// ProfileAvatarRow scroll: opacity 1 → 0, translateY 0 → 12, scale 1 → 0.5 over [1, navbarHeight + insets.top].
+// ProfileRowWrapper's negative margin cancels the leading 52pt PROFILE_STICKY_HEADER cell.
 import SwiftUI
 import UIKit
 
@@ -392,6 +371,7 @@ struct WalletView: View {
 
   @ViewBuilder
   private var content: some View {
+    // RN useWalletSectionsData.ts:64 hides rewards in tests.
     if !AppEnvironment.isTest && (rewardsEnabled || remoteConfig.bool("rnbw_rewards_enabled")) && !dismissedRnbwCard {
       Color.clear.frame(height: 16)
       rnbwFeatureCard
@@ -467,6 +447,7 @@ struct WalletView: View {
         }
       }
     }
+    // RN useWalletSectionsData.ts:59-63 disables these sections in tests.
     if !hasPerpsContent && !AppEnvironment.isTest && remoteConfig.bool("perps_enabled") {
       perpsSection
     }
@@ -496,11 +477,13 @@ struct WalletView: View {
   }
 
   private var hasPerpsContent: Bool {
+    // RN useWalletSectionsData.ts:62 disables perps in tests.
     !AppEnvironment.isTest && remoteConfig.bool("perps_enabled") &&
       ((perps.availableBalance ?? 0) != 0 || !perpsPositions.isEmpty)
   }
 
   private var hasPolymarketContent: Bool {
+    // RN useWalletSectionsData.ts:63 disables Polymarket in tests.
     !AppEnvironment.isTest && remoteConfig.bool("polymarket_enabled") && ((polymarketWallet.collateralBalance ?? 0) > 0 || !polymarket.positions.isEmpty)
   }
 
@@ -767,6 +750,7 @@ struct WalletView: View {
     guard !toastVisible else { return }
     toastVisible = true
     Task {
+      // RN ProfileNameRow.tsx:56-58 hides the copied-address toast after two seconds.
       try? await Task.sleep(for: .seconds(2))
       toastVisible = false
     }
@@ -1092,6 +1076,7 @@ private struct WalletFloatingEmojis: ViewModifier {
       }
       .task(id: trigger) {
         guard trigger > 0 else { return }
+        // RN FloatingEmojis.tsx:72-76 clears after 1.1 times CopyFloatingEmojis.tsx:28's 500ms duration.
         do { try await Task.sleep(for: .milliseconds(550)) } catch { return }
         emojis.removeAll()
       }
@@ -1197,6 +1182,7 @@ private struct NavbarOverlay: View {
             .tint(RColor.label)
             .accessibilityIdentifier("settings-menu")
 
+            // RN useShowSportsTab.ts:5 disables the sports activity button in tests.
             if !AppEnvironment.isTest && (remoteConfig.bool("polymarket_enabled") || polymarketEnabled) {
               Button(action: onPressActivity) {
                 if activity.pendingTransactions.isEmpty {

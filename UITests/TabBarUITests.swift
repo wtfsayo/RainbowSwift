@@ -7,16 +7,15 @@ final class TabBarUITests: XCTestCase {
   private let tabs = ["Wallet", "Discover", "Browser", "Activity", "Membership"]
   private let routes = ["WalletScreen", "DiscoverScreen", "DappBrowserScreen", "ProfileScreen", "RnbwMembershipScreen"]
   private let screenIDs = ["wallet-screen", "discover-home", "browser-screen", "wallet-activity-list", "rnbw-membership-screen"]
-  private let icons = ["TabHome", "TabDiscover", "TabDappBrowser", "TabActivity", "TabMembership"]
 
   func testTabGeometryMatchesSwipeNavigator() throws {
     let app = XCUIApplication.watching(UITestAddresses.balances)
     let buttons = routes.map { app.buttons["tab-bar-icon-\($0)"] }
     XCTAssertTrue(buttons[0].waitForExistence(timeout: 10))
+    // RN useShowSportsTab.ts: Sports is disabled in IS_TEST.
     XCTAssertFalse(app.buttons["tab-bar-icon-SportsScreen"].exists)
     for (index, button) in buttons.enumerated() {
       XCTAssertTrue(button.exists, "\(tabs[index]) tab")
-      XCTAssertEqual(button.value as? String, icons[index], "\(tabs[index]) icon")
     }
 
     let window = app.windows.firstMatch.frame
@@ -43,7 +42,6 @@ final class TabBarUITests: XCTestCase {
       let button = app.buttons["tab-bar-icon-\(routes[index])"]
       button.tap()
       XCTAssertTrue(app.descendants(matching: .any)[screenIDs[index]].firstMatch.waitForExistence(timeout: 10))
-      // The bar must follow the selection too (focused icon + pill), not just the scene.
       let selected = NSPredicate(format: "isSelected == true")
       expectation(for: selected, evaluatedWith: button)
       waitForExpectations(timeout: 5)

@@ -1,7 +1,4 @@
 // Port of src/features/rnbw-rewards/screens/rnbw-rewards-estimate-sheet/RnbwRewardsEstimateSheet.tsx
-// Panel: horizontal 48, vertical 64 → hero coin 80, bottom 24
-//   → title 30 heavy → gap 20 → description 17/150% semibold + estimated amount heavy.
-// Gradient: blue, mint, orange, yellow; opacity .15, radius 180, blur 35, top 130.
 import SwiftUI
 
 struct RewardsEstimateSheet: View {

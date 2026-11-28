@@ -108,6 +108,7 @@ struct AddCashSheet: View {
       guard let spec = activeSpec else { showPending = false; return }
       let delay = (RemoteConfigStore.shared.value("cash_pending_view_delay_ms") as? NSNumber)?.doubleValue ?? 30000
       let remaining = max(0, delay / 1000 - Date().timeIntervalSince(spec.submittedAt))
+      // RN features/cash/screens/add-cash-sheet/AddCashSheet.tsx:423-424.
       do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
       showPending = true
     }

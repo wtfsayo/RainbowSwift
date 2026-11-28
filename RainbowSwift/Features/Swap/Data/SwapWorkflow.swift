@@ -45,6 +45,7 @@ import Observation
           self.error = error.localizedDescription
         }
       }
+      // RN __swaps__/screens/Swap/hooks/useSwapInputsController.ts:525-529.
       try await Task.sleep(for: .seconds(SwapRefreshPolicy.interval))
     }
   }

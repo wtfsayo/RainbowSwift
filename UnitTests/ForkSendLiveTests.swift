@@ -10,14 +10,20 @@ final class ForkSendLiveTests: XCTestCase {
   private static let weth = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
   private static let recipient = "0x000000000000000000000000000000000000dEaD"
   private var network: TransferNetwork { TransferNetwork.mainnet }
+  private var previousAnvilSetting: Any?
 
   override func setUpWithError() throws {
+    previousAnvilSetting = UserDefaults.standard.object(forKey: "connectedToAnvil")
     UserDefaults.standard.set(true, forKey: "connectedToAnvil")
     try WalletService.shared.importWallet(mnemonic: Self.anvilMnemonic)
   }
 
   override func tearDown() {
-    UserDefaults.standard.removeObject(forKey: "connectedToAnvil")
+    if let previousAnvilSetting {
+      UserDefaults.standard.set(previousAnvilSetting, forKey: "connectedToAnvil")
+    } else {
+      UserDefaults.standard.removeObject(forKey: "connectedToAnvil")
+    }
     WalletService.shared.clear()
   }
 

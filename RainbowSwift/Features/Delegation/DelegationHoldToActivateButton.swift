@@ -1,14 +1,6 @@
 // Port of src/components/hold-to-activate-button/HoldToActivateButton.tsx
 // (the button RevokeDelegationPanel.tsx:339-360 uses),
 // with HoldToAuthorizeButtonIcon.tsx, ProgressIcon.tsx:12-93, AnimatedSpinner.tsx and ShimmerAnimation.tsx.
-//
-// ZStack (capsule, height `height`, overflow hidden, shadow 18px / 12px disabled)   :180-196
-// ├── progress ring 31×31, left 15, shown unless disabled                           :197, HoldToAuthorizeButtonIcon.tsx:12-17
-// ├── spinner 25, left 18, fades in after 400 ms while processing                   :198-202,:38-39
-// ├── label (biometry glyph + label, 20pt heavy)                                    :203-213
-// └── shimmer unless disabled                                                       :214
-// Gesture: LongPress 500 ms; begin → scale 0.97 + progress 0→100 over 500 ms; start → success haptic, scale 1, then
-// onLongPress; finalize → scale 1, progress back over (progress/100)·500 ms.
 import LocalAuthentication
 import SwiftUI
 import UIKit
@@ -122,7 +114,7 @@ struct DelegationHoldToActivateButton: View {
     UINotificationFeedbackGenerator().notificationOccurred(.success)
     latched = true
     withAnimation(Self.curve(Self.scaleDuration)) { scale = 1 }
-    // RN waits for the button to animate back to scale 1 before calling onLongPress.
+    // RN components/hold-to-activate-button/HoldToActivateButton.tsx:152-163.
     DispatchQueue.main.asyncAfter(deadline: .now() + Self.scaleDuration) { onLongPress() }
   }
 
@@ -147,6 +139,7 @@ struct DelegationHoldToActivateButton: View {
   // MARK: Shimmer (ShimmerAnimation.tsx:19-23,59-70): -1.5w → 1.5w, 2500 ms, bezier(0.76, 0, 0.24, 1), repeating.
 
   private func startShimmer() {
+    // RN components/animations/ShimmerAnimation.tsx:121.
     guard !disabled, !disableShimmerAnimation, !AppEnvironment.isTest else { return }
     shimmerOffset = -1.5
     withAnimation(.timingCurve(0.76, 0, 0.24, 1, duration: 2.5).repeatForever(autoreverses: false)) { shimmerOffset = 1.5 }

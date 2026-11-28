@@ -1,11 +1,4 @@
 // Port of src/screens/expandedAssetSheet/ExpandedAssetSheet.tsx
-// SheetContent: top 96, horizontal 24; name/logo gap 20; chart header gap 28,
-// chart 286 (20 top + 234 plot + 32 bottom), timeframe gap 20; sections gap 28.
-// Name: coin 44 with chain badge, gap 20, name 22 heavy. Balance: inset 16,
-// radius 20, labels 15 bold, values 20 bold/heavy, icon 20, gaps 12/8.
-// Footer: gradient 32, buy/sell or buy asset and send, height 48, horizontal 24, gap 12, bottom 12.
-// Sections: balance → launchpad about → market stats → history → deferred about → details.
-// Market rows: height 36, radius 14, alternating accent 3%, gap 4; descriptions gap 24.
 // Chart source: src/hooks/charts/useChartInfo.ts, metadata priceChart (30s refresh).
 // RN: CollapsibleSectionBase.tsx:89-130; marketSection/MarketStatsCard.tsx:24-119,144-165;
 // marketSection/AssetInfoList.tsx:138-192,254-286; HistorySection.tsx:63-119;
@@ -264,6 +257,7 @@ struct ExpandedAssetSheet: View {
         if let token = try? await ExternalTokenCache.fetch(address: initialAsset.address, chainID: initialAsset.chainId, currency: currency, query: query), !Task.isCancelled {
           externalToken = (key, token)
         }
+        // RN ExpandedAssetSheetContext.tsx:140-142 refreshes token metadata every 30 seconds.
         try? await Task.sleep(for: .seconds(30))
       }
     }
@@ -273,6 +267,7 @@ struct ExpandedAssetSheet: View {
     .task(id: "\(asset.id)|\(NativeCurrency.selected.code)") {
       while !Task.isCancelled {
         try? await liveTokens.refresh(address: asset.address, chainId: asset.chainId)
+        // RN liveTokensStore.ts:21,68-70 uses a five-second default stale time.
         try? await Task.sleep(for: LiveTokenStore.refreshInterval)
       }
     }
@@ -1443,6 +1438,7 @@ private struct AssetCandlestickChart: View {
         loading = false; failed = true
       }
       while !Task.isCancelled {
+        // RN candlestickStore.ts:50 uses a five-second default stale time.
         do { try await Task.sleep(for: .seconds(5)) } catch { break }
         do {
           let response = try await fetch(requested, count: 200)

@@ -104,6 +104,7 @@ struct EthCard: View {
     .task(id: loadedChart) {
       noChartData = false
       guard !loadedChart else { return }
+      // RN EthCard.tsx:129-140 waits 20 seconds before showing missing chart data.
       try? await Task.sleep(for: .seconds(20))
       if !Task.isCancelled { noChartData = true }
     }
@@ -206,6 +207,7 @@ private struct EthCardChart: View {
       }
       .frame(width: width, height: 80, alignment: .topLeading)
       .onAppear {
+        // RN ChartDot.tsx:182 suppresses the pulse in tests.
         guard !AppEnvironment.isTest else { return }
         withAnimation(.linear(duration: 1.25).delay(0.75).repeatForever(autoreverses: false)) { pulse = true }
       }

@@ -1,9 +1,4 @@
 // Port of src/__swaps__/screens/Swap/components/SwapSlider.tsx
-// Slider (horizontal padding 20, gap 14, bottom padding 20)
-// ├── row: input coin 16, Swap + percentage / No Balance, Max (15pt heavy)
-// └── bar: width screen−40, collapsed 10 / pressed 16, radius 8
-//     ├── filled track, 16-wide scrubber with 4-wide mark, remaining track
-//     └── quote refresh countdown
 import SwiftUI
 import UIKit
 

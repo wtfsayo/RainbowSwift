@@ -274,7 +274,7 @@ struct CandlestickChart: View {
           .overlay(Capsule().stroke(color.opacity(0.15), lineWidth: 1))
           .fixedSize()
           .offset(x: plotWidth + 3, y: y(last.close) - 9)
-          .animation(AppEnvironment.isTest ? nil : .interpolatingSpring(mass: 0.1, stiffness: 50, damping: 50), value: last.close)
+          .animation(.interpolatingSpring(mass: 0.1, stiffness: 50, damping: 50), value: last.close)
           .allowsHitTesting(false)
       }
     }

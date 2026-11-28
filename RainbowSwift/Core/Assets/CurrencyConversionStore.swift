@@ -34,6 +34,7 @@ import Observation
   func poll(currency: String) async {
     while !Task.isCancelled {
       await refresh(currency: currency)
+      // RN currencyConversionStore.ts:38 marks rates stale after ten minutes.
       do { try await Task.sleep(for: .seconds(60)) } catch { return }
     }
   }

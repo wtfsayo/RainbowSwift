@@ -11,6 +11,7 @@ enum GasSimulation {
     guard amountBytes.count <= 32 else { return nil }
     let approval = Data([0x09, 0x5e, 0xa7, 0xb3]) + Data(repeating: 0, count: 12) + spenderBytes
       + Data(repeating: 0, count: 32 - amountBytes.count) + amountBytes
+    // RN raps/utils.ts:163-201 falls back when state override estimation fails.
     guard let slot = try? await traceApprovalSlot(rpc: rpc, from: from, token: token, data: approval) else { return nil }
     let amountHex = amountBytes.hexString.drop(while: { $0 == "0" })
     let value = "0x" + (amountHex.isEmpty ? "0" : String(amountHex))

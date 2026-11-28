@@ -1,8 +1,4 @@
 // Port of src/features/rnbw-airdrop/screens/rnbw-airdrop-screen/RnbwAirdropScreen.tsx
-// Dark #0D0D0D, handle top safe-area + 6; hero coin 160 at y 75;
-// prompt starts 32 below coin: 22 heavy label, gap 16, 64 heavy value,
-// 20 bold amount. Bottom description 17/150%, gap 24, button 260×51,
-// radius 26, horizontal inset 40, bottom inset 32 plus safe area.
 import SwiftUI
 
 struct RnbwAirdropScreen: View {
@@ -84,6 +80,7 @@ struct RnbwAirdropScreen: View {
           }.padding(.horizontal, 24).padding(.top, 384).padding(.bottom, 32).frame(height: geometry.size.height)
             .task {
               claimLabelIndex = 0
+              // RN ActionStatusScene.tsx:13-14,33-44 cycles labels and delays exit.
               while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
                 guard !Task.isCancelled else { break }
@@ -153,6 +150,7 @@ struct RnbwAirdropScreen: View {
       spinning = false
       longerThanUsual = false
       warning = Task { @MainActor in
+        // RN AirdropClaimingScene.tsx:17,55-58 shows the warning after ten seconds.
         try? await Task.sleep(for: .seconds(10))
         if !Task.isCancelled { longerThanUsual = true }
       }
@@ -163,6 +161,7 @@ struct RnbwAirdropScreen: View {
       withAnimation(.timingCurve(0.2, 0.9, 0.2, 1, duration: 1)) { claimed = true }
       await model.assetStore.refresh(account: { model.account })
       Task {
+        // RN claimAirdrop.ts:109 refreshes assets again after five seconds.
         try? await Task.sleep(for: .seconds(5))
         await model.assetStore.refresh(account: { model.account })
       }
@@ -177,6 +176,7 @@ struct RnbwAirdropScreen: View {
     claimFinished = true
     let elapsed = Date().timeIntervalSince(started)
     let nextTick = max(4, (floor(elapsed / 2) + 1) * 2)
+    // RN ActionStatusScene.tsx:33-44 waits for the label cycle and exit animation.
     try? await Task.sleep(for: .seconds(max(0, nextTick - elapsed)))
     withAnimation(.timingCurve(0.2, 0.9, 0.2, 1, duration: 1)) {
       claimExiting = true

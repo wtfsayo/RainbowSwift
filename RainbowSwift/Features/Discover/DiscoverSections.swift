@@ -344,6 +344,7 @@ private struct DiscoverPerpCard: View {
       while !Task.isCancelled {
         let mids: [String: String]? = try? await HyperliquidInfoClient().request(["type": "allMids", "dex": market.dex])
         if !Task.isCancelled, let mid = mids?[market.symbol] ?? mids?[market.asset.name] { livePrice = mid }
+        // RN liveTokensStore.ts:21,68-70 refreshes live prices on a five-second stale time.
         do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
       }
     }
@@ -441,6 +442,7 @@ private struct DiscoverPerpRow: View {
       while !Task.isCancelled {
         let mids: [String: String]? = try? await HyperliquidInfoClient().request(["type": "allMids", "dex": market.dex])
         if !Task.isCancelled, let mid = mids?[market.symbol] ?? mids?[market.asset.name] { livePrice = mid }
+        // RN liveTokensStore.ts:21,68-70 refreshes live prices on a five-second stale time.
         do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
       }
     }
@@ -699,6 +701,7 @@ private struct DiscoverTokenPolling: ViewModifier {
         guard scenePhase == .active else { return }
         while !Task.isCancelled {
           try? await liveTokens.refresh(address: token.address, chainId: token.chainId, currency: currency)
+          // RN liveTokensStore.ts:21,68-70 uses a five-second default stale time.
           do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
         }
       }
@@ -714,6 +717,7 @@ private struct DiscoverTokenPolling: ViewModifier {
              let rawPoints = day["points"] as? [[Double]] {
             chartPoints = rawPoints.compactMap { $0.count >= 2 && $0[1].isFinite ? $0[1] : nil }
           }
+          // RN createLineChartDataStore.ts:94,98-99 refreshes stale chart data after two minutes.
           do { try await Task.sleep(for: .seconds(120)) } catch { return }
         }
       }

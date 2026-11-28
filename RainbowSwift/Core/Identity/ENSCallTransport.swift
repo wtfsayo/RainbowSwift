@@ -20,6 +20,7 @@ enum ENSCallTransport {
   static func records(name: String, calls: [Data]) async throws -> [Data] {
     try await withThrowingTaskGroup(of: [Data].self) { group in
       group.addTask { try await resolveRecords(name: name, calls: calls) }
+      // RN ens.ts:68,181-187 aborts lookups after 15 seconds.
       group.addTask {
         try await Task.sleep(nanoseconds: 15_000_000_000)
         throw URLError(.timedOut)
@@ -37,6 +38,7 @@ enum ENSCallTransport {
         let response = try await call(to: universalResolver, data: request, deadline: Date().addingTimeInterval(15))
         return try bytes(at: integer(response, at: 0), in: response)
       }
+      // RN ens.ts:68,181-187 aborts lookups after 15 seconds.
       group.addTask {
         try await Task.sleep(nanoseconds: 15_000_000_000)
         throw URLError(.timedOut)

@@ -1,12 +1,4 @@
 // Port of src/__swaps__/screens/Swap/Swap.tsx
-// Page (iOS screen-corner radius, clipped)
-// ├── SwapNavbar
-// ├── input asset bubble (width screen−24, height 104, radius 30)
-// │   └── icon, amount, asset selector; native value and balance (stack 16)
-// ├── FlipButton (30 × 30, radius 15)
-// ├── output asset bubble (width screen−24, height 104, radius 30)
-// ├── slider (height 16, width screen−40), keyboard (height 209)
-// └── review panel (height 412), gas panel (height 274), hold action (400 ms)
 import SwiftUI
 import UIKit
 
@@ -290,6 +282,7 @@ struct SwapScreen: View {
       swap: .init(feeRaw: fee, feeToken: .init(address: feeAddress, chainId: String(feeChain)),
         feeTokenDecimals: decimals, inputToken: .init(address: quote.sellTokenAddress, chainId: String(sellChain)),
         outputToken: .init(address: quote.buyTokenAddress, chainId: String(buyChain)), targetRouter: router))
+    // RN __swaps__/screens/Swap/providers/SyncSwapRewardsEstimate.tsx:49-60 clears a failed estimate.
     let estimate = try? await RewardsStore().estimate(payload)
     if !Task.isCancelled { rewardsEstimate = estimate }
   }
@@ -742,6 +735,7 @@ struct SwapScreen: View {
       if !Task.isCancelled { willDelegate = result ?? false }
     }
     .task { await FavoritesStore.shared.loadDefaults() }
+    // RN features/network/stores/backendNetworksStore.ts:118-136 retains bundled network data on refresh failure.
     .task { if let loaded = try? await BackendNetworksClient().fetchNetworks() { networks = loaded } }
     .task(id: sell?.chainId ?? (SwapPreferences.selectedNetwork(preferredNetwork) ?? 1)) {
       await SwapVerifiedTokens.shared.refresh(chainId: sell?.chainId ?? (SwapPreferences.selectedNetwork(preferredNetwork) ?? 1))
@@ -803,6 +797,7 @@ struct SwapScreen: View {
   }
 
   private func defaultSlippageTenths(for chainId: Int) -> Int {
+    // RN __swaps__/utils/swaps.ts:305-309.
     if AppEnvironment.isTest { return 1000 }
     let bips = SwapSlippage.defaultBips(chainId: chainId, remoteConfig: remoteConfig)
     return (bips + 5) / 10
@@ -816,6 +811,7 @@ struct SwapScreen: View {
       let limit = try await SwapSigner.estimateGasLimit(quote, call: call, owner: owner, network: network, networks: networks)
       try Task.checkCancellation()
       gasLimit = limit.gas
+    // RN __swaps__/screens/Swap/hooks/useSwapEstimatedGasLimit.ts:83-115 retains placeholder or previous data.
     } catch {}
   }
 
@@ -1520,6 +1516,7 @@ struct SwapScreen: View {
       return
     }
     do {
+      // RN __swaps__/screens/Swap/hooks/useSwapInputsController.ts:636-641.
       try await Task.sleep(for: .milliseconds(350))
       guard !executing, !sliderDragging, !holdingSwap else { return }
       let request = SwapQuoteRequest(chainId: sell.chainId, toChainId: buy.chainId, fromAddress: owner, sellTokenAddress: sell.quoteAddress,

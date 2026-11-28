@@ -2,11 +2,6 @@
 // ProfileScreen.tsx:24-41, ActivitySheetScreen.tsx:18-53,
 // and src/components/navbar/Navbar.tsx:27-28,46-57,60-103. The sheet has a 10pt top inset
 // and no close button; it is dismissed by dragging.
-// └── ActivityList
-//     ├── loading: four block skeletons, radius 18, height 44, horizontal 20, vertical 3 (ActivityList.tsx:173-180,219-225)
-//     ├── sections: header height 59, horizontal 20, vertical 18
-//     │   └── transaction rows, height 59, horizontal 19
-//     └── empty: island emoji and "No transactions yet", width 200
 // ActivityList.tsx:44-75,200-205 and useAccountTransactions.ts:12,44: explicit 30-item footer.
 import SwiftUI
 
@@ -149,6 +144,7 @@ struct ActivityScreen: View {
       guard let address = app.account?.address else { return }
       await store.refresh(address: address)
       while !Task.isCancelled {
+        // RN resources/transactions/consolidatedTransactions.ts:15.
         do { try await Task.sleep(for: .seconds(30)) } catch { break }
         await store.refresh(address: address)
       }

@@ -43,25 +43,6 @@ extension Preference where Value == Data? {
   static var wallets: Self { Self(key: "wallets", defaultValue: nil) }
 }
 
-extension Preference where Value == [String: String]? {
-}
-
-
-extension Preference where Value == Double {
-}
-
-
-extension Preference where Value == [String] {
-}
-
-extension Preference where Value == [String: Bool] {
-}
-
-
-extension Preference where Value == [Double] {
-}
-
-
 extension Preference where Value == Bool {
   static var hasShownNotificationPermissionScreen: Self { Self(key: "hasShownNotificationPermissionScreen", defaultValue: false) }
 }

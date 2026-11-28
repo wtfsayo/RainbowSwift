@@ -36,6 +36,7 @@ final class CashPasskeys: NSObject, ASAuthorizationControllerDelegate, ASAuthori
   }
 
   func assertion(optionsJSON: String) async throws -> String {
+    // RN features/cash/services/cashPasskeyService.ts:45-46.
     if CashTestMode.enabled { try await Task.sleep(for: .seconds(1)); return "{}" }
     let options = try options(optionsJSON)
     guard let rpID = options["rpId"] as? String, !rpID.isEmpty,

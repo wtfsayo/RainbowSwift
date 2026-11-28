@@ -1,9 +1,4 @@
 // Port of src/components/coin-row/FastTransactionCoinRow.tsx
-// wholeRow: height 59, horizontal padding 19
-// ├── ActivityIcon: 40, top inset 9, optional chain badge
-// └── column: marginLeft 10, centered
-//     ├── topRow: status icon + 14/19 semibold title, 14/19 value right
-//     └── bottomRow: marginTop 10, 16/22 description and amount, tag inset 5
 // FastTransactionCoinRow.tsx:79-105,195-208,335-355: description width and contract glyph.
 import SwiftUI
 

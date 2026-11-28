@@ -60,6 +60,7 @@ final class SpeculosTransport: ObservableObject, LedgerTransport {
         let present = await Self.present()
         guard !Task.isCancelled else { return }
         if present { deviceID = Self.id; return }
+        // RN e2e-shims/speculos-transport-ble.ts:42-49 polls discovery every second.
         do { try await Task.sleep(nanoseconds: 1_000_000_000) }
         catch { return }
       }

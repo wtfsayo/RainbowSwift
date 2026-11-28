@@ -1,8 +1,4 @@
 // Port of src/features/sports/ui/SportsScreen.tsx
-// SportsGamesList: dark #0B0B0B, safe-area top; header height 44 padding 20
-//   scroll list: section heading 22pt, game cards width - 24, 2 collapsed per section
-//   floating category bar: left/right 20, Live + prominent categories + More
-//   scroll bottom inset + 80; pull to refresh
 import SwiftUI
 
 struct SportsScreen: View {
@@ -73,6 +69,7 @@ struct SportsScreen: View {
         category = prominent.contains(initialScope) ? initialScope : (parent.flatMap { prominent.contains($0) ? $0 : nil } ?? "all")
         path = category == initialScope ? [] : [parent ?? category]
       }
+      // RN sportsStore.ts:106,320 uses a 60-second stale window.
       while !Task.isCancelled {
         try? await Task.sleep(for: .seconds(60))
         guard !Task.isCancelled else { break }
@@ -244,6 +241,7 @@ struct SportsScreen: View {
             guard searching else { return }
             searchTask?.cancel()
             searchTask = Task {
+              // RN SportsSearch.tsx:17,27 debounces searches by 250 ms.
               try? await Task.sleep(for: .milliseconds(250))
               guard !Task.isCancelled else { return }
               await store.search(value)

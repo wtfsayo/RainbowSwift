@@ -1,8 +1,4 @@
 // Port of src/__swaps__/screens/Swap/components/ReviewPanel.tsx
-// Review: horizontal inset 12; title 20 heavy, stack gap 24, title bottom 4.
-// Rows: 15pt, icon width 16, icon-label gap 12, value right aligned.
-// Network → minimum received / maximum sold → Rainbow fee → separator →
-// slippage (16×20 controls, radius 8, value minWidth 60) → separator → gas.
 import SwiftUI
 import UIKit
 
@@ -291,8 +287,6 @@ struct SwapGasPanel: View {
 }
 
 // Port of src/__swaps__/screens/Swap/components/SwapBottomPanel.tsx
-// Hold action: 48 high, radius 24, heavy 20pt, scale 0.9; progress 400ms
-// sine-in-out; release early springs to zero; successful hold emits success haptic.
 struct SwapHoldButton: View {
   var isBridge = false
   var disabled = false
