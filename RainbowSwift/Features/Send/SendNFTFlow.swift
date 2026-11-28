@@ -60,10 +60,9 @@ struct SendNFTFlow: View {
   let recipientLabel: String
   let clear: () -> Void
   let validateRecipient: () -> Bool
-  let refresh: () async -> Void
   @Environment(AppModel.self) private var app
   @Environment(\.dismiss) private var dismiss
-  @State private var networks: [BackendNetwork] = []
+  @Environment(RemoteConfigStore.self) private var remoteConfig
   @State private var sending = false
   @State private var dismissAfterSend = false
   @State private var error: String?
@@ -99,7 +98,8 @@ struct SendNFTFlow: View {
   }
 
   private var network: BackendNetwork? {
-    networks.first { String($0.id) == token.network || $0.name.caseInsensitiveCompare(token.network ?? "") == .orderedSame || ($0.id == 1 && ["mainnet", "ethereum"].contains(token.network?.lowercased() ?? "")) }
+    let resolvedNetwork = token.network
+    return BackendNetworksStore.shared.networks.first { String($0.id) == resolvedNetwork || $0.name.caseInsensitiveCompare(resolvedNetwork ?? "") == .orderedSame || ($0.id == 1 && ["mainnet", "ethereum"].contains(resolvedNetwork?.lowercased() ?? "")) }
   }
   private var title: String { token.name ?? "\(token.collectionName ?? "NFT") #\(token.tokenId)" }
   private var ensName: String? { token.name?.split(whereSeparator: \.isWhitespace).first.map(String.init) }
@@ -173,14 +173,13 @@ struct SendNFTFlow: View {
                     chainId: network?.id ?? 1, networkName: network?.label ?? "Ethereum") { editingGas = true }
     }
     .padding(.horizontal, 19).padding(.bottom, 24)
-    .task { networks = (try? await BackendNetworksClient().fetchNetworks()) ?? [] }
     .task(id: "\(token.id)|\(recipient ?? "")|\(network?.id ?? 0)|\(app.account?.address ?? "")|\(profilesEnabled)") {
       await prepare()
     }
     .task(id: token.id) {
-      guard let image = token.images.lowResUrl ?? token.images.highResUrl,
-            let url = EnsResolver.resourceURL(image) else { return }
-      async let color = AssetColor.persistentDominantColor(imageURL: url)
+      let urls = NFTImageURLs(images: token.images, imageCDNEnabled: remoteConfig.bool("image_cdn_enabled"))
+      guard let image = urls.lowRes, let url = EnsResolver.resourceURL(image) else { return }
+      async let color = urls.dominantColor()
       if let (data, _) = try? await URLSession.shared.data(from: url), let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 {
         imageSize = image.size
       }
@@ -292,9 +291,7 @@ struct SendNFTFlow: View {
       async let balance = network.rpc.balance(address: account.address)
       let (gas, funds) = try await (estimate, balance)
       guard gas > 0, gas < Decimal(Int.max / 2) else { throw RPCError.badResponse }
-      var buffered = gas * Decimal(11) / 10
-      var rounded = Decimal(); NSDecimalRound(&rounded, &buffered, 0, .up)
-      let limit = NSDecimalNumber(decimal: rounded).intValue
+      let limit = NSDecimalNumber(decimal: gas).intValue
       let l1Fee = try await SendSheet.calculateL1Fee(network: network, from: account.address, to: contract, value: 0, data: data, gasLimit: limit)
       let fee = speed == .custom ? (customFee.map { $0.base + $0.priority } ?? suggestions.maxFee(for: .normal)) : suggestions.maxFee(for: speed)
       let priority = speed == .custom ? (customFee?.priority ?? suggestions.priority(for: .normal)) : suggestions.priority(for: speed)
@@ -396,7 +393,7 @@ struct SendNFTFlow: View {
                                         decimals: 0, createdAt: Date(), action: "send",
                                         maxFee: AmountFormatting.plainString(selectedFee), priorityFee: AmountFormatting.plainString(selectedPriority), gasPricingType: isEIP1559 ? "eip1559" : "legacy", legacyGasPrice: isEIP1559 ? nil : AmountFormatting.plainString(selectedFee),
                                         call: PendingSend.Call(to: contract, value: "0", data: quote.data), assetType: "nft"))
-      await refresh()
+      NFTStore.didSend(token, from: quote.owner)
       dismissAfterSend = true
       self.quote = nil
     } catch { self.quote = nil; self.error = error.localizedDescription }
@@ -423,11 +420,19 @@ enum SendNFTCalldata {
     }
     guard id.count <= 32 else { throw TransferError.invalidAmount }
     let tokenID = Data(repeating: 0, count: 32 - id.count) + id
+    let mainnet = ["mainnet", "ethereum", "1"].contains(token.network?.lowercased() ?? "")
+    let contract = token.contractAddress?.lowercased()
+    if mainnet && contract == "0x06012c8cf97bead5deae237070f9587f8e7a266d" {
+      return Data([0xa9, 0x05, 0x9c, 0xbb]) + (try address(to)) + tokenID
+    }
+    if mainnet && contract == "0xb47e3cd837ddf8e4c57f05d70ab865de6e193bbb" {
+      return Data([0x8b, 0x72, 0xa2, 0xec]) + (try address(to)) + tokenID
+    }
     let standard = (token.standard ?? "").lowercased().filter { $0.isLetter || $0.isNumber }
     let prefix: Data
     let suffix: Data
     switch standard {
-    case "erc721": prefix = Data([0x42, 0x84, 0x2e, 0x0e]); suffix = Data()
+    case "erc721": prefix = Data([0x23, 0xb8, 0x72, 0xdd]); suffix = Data()
     case "erc1155":
       prefix = Data([0xf2, 0x42, 0x43, 0x2a])
       suffix = Data(repeating: 0, count: 31) + Data([1]) + Data(repeating: 0, count: 31) + Data([160]) + Data(repeating: 0, count: 32)

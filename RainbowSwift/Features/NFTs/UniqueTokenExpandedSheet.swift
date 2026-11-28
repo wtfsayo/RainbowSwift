@@ -13,10 +13,57 @@ import CryptoKit
 import Markdown
 import WebKit
 
+// Port of src/utils/handleNFTImages.ts and src/hooks/usePersistentDominantColorFromImage.ts.
+struct NFTImageURLs {
+  let highRes: String?
+  let lowRes: String?
+  let measured: URL?
+
+  init(images: UniqueToken.Images, imageCDNEnabled: Bool) {
+    let raw = images.lowResUrl ?? images.highResUrl
+    guard let raw, !raw.isEmpty else {
+      highRes = nil
+      lowRes = nil
+      measured = nil
+      return
+    }
+    let scale = UIScreen.main.scale
+    let cardSize = floor(ceil((UIScreen.main.bounds.width - 53) / 2) * scale / 3)
+    let fullSize = UIScreen.main.bounds.width * scale * 3
+    let gif = images.mimeType == "image/gif"
+    let google = "https://lh3.googleusercontent.com/"
+    func sign(_ uri: String, width: CGFloat, format: String? = nil) -> String {
+      let domain = Env.imgixDomain
+      let token = Env.imgixToken
+      guard URL(string: uri)?.host != nil, !domain.isEmpty, !token.isEmpty else { return uri }
+      let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
+      guard let encoded = uri.addingPercentEncoding(withAllowedCharacters: allowed) else { return uri }
+      let formatQuery = format.map { "&fm=\($0)" } ?? ""
+      let path = "/\(encoded)?w=\(Int((width * scale).rounded()))\(formatQuery)"
+      let signature = Insecure.MD5.hash(data: Data((token + path).utf8)).map { String(format: "%02x", $0) }.joined()
+      let host = imageCDNEnabled ? "img.p.rainbow.me" : domain
+      return "https://\(host)\(path)&s=\(signature)"
+    }
+    highRes = raw.hasPrefix(google)
+      ? raw.replacingOccurrences(of: "=s[0-9]+$", with: "=s\(Int(fullSize))", options: .regularExpression)
+      : sign(raw, width: gif ? cardSize : fullSize)
+    let format = gif || (images.lowResUrl == nil && (images.mimeType == nil || images.mimeType == "image/svg+xml")) ? "png" : nil
+    let low = images.lowResUrl?.hasPrefix(google) == true && !gif ? images.lowResUrl! : sign(raw, width: cardSize, format: format)
+    lowRes = low
+    measured = URL(string: sign(low, width: 40))
+  }
+
+  func dominantColor() async -> Color? {
+    guard let lowRes, let url = URL(string: lowRes), let measured else { return nil }
+    return await AssetColor.persistentDominantColor(imageURL: url, measuredURL: measured)
+  }
+}
+
 struct UniqueTokenExpandedSheet: View {
   let token: UniqueToken
   let ownerAddress: String
   let store: NFTStore
+  let presentingColorScheme: ColorScheme
   @Environment(\.dismiss) private var dismiss
   @Environment(\.openURL) private var openURL
   @Environment(AppModel.self) private var app
@@ -53,6 +100,10 @@ struct UniqueTokenExpandedSheet: View {
   @State private var explanation: ExplainType?
   @State private var imageAspectRatio: CGFloat = 1
 
+  private var imageURLs: NFTImageURLs {
+    NFTImageURLs(images: token.images, imageCDNEnabled: remoteConfig.bool("image_cdn_enabled"))
+  }
+
   private var artworkAspectRatio: CGFloat {
     token.images.animatedUrl != nil && token.images.animatedMimeType?.lowercased().contains("model") == true ? 0.88 : imageAspectRatio
   }
@@ -71,8 +122,9 @@ struct UniqueTokenExpandedSheet: View {
   /// UniqueTokenExpandedState.tsx:307 `usePersistentDominantColorFromImage(...) ?? colors.paleBlue` (colors.ts:131, '#579DFF').
   private var actionColor: Color { dominantColor ?? Color(hex: 0x579DFF) }
   private var actionTextColor: Color {
-    var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-    UIColor(actionColor).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+    let space = CGColorSpace(name: CGColorSpace.displayP3)!
+    let components = UIColor(actionColor).cgColor.converted(to: space, intent: .defaultIntent, options: nil)?.components ?? [0, 0, 0, 1]
+    let red = components[0], green = components[1], blue = components[2]
     func linear(_ component: CGFloat) -> CGFloat {
       component <= 0.04045 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
     }
@@ -95,8 +147,19 @@ struct UniqueTokenExpandedSheet: View {
     return parts?.url
   }
   private var isMainnet: Bool { token.network?.lowercased() == "mainnet" || token.network == "1" || token.network?.lowercased() == "ethereum" }
+  private var marketplace: (name: String, url: URL)? {
+    if let name = token.marketplaceName, !name.isEmpty,
+       let raw = token.marketplaceUrl, !raw.isEmpty, let url = URL(string: raw) {
+      return (name, url)
+    }
+    guard let network = token.network, !network.isEmpty,
+          let contract = token.contractAddress, !contract.isEmpty, !token.tokenId.isEmpty,
+          let url = URL(string: "https://opensea.io/item/\(network)/\(contract)/\(token.tokenId)") else { return nil }
+    return ("OpenSea", url)
+  }
+
   private var shareURL: URL? {
-    guard isMainnet else { return token.marketplaceUrl.flatMap(URL.init(string:)) }
+    guard isMainnet else { return marketplace?.url }
     var parts = URLComponents(string: "https://rainbow.me/profile/\(token.type == "ens" ? (token.name ?? ownerAddress) : ownerAddress)")
     var query: [URLQueryItem] = []
     if let collection = token.collectionUrl.flatMap(URL.init(string:)) {
@@ -117,9 +180,9 @@ struct UniqueTokenExpandedSheet: View {
   private func saveImage() {
     guard let raw = token.images.highResUrl else { return }
     let fullResolution = raw.hasPrefix("https://lh3.googleusercontent.com/") ? raw.replacingOccurrences(of: "=s[0-9]+$", with: "=s0", options: .regularExpression) : raw
-    let environment = ProcessInfo.processInfo.environment
-    guard let domain = environment["IMGIX_DOMAIN"], !domain.isEmpty,
-          let token = environment["IMGIX_TOKEN"], !token.isEmpty else {
+    let domain = Env.imgixDomain
+    let token = Env.imgixToken
+    guard !domain.isEmpty, !token.isEmpty else {
       photoError = ""
       return
     }
@@ -257,12 +320,23 @@ struct UniqueTokenExpandedSheet: View {
     .rainbowColorMode(.darkTinted)
     .rainbowAccentColor(actionColor)
     .background {
-      GeometryReader { geometry in
-        NFTArtworkImage(uri: token.images.highResUrl ?? token.images.lowResUrl) {
-          $0.resizable().scaledToFill().frame(width: geometry.size.width, height: geometry.size.height).clipped()
-        } placeholder: { _ in RColor.surfacePrimary }
-        .blur(radius: 35)
-        .overlay(Color.black.opacity(0.6))
+      ZStack {
+        Color.black
+        GeometryReader { geometry in
+          ZStack {
+            token.backgroundColor.flatMap { UInt32($0.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) }
+              .map(Color.init(hex:)) ?? actionColor
+            NFTArtworkImage(uri: imageURLs.highRes) {
+              $0.resizable().scaledToFill()
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .clipped()
+            } placeholder: { _ in Color.clear }
+          }
+          .frame(width: geometry.size.width, height: geometry.size.height)
+          .clipped()
+        }
+        RainbowBlurView(style: .light, intensity: 100)
+        Color(uiColor: UIColor(RColor.uniqueTokenExpandedSheet).resolvedColor(with: UITraitCollection(userInterfaceStyle: presentingColorScheme == .dark ? .dark : .light)))
       }.ignoresSafeArea()
     }
     .preferredColorScheme(.dark)
@@ -315,10 +389,10 @@ struct UniqueTokenExpandedSheet: View {
     .onDisappear {
       if sendAfterDismiss { router.presentSend(SendPrefill(nft: token)) }
     }
-    .task {
-      if let raw = token.images.lowResUrl, let url = URL(string: raw) {
-        dominantColor = await AssetColor.persistentDominantColor(imageURL: url)
-      }
+    .task(id: imageURLs.lowRes) {
+      dominantColor = nil
+      let color = await imageURLs.dominantColor()
+      if !Task.isCancelled { dominantColor = color }
     }
     .task(id: token.images.lowResUrl) {
       if let raw = token.images.lowResUrl, let url = URL(string: raw),
@@ -360,7 +434,7 @@ struct UniqueTokenExpandedSheet: View {
   private var media: some View {
         GeometryReader { geometry in
           let width: CGFloat = artworkAspectRatio < 1 ? min(geometry.size.width, UIScreen.main.bounds.height / 2 * artworkAspectRatio) : geometry.size.width
-          NFTExpandedMedia(token: token, imageColor: actionColor)
+          NFTExpandedMedia(token: token, imageURLs: imageURLs, imageColor: actionColor)
             .frame(width: width, height: width / artworkAspectRatio)
             .clipShape(RoundedRectangle(cornerRadius: 20))
             .scaleEffect(focusedArtwork ? 1 : zoom)
@@ -411,18 +485,21 @@ struct UniqueTokenExpandedSheet: View {
               Button {
                 Task { await store.toggleShowcase(token) }
               } label: {
-                Label(L.t(showcased ? "expanded_state.unique_expanded.in_showcase" : "expanded_state.unique_expanded.showcase"),
-                      systemImage: showcased ? "star.fill" : "star")
+                RText("\(showcased ? "􀁏" : "􀁍") \(L.t(showcased ? "expanded_state.unique_expanded.in_showcase" : "expanded_state.unique_expanded.showcase"))", .deprecated16, weight: .heavy, color: actionColor)
               }
             }
             Spacer()
-            if let shareURL { ShareLink(item: shareURL) { Label(L.t("button.share"), systemImage: "square.and.arrow.up") } }
+            if let shareURL {
+              ShareLink(item: shareURL) {
+                RText("􀈂 \(L.t("button.share"))", .deprecated16, weight: .heavy, color: actionColor)
+              }
+            }
           }
           .font(.custom(RainbowWeight.heavy.rawValue, size: 16))
           VStack(alignment: .leading, spacing: 15) {
-            HStack(alignment: .top) {
+            HStack(alignment: .top, spacing: 24) {
               RText(title, RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .heavy))
-              Spacer()
+                .frame(maxWidth: .infinity, alignment: .leading)
               Menu {
                 if app.account?.address.caseInsensitiveCompare(ownerAddress) == .orderedSame, app.account?.isReadOnly == false {
                   let hidden = store.hiddenTokens.contains(token.id)
@@ -452,13 +529,14 @@ struct UniqueTokenExpandedSheet: View {
                   }
                 }
               } label: {
-                RText("􀍡", RainbowType(size: 23, lineHeight: 27, tracking: 0, weight: .heavy), color: actionColor, align: .center).frame(width: 44, height: 44)
+                RText("􀍡", RainbowType(size: 23, lineHeight: 27, tracking: 0, weight: .heavy), color: actionColor, align: .center)
+                  .frame(width: 44, height: 44).contentShape(Rectangle())
               }
               .accessibilityIdentifier("unique-token-expanded-state-context-menu-button")
             }
             if let collection = token.collectionName {
               Menu {
-                if token.type != "poap", let raw = token.marketplaceUrl, let url = URL(string: raw) {
+                if token.type != "poap", let url = marketplace?.url {
                   Button(L.t("expanded_state.unique_expanded.view_collection"), systemImage: "rectangle.grid.2x2.fill") { openURL(url) }
                 }
                 if let raw = token.websiteUrl ?? token.collectionUrl, let url = URL(string: raw) {
@@ -474,7 +552,7 @@ struct UniqueTokenExpandedSheet: View {
                 HStack(spacing: 6) {
                   if let uri = token.collectionImageUrl {
                     NFTArtworkImage(uri: uri) { $0.resizable().scaledToFill() } placeholder: { _ in Color.clear }
-                      .frame(width: 30, height: 30).clipShape(Circle())
+                      .frame(width: 20, height: 20).clipShape(Circle())
                   }
                   RText(collection, .deprecated16, weight: .bold, token: .labelSecondary)
                   RText("􀆊", .deprecated16, weight: .bold, token: .labelSecondary)
@@ -503,9 +581,9 @@ struct UniqueTokenExpandedSheet: View {
                 .frame(maxWidth: .infinity).padding(.vertical, 18).background(actionColor, in: RoundedRectangle(cornerRadius: 20))
                 .shadow(color: .black.opacity(0.3), radius: 30, x: 0, y: 10)
               }.buttonStyle(.pressAnimation(scaleTo: 0.96))
-            } else if let name = token.marketplaceName, let raw = token.marketplaceUrl, let url = URL(string: raw) {
-              Button { openURL(url) } label: {
-                RText("􀮶 \(token.isSendable == true ? name : L.t("expanded_state.unique_expanded.view_on_marketplace_name", ["marketplaceName": name]))", .title20, weight: .heavy, color: actionTextColor)
+            } else if let marketplace {
+              Button { openURL(marketplace.url) } label: {
+                RText("􀮶 \(token.isSendable == true ? marketplace.name : L.t("expanded_state.unique_expanded.view_on_marketplace_name", ["marketplaceName": marketplace.name]))", .title20, weight: .heavy, color: actionTextColor)
                   .frame(maxWidth: .infinity).padding(.vertical, 18).background(actionColor, in: RoundedRectangle(cornerRadius: 20))
                   .shadow(color: .black.opacity(0.3), radius: 30, x: 0, y: 10)
               }.buttonStyle(.pressAnimation(scaleTo: 0.96))
@@ -520,6 +598,7 @@ struct UniqueTokenExpandedSheet: View {
                   .frame(maxWidth: .infinity).padding(.vertical, 18).background(actionColor, in: RoundedRectangle(cornerRadius: 20))
                   .shadow(color: .black.opacity(0.4), radius: 30, x: 0, y: 10)
               }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+              .accessibilityIdentifier("send-action-button")
             }
             }
           }
@@ -722,7 +801,7 @@ struct UniqueTokenExpandedSheet: View {
           let height: CGFloat = width / artworkAspectRatio
           ZStack {
             Color.black.opacity(0.9).ignoresSafeArea().onTapGesture { exitArtworkFocus() }
-            NFTExpandedMedia(token: token, imageColor: actionColor)
+            NFTExpandedMedia(token: token, imageURLs: imageURLs, imageColor: actionColor)
               .frame(width: width, height: height)
               .scaleEffect(zoom)
               .offset(pan)
@@ -1029,12 +1108,13 @@ private struct ENSInfoSkeleton: View {
 
 private struct NFTExpandedMedia: View {
   let token: UniqueToken
+  let imageURLs: NFTImageURLs
   let imageColor: Color
   @Environment(\.colorScheme) private var colorScheme
   @State private var gif: UIImage?
   @State private var loading = true
   private var animatedURL: URL? { token.images.animatedUrl.flatMap(URL.init(string:)) }
-  private var imageURI: String? { token.images.highResUrl ?? token.images.lowResUrl }
+  private var imageURI: String? { imageURLs.highRes ?? imageURLs.lowRes }
   private var isGIF: Bool {
     (token.images.animatedMimeType ?? token.images.mimeType ?? "").lowercased().contains("gif") || (token.images.animatedUrl ?? imageURI ?? "").lowercased().contains(".gif")
   }
@@ -1063,13 +1143,15 @@ private struct NFTExpandedMedia: View {
   private var stillImage: some View {
     ZStack {
       background
-      NFTArtworkImage(uri: token.images.highResUrl) { image in
+      NFTArtworkImage(uri: imageURI) { image in
         image.resizable().scaledToFit()
       } placeholder: { failed in
-        if failed {
+        if let lowRes = imageURLs.lowRes, lowRes != imageURI {
+          NFTArtworkImage(uri: lowRes) { $0.resizable().scaledToFit() } placeholder: { lowFailed in
+            if failed && lowFailed { RText(fallbackName, .sub15, color: fallbackTextColor, align: .center) }
+          }
+        } else if failed {
           RText(fallbackName, .sub15, color: fallbackTextColor, align: .center)
-        } else if let lowRes = token.images.lowResUrl {
-          NFTArtworkImage(uri: lowRes) { $0.resizable().scaledToFit() } placeholder: { _ in Color.clear }
         }
       }
     }

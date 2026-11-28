@@ -225,9 +225,7 @@ struct SendSheet: View {
       }
       if canSelectAsset, let nft = selectedNFT {
         SendNFTFlow(token: nft, recipient: resolved, recipientLabel: recipient, clear: { selectedNFT = nil },
-                    validateRecipient: { validateRecipient(contract: nil) }) {
-          if let address = app.account?.address { await nftStore.load(address: address) }
-        }
+                    validateRecipient: { validateRecipient(contract: nil) })
       } else if canSelectAsset, let asset = selected {
         VStack(spacing: 0) {
           Button { selected = nil; gasLimit = nil } label: {
@@ -362,7 +360,7 @@ struct SendSheet: View {
                 }
               }
             }
-            SendNFTPicker(store: nftStore) { token in selectedNFT = token }
+            SendNFTPicker(store: nftStore) { token in selectedNFT = token; recipientFocused = false }
           }.padding(.horizontal, 19).padding(.top, 8)
         }
         .accessibilityIdentifier("send-asset-list")
@@ -425,8 +423,8 @@ struct SendSheet: View {
       if let address = app.account?.address { await nftStore.load(address: address) }
     }
     .task(id: "\(recipient)|\(destinationChainId)") { await resolveRecipient() }
-    .onChange(of: resolved) { _, address in
-      if address != nil && selected == nil && selectedNFT == nil {
+    .onChange(of: canSelectAsset) { _, canSelect in
+      if canSelect && (selected == nil || selectedNFT != nil) {
         recipientFocused = false
       }
     }

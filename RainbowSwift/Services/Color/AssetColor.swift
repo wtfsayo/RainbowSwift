@@ -19,7 +19,7 @@ enum AssetColor {
     await persistentRGB(imageURL: imageURL, measuredURL: measuredURL)?.color
   }
 
-  private static let persistentColors = UserDefaults(suiteName: "dominant-color") ?? .standard
+  private static let persistentColors = UserDefaults(suiteName: "dominant-color-palette") ?? .standard
 
   private static func persistentRGB(imageURL: URL, measuredURL: URL? = nil) async -> RGB? {
     let key = imageURL.absoluteString
@@ -93,9 +93,20 @@ enum AssetColor {
   }
 
   private static func dominantRGB(imageData: Data) -> RGB? {
-    guard let image = UIImage(data: imageData),
-          let cgImage = (image.preparingForDisplay() ?? image).cgImage,
-          let swatches = Palette.swatches(cgImage) else { return nil }
+    guard let image = UIImage(data: imageData) else { return nil }
+    let decoded: UIImage
+    if imageData.starts(with: [0xff, 0xd8, 0xff]) {
+      decoded = image.preparingForDisplay() ?? image
+    } else {
+      let format = UIGraphicsImageRendererFormat.preferred()
+      let alpha = image.cgImage?.alphaInfo
+      format.opaque = alpha == .none || alpha == .noneSkipFirst || alpha == .noneSkipLast
+      format.scale = image.scale
+      decoded = UIGraphicsImageRenderer(size: image.size, format: format).image { _ in
+        image.draw(in: CGRect(origin: .zero, size: image.size))
+      }
+    }
+    guard let cgImage = decoded.cgImage, let swatches = Palette.swatches(cgImage) else { return nil }
     let vibrant = swatches[0]
     // Rainbow's patch writes dark-muted to the vibrantLight key after light-vibrant.
     let lightVibrant = swatches[5] ?? swatches[2]

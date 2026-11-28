@@ -430,10 +430,7 @@ private extension RainbowToast {
 
   var subtitle: String {
     if let output = transaction.swapOutput { return "\(transaction.symbol) 􀄫 \(output.symbol)" }
-    if let selector = transaction.call?.data.prefix(4),
-       selector.elementsEqual([0x42, 0x84, 0x2e, 0x0e]) || selector.elementsEqual([0xf2, 0x42, 0x43, 0x2a]) {
-      return transaction.assetName
-    }
+    if transaction.assetType == "nft" { return transaction.assetName }
     if transaction.action != "send" { return transaction.assetName }
     return AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: transaction.amountUnits, decimals: transaction.decimals), decimals: transaction.decimals, symbol: transaction.symbol)
   }

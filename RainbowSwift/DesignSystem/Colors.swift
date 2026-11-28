@@ -168,6 +168,10 @@ enum RColor {
   /// features/dapp-browser/components/Homepage.tsx:634-635 cardContainerNoImage (both schemes).
   static let browserCardNoImage = Color(hex: 0x191A1C)
 
+  /// components/expanded-state/UniqueTokenExpandedState.tsx:416-418 SlackSheet backgroundColor on iOS:
+  /// rgba(26,26,26,0.4) light, rgba(22,22,22,0.4) dark, over the light blur of the NFT artwork.
+  static let uniqueTokenExpandedSheet = themed(0x1A1A1A, 0x161616, lightAlpha: 0.4, darkAlpha: 0.4)
+
   /// rnbw-rewards hero/intro colors (AirdropIntroScene.tsx, RnbwHeroCoin.tsx).
   enum Rewards {
     static let introText = Color(hex: 0x989A9E)

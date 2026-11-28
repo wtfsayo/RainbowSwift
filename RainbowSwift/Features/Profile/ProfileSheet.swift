@@ -16,6 +16,7 @@ struct ProfileSheet: View {
   @Environment(AppRouter.self) private var router
   @Environment(\.dismiss) private var dismiss
   @Environment(\.openURL) private var openURL
+  @Environment(\.colorScheme) private var colorScheme
   @AppStorage("experimental.ENS Profiles") private var profilesEnabled = true
   @State private var linkedProfile: String?
   @State private var name: String?
@@ -219,7 +220,7 @@ struct ProfileSheet: View {
       ProfileImageZoom(url: image.url)
     }
     .sheet(item: $selectedNFT) { token in
-      if let address { UniqueTokenExpandedSheet(token: token, ownerAddress: address, store: nftStore) }
+      if let address { UniqueTokenExpandedSheet(token: token, ownerAddress: address, store: nftStore, presentingColorScheme: colorScheme) }
     }
     .sheet(isPresented: $editingProfile, onDismiss: { Task { await load() } }) {
       if let name { RegisterENSFlow(editing: name) }

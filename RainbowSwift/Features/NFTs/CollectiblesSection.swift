@@ -58,6 +58,7 @@ struct NFTFamilies: View {
   let address: String
   let onSelect: ((UniqueToken) -> Void)?
   @Environment(AppModel.self) private var app
+  @Environment(\.colorScheme) private var colorScheme
   @State private var open: Set<String> = []
   @State private var openOrder: [String] = []
   @State private var selectedToken: UniqueToken?
@@ -167,7 +168,7 @@ struct NFTFamilies: View {
       }
     }
     .sheet(item: $selectedToken) { token in
-      UniqueTokenExpandedSheet(token: token, ownerAddress: address, store: store)
+      UniqueTokenExpandedSheet(token: token, ownerAddress: address, store: store, presentingColorScheme: colorScheme)
     }
   }
 

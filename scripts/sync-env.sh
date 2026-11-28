@@ -41,6 +41,8 @@ KEYS=(
   pinataAPISecret:PINATA_API_SECRET
   pinataAPIURL:PINATA_API_URL
   pinataGatewayURL:PINATA_GATEWAY_URL
+  imgixDomain:IMGIX_DOMAIN
+  imgixToken:IMGIX_TOKEN
 )
 
 value_of() {

@@ -75,8 +75,10 @@ struct UniqueToken: Codable, Identifiable {
     let parts = uniqueId.split(separator: "_")
     return parts.count >= 2 ? String(parts[parts.count - 2]) : nil
   }
+  /// resources/nfts/utils.ts:9-20,58,80-84: legacy two-part ids (`contract_tokenId`) are mainnet NFTs.
   var network: String? {
-    let parts = uniqueId.split(separator: "_")
+    let parts = uniqueId.split(separator: "_", omittingEmptySubsequences: false)
+    if parts.count == 2, AddressValidation.isValidAddress(String(parts[0])) { return "mainnet" }
     return parts.count >= 3 ? String(parts[0]) : nil
   }
 }
@@ -159,6 +161,18 @@ struct NFTClient {
 
 @MainActor @Observable
 final class NFTStore {
+  private struct SentNFT {
+    let address: String
+    let collectionID: String
+  }
+  private static let didSendNFT = Notification.Name("NFTStore.didSendNFT")
+
+  static func didSend(_ token: UniqueToken, from address: String) {
+    guard let contract = token.contractAddress else { return }
+    let collectionID = "\(token.network ?? "mainnet")_\(contract)"
+    NotificationCenter.default.post(name: didSendNFT, object: SentNFT(address: address, collectionID: collectionID))
+  }
+
   private(set) var collections: [NFTCollection] = []
   private(set) var tokens: [String: [UniqueToken]] = [:]
   private(set) var hiddenTokens: [String] = []
@@ -174,6 +188,7 @@ final class NFTStore {
   private var loadID = 0
   private var accountGeneration = 0
   private var preferenceGeneration = 0
+  @ObservationIgnored private var sentObserver: NSObjectProtocol?
 
   private struct CachedNFTs: Codable {
     let collections: [NFTCollection]
@@ -186,6 +201,19 @@ final class NFTStore {
 
   init() {
     if let address = WalletDataCache.selectedAddress { restore(address: address) }
+    sentObserver = NotificationCenter.default.addObserver(forName: Self.didSendNFT, object: nil, queue: .main) { [weak self] notification in
+      guard let sent = notification.object as? SentNFT else { return }
+      Task { @MainActor [weak self] in
+        guard let self, self.address.caseInsensitiveCompare(sent.address) == .orderedSame else { return }
+        async let collection: Void = self.loadCollection(id: sent.collectionID, force: true)
+        async let collections: Void = self.load(address: sent.address, staleTime: 5)
+        _ = await (collection, collections)
+      }
+    }
+  }
+
+  deinit {
+    if let sentObserver { NotificationCenter.default.removeObserver(sentObserver) }
   }
 
   func restore(address: String) {

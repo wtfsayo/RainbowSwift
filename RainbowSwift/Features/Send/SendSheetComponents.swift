@@ -279,6 +279,7 @@ struct CustomGasSheet: View {
   @State private var selectedSpeed: SendGasSpeed
   @Environment(\.panModalDismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(RemoteConfigStore.self) private var remoteConfig
   @State private var base: String
   @State private var priority: String
   @State private var showingWarning = false
@@ -459,7 +460,10 @@ struct CustomGasSheet: View {
     .ignoresSafeArea(.keyboard, edges: .bottom)
     .task(id: "\(asset?.id ?? nft?.id ?? "")-\(fallbackColor ?? "")-\(colorScheme == .dark)") {
       let nftFallback = nft == nil ? fallbackColor : (colorScheme == .dark ? "#1F87FF" : "#0E76FD")
-      let color = await AssetColor.gasChillColor(for: asset, nftImageURL: nft?.images.lowResUrl.flatMap(URL.init(string:)), fallbackColor: nftFallback, isDark: colorScheme == .dark)
+      let urls = nft.map { NFTImageURLs(images: $0.images, imageCDNEnabled: remoteConfig.bool("image_cdn_enabled")) }
+      let nftColor = await urls?.dominantColor()
+      let imageURL = nftColor == nil ? nil : urls?.lowRes.flatMap(URL.init(string:))
+      let color = await AssetColor.gasChillColor(for: asset, nftImageURL: imageURL, fallbackColor: nftFallback, isDark: colorScheme == .dark)
       if !Task.isCancelled { doneColor = color }
     }
     .task(id: chainId) {
