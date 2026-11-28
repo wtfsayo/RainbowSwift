@@ -1661,7 +1661,7 @@ struct SwapScreen: View {
             gasLimit: nil, nonce: nil, chainID: quote.chainId, symbol: sell.symbol, assetName: sell.name,
             iconURL: sell.icon, decimals: sell.decimals, createdAt: Date(), action: "swap", maxFee: nil, priorityFee: nil,
             swapOutput: PendingSend.SwapOutput(symbol: buy.symbol, name: buy.name, iconURL: buy.icon,
-              amountUnits: quote.buyAmount, decimals: buy.decimals, address: buy.address, price: outputNativePrice),
+              amountUnits: quote.buyAmount, decimals: buy.decimals, address: buy.address, chainID: buy.chainId, price: outputNativePrice),
             price: inputNativePrice, priceCurrency: currencyCode,
             relayExecutionID: status.executionId, relayDestinationTxHashes: status.destinationHashes)
         case .wallet(let receipt):
@@ -1672,7 +1672,7 @@ struct SwapScreen: View {
             maxFee: receipt.maxFeePerGas, priorityFee: receipt.maxPriorityFeePerGas, gasPricingType: receipt.gasPricingType,
             call: PendingSend.Call(to: receipt.to, value: receipt.value, data: receipt.data),
             swapOutput: PendingSend.SwapOutput(symbol: buy.symbol, name: buy.name, iconURL: buy.icon,
-              amountUnits: quote.buyAmount, decimals: buy.decimals, address: buy.address, price: outputNativePrice),
+              amountUnits: quote.buyAmount, decimals: buy.decimals, address: buy.address, chainID: buy.chainId, price: outputNativePrice),
             price: inputNativePrice, priceCurrency: currencyCode,
             isDelegation: receipt.requiresDelegationAuthorization)
         }
@@ -1700,7 +1700,7 @@ struct SwapScreen: View {
         createdAt: Date(), action: "swap", maxFee: maximum, priorityFee: priority, gasPricingType: pricingType, legacyGasPrice: legacyPrice,
         call: PendingSend.Call(to: result.call.to, value: result.call.value, data: result.call.data),
         swapOutput: PendingSend.SwapOutput(symbol: buy.symbol, name: buy.name, iconURL: buy.icon,
-                                           amountUnits: quote.buyAmount, decimals: buy.decimals, address: buy.address, price: outputNativePrice),
+                                           amountUnits: quote.buyAmount, decimals: buy.decimals, address: buy.address, chainID: buy.chainId, price: outputNativePrice),
         price: inputNativePrice, priceCurrency: currencyCode))
       reviewing = false
       dismiss()

@@ -212,6 +212,7 @@ struct SendNFTFlow: View {
                        from: app.account?.displayName ?? "", fromAddress: quote.owner,
                        isOwnWallet: app.wallets.contains { $0.address.caseInsensitiveCompare(quote.recipient) == .orderedSame && !$0.isReadOnly },
                        fee: AmountFormatting.plainString((maxFee(quote) * Decimal(quote.gasLimit + ensCalls.reduce(0) { $0 + $1.gasLimit }) + quote.l1Fee) / pow(10, 18)),
+                       insufficientGas: gasBalance.map { $0 < maxFee(quote) * Decimal(quote.gasLimit + ensCalls.reduce(0) { $0 + $1.gasLimit }) + quote.l1Fee } ?? false,
                        sending: sending, networkName: network?.label ?? quote.network.name,
                        ensAvailableOptions: ensAvailableOptions,
                        ensOptions: Binding(get: { ensOptions }, set: { ensOptions = $0; ensEstimating = true }),

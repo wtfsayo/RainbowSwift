@@ -48,6 +48,10 @@ struct AssetChart: View {
   @State private var candleInspecting = false
   @State private var candleTimeframe = "1H"
 
+  private var fallbackPrice: Double? {
+    asset.nativePrice.map { NSDecimalNumber(decimal: $0).doubleValue } ?? asset.priceUSD
+  }
+
   var body: some View {
     chart
     .task(id: "\(asset.id)-\(period.rawValue)-\(currencyCode)") {
@@ -79,7 +83,7 @@ struct AssetChart: View {
   private var chart: some View {
     VStack(alignment: .leading, spacing: 28) {
       VStack(alignment: .leading, spacing: 20) {
-        if let price = showCandles ? (candlePrice ?? liveTokens.quote?.value ?? asset.priceUSD) : (selectedPoint?.price ?? liveTokens.quote?.value ?? asset.priceUSD), price != 0 {
+        if let price = showCandles ? (candlePrice ?? liveTokens.quote?.value ?? fallbackPrice) : (selectedPoint?.price ?? liveTokens.quote?.value ?? fallbackPrice), price != 0 {
           AnimatedNumber(value: priceDisplay(price), type: .heading34, disabled: !showCandles && selectedPoint != nil)
         } else {
           RText(L.t("expanded_state.chart.no_price_data"), .heading34, weight: .heavy)

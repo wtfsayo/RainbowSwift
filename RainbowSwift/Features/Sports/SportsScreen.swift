@@ -16,7 +16,7 @@ struct SportsScreen: View {
   @State private var store = SportsStore()
   @State private var predictionsWallet = PolymarketStore.sharedWallet
   @State private var predictionsPositions = PolymarketBrowseStore.sharedPositions
-  @State private var usdToNativeRate: Decimal?
+  @State private var conversionStore = CurrencyConversionStore.shared
   @State private var expanded: Set<String> = []
   @State private var category = "live"
   @State private var path: [String] = []
@@ -74,21 +74,7 @@ struct SportsScreen: View {
     }
     .task(id: currencyCode) {
       guard !predictionsHost else { return }
-      usdToNativeRate = nil
-      if currencyCode.uppercased() == "USD" {
-        usdToNativeRate = 1
-      } else {
-        struct RateResponse: Decodable {
-          struct Result: Decodable { let conversionRate: String }
-          let result: Result
-        }
-        let response: RateResponse? = try? await PlatformClient().get("/rates/GetConversionRate", query: [
-          URLQueryItem(name: "fromCurrency", value: "usd"),
-          URLQueryItem(name: "toCurrency", value: currencyCode.lowercased())
-        ])
-        guard !Task.isCancelled else { return }
-        usdToNativeRate = response.flatMap { Decimal(string: $0.result.conversionRate) }
-      }
+      await conversionStore.refresh(currency: currencyCode)
     }
     .onChange(of: router.sheet) { previous, current in
       if previous == .polymarket && current != .polymarket { refreshPredictions() }
@@ -380,7 +366,7 @@ struct SportsScreen: View {
     let summary = predictionsPositions.positionsSummary(prices: predictionsPositions.positionPrices.buy)
     let positions = summary.active
     let total = truncateUSD(predictionsWallet.collateralBalance ?? 0) + summary.truncatedValue
-    let value = usdToNativeRate.map { portfolioCurrency(total * $0) } ?? "—"
+    let value = portfolioCurrency(total * conversionStore.rate(for: currencyCode))
     let count = total == 0 ? 0 : positions.count
     let label = count == 0 ? "label" : (count == 1 ? "label_positions_singular" : "label_positions_plural")
     return Button {

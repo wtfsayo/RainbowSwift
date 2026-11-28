@@ -1,0 +1,58 @@
+// Port of src/features/currency/stores/currencyConversionStore.ts
+import Foundation
+import Observation
+
+@MainActor @Observable final class CurrencyConversionStore {
+  static let shared = CurrencyConversionStore()
+  private static let storageKey = "currencyConversionStore"
+  private static let cacheTime: TimeInterval = 24 * 60 * 60
+  private static let staleTime: TimeInterval = 10 * 60
+
+  private struct Entry: Codable {
+    let rate: Decimal
+    let fetchedAt: Date
+  }
+
+  private struct RateResponse: Decodable {
+    struct Result: Decodable { let conversionRate: String }
+    let result: Result
+  }
+
+  private var entries: [String: Entry]
+
+  private init() {
+    let data = UserDefaults.standard.data(forKey: Self.storageKey)
+    let saved = data.flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) } ?? [:]
+    entries = saved.filter { Date().timeIntervalSince($0.value.fetchedAt) < Self.cacheTime && $0.value.rate > 0 }
+  }
+
+  func rate(for currency: String) -> Decimal {
+    let code = currency.uppercased()
+    return code == "USD" ? 1 : entries[code]?.rate ?? 1
+  }
+
+  func refresh(currency: String) async {
+    let code = currency.uppercased()
+    guard code != "USD" else { return }
+    if let entry = entries[code], Date().timeIntervalSince(entry.fetchedAt) < Self.staleTime { return }
+    do {
+      let rate: Decimal = try await QueryRetry.run {
+        let response: RateResponse = try await PlatformClient().get("/rates/GetConversionRate", query: [
+          URLQueryItem(name: "fromCurrency", value: "usd"),
+          URLQueryItem(name: "toCurrency", value: code.lowercased())
+        ])
+        guard let rate = Decimal(string: response.result.conversionRate), rate > 0, !rate.isNaN else {
+          throw URLError(.cannotParseResponse)
+        }
+        return rate
+      }
+      guard !Task.isCancelled else { return }
+      entries[code] = Entry(rate: rate, fetchedAt: Date())
+      if let data = try? JSONEncoder().encode(entries) {
+        UserDefaults.standard.set(data, forKey: Self.storageKey)
+      }
+    } catch {
+      // Retain the last valid rate until a subsequent refresh succeeds.
+    }
+  }
+}

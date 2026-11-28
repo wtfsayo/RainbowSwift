@@ -94,7 +94,8 @@ struct WalletView: View {
   @AppStorage("experimental.Claimables") private var claimablesEnabled = false
   @AppStorage("dismissed-rnbw-feature-card") private var dismissedRnbwCard = false
   @State private var perps = PerpsStore.shared
-  @State private var usdToNativeRate: Decimal = 1
+  @State private var conversion = CurrencyConversionStore.shared
+  private var usdToNativeRate: Decimal { conversion.rate(for: currencyCode) }
   @State private var polymarket = PolymarketBrowseStore()
   @State private var polymarketWallet = PolymarketStore()
   @State private var closePerpsPosition: PerpsClearinghouse.PositionEntry.Position?
@@ -358,19 +359,11 @@ struct WalletView: View {
       }
     }
     .task(id: currencyCode) {
-      usdToNativeRate = 1
       let currency = currencyCode
-      guard currency.uppercased() != "USD" else { return }
-      struct RateResponse: Decodable {
-        struct Result: Decodable { let conversionRate: String }
-        let result: Result
+      while !Task.isCancelled {
+        await conversion.refresh(currency: currency)
+        do { try await Task.sleep(for: .seconds(60)) } catch { return }
       }
-      let response: RateResponse? = try? await PlatformClient().get("/rates/GetConversionRate", query: [
-        URLQueryItem(name: "fromCurrency", value: "usd"),
-        URLQueryItem(name: "toCurrency", value: currency.lowercased())
-      ])
-      guard !Task.isCancelled, currencyCode == currency else { return }
-      usdToNativeRate = response.flatMap { Decimal(string: $0.result.conversionRate) } ?? 1
     }
     .task(id: currencyCode) {
       async let networks = try? BackendNetworksClient().fetchNetworks()

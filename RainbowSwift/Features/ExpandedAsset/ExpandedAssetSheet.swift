@@ -29,7 +29,7 @@ struct ExpandedAssetSheet: View {
   @State private var metadata: AssetSheetMetadata?
   @State private var metadataLoading = true
   @State private var holdersLoading = false
-  @State private var usdToNativeRate: Decimal?
+  @State private var conversionStore = CurrencyConversionStore.shared
   @State private var marketOpen = true
   @State private var aboutOpen = true
   @State private var historyOpen = true
@@ -67,6 +67,8 @@ struct ExpandedAssetSheet: View {
     self.onSend = onSend
   }
 
+  private var usdToNativeRate: Decimal { conversionStore.rate(for: NativeCurrency.selected.code) }
+
   private var asset: WalletAsset {
     let currency = NativeCurrency.selected.code
     guard let externalToken, externalToken.key == "\(initialAsset.id)|\(currency)" else { return initialAsset }
@@ -101,10 +103,9 @@ struct ExpandedAssetSheet: View {
         VStack(alignment: .leading, spacing: 28) {
           if isOwnedAsset { balance; separator }
           else if let ownTrade, let address = model.account?.address,
-                  let rate = usdToNativeRate,
                   let pnl = SpotCalculation(trade: ownTrade, balance: 0, price: 0),
                   let amount = pnl.realized {
-            pnlPill(address: address, trade: ownTrade, amount: amount * rate, percentage: pnl.realizedPercentage, realized: true)
+            pnlPill(address: address, trade: ownTrade, amount: amount * usdToNativeRate, percentage: pnl.realizedPercentage, realized: true)
           }
           if !hideClaimSection, let claimable { claimSection(claimable); separator }
           if hasLaunchpadDetails && !deferAbout { aboutSection; separator }
@@ -289,22 +290,7 @@ struct ExpandedAssetSheet: View {
       }
     }
     .task(id: NativeCurrency.selected.code) {
-      let currency = NativeCurrency.selected.code
-      usdToNativeRate = nil
-      if currency == "USD" {
-        usdToNativeRate = 1
-      } else {
-        struct RateResponse: Decodable {
-          struct Result: Decodable { let conversionRate: String }
-          let result: Result
-        }
-        let response: RateResponse? = try? await PlatformClient().get("/rates/GetConversionRate", query: [
-          URLQueryItem(name: "fromCurrency", value: "usd"),
-          URLQueryItem(name: "toCurrency", value: currency.lowercased())
-        ])
-        guard !Task.isCancelled else { return }
-        usdToNativeRate = response.flatMap { Decimal(string: $0.result.conversionRate) }
-      }
+      await conversionStore.refresh(currency: NativeCurrency.selected.code)
     }
   }
 
@@ -469,12 +455,12 @@ struct ExpandedAssetSheet: View {
       }
     }
     .padding(.bottom, capped ? 32 : 0)
-    if let ownTrade, let address = model.account?.address, let rate = usdToNativeRate, rate > 0,
-       let pnl = SpotCalculation(trade: ownTrade, balance: ownedAsset.amount, price: (pnlPrice ?? fallbackPrice) / rate) {
+    if let ownTrade, let address = model.account?.address,
+       let pnl = SpotCalculation(trade: ownTrade, balance: ownedAsset.amount, price: (pnlPrice ?? fallbackPrice) / usdToNativeRate) {
       if let position = pnl.position {
-        pnlPill(address: address, trade: ownTrade, amount: position.amount * rate, percentage: position.percentage, realized: false)
+        pnlPill(address: address, trade: ownTrade, amount: position.amount * usdToNativeRate, percentage: position.percentage, realized: false)
       } else if let amount = pnl.realized {
-        pnlPill(address: address, trade: ownTrade, amount: amount * rate, percentage: pnl.realizedPercentage, realized: true)
+        pnlPill(address: address, trade: ownTrade, amount: amount * usdToNativeRate, percentage: pnl.realizedPercentage, realized: true)
       }
     }
     }
@@ -858,13 +844,11 @@ struct ExpandedAssetSheet: View {
                   HolderIdentity(holder: holder, holding: current.0 == "holding")
                   Spacer(minLength: 4)
                   VStack(alignment: .trailing, spacing: 10) {
-                    if let rate = usdToNativeRate {
-                      let value = holder.value * rate
-                      let display = current.0 == "holding"
-                        ? pnlAmountDisplay(abs(value))
-                        : (pnlAmountDisplay(abs(value)) == pnlAmountDisplay(0) ? "" : value < 0 ? "-" : "+") + pnlAmountDisplay(abs(value))
-                      RText(display, .body17, weight: .semibold)
-                    }
+                    let value = holder.value * usdToNativeRate
+                    let display = current.0 == "holding"
+                      ? pnlAmountDisplay(abs(value))
+                      : (pnlAmountDisplay(abs(value)) == pnlAmountDisplay(0) ? "" : value < 0 ? "-" : "+") + pnlAmountDisplay(abs(value))
+                    RText(display, .body17, weight: .semibold)
                     if current.0 != "holding", let percentage = holder.percentage {
                       RText(pnlPercentageDisplay(percentage), .sub15, weight: .bold, color: holder.value >= 0 ? RColor.positive : RColor.negative)
                     }

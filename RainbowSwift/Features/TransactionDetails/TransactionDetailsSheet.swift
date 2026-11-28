@@ -426,6 +426,7 @@ struct PendingSend: Codable, Identifiable {
     let amountUnits: String
     let decimals: Int
     let address: String
+    var chainID: Int? = nil
     var price: Decimal? = nil
   }
   var hash: String
@@ -774,6 +775,7 @@ private struct PendingTransactionDetailsSheet: View {
   @Environment(\.openURL) private var openURL
   @Environment(\.colorScheme) private var colorScheme
   @State private var network: BackendNetwork?
+  @State private var networks: [BackendNetwork] = []
   @State private var replacement: ReplacementKind?
 
   var body: some View {
@@ -795,8 +797,8 @@ private struct PendingTransactionDetailsSheet: View {
           Rectangle().rainbowForeground(.divider40).frame(height: 2)
           HStack(spacing: 9) {
             if pending.action == "swap", let output = pending.swapOutput {
-              pendingSwapTile(icon: pending.iconURL, symbol: pending.symbol, raw: pending.amountUnits, decimals: pending.decimals, price: pending.price)
-              pendingSwapTile(icon: output.iconURL, symbol: output.symbol, raw: output.amountUnits, decimals: output.decimals, price: output.price)
+              pendingSwapTile(icon: pending.iconURL, symbol: pending.symbol, raw: pending.amountUnits, decimals: pending.decimals, price: pending.price, chainID: pending.chainID)
+              pendingSwapTile(icon: output.iconURL, symbol: output.symbol, raw: output.amountUnits, decimals: output.decimals, price: output.price, chainID: output.chainID ?? pending.chainID)
             } else {
               TransactionIdentityTile(address: pending.from, asset: nil, title: nil, subtitle: nil, imageURL: nil, chainBadge: nil)
               TransactionIdentityTile(address: pending.to, asset: nil, title: nil, subtitle: nil, imageURL: nil, chainBadge: nil)
@@ -864,16 +866,17 @@ private struct PendingTransactionDetailsSheet: View {
        background: RColor.surfacePrimary, showsHandle: false, transitionDuration: 0.5) { ReplacementSheet(pending: pending, kind: $0) }
     .overlay { Toast(text: toast ?? "", isVisible: toast != nil) }
     .task {
-      network = try? await BackendNetworksClient().fetchNetworks().first { $0.id == pending.chainID }
+      networks = (try? await BackendNetworksClient().fetchNetworks()) ?? []
+      network = networks.first { $0.id == pending.chainID }
     }
     .onDisappear { toastTask?.cancel() }
   }
 
-  private func pendingSwapTile(icon: URL?, symbol: String, raw: String, decimals: Int, price: Decimal?) -> some View {
+  private func pendingSwapTile(icon: URL?, symbol: String, raw: String, decimals: Int, price: Decimal?, chainID: Int) -> some View {
     let amount = AmountFormatting.decimalAmount(raw: raw, decimals: decimals)
     let native = price.flatMap { $0 > 0 ? AmountFormatting.nativeDisplay(amount * $0, currency: NativeCurrency.all.first { $0.code == pending.priceCurrency } ?? .selected) : nil } ?? "-"
     return VStack(spacing: 10) {
-      RainbowCoinIcon(icon: icon, symbol: symbol, size: 40, chainBadge: pending.chainID == 1 ? nil : (network ?? BackendNetworksStore.shared.networks.first { $0.id == pending.chainID })?.icons?.badgeURL.flatMap(URL.init(string:)))
+      RainbowCoinIcon(icon: icon, symbol: symbol, size: 40, chainBadge: chainID == 1 ? nil : (networks.first { $0.id == chainID } ?? BackendNetworksStore.shared.networks.first { $0.id == chainID })?.icons?.badgeURL.flatMap(URL.init(string:)))
       RText(AmountFormatting.balanceDisplay(amount, decimals: decimals, symbol: symbol), .deprecated16, weight: .semibold, token: .label, numberOfLines: 1, align: .center)
       RText(native, .deprecated14, weight: .semibold, token: .labelSecondary, numberOfLines: 1, align: .center)
     }

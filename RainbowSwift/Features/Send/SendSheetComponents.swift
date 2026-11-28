@@ -656,6 +656,7 @@ struct SendConfirmation: View {
   let fee: String
   let sending: Bool
   let networkName: String
+  var insufficientGas = false
   var ensAvailableOptions: Set<ENSTransferOption> = []
   @Binding var ensOptions: Set<ENSTransferOption>
   var ensEstimating = false
@@ -688,10 +689,11 @@ struct SendConfirmation: View {
     isL2 && !isOwnWallet && (interactionCounts?.chain ?? 0) < 3
   }
 
-  private var canSend: Bool { !sending && !ensEstimating && (!requiresNetworkCheck || supportsNetwork) }
+  private var canSend: Bool { !sending && !ensEstimating && !insufficientGas && (!requiresNetworkCheck || supportsNetwork) }
   private var tapToSend: Bool { biometry == .none || biometry == .faceID }
   private var sendLabel: String {
     if requiresNetworkCheck && !supportsNetwork { return "􀄨 " + L.t("wallet.transaction.complete_check") }
+    if insufficientGas { return L.t("button.confirm_exchange.insufficient_funds") }
     return tapToSend ? L.t("button.hold_to_send").replacingOccurrences(of: L.t("button.hold_to_authorize.hold_keyword"), with: L.t("button.hold_to_authorize.tap_keyword")) : L.t("button.hold_to_send")
   }
   private var chainId: Int { asset?.chainId ?? nftChainId ?? 0 }
@@ -738,7 +740,7 @@ struct SendConfirmation: View {
     self._ensOptions = .constant([])
   }
 
-  init(nft: UniqueToken, chainId: Int, badgeURL: URL?, recipient: String, recipientAddress: String, from: String, fromAddress: String, isOwnWallet: Bool, fee: String, sending: Bool, networkName: String, ensAvailableOptions: Set<ENSTransferOption> = [], ensOptions: Binding<Set<ENSTransferOption>> = .constant([]), ensEstimating: Bool = false, isENS: Bool = false, ensGasContent: AnyView? = nil, send: @escaping () -> Void) {
+  init(nft: UniqueToken, chainId: Int, badgeURL: URL?, recipient: String, recipientAddress: String, from: String, fromAddress: String, isOwnWallet: Bool, fee: String, insufficientGas: Bool = false, sending: Bool, networkName: String, ensAvailableOptions: Set<ENSTransferOption> = [], ensOptions: Binding<Set<ENSTransferOption>> = .constant([]), ensEstimating: Bool = false, isENS: Bool = false, ensGasContent: AnyView? = nil, send: @escaping () -> Void) {
     self.asset = nil
     self.nft = nft
     self.nftChainId = chainId
@@ -750,6 +752,7 @@ struct SendConfirmation: View {
     self.fromAddress = fromAddress
     self.isOwnWallet = isOwnWallet
     self.fee = fee
+    self.insufficientGas = insufficientGas
     self.sending = sending
     self.networkName = networkName
     self.send = send
@@ -919,67 +922,7 @@ struct SendConfirmation: View {
         .accessibilityAddTraits(supportsNetwork ? .isSelected : [])
         .padding(.bottom, 24)
       }
-      ZStack(alignment: .leading) {
-        // SendButton.js:22-29,36-51; HoldToAuthorizeButtonContent.tsx:66-68,239-252.
-        Capsule().fill(assetColor)
-        Circle().trim(from: 0, to: progress)
-          .stroke(Color.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-          .frame(width: 31, height: 31).rotationEffect(.degrees(-90)).padding(.leading, 15)
-          .opacity(Double(min(1, progress * 4)))
-          .scaleEffect(0.85 + 0.15 * max(0, min(1, (progress - 0.3) / 0.7)))
-        HStack(spacing: 6) {
-          if canSend && biometry != .none {
-            RText(biometry == .touchID ? "\u{1007D2}" : "\u{1003BD}", .title20, weight: .heavy, color: .white)
-          }
-          Text(sending ? L.t("wallet.transaction.sending_title") + "…" : sendLabel)
-            .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
-        }
-        .foregroundStyle(Color.white).frame(maxWidth: .infinity)
-        if !AppEnvironment.isTest {
-          GeometryReader { geometry in
-            LinearGradient(colors: [.clear, .white.opacity(0.2), .clear], startPoint: .trailing, endPoint: .leading)
-              .offset(x: geometry.size.width * (shimmer ? 1.5 : -1.5))
-          }
-          .clipShape(Capsule())
-          .allowsHitTesting(false)
-        }
-      }
-      .frame(height: 56)
-      .rainbowShadow([
-        ShadowLayer(x: 0, y: 10, blur: 30, color: RColor.Legacy.shadow, opacity: 0.2),
-        ShadowLayer(x: 0, y: 5, blur: 15, color: colorScheme == .dark ? RColor.Legacy.shadow : assetColor, opacity: 0.4),
-      ])
-      .onAppear {
-        let context = LAContext()
-        biometry = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) ? context.biometryType : .none
-        guard !AppEnvironment.isTest else { return }
-        withAnimation(.timingCurve(0.76, 0, 0.24, 1, duration: 2.5).repeatForever(autoreverses: false)) {
-          shimmer = true
-        }
-      }
-      .scaleEffect(pressing ? 0.97 : 1)
-      .contentShape(Capsule())
-      .onTapGesture {
-        guard tapToSend, canSend else { return }
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-        send()
-      }
-      .onLongPressGesture(minimumDuration: 0.5, maximumDistance: 30, pressing: { down in
-        guard !tapToSend, canSend else { return }
-        withAnimation(.linear(duration: down ? 0.5 : 0.15)) {
-          pressing = down
-          progress = down ? 1 : 0
-        }
-      }, perform: {
-        guard !tapToSend, canSend else { return }
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-        send()
-      })
-      .accessibilityAddTraits(.isButton)
-      .accessibilityIdentifier("send-confirmation-button")
-      .accessibilityLabel(sendLabel)
-      .accessibilityAction { if canSend { send() } }
-      .padding(.horizontal, -5)
+      sendButton
       if isENS, let ensGasContent { ensGasContent.padding(.top, 19) }
     }
     .padding(.horizontal, 24)
@@ -1063,5 +1006,70 @@ struct SendConfirmation: View {
     } catch {
       if !Task.isCancelled { interactionCounts = nil }
     }
+  }
+
+  // Extracted to keep SendConfirmation.body within the type checker's budget.
+  private var sendButton: some View {
+      ZStack(alignment: .leading) {
+        // SendButton.js:22-29,36-51; HoldToAuthorizeButtonContent.tsx:66-68,239-252.
+        Capsule().fill(assetColor)
+        Circle().trim(from: 0, to: progress)
+          .stroke(Color.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+          .frame(width: 31, height: 31).rotationEffect(.degrees(-90)).padding(.leading, 15)
+          .opacity(Double(min(1, progress * 4)))
+          .scaleEffect(0.85 + 0.15 * max(0, min(1, (progress - 0.3) / 0.7)))
+        HStack(spacing: 6) {
+          if canSend && biometry != .none {
+            RText(biometry == .touchID ? "\u{1007D2}" : "\u{1003BD}", .title20, weight: .heavy, color: .white)
+          }
+          Text(sending ? L.t("wallet.transaction.sending_title") + "…" : sendLabel)
+            .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
+        }
+        .foregroundStyle(Color.white).frame(maxWidth: .infinity)
+        if !AppEnvironment.isTest {
+          GeometryReader { geometry in
+            LinearGradient(colors: [.clear, .white.opacity(0.2), .clear], startPoint: .trailing, endPoint: .leading)
+              .offset(x: geometry.size.width * (shimmer ? 1.5 : -1.5))
+          }
+          .clipShape(Capsule())
+          .allowsHitTesting(false)
+        }
+      }
+      .frame(height: 56)
+      .rainbowShadow([
+        ShadowLayer(x: 0, y: 10, blur: 30, color: RColor.Legacy.shadow, opacity: 0.2),
+        ShadowLayer(x: 0, y: 5, blur: 15, color: colorScheme == .dark ? RColor.Legacy.shadow : assetColor, opacity: 0.4),
+      ])
+      .onAppear {
+        let context = LAContext()
+        biometry = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) ? context.biometryType : .none
+        guard !AppEnvironment.isTest else { return }
+        withAnimation(.timingCurve(0.76, 0, 0.24, 1, duration: 2.5).repeatForever(autoreverses: false)) {
+          shimmer = true
+        }
+      }
+      .scaleEffect(pressing ? 0.97 : 1)
+      .contentShape(Capsule())
+      .onTapGesture {
+        guard tapToSend, canSend else { return }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        send()
+      }
+      .onLongPressGesture(minimumDuration: 0.5, maximumDistance: 30, pressing: { down in
+        guard !tapToSend, canSend else { return }
+        withAnimation(.linear(duration: down ? 0.5 : 0.15)) {
+          pressing = down
+          progress = down ? 1 : 0
+        }
+      }, perform: {
+        guard !tapToSend, canSend else { return }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        send()
+      })
+      .accessibilityAddTraits(.isButton)
+      .accessibilityIdentifier("send-confirmation-button")
+      .accessibilityLabel(sendLabel)
+      .accessibilityAction { if canSend { send() } }
+      .padding(.horizontal, -5)
   }
 }

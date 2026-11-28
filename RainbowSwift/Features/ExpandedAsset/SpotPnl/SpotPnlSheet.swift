@@ -172,12 +172,13 @@ struct SpotPnlSheet: View {
   @State private var loaded = false
   @State private var showExcluded = false
   @AppStorage("nativeCurrency") private var currencyCode = "USD"
-  @State private var usdToNativeRate: Decimal?
+  @State private var conversionStore = CurrencyConversionStore.shared
   @Environment(\.colorScheme) private var colorScheme
   @State private var ensName: String?
   @State private var ensAvatar: URL?
   @State private var liveTokens = LiveTokenStore()
   private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
+  private var usdToNativeRate: Decimal { conversionStore.rate(for: currencyCode) }
   private var priceUSD: Decimal {
     let fallback = Decimal(asset.priceUSD ?? 0)
     guard let quote = liveTokens.quote, let time = quote.updateTime,
@@ -190,7 +191,7 @@ struct SpotPnlSheet: View {
   private var circulatingSupply: Decimal? {
     let liveCap = liveTokens.quote?.marketData?.circulatingMarketCap.flatMap { Decimal(string: $0) } ?? 0
     let cap = liveCap > 0 ? liveCap : Decimal(marketCap ?? 0)
-    guard usdToNativeRate != nil, priceUSD > 0, priceUSD < 1, cap > 0 else { return nil }
+    guard priceUSD > 0, priceUSD < 1, cap > 0 else { return nil }
     return cap / priceUSD
   }
   private var cardFill: Color {
@@ -223,11 +224,11 @@ struct SpotPnlSheet: View {
         .background(cardFill, in: RoundedRectangle(cornerRadius: 22))
         .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(RColor.separatorTertiary, lineWidth: 1))
       }.padding(.horizontal, 22).padding(.top, 22)
-      if let calculation, usdToNativeRate != nil {
+      if let calculation {
         content(calculation).padding(.horizontal, 16).padding(.top, 44)
       } else {
         VStack(spacing: 22) {
-          if loaded && usdToNativeRate != nil {
+          if loaded {
             RText(L.t("spot_pnl_sheet.nothing_to_show"), .heading22, weight: .heavy, align: .center)
             if (trade?.purchasedTokenBalance?.value ?? 0) <= 0 {
               RText(L.t("spot_pnl_sheet.nothing_to_show_description"), .body17, weight: .bold, token: .labelSecondary, align: .center)
@@ -252,20 +253,7 @@ struct SpotPnlSheet: View {
       loaded = true
     }
     .task(id: currencyCode) {
-      usdToNativeRate = nil
-      if currencyCode == "USD" {
-        usdToNativeRate = 1
-      } else {
-        struct RateResponse: Decodable {
-          struct Result: Decodable { let conversionRate: String }
-          let result: Result
-        }
-        let response: RateResponse? = try? await PlatformClient().get("/rates/GetConversionRate", query: [
-          URLQueryItem(name: "fromCurrency", value: "usd"),
-          URLQueryItem(name: "toCurrency", value: currencyCode.lowercased())
-        ])
-        usdToNativeRate = response.flatMap { Decimal(string: $0.result.conversionRate) }
-      }
+      await conversionStore.refresh(currency: currencyCode)
     }
     .task(id: asset.id) {
       while !Task.isCancelled {
@@ -371,7 +359,7 @@ struct SpotPnlSheet: View {
   }
   private func perTokenDisplay(_ price: Decimal) -> String {
     guard let supply = circulatingSupply else { return nativeDisplay(price) }
-    let value = price * supply * (usdToNativeRate ?? 0)
+    let value = price * supply * usdToNativeRate
     guard AmountFormatting.round(value, places: 0) >= 1000 else { return AmountFormatting.nativeDisplay(value, currency: currency) }
     let display = compact(value)
     return currency.code == "RUB" ? "\(display) \(currency.symbol)" : "\(currency.symbol)\(display)"
@@ -389,7 +377,7 @@ struct SpotPnlSheet: View {
     return "\(first.prefix(16))...\(first.suffix(4)).\(parts.dropFirst().joined(separator: "."))"
   }
   private func nativeDisplay(_ value: Decimal) -> String {
-    AmountFormatting.nativeDisplay(value * (usdToNativeRate ?? 0), currency: currency)
+    AmountFormatting.nativeDisplay(value * usdToNativeRate, currency: currency)
   }
 }
 

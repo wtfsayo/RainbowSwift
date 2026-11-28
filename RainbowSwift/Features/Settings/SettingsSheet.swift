@@ -96,6 +96,7 @@ struct SettingsSheet: View {
   @State private var newWalletEmoji: String?
   @State private var newWalletColor: Int?
   @State private var showingNewWalletBackup = false
+  @State private var pendingNewWalletManualBackup: Account?
   @State private var pendingCloudBackup: (account: Account, addToCurrentBackup: Bool)?
   @State private var cloudBackupAccount: Account?
   @State private var cloudBackupAddToCurrent = false
@@ -266,8 +267,26 @@ struct SettingsSheet: View {
     .sheet(isPresented: $showingBackupLearn) {
       LearnWebViewScreen(url: URL(string: "https://learn.rainbow.me/the-importance-of-backups")!)
     }
-    .sheet(isPresented: $showingNewWalletBackup, onDismiss: { BackupsStore.recordPromptDismissal() }) {
-      BackupPrompt(variant: BackupsStore.backupProvider == .cloud ? .cloud : .manual) { showingNewWalletBackup = false }
+    .sheet(isPresented: $showingNewWalletBackup, onDismiss: {
+      BackupsStore.recordPromptDismissal()
+      if let account = pendingNewWalletManualBackup {
+        pendingNewWalletManualBackup = nil
+        backupAccount = account
+        backupWalletTitle = nil
+        secretAccount = nil
+        hasPhrase = account.groupID != nil
+        secretKind = account.groupID == nil ? .key : .phrase
+        isBackingUp = true
+        path.append(.warning)
+      }
+    }) {
+      BackupPrompt(variant: BackupsStore.backupProvider == .cloud ? .cloud : .manual, onDone: {
+        showingNewWalletBackup = false
+      }, onBackup: {
+        guard let account = app.account else { return }
+        pendingNewWalletManualBackup = account
+        showingNewWalletBackup = false
+      })
     }
     .overlay {
       if showingNewWalletGroup {

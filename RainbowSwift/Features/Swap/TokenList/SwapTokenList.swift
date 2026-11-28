@@ -168,21 +168,22 @@ struct SwapTokenList: View {
     } else {
       tokens = lastAnsweredTokens ?? (failed ? [] : verifiedCache.tokens[chain] ?? [])
     }
+    let resultChain = !searched.isEmpty && lastAnsweredTokens != nil ? lastAnsweredChain : store.selectedChain
     return tokens.compactMap { token in
-      let selected = store.selectedChain.flatMap { token.chainId == $0 ? token : token.onNetwork($0) } ?? token
-      guard (store.selectedChain == nil || selected.chainId == store.selectedChain),
+      let selected = resultChain.flatMap { token.chainId == $0 ? token : token.onNetwork($0) } ?? token
+      guard (resultChain == nil || selected.chainId == resultChain),
         selected.id != bridge?.id && !recent.contains(where: { $0.id == selected.id }) && !favorites.contains(where: { $0.id == selected.id }) else { return nil }
       return selected
     }
   }
 
   private var otherNetworks: [DiscoverToken] {
-    let term = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    let term = completedQuery.lowercased()
       .replacingOccurrences(of: "^\\$", with: "", options: .regularExpression)
-    guard term.count > 1, completedQuery.lowercased() == query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+    guard term.count > 1,
       bridge == nil, recent.isEmpty, favorites.isEmpty, !results.contains(where: { $0.isVerified || $0.isNativeAsset }),
-      let chain = store.selectedChain,
-      !(failedQuery == query.trimmingCharacters(in: .whitespacesAndNewlines) && failedChain == chain && lastAnsweredChain != chain) else { return [] }
+      let chain = lastAnsweredChain,
+      !(failedQuery == query.trimmingCharacters(in: .whitespacesAndNewlines) && failedChain == store.selectedChain && lastAnsweredChain != store.selectedChain) else { return [] }
     return (lastAnsweredTokens ?? []).filter { token in
       token.isVerified && token.chainId != chain && token.networks?[String(chain)] == nil &&
         (token.name.lowercased() == term || token.symbol.lowercased() == term ||

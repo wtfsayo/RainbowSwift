@@ -162,7 +162,7 @@ struct BrowserHomepage: View {
           }
         }
       } else {
-        RColor.browserCardNoImage
+        colorScheme == .dark ? Color.black : RColor.browserCardNoImage
       }
     }
     .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.08), lineWidth: 1))
