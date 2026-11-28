@@ -187,12 +187,22 @@ struct ActivitySection: Identifiable {
   private struct TransactionStatusResponse: Decodable {
     struct Transaction: Decodable {
       let status: String
+      let minedAt: String?
+      var minedDate: Date? {
+        guard let minedAt else { return nil }
+        let formatter = ISO8601DateFormatter()
+        if let date = formatter.date(from: minedAt) { return date }
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.date(from: minedAt)
+      }
     }
     let result: Transaction?
   }
 
-  private func transactionStatus(hash: String, chainID: Int, address: String) async throws -> String? {
-    if let status = try await CashTestMode.transactionStatus(hash: hash) { return status }
+  private func transactionStatus(hash: String, chainID: Int, address: String) async throws -> TransactionStatusResponse.Transaction? {
+    if let status = try await CashTestMode.transactionStatus(hash: hash) {
+      return TransactionStatusResponse.Transaction(status: status, minedAt: nil)
+    }
     do {
       let response: TransactionStatusResponse = try await PlatformClient().get(
         "/transactions/GetTransactionByHash",
@@ -203,7 +213,7 @@ struct ActivitySection: Identifiable {
           URLQueryItem(name: "chainIds", value: String(chainID))
         ]
       )
-      return response.result?.status
+      return response.result
     } catch PlatformAPIError.http(404, _) {
       return nil
     }
@@ -389,11 +399,11 @@ struct ActivitySection: Identifiable {
       let requestGeneration = generation
       do {
         guard let status = try await transactionStatus(hash: purchase.hash, chainID: purchase.chainID, address: address),
-              status == "confirmed" || status == "failed",
+              status.status == "confirmed" || status.status == "failed",
               !Task.isCancelled, generation == requestGeneration,
               var current = PendingCashPurchaseStore.find(id: purchase.id), current.resolution == nil else { return false }
-        current.resolution = status
-        current.resolvedAt = Date()
+        current.resolution = status.status
+        current.resolvedAt = status.minedDate
         PendingCashPurchaseStore.save(current)
         RainbowToastStore.shared.handleTransaction(current.toastTransaction)
         mergePending(platform: platformTransactions)
@@ -414,15 +424,15 @@ struct ActivitySection: Identifiable {
         let oldDestinationHashes = current.relayDestinationTxHashes
         if let origin = status.originHash { current.hash = origin }
         if !status.destinationHashes.isEmpty { current.relayDestinationTxHashes = status.destinationHashes }
-        if status.status == "CONFIRMED" { current.resolution = "confirmed"; current.resolvedAt = Date() }
-        if status.status == "FAILED" || status.status == "REVERTED" { current.resolution = "failed"; current.resolvedAt = Date() }
+        if status.status == "CONFIRMED" { current.resolution = "confirmed" }
+        if status.status == "FAILED" || status.status == "REVERTED" { current.resolution = "failed" }
         if current.resolution == nil, current.hash != executionID,
            let status = try await transactionStatus(hash: current.hash, chainID: current.chainID, address: address),
-           status == "confirmed" || status == "failed" {
+           status.status == "confirmed" || status.status == "failed" {
           guard !Task.isCancelled, generation == requestGeneration,
                 PendingSendStore.find(hash: oldHash, chainID: item.chainID)?.resolution == nil else { return false }
-          current.resolution = status
-          current.resolvedAt = Date()
+          current.resolution = status.status
+          current.resolvedAt = status.minedDate
         }
         if current.resolution != nil || current.hash != oldHash || current.relayDestinationTxHashes != oldDestinationHashes {
           PendingSendStore.save(current)
@@ -435,12 +445,12 @@ struct ActivitySection: Identifiable {
     let requestGeneration = generation
     do {
       guard let status = try await transactionStatus(hash: item.hash, chainID: item.chainID, address: address),
-            status == "confirmed" || status == "failed",
+            status.status == "confirmed" || status.status == "failed",
             !Task.isCancelled, generation == requestGeneration,
             var current = PendingSendStore.find(hash: item.hash, chainID: item.chainID),
             current.resolution == nil else { return false }
-      current.resolution = status
-      current.resolvedAt = Date()
+      current.resolution = status.status
+      current.resolvedAt = status.minedDate
       PendingSendStore.save(current)
       minedPendingIDs.insert(item.id)
       mergePending(platform: platformTransactions)

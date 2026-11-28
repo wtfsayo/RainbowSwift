@@ -37,7 +37,8 @@ struct ProfileSheet: View {
   @State private var showingContactEditor = false
   @State private var removingContact: Contact?
 
-  private var profileTarget: String { linkedProfile ?? addressOrName }
+  private var profileTarget: String { addressOrName }
+  private var headerAddress: String? { profilesEnabled ? address : nil }
 
   private func descriptionText(_ description: String) -> AttributedString {
     var result = AttributedString(description)
@@ -58,10 +59,10 @@ struct ProfileSheet: View {
   }
 
   private var ownedWallet: Account? {
-    app.wallets.first { !$0.isReadOnly && $0.address.caseInsensitiveCompare(address ?? "") == .orderedSame }
+    app.wallets.first { !$0.isReadOnly && $0.address.caseInsensitiveCompare(headerAddress ?? "") == .orderedSame }
   }
   private var watchedWallet: Account? {
-    app.wallets.first { $0.isReadOnly && $0.address.caseInsensitiveCompare(address ?? "") == .orderedSame }
+    app.wallets.first { $0.isReadOnly && $0.address.caseInsensitiveCompare(headerAddress ?? "") == .orderedSame }
   }
   private var showHeaderLoading: Bool { loading || (!isPreview && error == nil && !nftLoaded) }
 
@@ -97,6 +98,14 @@ struct ProfileSheet: View {
   }
 
   var body: some View {
+    if let linkedProfile {
+      ProfileSheet(addressOrName: linkedProfile)
+    } else {
+      profileContent
+    }
+  }
+
+  private var profileContent: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 0) {
         ZStack {
@@ -116,14 +125,14 @@ struct ProfileSheet: View {
             } else if let url = avatarURL {
               imageButton(url: url, circular: true)
                 .clipShape(Circle())
-            } else if let address {
-              Text(AccountProfile.addressHashedEmoji(address)).font(.system(size: 35))
+            } else if let headerAddress {
+              Text(AccountProfile.addressHashedEmoji(headerAddress)).font(.system(size: 35))
             }
           }
           .frame(width: 70, height: 70)
           .overlay(Circle().stroke(RColor.surfacePrimary, lineWidth: 4))
           Spacer()
-          if !showHeaderLoading, address != nil { actionButtons }
+          if !showHeaderLoading { actionButtons }
         }
         .padding(.horizontal, 19).padding(.top, -38)
         VStack(alignment: .leading, spacing: 19) {
@@ -182,7 +191,7 @@ struct ProfileSheet: View {
         if !isPreview {
           if nftLoaded, let address {
             NFTFamilies(store: nftStore, address: address, onSelect: nil)
-          } else if error == nil && profilesEnabled {
+          } else if error == nil {
             Skeleton {
               VStack(alignment: .leading, spacing: 15) {
                 ForEach(0..<5, id: \.self) { _ in
@@ -216,11 +225,11 @@ struct ProfileSheet: View {
     }
     .accessibilityHidden(showingContactEditor)
     .overlay {
-      if showingContactEditor, let address {
+      if showingContactEditor, let headerAddress {
         ZStack {
           Color.black.opacity(0.7).ignoresSafeArea()
             .onTapGesture { showingContactEditor = false }
-          ContactProfileSheet(address: address, ens: name, store: contacts, initialAvatarURL: avatarURL) { _ in
+          ContactProfileSheet(address: headerAddress, ens: name, store: contacts, initialAvatarURL: avatarURL) { _ in
             showingContactEditor = false
           }
           .frame(maxWidth: UIScreen.main.bounds.width - 110)
@@ -253,7 +262,7 @@ struct ProfileSheet: View {
             dismiss()
           }
         }
-        if let address {
+        if let address = headerAddress {
           Button(L.t("profiles.details.copy_address"), systemImage: "square.on.square") { UIPasteboard.general.string = address }
           if let contact = contacts.contact(for: address) {
             Button(L.t("profiles.details.remove_from_contacts"), systemImage: "person.crop.circle.badge.minus") {
@@ -302,7 +311,7 @@ struct ProfileSheet: View {
               .padding(.horizontal, 11.25).frame(height: 36)
               .overlay(Capsule().stroke(RColor.separator, lineWidth: 1.5))
           }
-        } else if let address {
+        } else if let address = headerAddress {
           Button {
             let selected = app.account
             app.watch(address: address, name: name)
@@ -316,7 +325,7 @@ struct ProfileSheet: View {
         }
         if app.account?.isReadOnly == false {
           Button {
-            router.presentSend(SendPrefill(recipient: name ?? address))
+            router.presentSend(SendPrefill(recipient: profileTarget))
           } label: {
             RText("􀈠", RainbowType(size: 15, lineHeight: 21, tracking: 0, weight: .heavy), token: .primary)
               .frame(width: 36, height: 36)
@@ -449,19 +458,22 @@ struct ProfileSheet: View {
     firstTransaction = nil
     avatarURL = nil
     headerURL = nil
-    guard profilesEnabled else {
-      nftLoaded = true
-      loading = false
-      return
-    }
     do {
       let resolver = EnsResolver()
       if AddressValidation.isValidAddress(profileTarget) {
         address = profileTarget
-        name = try await resolver.name(forAddress: profileTarget)
+        if profilesEnabled { name = try await resolver.name(forAddress: profileTarget) }
       } else {
-        name = profileTarget
+        if profilesEnabled { name = profileTarget }
         address = try await resolver.address(forName: profileTarget)
+      }
+      if !profilesEnabled {
+        if let address {
+          await nftStore.load(address: address)
+        }
+        nftLoaded = true
+        loading = false
+        return
       }
       if let name {
         try await withThrowingTaskGroup(of: (String, String?).self) { group in

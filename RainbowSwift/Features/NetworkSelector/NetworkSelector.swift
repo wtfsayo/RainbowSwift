@@ -17,6 +17,7 @@ struct NetworkSelector: View {
   var preferredNetworks: [BackendNetwork]? = nil
   var allowedNetworks: [Int]? = nil
   var orderAllowedNetworks = false
+  var fillPinnedSection = true
   var canEdit = true
   var canSelectAllNetworks: Bool? = nil
   var readOnly = false
@@ -83,8 +84,8 @@ struct NetworkSelector: View {
         : favorites + remainder
       let showAll = canSelectAllNetworks ?? false
       let capacity = max(0, Int((panelHeight - 66 - 68 - (mastheadAction == nil && !showAll ? 0 : 76)) / 60)) * 2
-      let initial = Array(ordered.prefix(capacity))
-      let excess = Array(ordered.dropFirst(capacity))
+      let initial = fillPinnedSection ? Array(ordered.prefix(capacity)) : favorites
+      let excess = fillPinnedSection ? Array(ordered.dropFirst(capacity)) : remainder
       VStack(spacing: 0) {
         RText(selectorTitle ?? L.t("network_selector.network"), .title20, weight: .heavy)
           .frame(maxWidth: .infinity).frame(height: 66)
@@ -281,13 +282,15 @@ struct NetworkSelector: View {
     let visible = Array(ordered.prefix(expanded ? ordered.count : visibleCount))
     let firstCount = min(visible.count, max(6, ((favorites.count + 1) / 2) * 2))
     let query = search.lowercased()
-    let results = supported.filter { query.isEmpty || $0.label.lowercased().contains(query) }.sorted {
-      let firstPrefix = $0.label.lowercased().hasPrefix(query)
-      let secondPrefix = $1.label.lowercased().hasPrefix(query)
-      return firstPrefix == secondPrefix
-        ? $0.label.localizedStandardCompare($1.label) == .orderedAscending
-        : firstPrefix
-    }
+    let results = query.isEmpty
+      ? favorites + supported.filter { !pinned.contains($0.id) }
+      : supported.filter { $0.label.lowercased().contains(query) }.sorted {
+        let firstPrefix = $0.label.lowercased().hasPrefix(query)
+        let secondPrefix = $1.label.lowercased().hasPrefix(query)
+        return firstPrefix == secondPrefix
+          ? $0.label.localizedStandardCompare($1.label) == .orderedAscending
+          : firstPrefix
+      }
     return VStack(spacing: 0) {
       RText(L.t("expanded_state.swap_details_v2.preferred_network"), .title20, weight: .heavy)
         .frame(maxWidth: .infinity).frame(height: 66)

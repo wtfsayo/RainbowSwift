@@ -275,7 +275,7 @@ struct SwapTokenList: View {
     .onChange(of: focused) { _, value in onFocusChange(value) }
     .sheet(isPresented: $showingNetworks) {
       NetworkSelector(selected: $store.selectedChain, onSelect: { _ in showingNetworks = false },
-                      allowedNetworks: allowedNetworks, orderAllowedNetworks: true,
+                      allowedNetworks: allowedNetworks, fillPinnedSection: false,
                       canEdit: false, canSelectAllNetworks: side == .sell)
         .presentationBackground(.clear)
     }

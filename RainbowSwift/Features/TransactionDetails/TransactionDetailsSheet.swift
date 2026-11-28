@@ -9,6 +9,13 @@ import SwiftUI
 import UIKit
 import WalletCore
 
+private func transactionDetailsDate(_ date: Date) -> String {
+  let formatter = DateFormatter()
+  formatter.locale = Locale(identifier: L.shared.language)
+  formatter.dateFormat = "MMM d, yyyy 'at' h:mm a"
+  return formatter.string(from: date)
+}
+
 struct TransactionDetailsSheet: View {
   let row: ActivityRowModel
   var onRetrySwap: () -> Void
@@ -165,7 +172,7 @@ private struct PlatformTransactionDetailsSheet: View {
         VStack(spacing: 24) {
           RText(row.title, .heading22, weight: .heavy, token: statusToken)
           if let date = row.date {
-            RText(date.formatted(.dateTime.month(.abbreviated).day().year()) + " at " + date.formatted(.dateTime.hour().minute()), .body17, weight: .bold, token: .labelTertiary)
+            RText(transactionDetailsDate(date), .body17, weight: .bold, token: .labelTertiary)
           }
         }
         .offset(y: -4)
@@ -635,7 +642,8 @@ struct ReplacementSheet: View {
           guard !Task.isCancelled else { return }
           if suggestions == nil { self.error = error.localizedDescription }
         }
-        do { try await Task.sleep(for: .seconds(15)) } catch { return }
+        let interval = pending.chainID == 137 ? 2 : ([42161, 56].contains(pending.chainID) ? 3 : 5)
+        do { try await Task.sleep(for: .seconds(interval)) } catch { return }
       }
     }
     .panModalSheet(isPresented: $editingGas, longFormHeight: .content,
@@ -778,7 +786,7 @@ private struct PendingTransactionDetailsSheet: View {
         VStack(spacing: 24) {
           RText(L.t("transactions.type.\(pending.action == "speed_up" ? "speed_up" : pending.action == "cancel" ? "cancel" : pending.action == "swap" ? "swap" : "send").\(pending.resolution == "confirmed" ? "confirmed" : pending.resolution == "failed" ? "failed" : "pending")"), .heading22, weight: .heavy, token: statusToken)
           if let date = pending.resolvedAt {
-            RText(date.formatted(.dateTime.month(.abbreviated).day().year()) + " at " + date.formatted(.dateTime.hour().minute()), .body17, weight: .bold, token: .labelTertiary)
+            RText(transactionDetailsDate(date), .body17, weight: .bold, token: .labelTertiary)
           }
         }
         .padding(.top, 16).padding(.bottom, 24)
