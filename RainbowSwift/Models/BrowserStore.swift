@@ -65,13 +65,29 @@ final class BrowserStore {
     set { UserDefaults.standard.set(newValue, forKey: "browserPanelAddresses") }
   }
 
+  private func panelKey(for origin: URL?) -> String {
+    guard let origin, var host = origin.host?.lowercased(), !host.isEmpty else { return "RAINBOW_HOME" }
+    if host.hasPrefix("www.") { host.removeFirst(4) }
+    if let port = origin.port,
+       !((origin.scheme?.lowercased() == "http" && port == 80) || (origin.scheme?.lowercased() == "https" && port == 443)) {
+      host += ":\(port)"
+    }
+    return host
+  }
+
   func panelAddress(for origin: URL?) -> String? {
-    panelAddresses[origin?.host?.lowercased() ?? "RAINBOW_HOME"]
+    panelAddresses[panelKey(for: origin)]
   }
 
   func setPanelAddress(_ address: String, for origin: URL?) {
     var addresses = panelAddresses
-    addresses[origin?.host?.lowercased() ?? "RAINBOW_HOME"] = address
+    addresses[panelKey(for: origin)] = address
+    panelAddresses = addresses
+  }
+
+  func removePanelAddress(for origin: URL?) {
+    var addresses = panelAddresses
+    addresses.removeValue(forKey: panelKey(for: origin))
     panelAddresses = addresses
   }
 

@@ -10,6 +10,7 @@ struct RainbowSwiftApp: App {
   @State private var walletConnect = WalletConnectService.shared
   @State private var deepLinkError: String?
   @AppStorage("theme") private var theme = "system"
+  @Environment(\.scenePhase) private var scenePhase
 
   init() {
     KeyboardFrameTracker.shared.start()
@@ -61,6 +62,9 @@ struct RainbowSwiftApp: App {
           do { try walletConnect.configure() } catch { walletConnect.errorMessage = error.localizedDescription }
         }
         .task { try? await CloudBackupsState.shared.refresh() }
+        .onChange(of: scenePhase) { _, phase in
+          if phase == .active { Task { try? await CloudBackupsState.shared.refresh() } }
+        }
         .onChange(of: app.account) { _, account in DappProvider.shared.updateAccount(account) }
         .sheet(item: Binding(get: { walletConnect.proposals.first }, set: { _ in })) { proposal in
           WalletConnectApprovalSheet(proposal: proposal).environment(app)

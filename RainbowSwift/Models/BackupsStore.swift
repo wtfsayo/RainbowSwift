@@ -29,19 +29,43 @@ final class CloudBackupsState {
 
   private(set) var files: [CloudBackupFile] = []
   private(set) var isLoading = false
+  private(set) var errorMessage: String?
+  private var refreshTask: Task<Void, Error>?
+  private var refreshPending = false
 
   func refresh() async throws {
-    guard !isLoading else { return }
-    guard CloudBackupService.available else { files = []; return }
-    isLoading = true
-    defer { isLoading = false }
-    let fetched = try await Task.detached { try CloudBackupService.list() }.value
-    let latest = fetched.max { ($0.lastModified ?? .distantPast) < ($1.lastModified ?? .distantPast) }
-    files = fetched.sorted { left, right in
-      if left.id == latest?.id { return right.id != latest?.id }
-      if right.id == latest?.id { return false }
-      return left.date > right.date
+    if let refreshTask {
+      refreshPending = true
+      return try await refreshTask.value
     }
+    isLoading = true
+    let task = Task { @MainActor in
+      defer {
+        isLoading = false
+        refreshTask = nil
+      }
+      var lastError: Error?
+      repeat {
+        refreshPending = false
+        do {
+          let fetched = try await Task.detached { try CloudBackupService.list() }.value
+          let latest = fetched.max { ($0.lastModified ?? .distantPast) < ($1.lastModified ?? .distantPast) }
+          files = fetched.sorted { left, right in
+            if left.id == latest?.id { return right.id != latest?.id }
+            if right.id == latest?.id { return false }
+            return left.date > right.date
+          }
+          errorMessage = nil
+          lastError = nil
+        } catch {
+          errorMessage = error.localizedDescription
+          lastError = error
+        }
+      } while refreshPending
+      if let lastError { throw lastError }
+    }
+    refreshTask = task
+    try await task.value
   }
 
   func clear() {

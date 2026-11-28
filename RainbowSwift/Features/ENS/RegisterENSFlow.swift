@@ -1036,7 +1036,7 @@ struct RegisterENSFlow: View {
     } catch { self.error = error.localizedDescription; confirmation = .editing }
   }
 
-  private func writePrimary(nonce: Int? = nil) async {
+  private func writePrimary(nonce: Int? = nil, afterRegistration: Bool = false) async {
     confirmation = .settingPrimary
     error = nil
     do {
@@ -1047,13 +1047,11 @@ struct RegisterENSFlow: View {
         return
       }
       _ = try await service.setPrimaryName(fullName, waitForReceipts: false, nonce: nonce)
-      if let commitment {
-        try service.discard(commitment)
-        UserDefaults.standard.removeObject(forKey: reversePreferenceKey(commitment))
-        UserDefaults.standard.removeObject(forKey: recordsAppliedKey(commitment))
-      }
       confirmation = .complete
-    } catch { self.error = error.localizedDescription; confirmation = .primary }
+    } catch {
+      if afterRegistration { confirmation = .complete }
+      else { self.error = error.localizedDescription; confirmation = .primary }
+    }
   }
 
   private func refreshPending() {
@@ -1077,6 +1075,30 @@ struct RegisterENSFlow: View {
     confirmation = .committing
     error = nil
     do {
+      if let hash = item.registerTransactionHash {
+        while !Task.isCancelled {
+          let replacement = item.registerTransactionNonce.flatMap { nonce in
+            PendingSendStore.forAddress(item.owner).first { $0.chainID == TransferNetwork.mainnet.chainID && $0.nonce == nonce }
+          }
+          let originalReceipt = try await TransferNetwork.mainnet.rpc.transactionReceipt(hash: hash)
+          let replacementReceipt: TransactionReceipt?
+          if let replacement, replacement.hash != hash {
+            replacementReceipt = try await TransferNetwork.mainnet.rpc.transactionReceipt(hash: replacement.hash)
+          } else { replacementReceipt = nil }
+          if let receipt = originalReceipt ?? replacementReceipt {
+            if !receipt.status { await watchCommitment(item); return }
+            break
+          }
+          let trackedHash = replacement?.hash ?? hash
+          if !(try await TransferNetwork.mainnet.rpc.transactionExists(hash: trackedHash)) {
+            await watchCommitment(item)
+            return
+          }
+          confirmation = .registering
+          try await Task.sleep(for: .seconds(1))
+        }
+        if Task.isCancelled { return }
+      }
       guard let node = EnsResolver.namehash(item.name) else { throw ENSRegistrationError.invalidName }
       let registry = "0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e"
       let result = try await TransferNetwork.mainnet.rpc.ethCall(to: registry, data: "0x02571be3" + node.dropFirst(2))
@@ -1165,17 +1187,13 @@ struct RegisterENSFlow: View {
     confirmation = .registering
     error = nil
     do {
-      let nonce = try await TransferNetwork.mainnet.rpc.nonce(address: commitment.owner)
-      _ = try await service.register(commitment, waitForReceipts: false, nonce: nonce)
+      var submittedNonce: Int?
+      _ = try await service.register(commitment, waitForReceipts: false) { submittedNonce = $0 }
+      guard let nonce = submittedNonce else { throw ENSRegistrationError.invalidResponse }
       if commitment.records.isEmpty {
-        if setReverseRecord { await writePrimary(nonce: nonce + 1) }
-        else {
-          try service.discard(commitment)
-          UserDefaults.standard.removeObject(forKey: reversePreferenceKey(commitment))
-          confirmation = .complete
-        }
-      }
-      else {
+        if setReverseRecord { await writePrimary(nonce: nonce + 1, afterRegistration: true) }
+        else { confirmation = .complete }
+      } else {
         confirmation = .records
         await writeRecords(nonce: nonce + 1, afterRegistration: true)
       }
@@ -1193,14 +1211,17 @@ struct RegisterENSFlow: View {
       _ = try await service.setRecords(name: commitment.name, records: commitment.records,
                                        waitForReceipts: false, nonce: recordsNonce, afterRegistration: afterRegistration)
       UserDefaults.standard.set(true, forKey: recordsAppliedKey(commitment))
-      if setReverseRecord { await writePrimary(nonce: recordsNonce + 1) }
-      else {
-        try service.discard(commitment)
-        UserDefaults.standard.removeObject(forKey: reversePreferenceKey(commitment))
-        UserDefaults.standard.removeObject(forKey: recordsAppliedKey(commitment))
-        confirmation = .complete
+      if setReverseRecord { await writePrimary(nonce: recordsNonce + 1, afterRegistration: afterRegistration) }
+      else { confirmation = .complete }
+    } catch {
+      if afterRegistration {
+        if setReverseRecord, let nonce { await writePrimary(nonce: nonce + 1, afterRegistration: true) }
+        else { confirmation = .complete }
+      } else {
+        self.error = error.localizedDescription
+        confirmation = .records
       }
-    } catch { self.error = error.localizedDescription; confirmation = .records }
+    }
   }
 }
 

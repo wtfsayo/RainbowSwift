@@ -416,7 +416,7 @@ struct SendSheet: View {
       maxEnabled = false
       showNativeBalance = true
     }
-    .task(id: "\(maxEnabled)|\(maxRequest)|\(selected?.id ?? "")|\(resolved ?? "")|\(gasEstimateID)|\(gasLimit?.description ?? "")|\(l1Fee?.description ?? "")") {
+    .task(id: "\(maxEnabled)|\(maxRequest)|\(selected?.id ?? "")|\(resolved ?? "")|\(app.account?.address ?? "")|\(gasEstimateID)") {
       if maxEnabled { await setMax() }
     }
     .task(id: selected?.id) {
@@ -432,7 +432,7 @@ struct SendSheet: View {
         try? await Task.sleep(for: .seconds(15))
       }
     }
-    .task(id: "\(selected?.id ?? "")|\(resolved ?? "")|\(amount)|\(maxEnabled)") {
+    .task(id: "\(selected?.id ?? "")|\(resolved ?? "")|\(app.account?.address ?? "")|\(amount)|\(maxEnabled)") {
       guard !maxEnabled || selected?.isNativeAsset != true else { return }
       let previousLimit = gasLimitAssetID == selected?.id ? lastGasLimit : nil
       gasLimit = nil
@@ -701,24 +701,35 @@ struct SendSheet: View {
       updateUSD(amount)
       return
     }
-    guard let address = resolved, let account = app.account else { error = "Enter a valid recipient first."; return }
+    gasLimit = nil
+    l1Fee = nil
+    gasBalance = nil
+    guard let address = resolved, let account = app.account else { return }
     do {
       guard let suggestions = gasSuggestions else { return }
       let price = gasSpeed == .custom ? (customFee.map { $0.base + $0.priority } ?? suggestions.maxFee(for: .normal)) : suggestions.maxFee(for: gasSpeed)
       let balance = try await network.rpc.balance(address: account.address)
-      let estimate: Int
-      let fee: Decimal
-      if let gasLimit, let l1Fee {
-        estimate = gasLimit
-        fee = l1Fee
-      } else {
-        estimate = try await estimateGas(rpc: network.rpc, from: account.address, to: address, value: 0, data: Data())
-        fee = try await Self.calculateL1Fee(network: network, from: account.address, to: address, value: balance, data: Data(), gasLimit: estimate)
+      let initialLimit = try await estimateGas(rpc: network.rpc, from: account.address, to: address, value: 0, data: Data())
+      let initialFee = try await Self.calculateL1Fee(network: network, from: account.address, to: address, value: balance, data: Data(), gasLimit: initialLimit)
+      var available = max(0, balance - price * Decimal(initialLimit) - initialFee)
+      var value = Decimal()
+      NSDecimalRound(&value, &available, 0, .down)
+      while !Task.isCancelled {
+        let estimate = try await estimateGas(rpc: network.rpc, from: account.address, to: address, value: value, data: Data())
+        let fee = try await Self.calculateL1Fee(network: network, from: account.address, to: address, value: value, data: Data(), gasLimit: estimate)
+        guard !Task.isCancelled, maxEnabled, selected?.id == asset.id, resolved == address,
+              app.account?.address == account.address else { return }
+        available = max(0, balance - price * Decimal(estimate) - fee)
+        var affordable = Decimal()
+        NSDecimalRound(&affordable, &available, 0, .down)
+        if value <= affordable {
+          gasLimit = estimate; lastGasLimit = estimate; gasLimitAssetID = asset.id; l1Fee = fee; gasBalance = balance
+          amount = AmountFormatting.plainString(value / pow(10, asset.decimals))
+          updateUSD(amount)
+          return
+        }
+        value = affordable
       }
-      guard !Task.isCancelled, maxEnabled, selected?.id == asset.id, resolved == address else { return }
-      gasLimit = estimate; l1Fee = fee; gasBalance = balance
-      amount = AmountFormatting.plainString(max(0, balance - price * Decimal(estimate) - fee) / pow(10, 18))
-      updateUSD(amount)
     } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
   }
 
@@ -783,8 +794,7 @@ struct SendSheet: View {
       return false
     }
     if let wallet = app.wallets.first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame }),
-       !wallet.isReadOnly, wallet.ledgerDeviceID == nil,
-       (try? WalletService.shared.hasSecret(for: wallet.groupID ?? wallet.id)) == false {
+       WalletService.shared.isDamaged(wallet) {
       showWalletError = true
       return false
     }

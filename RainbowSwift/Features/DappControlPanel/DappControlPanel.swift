@@ -286,6 +286,7 @@ struct DappControlPanel: View {
     guard let origin else { return }
     let address = connectedAddress == nil ? selected?.address : nil
     guard DappProvider.shared.setPanelConnection(address, origin: origin, tab: browser.active) else { return }
+    if address == nil { browser.removePanelAddress(for: origin) }
     connectedAddress = address
   }
   private func openSwap() {

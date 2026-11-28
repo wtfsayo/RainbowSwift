@@ -45,9 +45,20 @@ struct ProfileSheet: View {
   private var contactDeletionName: String {
     guard let contact = removingContact else { return "" }
     var nickname = contact.nickname
-    if let first = nickname.first, first.unicodeScalars.contains(where: {
-      $0.value > 0xFFFF || ($0.properties.isEmoji && $0.value > 0x7F) || $0.value == 0x20E3
-    }) {
+    if let first = nickname.first, (first.unicodeScalars.contains(where: { scalar in
+      switch scalar.value {
+      case 0x10000...0x10FFFF, 0x2700...0x27BF, 0x2600...0x26FF,
+           0x2190...0x21FF, 0x25AA...0x25AB, 0x25FB...0x25FE,
+           0x23E9...0x23F3, 0x23F8...0x23FA,
+           0x3299, 0x3297, 0x303D, 0x3030, 0x24C2, 0x203C, 0x2049,
+           0x25B6, 0x25C0, 0x00A9, 0x00AE, 0x2122, 0x2139,
+           0x2B05, 0x2B06, 0x2B07, 0x2B1B, 0x2B1C, 0x2B50, 0x2B55,
+           0x231A, 0x231B, 0x2328, 0x23CF, 0x2934, 0x2935:
+        return true
+      default:
+        return false
+      }
+    }) || String(first).range(of: "[#-9]\u{FE0F}?\u{20E3}", options: .regularExpression) != nil) {
       nickname = String(nickname.dropFirst(2))
     }
     return nickname.isEmpty ? contact.address : nickname

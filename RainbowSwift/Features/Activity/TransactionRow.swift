@@ -50,7 +50,6 @@ struct TransactionRow: View {
 private struct PlatformTransactionRow: View {
   let row: PlatformActivityRowModel
   @Environment(\.colorScheme) private var colorScheme
-  private static let networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
 
   var body: some View {
     HStack(spacing: 10) {
@@ -162,18 +161,24 @@ private struct PlatformTransactionRow: View {
 
   private func badgeURL(for chainID: Int?) -> URL? {
     guard let chainID, chainID != 0 else { return nil }
-    let network = row.network?.id == chainID ? row.network : Self.networks.first { $0.id == chainID }
+    let network = row.network?.id == chainID ? row.network : BackendNetworksStore.shared.networks.first { $0.id == chainID }
     return network?.icons?.badgeURL.flatMap(URL.init(string:))
   }
 
   @ViewBuilder private func chainBadge(_ url: URL?, x: CGFloat = -10) -> some View {
     if let url {
-      AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+      let image = AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
         .frame(width: 32, height: 32)
         .offset(x: -6, y: -4)
         .frame(width: 20, height: 20, alignment: .topLeading)
-        .clipShape(RoundedRectangle(cornerRadius: colorScheme == .dark ? 10 : 0))
-        .offset(x: x)
+      Group {
+        if colorScheme == .dark {
+          image.clipShape(Circle())
+        } else {
+          image
+        }
+      }
+      .offset(x: x)
     }
   }
   private var assetColor: Color? {

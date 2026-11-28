@@ -11,6 +11,8 @@ struct ENSCommitment: Codable, Identifiable {
   let commitmentHash: String
   var commitTransactionHash: String? = nil
   var commitTransactionNonce: Int? = nil
+  var registerTransactionHash: String? = nil
+  var registerTransactionNonce: Int? = nil
   var commitConfirmedAt: Date? = nil
 }
 
@@ -111,7 +113,8 @@ struct ENSRegistration {
     return updated
   }
 
-  func register(_ commitment: ENSCommitment, waitForReceipts: Bool = true, nonce: Int? = nil) async throws -> String {
+  func register(_ commitment: ENSCommitment, waitForReceipts: Bool = true, nonce: Int? = nil,
+                onBroadcast: ((Int) -> Void)? = nil) async throws -> String {
     let secret = try loadSecret(commitment)
     guard try WalletService.shared.ethereumAddress().lowercased() == commitment.owner.lowercased() else { throw ENSRegistrationError.invalidOwner }
     let label = try Self.label(commitment.name)
@@ -135,7 +138,13 @@ struct ENSRegistration {
     var rounded = Decimal()
     NSDecimalRound(&rounded, &buffered, 0, .up)
     let transaction = try await send(to: Self.controller, data: data, value: rounded, owner: commitment.owner,
-                                     waitForConfirmation: waitForReceipts, nonce: nonce, action: "ens_registration")
+                                     waitForConfirmation: waitForReceipts, nonce: nonce, action: "ens_registration") { hash, submittedNonce in
+      var updated = commitment
+      updated.registerTransactionHash = hash
+      updated.registerTransactionNonce = submittedNonce
+      try update(updated, secret: secret)
+      onBroadcast?(submittedNonce)
+    }
     return transaction
   }
 
@@ -428,7 +437,6 @@ struct ENSRegistration {
       fee: .eip1559(maxFee: AmountFormatting.plainString(maximum),
                     priorityFee: AmountFormatting.plainString(priority)), gasLimit: paddedLimit,
       nonce: transactionNonce, chainId: network.chainID)
-    try await checkNetwork()
     let hash = try await rpc.sendRawTransaction(signedHex: TransferSigner.sign(input))
     if !waitForConfirmation {
       PendingSendStore.save(PendingSend(hash: hash, from: owner, to: to, contract: nil, amountUnits: AmountFormatting.plainString(value),

@@ -21,7 +21,7 @@ struct SessionEntryPromptSync: ViewModifier {
         guard app.onboardingComplete, !AppEnvironment.isTest, !SessionEntryPromptState.started, router.sheet == nil,
               let account = app.account else { return }
         SessionEntryPromptState.started = true
-        let isDamaged = (try? app.walletService.hasSecret(for: account.id)) == false
+        let isDamaged = app.walletService.isDamaged(account)
         let defaults = UserDefaults.standard
         let lastPrompt = defaults.double(forKey: "lastBackupPromptAt")
         let count = defaults.integer(forKey: "timesPromptedForBackup")

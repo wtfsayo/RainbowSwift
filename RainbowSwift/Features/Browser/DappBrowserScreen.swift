@@ -84,8 +84,8 @@ struct DappBrowserScreen: View {
             }.frame(height: 2).allowsHitTesting(false)
           }
         }
-        .frame(height: store.active.toolbarCollapsed && !addressFocused && !showingTabs && !store.active.isHome ? 26 : 88, alignment: .bottom)
         .offset(y: store.active.toolbarCollapsed && !addressFocused && !showingTabs && !store.active.isHome ? 62 : 0)
+        .frame(height: store.active.toolbarCollapsed && !addressFocused && !showingTabs && !store.active.isHome ? 26 : 88, alignment: .bottom)
         .clipped()
         .overlay {
           if store.active.toolbarCollapsed && !store.active.isHome && !addressFocused && !showingTabs {

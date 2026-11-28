@@ -162,6 +162,14 @@ final class WalletService {
     }
   }
 
+  /// RN walletKeychain.ts:352-380 checkWalletsDamagedState (iOS checks key existence): a keychain wallet is damaged when
+  /// passcode authentication is unavailable or its secret is missing; a failed lookup counts as missing.
+  func isDamaged(_ account: Account) -> Bool {
+    guard !account.isReadOnly, account.ledgerDeviceID == nil else { return false }
+    guard LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return true }
+    return (try? hasSecret(for: account.id)) != true
+  }
+
   // MARK: Lifecycle
 
   /// Generates a fresh 12-word BIP39 wallet (128 bits of entropy).

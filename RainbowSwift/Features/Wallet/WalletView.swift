@@ -803,9 +803,8 @@ struct WalletView: View {
   }
 
   private var isDamagedWallet: Bool {
-    guard let account = app.account, !account.isReadOnly,
-          let hasSecret = try? WalletService.shared.hasSecret(for: account.id) else { return false }
-    return !hasSecret
+    guard let account = app.account else { return false }
+    return WalletService.shared.isDamaged(account)
   }
 
   private func openPaymentRequest(_ uri: String) {

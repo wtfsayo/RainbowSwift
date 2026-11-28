@@ -841,7 +841,13 @@ struct SettingsSheet: View {
         } else if cloudFiles.isEmpty {
           VStack(alignment: .leading, spacing: 20) {
             RText(L.t("back_up.cloud.latest_backup"), RainbowType(size: 16, lineHeight: 22, tracking: 0, weight: .bold), weight: .bold, token: .secondary60).padding(.horizontal, 16)
-            group { row(L.t("back_up.cloud.no_backups"), height: 52) {}.disabled(true) }
+            if let error = cloudBackupsState.errorMessage {
+              RText(L.t("back_up.cloud.failed_to_fetch_backups"), .caption14, weight: .bold, token: .secondary60).padding(.horizontal, 16)
+              RText(error, .caption14, token: .secondary60).padding(.horizontal, 16)
+            } else {
+              group { row(L.t("back_up.cloud.no_backups"), height: 52) {}.disabled(true) }
+            }
+            group { row(L.t("back_up.cloud.refresh"), height: 52) { refreshCloudBackups() } }
           }
         } else {
           if let latest = cloudFiles.first {
