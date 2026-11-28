@@ -17,6 +17,11 @@ struct SessionEntryPromptSync: ViewModifier {
 
   func body(content: Content) -> some View {
     content
+      .onChange(of: router.notificationIconKey) { _, key in
+        guard let key else { return }
+        unlockedIcon = SettingsAppIcon.all.first { $0.id == key }
+        router.notificationIconKey = nil
+      }
       .task(id: "\(app.onboardingComplete):\(router.sheet?.id ?? ""):\(app.account?.id.uuidString ?? "")") {
         guard app.onboardingComplete, !AppEnvironment.isTest, !SessionEntryPromptState.started, router.sheet == nil,
               let account = app.account else { return }

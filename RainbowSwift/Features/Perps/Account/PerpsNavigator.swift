@@ -8,6 +8,10 @@ struct PerpsNavigator: View {
   @Environment(\.scenePhase) private var scenePhase
   @State private var initialMarket: PerpsMarket?
   @State private var initialSearch = false
+  @State private var initialDeposit = false
+  @State private var initialWithdrawal = false
+  @State private var initialHistory = false
+  @State private var initialExplain = false
   @State private var store = PerpsStore.shared
 
   var body: some View {
@@ -16,6 +20,10 @@ struct PerpsNavigator: View {
       .background(perpsBackground.ignoresSafeArea())
       .toolbar(.hidden, for: .navigationBar)
       .navigationDestination(isPresented: $initialSearch) { PerpsSearchScreen() }
+      .navigationDestination(isPresented: $initialDeposit) { PerpsDepositScreen() }
+      .navigationDestination(isPresented: $initialWithdrawal) { PerpsWithdrawalScreen() }
+      .navigationDestination(isPresented: $initialHistory) { PerpsTradeHistoryScreen() }
+      .sheet(isPresented: $initialExplain) { PerpsExplainSheet() }
       .navigationDestination(isPresented: Binding(get: { initialMarket != nil }, set: { if !$0 { initialMarket = nil } })) {
         if let initialMarket { PerpsDetailScreen(symbol: initialMarket.symbol, initialMarket: initialMarket) }
       }
@@ -24,6 +32,10 @@ struct PerpsNavigator: View {
     .onAppear {
       switch router.perpsDestination {
       case .search: initialSearch = true
+      case .deposit: initialDeposit = true
+      case .withdrawal: initialWithdrawal = true
+      case .history: initialHistory = true
+      case .explain: initialExplain = true
       case .market(let market): initialMarket = market
       case nil: break
       }

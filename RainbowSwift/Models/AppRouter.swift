@@ -27,7 +27,8 @@ struct SwapPrefill: Equatable {
 final class AppRouter {
   enum Sheet: String, Identifiable {
     case send, receive, changeWallet, settings, swap, activity, connectedApps, importWallet, noNeedWC
-    case perps, polymarket, rewards, membership, staking, airdrops, rnbwAirdrop, cash, fiatOnRamp
+    case perps, polymarket, rewards, membership, staking, airdrops, rnbwAirdrop, cash, fiatOnRamp, registerENS, rewardsEstimate
+    case restore, notificationPermission, walletError, polymarketDescription, profile, addWallet, chooseWalletGroup, pairHardware, learn, spotExcluded, externalLink, wcNotice
     var id: String { rawValue }
 
     /// Container ids the UI tests query.
@@ -50,6 +51,20 @@ final class AppRouter {
       case .importWallet: "import-wallet-sheet"
       case .cash: "cash-flow"
       case .fiatOnRamp: "fiat-on-ramp-sheet"
+      case .registerENS: "register-ens-navigator"
+      case .rewardsEstimate: "rnbw-rewards-estimate-sheet"
+      case .restore: "restore-sheet"
+      case .notificationPermission: "notification-permission-screen"
+      case .walletError: "wallet-error-sheet"
+      case .polymarketDescription: "polymarket-market-description-sheet"
+      case .profile: "profile-sheet"
+      case .addWallet: "add-wallet-sheet"
+      case .chooseWalletGroup: "choose-wallet-group"
+      case .pairHardware: "pair-hardware-wallet-navigator"
+      case .learn: "learn-web-view-screen"
+      case .spotExcluded: "spot-pnl-excluded-tokens-sheet"
+      case .externalLink: "external-link-warning-sheet"
+      case .wcNotice: "wallet-connect-redirect-sheet"
       case .noNeedWC: "wc-redirect-sheet"
       }
     }
@@ -59,15 +74,29 @@ final class AppRouter {
     /// itself on a clear cover.
     var isFullScreen: Bool {
       switch self {
-      case .swap, .perps, .polymarket, .rewards, .membership, .staking, .rnbwAirdrop, .changeWallet, .fiatOnRamp, .cash: true
-      case .send, .receive, .settings, .airdrops, .activity, .connectedApps, .importWallet, .noNeedWC: false
+      case .swap, .perps, .polymarket, .rewards, .membership, .staking, .rnbwAirdrop, .changeWallet, .fiatOnRamp, .cash, .notificationPermission: true
+      case .send, .receive, .settings, .airdrops, .activity, .connectedApps, .importWallet, .noNeedWC, .registerENS, .rewardsEstimate, .restore, .walletError, .polymarketDescription, .profile, .addWallet, .chooseWalletGroup, .pairHardware, .learn, .spotExcluded, .externalLink, .wcNotice: false
       }
     }
   }
 
   var sheet: Sheet?
+  var polymarketDescription = ""
+  var cashInitialScreen: CashFlowScreen.Screen?
+  var cashShowPaymentMethods = false
+  var notificationProfileAddress = ""
+  var learnURL: URL?
+  var notificationWCNotice: WalletConnectService.Notice?
+  var notificationIconKey: String?
+  var importWalletWatch = false
+  var notificationProfilePreview = false
+  var notificationENSMode: String?
+  var notificationENSName: String?
+  var notificationENSFocus: String?
+  var notificationENSAvatar: URL?
   var notificationTransaction: ActivityRowModel?
   private(set) var pendingAfterDismiss: Sheet?
+  private var actionAfterDismiss: (() -> Void)?
   private(set) var settingsRoute: SettingsRoute = .root
 
   func presentSettingsAfterPrompt(_ route: SettingsRoute) {
@@ -76,10 +105,17 @@ final class AppRouter {
     if sheet != nil { sheet = nil }
   }
 
-  func presentSettings() {
-    settingsRoute = .root
+  func presentSettings(_ route: SettingsRoute = .root) {
+    settingsRoute = route
     present(.settings)
   }
+  func dismissThen(_ action: @escaping () -> Void) {
+    guard sheet != nil else { action(); return }
+    actionAfterDismiss = action
+    pendingAfterDismiss = nil
+    sheet = nil
+  }
+
 
   func presentAfterDismiss(_ next: Sheet) {
     pendingAfterDismiss = next
@@ -87,6 +123,14 @@ final class AppRouter {
   }
 
   func sheetDidDismiss() {
+    cashInitialScreen = nil
+    cashShowPaymentMethods = false
+    importWalletWatch = false
+    if let action = actionAfterDismiss {
+      actionAfterDismiss = nil
+      action()
+      return
+    }
     if let next = pendingAfterDismiss {
       pendingAfterDismiss = nil
       selectedTab = .wallet
@@ -148,13 +192,19 @@ final class AppRouter {
   var selectedTab: RainbowTab = .wallet
 
   var discoverSearchRequest = 0
+  var scannerRequested = false
   enum PerpsDestination {
-    case search
+    case search, deposit, withdrawal, history, explain
     case market(PerpsMarket)
   }
   var perpsDestination: PerpsDestination?
-  enum PolymarketPage { case browse, portfolio }
+  enum PolymarketPage { case browse, portfolio, search }
   var polymarketInitialPage: PolymarketPage = .browse
+  enum PolymarketDestination { case deposit, withdrawal, event(String), explain }
+  var polymarketDestination: PolymarketDestination?
+  enum MembershipDestination { case tiers, unstake, stakingLearn, rewardsClaim }
+  var rewardsEstimatedAmount: String = "0"
+  var membershipDestination: MembershipDestination?
   var polymarketCategory: String?
   var polymarketSportsScope: String?
 

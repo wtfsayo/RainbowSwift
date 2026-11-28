@@ -22,6 +22,7 @@ import Network
 import UniformTypeIdentifiers
 enum SettingsRoute {
   case root
+  case appIcon, backupSection, currency, language, notifications, privacy, support, supportCategories
   case backup(Account, addToCurrentBackup: Bool)
   case walletBackup(Account)
   case walletNotifications(Account)
@@ -44,6 +45,14 @@ struct SettingsSheet: View {
     switch route {
     case .root:
       break
+    case .appIcon: _path = State(initialValue: [.appIcon])
+    case .backupSection: _path = State(initialValue: [.backup])
+    case .currency: _path = State(initialValue: [.currency])
+    case .language: _path = State(initialValue: [.language])
+    case .notifications: _path = State(initialValue: [.notifications])
+    case .privacy: _path = State(initialValue: [.privacy])
+    case .support: _path = State(initialValue: [.support])
+    case .supportCategories: _path = State(initialValue: [.supportCategories])
     case .backup(let account, let addToCurrentBackup):
       _path = State(initialValue: [.backup])
       _pendingCloudBackup = State(initialValue: (account, addToCurrentBackup))

@@ -101,6 +101,7 @@ struct PairHardwareWalletSheet: View {
         }
       }
     }
+    .ignoresSafeArea(.keyboard)
     .rainbowBackgroundMode(.surfaceSecondary)
     .onAppear {
       if !capturedContext {

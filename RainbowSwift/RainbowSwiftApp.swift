@@ -328,12 +328,51 @@ struct MainTabView: View {
       case .staking: RnbwStakingScreen()
       case .airdrops: AirdropsSheet()
       case .rnbwAirdrop: RnbwAirdropScreen()
+      case .registerENS:
+        switch (router.notificationENSMode, router.notificationENSName) {
+        case ("EDIT", let name?): RegisterENSFlow(editing: name, focus: router.notificationENSFocus)
+        case ("RENEW", let name?): RegisterENSFlow(renewing: name, expiry: nil, avatarURL: router.notificationENSAvatar)
+        case ("SET_NAME", let name?): RegisterENSFlow(settingPrimary: name, avatarURL: router.notificationENSAvatar) {
+          Task { await app.refreshUserAssets() }
+        }
+        case ("SEARCH", _): RegisterENSFlow(initialName: router.notificationENSName ?? "")
+        default: RegisterENSFlow()
+        }
+      case .rewardsEstimate: RewardsEstimateSheet(estimatedAmount: router.rewardsEstimatedAmount)
+      case .restore: RestoreSheet()
+      case .notificationPermission:
+        GeometryReader { geometry in
+          NotificationPermissionScreen(onDone: { router.sheet = nil }, safeAreaBottom: geometry.safeAreaInsets.bottom)
+        }
+      case .walletError:
+        WalletErrorSheet { router.presentAfterDismiss(.restore) }
+      case .polymarketDescription:
+        PolymarketMarketDescriptionSheet(description: router.polymarketDescription)
+      case .profile:
+        ProfileSheet(addressOrName: router.notificationProfileAddress, isPreview: router.notificationProfilePreview)
+      case .addWallet:
+        AddWalletNavigator(isFirstWallet: false, onImported: { _ in router.sheet = nil }, onGroupCreated: { router.sheet = nil })
+      case .chooseWalletGroup:
+        ChooseWalletGroup { router.sheet = nil }
+      case .pairHardware:
+        PairHardwareWalletSheet()
+      case .learn:
+        if let url = router.learnURL { LearnWebViewScreen(url: url) }
+      case .spotExcluded:
+        SpotPnlExcludedTokensSheet()
+      case .externalLink:
+        if let url = router.learnURL {
+          ExternalLinkWarningSheet(url: url) { UIApplication.shared.open(url) }
+        }
+      case .wcNotice:
+        if let notice = router.notificationWCNotice { WalletConnectNoticeSheet(notice: notice) }
       case .cash:
         if let account = app.account {
           CashFlowScreen(walletAddress: account.address, walletService: app.walletService,
                          signupEnabled: remoteConfig.bool("cash_signup_enabled"),
                          isHardwareWallet: account.ledgerDeviceID != nil,
                          reviewDelay: ((remoteConfig.value("cash_kyc_review_delay_ms") as? NSNumber)?.doubleValue ?? 60000) / 1000,
+                         initialScreen: router.cashInitialScreen, showPaymentMethods: router.cashShowPaymentMethods,
                          onClose: { router.sheet = nil })
             .presentationBackground(.clear)
         }
@@ -351,7 +390,7 @@ struct MainTabView: View {
       case .noNeedWC:
         NoNeedWCSheet()
       case .importWallet:
-        ImportOrWatchWalletSheet(type: .import) { _ in router.sheet = nil }
+        ImportOrWatchWalletSheet(type: router.importWalletWatch ? .watch : .import) { _ in router.sheet = nil }
           .overlay(alignment: .top) {
             Capsule().fill(RColor.Legacy.blueGreyDark30).frame(width: 36, height: 5)
               .padding(.top, 6).allowsHitTesting(false).accessibilityHidden(true)

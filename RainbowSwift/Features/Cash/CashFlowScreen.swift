@@ -12,7 +12,7 @@ struct CashFlowScreen: View {
   let isHardwareWallet: Bool
   let reviewDelay: TimeInterval
   let onClose: () -> Void
-  private enum Screen { case intro, signIn, setup, addCash, fiatOnRamp }
+  enum Screen { case intro, signIn, setup, addCash, fiatOnRamp }
   @State private var membership = MembershipStore()
   @State private var screen: Screen
   @State private var keypad = false
@@ -24,7 +24,7 @@ struct CashFlowScreen: View {
   @Environment(\.colorScheme) private var colorScheme
 
   init(walletAddress: String, walletService: WalletService, signupEnabled: Bool, isHardwareWallet: Bool,
-       reviewDelay: TimeInterval, onClose: @escaping () -> Void) {
+       reviewDelay: TimeInterval, initialScreen: Screen? = nil, showPaymentMethods: Bool = false, onClose: @escaping () -> Void) {
     self.walletAddress = walletAddress
     self.walletService = walletService
     self.signupEnabled = signupEnabled
@@ -33,7 +33,8 @@ struct CashFlowScreen: View {
     self.onClose = onClose
     let account = CashAccountStore.shared
     let setup = CashSetupSession.shared
-    _screen = State(initialValue: account.userID != nil ? .addCash : (setup.phoneVerified ? .setup : .intro))
+    _screen = State(initialValue: initialScreen ?? (account.userID != nil ? .addCash : (setup.phoneVerified ? .setup : .intro)))
+    _paymentMethodsPresented = State(initialValue: showPaymentMethods)
   }
   var body: some View {
     GeometryReader { geometry in

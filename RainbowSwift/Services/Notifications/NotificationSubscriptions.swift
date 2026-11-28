@@ -117,7 +117,11 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
       let propsString = payload["routeProps"] as? String ?? "{}"
       guard let propsData = propsString.data(using: .utf8),
             let props = try? JSONSerialization.jsonObject(with: propsData) as? [String: Any] else { return }
-      navigate(route, props: props, router: router)
+      guard Self.marketingRoutes.contains(route) else { return }
+      router.dismissThen { [weak self, weak router] in
+        guard let self, let router else { return }
+        self.navigate(route, props: props, router: router)
+      }
     case "wc":
       Log.debug("[NotificationsHandler]: handling wallet connect notification")
     default:
@@ -125,38 +129,166 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
     }
   }
 
+  private static let marketingRoutes: Set<String> = [
+    "STACK", "SWIPE_LAYOUT", "PROFILE_SCREEN", "WALLET_SCREEN", "DISCOVER_SCREEN", "DAPP_BROWSER_SCREEN", "SPORTS_SCREEN", "QR_SCANNER_SCREEN",
+    "SEND_FLOW", "SEND_SHEET", "SEND_SHEET_NAVIGATOR", "RECEIVE_MODAL", "CHANGE_WALLET_SHEET",
+    "SETTINGS_SHEET", "SETTINGS_SECTION", "SETTINGS_SECTION_APP_ICON", "SETTINGS_SECTION_BACKUP",
+    "SETTINGS_SECTION_CURRENCY", "SETTINGS_SECTION_LANGUAGE", "SETTINGS_SECTION_NOTIFICATIONS",
+    "SETTINGS_SECTION_PRIVACY", "SETTINGS_SECTION_SUPPORT", "SETTINGS_SECTION_SUPPORT_CATEGORY_PICKER",
+    "SWAP", "CONNECTED_DAPPS", "IMPORT_OR_WATCH_WALLET_SHEET", "ADD_WALLET_NAVIGATOR", "ADD_WALLET_SHEET",
+    "CHOOSE_WALLET_GROUP", "PAIR_HARDWARE_WALLET_NAVIGATOR", "PAIR_HARDWARE_WALLET_INTRO_SHEET",
+    "LEARN_WEB_VIEW_SCREEN", "EXTERNAL_LINK_WARNING_SHEET", "SPOT_PNL_EXCLUDED_TOKENS_SHEET", "CHOOSE_BACKUP_SHEET", "APP_ICON_UNLOCK_SHEET",
+    "AIRDROPS_SHEET", "FIAT_ON_RAMP_SHEET", "ADD_CASH_SHEET", "NO_NEED_WC_SHEET",
+    "RESTORE_SHEET", "NOTIFICATION_PERMISSION_SCREEN", "WALLET_ERROR_SHEET", "POLYMARKET_MARKET_DESCRIPTION_SHEET",
+    "CASH_DEPOSIT_INTRO_PANEL", "CASH_DEPOSIT_SETUP_SCREEN", "CASH_SIGN_IN_SCREEN", "CASH_PAYMENT_METHODS_SHEET",
+    "PROFILE_SHEET", "PROFILE_PREVIEW_SHEET",
+    "WALLET_CONNECT_REDIRECT_SHEET", "PERPS_NAVIGATOR", "PERPS_SEARCH_SCREEN", "PERPS_ACCOUNT_SCREEN",
+    "PERPS_DEPOSIT_SCREEN", "PERPS_WITHDRAWAL_SCREEN", "PERPS_TRADE_HISTORY_SCREEN", "PERPS_EXPLAIN_SHEET",
+    "POLYMARKET_BROWSE_EVENTS_SCREEN", "POLYMARKET_ACCOUNT_SCREEN", "POLYMARKET_SEARCH_SCREEN",
+    "POLYMARKET_DEPOSIT_SCREEN", "POLYMARKET_WITHDRAWAL_SCREEN", "POLYMARKET_EXPLAIN_SHEET",
+    "POLYMARKET_EVENT_SCREEN", "POLYMARKET_NAVIGATOR", "RNBW_AIRDROP_SCREEN", "RNBW_MEMBERSHIP_SCREEN",
+    "RNBW_REWARDS_SCREEN", "RNBW_STAKING_SCREEN", "RNBW_REWARDS_CLAIM_SHEET",
+    "RNBW_MEMBERSHIP_TIERS_SHEET", "RNBW_UNSTAKE_SHEET", "RNBW_STAKING_LEARN_SCREEN",
+    "RNBW_REWARDS_ESTIMATE_SHEET", "REGISTER_ENS_NAVIGATOR", "ENS_INTRO_SHEET", "ENS_SEARCH_SHEET"
+  ]
+
   private func navigate(_ route: String, props: [String: Any], router: AppRouter) {
     switch route {
+    case "STACK", "SWIPE_LAYOUT": router.selectedTab = .wallet
     case "PROFILE_SCREEN": router.sheet = nil; router.selectedTab = .activity
     case "WALLET_SCREEN": router.sheet = nil; router.selectedTab = .wallet
     case "DISCOVER_SCREEN": router.sheet = nil; router.selectedTab = .discover
-    case "DAPP_BROWSER", "DAPP_BROWSER_SCREEN": router.sheet = nil; router.selectedTab = .browser
+    case "DAPP_BROWSER_SCREEN":
+      if let url = props["url"] as? String { BrowserStore.shared.open(url) }
+      router.sheet = nil; router.selectedTab = .browser
     case "SPORTS_SCREEN": router.sheet = nil; router.selectedTab = .sports
+    case "APP_ICON_UNLOCK_SHEET":
+      guard let key = props["appIconKey"] as? String, SettingsAppIcon.all.contains(where: { $0.id == key }) else { return }
+      router.notificationIconKey = key
+    case "QR_SCANNER_SCREEN":
+      router.selectedTab = .wallet
+      router.scannerRequested = true
     case "SEND_FLOW", "SEND_SHEET", "SEND_SHEET_NAVIGATOR":
-      router.presentSend(SendPrefill(recipient: props["address"] as? String))
+      let sendProps = props["params"] as? [String: Any] ?? props
+      let asset = sendProps["asset"] as? [String: Any]
+      router.presentSend(SendPrefill(
+        recipient: sendProps["address"] as? String,
+        assetAddress: asset?["address"] as? String,
+        chainId: (asset?["chainId"] as? NSNumber)?.intValue,
+        amount: (sendProps["nativeAmount"] as? String).flatMap { Decimal(string: $0) }
+      ))
     case "RECEIVE_MODAL": router.present(.receive)
-    case "CHANGE_WALLET_SHEET", "CHANGE_WALLET_SHEET_NAVIGATOR": router.present(.changeWallet)
-    case "SETTINGS_SHEET", "SETTINGS_SECTION": router.presentSettings()
+    case "CHANGE_WALLET_SHEET": router.present(.changeWallet)
+    case "SETTINGS_SHEET":
+      if let screen = props["screen"] as? String {
+        guard let settings = settingsRoute(screen) else { return }
+        router.presentSettings(settings)
+      } else {
+        router.presentSettings()
+      }
+    case "SETTINGS_SECTION", "SETTINGS_SECTION_APP_ICON", "SETTINGS_SECTION_BACKUP",
+         "SETTINGS_SECTION_CURRENCY", "SETTINGS_SECTION_LANGUAGE", "SETTINGS_SECTION_NOTIFICATIONS",
+         "SETTINGS_SECTION_PRIVACY", "SETTINGS_SECTION_SUPPORT", "SETTINGS_SECTION_SUPPORT_CATEGORY_PICKER":
+      if let settings = settingsRoute(route) { router.presentSettings(settings) }
     case "SWAP": router.presentSwap(nil)
+    case "RESTORE_SHEET": router.present(.restore)
+    case "NOTIFICATION_PERMISSION_SCREEN": router.present(.notificationPermission)
+    case "WALLET_ERROR_SHEET": router.present(.walletError)
+    case "PROFILE_SHEET", "PROFILE_PREVIEW_SHEET":
+      guard let address = props["address"] as? String, !address.isEmpty else { return }
+      router.notificationProfileAddress = address
+      router.notificationProfilePreview = route == "PROFILE_PREVIEW_SHEET"
+      router.present(.profile)
+    case "CASH_DEPOSIT_INTRO_PANEL": router.cashInitialScreen = .intro; router.present(.cash)
+    case "CASH_DEPOSIT_SETUP_SCREEN": router.cashInitialScreen = .setup; router.present(.cash)
+    case "CASH_SIGN_IN_SCREEN": router.cashInitialScreen = .signIn; router.present(.cash)
+    case "CASH_PAYMENT_METHODS_SHEET":
+      router.cashInitialScreen = .addCash
+      router.cashShowPaymentMethods = true
+      router.present(.cash)
+    case "POLYMARKET_MARKET_DESCRIPTION_SHEET":
+      guard let description = props["description"] as? String else { return }
+      router.polymarketDescription = description
+      router.present(.polymarketDescription)
     case "CONNECTED_DAPPS": router.present(.connectedApps)
-    case "IMPORT_OR_WATCH_WALLET_SHEET": router.present(.importWallet)
+    case "IMPORT_OR_WATCH_WALLET_SHEET":
+      router.importWalletWatch = (props["type"] as? String) == "watch"
+      router.present(.importWallet)
+    case "ADD_WALLET_NAVIGATOR", "ADD_WALLET_SHEET": router.present(.addWallet)
+    case "CHOOSE_WALLET_GROUP": router.present(.chooseWalletGroup)
+    case "PAIR_HARDWARE_WALLET_NAVIGATOR", "PAIR_HARDWARE_WALLET_INTRO_SHEET": router.present(.pairHardware)
+    case "CHOOSE_BACKUP_SHEET": router.present(.restore)
+    case "SPOT_PNL_EXCLUDED_TOKENS_SHEET": router.present(.spotExcluded)
+    case "LEARN_WEB_VIEW_SCREEN", "EXTERNAL_LINK_WARNING_SHEET":
+      guard let value = props["url"] as? String, let url = URL(string: value),
+            let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return }
+      router.learnURL = url
+      router.present(route == "LEARN_WEB_VIEW_SCREEN" ? .learn : .externalLink)
     case "AIRDROPS_SHEET": router.present(.airdrops)
     case "FIAT_ON_RAMP_SHEET": router.present(.fiatOnRamp)
     case "ADD_CASH_SHEET": router.present(.cash)
-    case "NO_NEED_WC_SHEET", "WALLET_CONNECT_REDIRECT_SHEET": router.present(.noNeedWC)
+    case "NO_NEED_WC_SHEET": router.present(.noNeedWC)
+    case "WALLET_CONNECT_REDIRECT_SHEET":
+      switch props["type"] as? String {
+      case "connect": router.notificationWCNotice = .connect
+      case "sign": router.notificationWCNotice = .sign
+      case "sign-canceled": router.notificationWCNotice = .signCanceled
+      case "transaction": router.notificationWCNotice = .transaction
+      case "transaction-canceled": router.notificationWCNotice = .transactionCanceled
+      default: return
+      }
+      router.present(.wcNotice)
     case "PERPS_NAVIGATOR": router.present(.perps)
-    case "PERPS_SEARCH_SCREEN", "PERPS_NEW_POSITION_SEARCH_SCREEN":
+    case "PERPS_SEARCH_SCREEN":
       router.perpsDestination = .search
       router.present(.perps)
     case "PERPS_ACCOUNT_SCREEN": router.present(.perps)
+    case "PERPS_DEPOSIT_SCREEN": router.perpsDestination = .deposit; router.present(.perps)
+    case "PERPS_WITHDRAWAL_SCREEN": router.perpsDestination = .withdrawal; router.present(.perps)
+    case "PERPS_TRADE_HISTORY_SCREEN": router.perpsDestination = .history; router.present(.perps)
+    case "PERPS_EXPLAIN_SHEET": router.perpsDestination = .explain; router.present(.perps)
     case "POLYMARKET_BROWSE_EVENTS_SCREEN": router.polymarketInitialPage = .browse; router.present(.polymarket)
     case "POLYMARKET_ACCOUNT_SCREEN": router.polymarketInitialPage = .portfolio; router.present(.polymarket)
+    case "POLYMARKET_SEARCH_SCREEN": router.polymarketInitialPage = .search; router.present(.polymarket)
+    case "POLYMARKET_DEPOSIT_SCREEN": router.polymarketDestination = .deposit; router.present(.polymarket)
+    case "POLYMARKET_WITHDRAWAL_SCREEN": router.polymarketDestination = .withdrawal; router.present(.polymarket)
+    case "POLYMARKET_EXPLAIN_SHEET": router.polymarketDestination = .explain; router.present(.polymarket)
+    case "POLYMARKET_EVENT_SCREEN":
+      guard let eventID = (props["eventId"] as? String) ?? (props["gameId"] as? String), !eventID.isEmpty else { return }
+      router.polymarketDestination = .event(eventID); router.present(.polymarket)
     case "POLYMARKET_NAVIGATOR": router.present(.polymarket)
     case "RNBW_AIRDROP_SCREEN": router.present(.rnbwAirdrop)
-    case "RNBW_MEMBERSHIP_SCREEN": router.present(.membership)
-    case "RNBW_REWARDS_SCREEN": router.present(.rewards)
+    case "RNBW_MEMBERSHIP_SCREEN", "RNBW_REWARDS_SCREEN": router.sheet = nil; router.selectedTab = .rnbw
     case "RNBW_STAKING_SCREEN": router.present(.staking)
+    case "RNBW_REWARDS_CLAIM_SHEET": router.membershipDestination = .rewardsClaim; router.present(.membership)
+    case "RNBW_MEMBERSHIP_TIERS_SHEET": router.membershipDestination = .tiers; router.present(.membership)
+    case "RNBW_UNSTAKE_SHEET": router.membershipDestination = .unstake; router.present(.membership)
+    case "RNBW_STAKING_LEARN_SCREEN": router.membershipDestination = .stakingLearn; router.present(.membership)
+    case "RNBW_REWARDS_ESTIMATE_SHEET":
+      guard let amount = props["estimatedAmount"] as? String else { return }
+      router.rewardsEstimatedAmount = amount; router.present(.rewardsEstimate)
+    case "REGISTER_ENS_NAVIGATOR", "ENS_INTRO_SHEET", "ENS_SEARCH_SHEET":
+      router.notificationENSMode = route == "ENS_SEARCH_SHEET" ? "SEARCH" : props["mode"] as? String
+      router.notificationENSName = props["ensName"] as? String
+      router.notificationENSFocus = props["autoFocusKey"] as? String
+      router.notificationENSAvatar = (props["externalAvatarUrl"] as? String).flatMap(URL.init(string:))
+      router.present(.registerENS)
     default: break
+    }
+  }
+
+  private func settingsRoute(_ screen: String) -> SettingsRoute? {
+    switch screen {
+    case "SETTINGS_SECTION", "SettingsSection": .root
+    case "SETTINGS_SECTION_APP_ICON", "AppIconSection": .appIcon
+    case "SETTINGS_SECTION_BACKUP", "BackupSection": .backupSection
+    case "SETTINGS_SECTION_CURRENCY", "CurrencySection": .currency
+    case "SETTINGS_SECTION_LANGUAGE", "LanguageSection": .language
+    case "SETTINGS_SECTION_NOTIFICATIONS", "NotificationsSection": .notifications
+    case "SETTINGS_SECTION_PRIVACY", "PrivacySection": .privacy
+    case "SETTINGS_SECTION_SUPPORT", "SupportSection": .support
+    case "SETTINGS_SECTION_SUPPORT_CATEGORY_PICKER", "SupportCategoryPickerView": .supportCategories
+    default: nil
     }
   }
 }

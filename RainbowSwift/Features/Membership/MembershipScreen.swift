@@ -13,6 +13,7 @@ struct MembershipScreen: View {
   @State private var showUnstake = false
   @State private var showStakingLearn = false
   @State private var showRewardsClaim = false
+  @State private var pendingRewardsClaim = false
   @State private var badgeWidth: CGFloat = 0
 
   var body: some View {
@@ -63,7 +64,23 @@ struct MembershipScreen: View {
     }
     .background(colorScheme == .dark ? Color(hex: 0x090909) : Color(hex: 0xF5F5F7))
     .accessibilityIdentifier("rnbw-membership-screen")
-    .task(id: app.account?.address) { await refresh() }
+    .onAppear {
+      switch router.membershipDestination {
+      case .tiers: showTiers = true
+      case .unstake: showUnstake = true
+      case .stakingLearn: showStakingLearn = true
+      case .rewardsClaim: pendingRewardsClaim = true
+      case nil: break
+      }
+      router.membershipDestination = nil
+    }
+    .task(id: app.account?.address) {
+      await refresh()
+      if pendingRewardsClaim, store.rewards != nil {
+        pendingRewardsClaim = false
+        showRewardsClaim = true
+      }
+    }
     .refreshable { await refresh() }
     .sheet(isPresented: $showTiers) { MembershipTiersSheet(store: store) }
     .sheet(isPresented: $showUnstake) {

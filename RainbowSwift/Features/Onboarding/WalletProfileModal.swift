@@ -26,7 +26,7 @@ struct WalletProfileModal: View {
 
   @State private var name: String
   @State private var nameFocused = false
-  private let keyboard = KeyboardFrameTracker.shared
+  @State private var keyboard = KeyboardFrameTracker.shared
 
   init(address: String, initialName: String, submitTitle: String = L.t("wallet.new.import_wallet"), placeholder: String = L.t("wallet.new.name_wallet"), showsAvatar: Bool = true, initialEmoji: String? = nil, initialColorIndex: Int? = nil, initialAvatarURL: URL? = nil, additionalKeyboardPadding: Bool = false, onAvatarChange: @escaping (String, Int) -> Void = { _, _ in }, onSubmit: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
     self.address = address
@@ -143,7 +143,6 @@ struct WalletProfileModal: View {
     }
     .ignoresSafeArea()
     .onAppear { nameFocused = true }
-    .animation(.easeInOut(duration: keyboard.animationDuration), value: keyboard.top)
   }
 }
 

@@ -223,6 +223,12 @@ struct WalletView: View {
     .task(id: "\(app.account?.id.uuidString ?? "")|\(app.account?.avatarURL?.absoluteString ?? "")") {
       await app.loadAccountAccent()
     }
+    .onAppear {
+      if router.scannerRequested { router.scannerRequested = false; showScanner = true }
+    }
+    .onChange(of: router.scannerRequested) { _, requested in
+      if requested { router.scannerRequested = false; showScanner = true }
+    }
     .fullScreenCover(isPresented: $showScanner, onDismiss: {
       if scannedProfile != nil { showProfile = true }
       else if let url = scanEthereumURL {

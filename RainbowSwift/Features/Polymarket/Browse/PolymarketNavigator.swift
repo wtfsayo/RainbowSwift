@@ -21,6 +21,7 @@ struct PolymarketNavigator: View {
   @State private var positions = PolymarketBrowseStore.sharedPositions
   @State private var showingDeposit = false
   @State private var showingWithdrawal = false
+  @State private var showingExplain = false
   @State private var page: Page = .browse
   @State private var hasConsumedInitialPage = false
   @State private var category = "trending"
@@ -87,8 +88,20 @@ struct PolymarketNavigator: View {
     .onAppear {
       guard !hasConsumedInitialPage else { return }
       hasConsumedInitialPage = true
-      page = router.polymarketInitialPage == .portfolio ? .portfolio : .browse
+      switch router.polymarketInitialPage {
+      case .browse: page = .browse
+      case .portfolio: page = .portfolio
+      case .search: page = .search
+      }
       router.polymarketInitialPage = .browse
+      switch router.polymarketDestination {
+      case .deposit: showingDeposit = true
+      case .withdrawal: showingWithdrawal = true
+      case .event(let id): selectedEvent = EventLink(id: id)
+      case .explain: showingExplain = true
+      case nil: break
+      }
+      router.polymarketDestination = nil
     }
     .task {
       if let requested = router.polymarketCategory, categories.contains(where: { $0.id == requested }) {
@@ -115,6 +128,7 @@ struct PolymarketNavigator: View {
     .sheet(isPresented: $showingWithdrawal) {
       PolymarketWithdrawalScreen(refreshBalance: { proxy in await wallet.refreshWithdrawalBalance(proxyAddress: proxy) })
     }
+    .sheet(isPresented: $showingExplain) { PolymarketExplainSheet() }
     .sheet(item: $selectedPosition, onDismiss: {
       Task {
         await positions.loadPositions(address: wallet.walletAddress)
