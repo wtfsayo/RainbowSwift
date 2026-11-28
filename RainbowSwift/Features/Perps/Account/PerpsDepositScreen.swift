@@ -1,4 +1,5 @@
-// Port of src/features/perps/screens/perps-deposit-withdraw-screen/PerpsDepositScreen.tsx and src/systems/funding/components/DepositScreen.tsx.
+// Port of src/features/perps/screens/perps-deposit-withdraw-screen/PerpsDepositScreen.tsx
+// and src/systems/funding/components/DepositScreen.tsx.
 import SwiftUI
 
 struct PerpsDepositScreen: View {

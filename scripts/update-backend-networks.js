@@ -31,7 +31,7 @@ async function main() {
   if (!response.ok) throw new Error(`Network metadata request failed: ${response.status}`);
   const { data, errors } = await response.json();
   if (errors?.length || !Array.isArray(data?.networks)) throw new Error('Invalid network metadata response');
-  fs.writeFileSync(path.join(__dirname, '../RainbowSwift/Services/Platform/BackendNetworksSnapshot.json'), JSON.stringify(data));
+  fs.writeFileSync(path.join(__dirname, '../RainbowSwift/Core/Chain/BackendNetworksSnapshot.json'), JSON.stringify(data));
 }
 
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

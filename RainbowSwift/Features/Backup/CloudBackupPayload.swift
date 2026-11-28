@@ -1,4 +1,5 @@
-// Port of src/features/backup/backup.ts createBackup (:196-232) and restoreSpecificBackupIntoKeychain (:408-493).
+// Port of src/features/backup/backup.ts
+// createBackup (:196-232) and restoreSpecificBackupIntoKeychain (:408-493).
 // The encrypted plaintext is RN's {createdAt: ms, secrets: {<RN keychain key>: <JSON string>}}:
 //   `wallet_<id>_rainbowSeedPhrase`  -> {"id", "seedphrase", "version": 1}   (walletKeychain.ts:190-205, SEED_PHRASE_VERSION)
 //   `<address>_rainbowPrivateKey`    -> {"address", "privateKey": "0x…", "version": 1}   (walletKeychain.ts:92-107)

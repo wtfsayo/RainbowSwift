@@ -1,4 +1,5 @@
-// Port of src/features/polymarket/funding/screens/PolymarketDepositScreen.tsx -> systems/funding/components/DepositScreen.tsx
+// Port of src/features/polymarket/funding/screens/PolymarketDepositScreen.tsx
+// -> systems/funding/components/DepositScreen.tsx
 // Page (theme: accent #C55DE7, background dark #0C060D / light #F5F5F7)
 // ├── SheetHandle, Navbar (account image, "Deposit")
 // ├── DepositInputContainer (width screen−24, radius 40, border 2.5, padding 20/24)

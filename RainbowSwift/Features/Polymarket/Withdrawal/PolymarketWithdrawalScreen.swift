@@ -1,4 +1,5 @@
-// Port of src/features/polymarket/funding/screens/PolymarketWithdrawalScreen.tsx -> systems/funding/components/WithdrawalScreen.tsx
+// Port of src/features/polymarket/funding/screens/PolymarketWithdrawalScreen.tsx
+// -> systems/funding/components/WithdrawalScreen.tsx
 // Page (theme: accent #C55DE7, background dark #0C060D / light #F5F5F7)
 // ├── SheetHandle, Navbar (account image, "Withdraw")
 // ├── "$1,234.56 Available" (15pt bold, labelTertiary / labelQuaternary suffix)

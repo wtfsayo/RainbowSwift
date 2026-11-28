@@ -1,4 +1,5 @@
-// Port of src/features/perps/components/PerpsNavbar.tsx (+ HyperliquidLogo.tsx, Navbar.tsx)
+// Port of src/features/perps/components/PerpsNavbar.tsx
+// (+ HyperliquidLogo.tsx, Navbar.tsx)
 // Navbar: height 60, horizontal inset 20 (Navbar.tsx:25-26,64-78)
 // ├─ left: account avatar 36 (ImageAvatar.js:19-26 "header")
 // ├─ title: HyperliquidLogo 20 + title 20pt heavy, gap 10 (PerpsNavbar.tsx:53-58)

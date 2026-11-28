@@ -1,0 +1,463 @@
+// Port of src/features/perps/stores/hyperliquidMarketsStore.ts
+import Foundation
+import Observation
+
+struct PerpsMarketMeta: Decodable {
+  struct Asset: Decodable {
+    let name: String
+    let szDecimals: Int
+    let maxLeverage: Int
+    let marginTableId: Int?
+    let isDelisted: Bool?
+  }
+  struct MarginTier: Decodable {
+    let lowerBound: String
+    let maxLeverage: Int
+  }
+  struct MarginTable: Decodable {
+    struct Value: Decodable { let marginTiers: [MarginTier] }
+    let id: Int
+    let value: Value
+    init(from decoder: Decoder) throws {
+      var values = try decoder.unkeyedContainer()
+      id = try values.decode(Int.self)
+      value = try values.decode(Value.self)
+    }
+  }
+  let universe: [Asset]
+  let collateralToken: Int?
+  let marginTables: [MarginTable]?
+}
+
+struct PerpsMarketContext: Decodable {
+  let funding: String
+  let openInterest: String
+  let prevDayPx: String
+  let dayNtlVlm: String
+  let markPx: String
+  var midPx: String?
+}
+
+struct PerpsMarketSnapshot: Decodable {
+  let meta: PerpsMarketMeta
+  let contexts: [PerpsMarketContext]
+
+  init(from decoder: Decoder) throws {
+    var container = try decoder.unkeyedContainer()
+    meta = try container.decode(PerpsMarketMeta.self)
+    contexts = try container.decode([PerpsMarketContext].self)
+    guard container.isAtEnd, meta.universe.count == contexts.count else {
+      throw DecodingError.dataCorruptedError(in: container, debugDescription: "Market metadata and contexts do not match")
+    }
+  }
+}
+
+struct PerpsTokenMetadata: Decodable {
+  struct Colors: Decodable {
+    let color: String?
+    let fallbackColor: String
+    let shadowColor: String
+  }
+  let id: String
+  let address: String
+  let name: String
+  let symbol: String
+  let colors: Colors
+  let iconUrl: String?
+}
+
+struct PerpsTokensResponse: Decodable {
+  let result: [String: PerpsTokenMetadata]
+}
+
+struct PerpsMarket: Identifiable {
+  let dex: String
+  let asset: PerpsMarketMeta.Asset
+  var context: PerpsMarketContext
+  let metadata: PerpsTokenMetadata?
+  var marginTiers: [PerpsMarketMeta.MarginTier] = []
+  var id: String { dex + ":" + asset.name }
+  var symbol: String { dex.isEmpty || asset.name.contains(":") ? asset.name : dex + ":" + asset.name }
+  var price: String { context.midPx ?? context.markPx }
+}
+
+struct PerpsClearinghouse: Codable {
+  struct Summary: Codable { let accountValue: String }
+  struct PositionEntry: Codable {
+    struct Position: Codable {
+      struct Leverage: Codable { let type: String; let value: Int }
+      struct Funding: Codable { let sinceOpen: String }
+      let coin: String
+      let szi: String
+      let leverage: Leverage
+      let liquidationPx: String?
+      let entryPx: String?
+      let positionValue: String
+      let unrealizedPnl: String
+      let returnOnEquity: String
+      let marginUsed: String
+      let cumFunding: Funding
+    }
+    let position: Position
+  }
+  let marginSummary: Summary
+  let withdrawable: String
+  let assetPositions: [PositionEntry]
+}
+
+struct PerpsSpotState: Codable {
+  struct Balance: Codable { let coin: String; let total: String; let hold: String }
+  let balances: [Balance]
+}
+
+struct PerpsCandle: Decodable, Identifiable {
+  let t: Int64
+  let T: Int64
+  let s: String
+  let i: String
+  let o: String
+  let c: String
+  let h: String
+  let l: String
+  let v: String
+  let n: Int
+  var id: Int64 { t }
+}
+
+struct PerpsFill: Decodable, Identifiable {
+  let coin: String
+  let px: String
+  let sz: String
+  let side: String
+  let time: Int64
+  let startPosition: String
+  let dir: String
+  let closedPnl: String
+  let hash: String
+  let oid: Int64
+  let tid: Int64
+  let fee: String
+  let cloid: String?
+  /// types.ts:129 UserFill.liquidation; present only on liquidation fills (hlTradesStore.ts:177).
+  let liquidation: Liquidation?
+  struct Liquidation: Decodable {
+    let liquidatedUser: String?
+    let markPx: String?
+    let method: String?
+  }
+  var id: Int64 { tid }
+}
+
+struct PerpsHistoricalOrder: Decodable {
+  struct Order: Decodable {
+    let coin: String
+    let side: String
+    let oid: Int64
+    let origSz: String
+    let orderType: String
+    let isPositionTpsl: Bool
+    let triggerPx: String
+    let cloid: String?
+  }
+  let order: Order
+  let status: String
+}
+
+struct PerpsOpenOrder: Decodable, Identifiable {
+  let coin: String
+  let side: String
+  let oid: Int64
+  let triggerPx: String
+  let sz: String
+  let origSz: String
+  let limitPx: String
+  let isPositionTpsl: Bool
+  let orderType: String
+  let triggerCondition: String
+  let reduceOnly: Bool
+  let tif: String?
+  var id: Int64 { oid }
+}
+
+struct PerpsPortfolioPoint: Decodable {
+  let time: Int64
+  let value: String
+  init(from decoder: Decoder) throws {
+    var values = try decoder.unkeyedContainer()
+    time = try values.decode(Int64.self)
+    value = try values.decode(String.self)
+  }
+}
+
+struct PerpsPortfolioPeriod: Decodable {
+  struct History: Decodable {
+    let accountValueHistory: [PerpsPortfolioPoint]
+    let pnlHistory: [PerpsPortfolioPoint]
+    let vlm: String
+  }
+  let period: String
+  let history: History
+  init(from decoder: Decoder) throws {
+    var values = try decoder.unkeyedContainer()
+    period = try values.decode(String.self)
+    history = try values.decode(History.self)
+  }
+}
+
+struct PerpsDex: Decodable { let name: String; let fullName: String? }
+
+struct HyperliquidInfoClient {
+  var session: URLSession = .shared
+  let endpoint = URL(string: "https://api.hyperliquid.xyz/info")!
+
+  func request<T: Decodable>(_ body: [String: Any], as type: T.Type = T.self) async throws -> T {
+    var request = URLRequest(url: endpoint)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try JSONSerialization.data(withJSONObject: body)
+    let (data, response) = try await session.data(for: request)
+    guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
+      throw URLError(.badServerResponse)
+    }
+    return try JSONDecoder().decode(T.self, from: data)
+  }
+}
+
+enum PerpsMarketSortOrder: String, CaseIterable {
+  case volume, change, price
+}
+
+@MainActor @Observable final class PerpsStore {
+  static let shared = PerpsStore()
+  var isNewPositionScreenActive = false
+  private(set) var markets: [PerpsMarket] = []
+  var marketSortOrder = PerpsMarketSortOrder(rawValue: UserDefaults.standard.string(forKey: "perpsMarketSortOrder") ?? "") ?? .volume {
+    didSet { UserDefaults.standard.set(marketSortOrder.rawValue, forKey: "perpsMarketSortOrder") }
+  }
+  private(set) var accounts: [String: PerpsClearinghouse] = [:]
+  private(set) var dexNames: [String: String] = [:]
+  private(set) var spot: PerpsSpotState?
+  private(set) var abstraction: String?
+  private(set) var openOrders: [PerpsOpenOrder] = []
+  private(set) var fills: [PerpsFill] = []
+  private(set) var historicalOrders: [PerpsHistoricalOrder] = []
+  private(set) var portfolio: [PerpsPortfolioPeriod] = []
+  private(set) var isLoading = false
+  private(set) var error: String?
+  private let client: HyperliquidInfoClient
+  private let platform: PlatformClient
+  private var dexIDs: [String] = []
+  private var loadedAddress: String?
+  private struct CachedAccount: Codable {
+    let accounts: [String: PerpsClearinghouse]
+    let spot: PerpsSpotState?
+    let abstraction: String?
+  }
+
+  var accountValue: Decimal? {
+    if abstraction == "unifiedAccount" {
+      guard let spot else { return nil }
+      guard let usdc = spot.balances.first(where: { $0.coin == "USDC" }) else { return 0 }
+      return Decimal(string: usdc.total, locale: Locale(identifier: "en_US_POSIX"))
+    }
+    guard abstraction != nil else { return nil }
+    return accounts.values.reduce(Decimal.zero) {
+      $0 + (Decimal(string: $1.marginSummary.accountValue, locale: Locale(identifier: "en_US_POSIX")) ?? 0)
+    }
+  }
+
+  var availableBalance: Decimal? {
+    if abstraction == "unifiedAccount" {
+      guard let spot else { return nil }
+      guard let usdc = spot.balances.first(where: { $0.coin == "USDC" }) else { return 0 }
+      guard let total = Decimal(string: usdc.total, locale: Locale(identifier: "en_US_POSIX")),
+            let hold = Decimal(string: usdc.hold, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
+      return total - hold
+    }
+    guard abstraction != nil else { return nil }
+    return accounts.values.reduce(Decimal.zero) {
+      $0 + (Decimal(string: $1.withdrawable, locale: Locale(identifier: "en_US_POSIX")) ?? 0)
+    }
+  }
+
+  init(client: HyperliquidInfoClient = HyperliquidInfoClient(), platform: PlatformClient = PlatformClient()) {
+    self.client = client
+    self.platform = platform
+    if let address = WalletDataCache.selectedAddress { restore(address: address) }
+  }
+
+  func restore(address: String) {
+    guard loadedAddress?.caseInsensitiveCompare(address) != .orderedSame else { return }
+    loadedAddress = address
+    let cached = WalletDataCache.load(CachedAccount.self, name: "perps", address: address, version: 1, maxAge: 24 * 60 * 60)
+    accounts = cached?.accounts ?? [:]
+    spot = cached?.spot
+    abstraction = cached?.abstraction
+    openOrders = []
+    fills = []
+    historicalOrders = []
+    portfolio = []
+  }
+
+  func refreshMarkets(force: Bool = false) async {
+    guard force || markets.isEmpty else { return }
+    do {
+      let dexes: [PerpsDex?]
+      do { dexes = try await client.request(["type": "perpDexs"]) }
+      catch { dexes = [] }
+      var ids = dexes.compactMap { $0?.name }
+      for defaultID in ["xyz", ""] where !ids.contains(defaultID) { ids.insert(defaultID, at: 0) }
+      dexNames = Dictionary(dexes.compactMap { dex in
+        guard let dex, let name = dex.fullName, !name.isEmpty else { return nil }
+        return (dex.name, name)
+      }, uniquingKeysWith: { first, _ in first })
+      let snapshots = try await withThrowingTaskGroup(of: (String, PerpsMarketSnapshot).self) { group in
+        for dex in ids {
+          group.addTask { [client] in
+            let snapshot: PerpsMarketSnapshot = try await client.request(["type": "metaAndAssetCtxs", "dex": dex])
+            return (dex, snapshot)
+          }
+        }
+        var result: [(String, PerpsMarketSnapshot)] = []
+        for try await item in group { result.append(item) }
+        return result
+      }
+      let byID = Dictionary(uniqueKeysWithValues: snapshots)
+      let unadorned = ids.flatMap { dex in
+        guard let snapshot = byID[dex], snapshot.meta.collateralToken == 0 else { return [PerpsMarket]() }
+        return zip(snapshot.meta.universe, snapshot.contexts).compactMap { asset, context in
+          asset.isDelisted == true ? nil : PerpsMarket(dex: dex, asset: asset, context: context, metadata: nil, marginTiers: snapshot.meta.marginTables?.first(where: { $0.id == asset.marginTableId })?.value.marginTiers ?? [])
+        }
+      }
+      let tokenIDs = unadorned.map { $0.symbol.lowercased() + ":1337" }.joined(separator: ",")
+      let tokens: PerpsTokensResponse = try await platform.get("/tokens/GetTokens", query: [
+        URLQueryItem(name: "tokenIds", value: tokenIDs)
+      ])
+      markets = unadorned.map { market in
+        PerpsMarket(dex: market.dex, asset: market.asset, context: market.context,
+                    metadata: tokens.result[market.symbol.lowercased() + ":1337"], marginTiers: market.marginTiers)
+      }
+      dexIDs = ids
+      error = nil
+    } catch {
+      self.error = error.localizedDescription
+    }
+  }
+
+  // Port of src/features/perps/stores/hyperliquidMarketsStore.ts:198-214,235-275.
+  func refreshMidPrices() async {
+    let dexes = Set(markets.map(\.dex))
+    guard !dexes.isEmpty else { return }
+    let responses = await withTaskGroup(of: (String, [String: String]?).self) { group in
+      for dex in dexes {
+        group.addTask { [client] in
+          let mids: [String: String]? = try? await client.request(["type": "allMids", "dex": dex])
+          return (dex, mids)
+        }
+      }
+      var result: [String: [String: String]] = [:]
+      for await (dex, mids) in group {
+        if let mids { result[dex] = mids }
+      }
+      return result
+    }
+    guard !Task.isCancelled else { return }
+    for index in markets.indices {
+      let market = markets[index]
+      guard let mids = responses[market.dex],
+            let mid = mids[market.symbol] ?? mids[market.asset.name] else { continue }
+      if market.context.midPx != mid {
+        markets[index].context.midPx = mid
+      }
+    }
+  }
+
+  func refresh(address: String) async {
+    restore(address: address)
+    isLoading = true
+    defer { isLoading = false }
+    do {
+      let dexes: [PerpsDex?]
+      do {
+        dexes = try await client.request(["type": "perpDexs"])
+      } catch {
+        dexes = []
+      }
+      var ids = dexes.compactMap { $0?.name }
+      for defaultID in ["xyz", ""] where !ids.contains(defaultID) { ids.insert(defaultID, at: 0) }
+      async let mode: String = client.request(["type": "userAbstraction", "user": address])
+      async let spotState: PerpsSpotState = client.request(["type": "spotClearinghouseState", "user": address])
+      let snapshots = try await withThrowingTaskGroup(of: (String, PerpsMarketSnapshot, PerpsClearinghouse).self) { group in
+        for dex in ids {
+          group.addTask { [client] in
+            async let market: PerpsMarketSnapshot = client.request(["type": "metaAndAssetCtxs", "dex": dex])
+            async let account: PerpsClearinghouse = client.request(["type": "clearinghouseState", "dex": dex, "user": address])
+            return try await (dex, market, account)
+          }
+        }
+        var result: [(String, PerpsMarketSnapshot, PerpsClearinghouse)] = []
+        for try await item in group { result.append(item) }
+        return result
+      }
+      let newMode = try await mode
+      let newSpot = try await spotState
+      let byDex = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.0, $0.2) })
+      let byID = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.0, $0.1) })
+      let unadorned = ids.flatMap { dex in
+        guard let snapshot = byID[dex], snapshot.meta.collateralToken == 0 else { return [PerpsMarket]() }
+        return zip(snapshot.meta.universe, snapshot.contexts).compactMap { asset, context in
+          asset.isDelisted == true ? nil : PerpsMarket(dex: dex, asset: asset, context: context, metadata: nil, marginTiers: snapshot.meta.marginTables?.first(where: { $0.id == asset.marginTableId })?.value.marginTiers ?? [])
+        }
+      }
+      let tokenIDs = unadorned.map { $0.symbol.lowercased() + ":1337" }.joined(separator: ",")
+      let tokens: PerpsTokensResponse = try await platform.get("/tokens/GetTokens", query: [
+        URLQueryItem(name: "tokenIds", value: tokenIDs)
+      ])
+      guard loadedAddress?.lowercased() == address.lowercased() else { return }
+      markets = unadorned.map { market in
+        PerpsMarket(dex: market.dex, asset: market.asset, context: market.context,
+                    metadata: tokens.result[market.symbol.lowercased() + ":1337"], marginTiers: market.marginTiers)
+      }
+      accounts = byDex
+      spot = newSpot
+      abstraction = newMode
+      WalletDataCache.save(CachedAccount(accounts: byDex, spot: newSpot, abstraction: newMode), name: "perps", address: address, version: 1)
+      dexIDs = ids
+      error = nil
+    } catch {
+      self.error = error.localizedDescription
+    }
+  }
+
+  func refreshOrders(address: String) async throws {
+    let orders = try await withThrowingTaskGroup(of: [PerpsOpenOrder].self) { group in
+      for dex in dexIDs {
+        group.addTask { [client] in
+          try await client.request(["type": "frontendOpenOrders", "user": address, "dex": dex])
+        }
+      }
+      var all: [PerpsOpenOrder] = []
+      for try await orders in group { all.append(contentsOf: orders) }
+      return all
+    }
+    openOrders = orders
+  }
+
+  func refreshHistory(address: String) async throws {
+    async let newFills: [PerpsFill] = client.request(["type": "userFills", "user": address, "aggregateByTime": true])
+    async let newOrders: [PerpsHistoricalOrder] = client.request(["type": "historicalOrders", "user": address])
+    let (fills, orders) = try await (newFills, newOrders)
+    self.fills = fills
+    historicalOrders = orders
+  }
+
+  func refreshPortfolio(address: String) async throws {
+    portfolio = try await client.request(["type": "portfolio", "user": address])
+  }
+
+  func candles(symbol: String, interval: String, startTime: Int64, endTime: Int64) async throws -> [PerpsCandle] {
+    try await client.request(["type": "candleSnapshot", "req": [
+      "coin": symbol, "interval": interval, "startTime": startTime, "endTime": endTime
+    ]])
+  }
+}

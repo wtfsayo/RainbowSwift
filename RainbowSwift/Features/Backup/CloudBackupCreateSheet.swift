@@ -1,4 +1,5 @@
-// Port of src/features/backup/components/BackupCloudStep.tsx (+ hooks/usePasswordValidation.ts)
+// Port of src/features/backup/components/BackupCloudStep.tsx
+// (+ hooks/usePasswordValidation.ts)
 // BackupCloudStep.tsx:104-186: inset 24, 72pt image (-12 sides, 8 top, -24 bottom), 26pt heavy title,
 // description with red bold "not", 46pt password fields (gap 12), 46pt backup button.
 // Saves RN's {createdAt, secrets} encrypted with the password through CloudBackupService; BackupsStore.backupProvider

@@ -1,4 +1,5 @@
-// Port of src/features/polymarket/depositConfig.ts (POLYMARKET_DEPOSIT_CONFIG) and the framework quote path in
+// Port of src/features/polymarket/depositConfig.ts
+// (POLYMARKET_DEPOSIT_CONFIG) and the framework quote path in
 // src/systems/funding: stores/createDepositQuoteStore.ts, utils/sameChainQuote.ts, utils/crosschainQuote.ts,
 // utils/quotes.ts, execution/strategy.ts; quote guards from src/__swaps__/utils/quotes.ts.
 import SwiftUI
