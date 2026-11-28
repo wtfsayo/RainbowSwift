@@ -38,6 +38,26 @@ private func volume(_ value: String) -> String {
   return String(format: "$%.1f%@", n / divisor, suffix)
 }
 
+func perpsAmountInput(_ amount: Binding<String>) -> Binding<String> {
+  Binding {
+    let value = amount.wrappedValue
+    guard !value.isEmpty else { return "" }
+    let parts = value.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+    let digits = String(parts[0])
+    let grouped = String(digits.reversed().enumerated().flatMap { index, digit -> [Character] in
+      index > 0 && index % 3 == 0 ? [",", digit] : [digit]
+    }.reversed())
+    return "$" + grouped + (parts.count > 1 ? "." + String(parts[1]) : "")
+  } set: { text in
+    let cleaned = text.filter { $0.isNumber || $0 == "." }
+    let parts = cleaned.split(separator: ".", omittingEmptySubsequences: false)
+    guard let first = parts.first, !cleaned.isEmpty else { amount.wrappedValue = ""; return }
+    let integer = String(first.drop(while: { $0 == "0" }))
+    let normalized = integer.isEmpty ? "0" : integer
+    amount.wrappedValue = parts.count > 1 ? normalized + "." + String(parts.dropFirst().joined().prefix(2)) : normalized
+  }
+}
+
 struct PerpsMarketRow: View {
   let market: PerpsMarket
   var verticalPadding: CGFloat = 10
@@ -198,7 +218,7 @@ struct PerpsNewPositionScreen: View {
           HStack(spacing: 0) {
             ForEach([true, false], id: \.self) { side in
               Button { isLong = side } label: {
-                RText(L.t(side ? "perps.position_side.long" : "perps.position_side.short"), .body17, weight: .black, resolvedColor: { [self] mode, contextAccent in isLong == side ? (side ? .black : .white) : RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) })
+                RText(L.t(side ? "perps.position_side.long" : "perps.position_side.short"), .body17, weight: .black, resolvedColor: { [self] mode, contextAccent in isLong == side ? (side && mode == .dark ? .black : .white) : RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) })
                   .frame(maxWidth: .infinity).frame(height: 36)
                   .background(isLong == side ? (side ? Color(hex: 0x23D246) : Color(hex: 0xC4362D)) : .clear, in: Capsule())
               }.buttonStyle(.plain)
@@ -236,7 +256,7 @@ struct PerpsNewPositionScreen: View {
                       }
                     }
                     Spacer()
-                    TextField("$0", text: amountInput).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                    TextField("$0", text: perpsAmountInput($amount)).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                       .font(.custom(RainbowWeight.heavy.rawValue, size: 30)).foregroundStyle(accent)
                   }
                   let balance = store.availableBalance ?? 0
@@ -354,24 +374,6 @@ struct PerpsNewPositionScreen: View {
       } message: { Text(submissionError ?? "") }
   }
 
-  private var amountInput: Binding<String> {
-    Binding {
-      guard !amount.isEmpty else { return "" }
-      let parts = amount.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
-      let digits = String(parts[0])
-      let grouped = String(digits.reversed().enumerated().flatMap { index, digit -> [Character] in
-        index > 0 && index % 3 == 0 ? [",", digit] : [digit]
-      }.reversed())
-      return "$" + grouped + (parts.count > 1 ? "." + String(parts[1]) : "")
-    } set: { text in
-      let cleaned = text.filter { $0.isNumber || $0 == "." }
-      let parts = cleaned.split(separator: ".", omittingEmptySubsequences: false)
-      guard let first = parts.first, !cleaned.isEmpty else { amount = ""; return }
-      let integer = String(first.drop(while: { $0 == "0" }))
-      let normalized = integer.isEmpty ? "0" : integer
-      amount = parts.count > 1 ? normalized + "." + String(parts.dropFirst().joined().prefix(2)) : normalized
-    }
-  }
 
   private func initializeAmount() {
     guard amount.isEmpty, let balance = store.availableBalance else { return }

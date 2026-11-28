@@ -39,7 +39,11 @@ struct CashFlowScreen: View {
       ZStack(alignment: .bottom) {
         if isPanel || isFullScreenCash {
           Color.black.opacity(isFullScreenCash ? 1 : 0.7).ignoresSafeArea()
-            .onTapGesture { if (!isFullScreenCash || isKeypadPanel) && !cashProcessing && !orderProcessing { onClose() } }
+            .onTapGesture {
+              if (!isFullScreenCash || isKeypadPanel) && !cashProcessing && !orderProcessing {
+                if screen == .paymentMethods { screen = .addCash } else { onClose() }
+              }
+            }
         }
         content(safeAreaInsets: geometry.safeAreaInsets)
           .fixedSize(horizontal: false, vertical: isPanel)

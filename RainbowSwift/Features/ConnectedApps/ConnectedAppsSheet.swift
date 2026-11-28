@@ -26,6 +26,17 @@ struct ConnectedAppsSheet: View {
               .padding(.top, 6)
           }
             ForEach(walletConnect.sessions, id: \.topic) { session in
+              Menu {
+                Button(L.t("walletconnect.menu_options.switch_wallet")) {
+                  changingTopic = session.topic
+                }
+                Button(L.t("walletconnect.menu_options.disconnect"), role: .destructive) {
+                  Task {
+                    do { try await walletConnect.disconnect(session) }
+                    catch { self.error = error.localizedDescription }
+                  }
+                }
+              } label: {
               HStack(spacing: 12) {
                 AsyncImage(url: session.peer.icons.first.flatMap(URL.init(string:))) { image in
                   image.resizable().scaledToFill()
@@ -69,17 +80,8 @@ struct ConnectedAppsSheet: View {
               }
               .padding(.horizontal, 15).frame(height: 80)
               .contentShape(Rectangle())
-              .contextMenu {
-                Button(L.t("walletconnect.menu_options.switch_wallet")) {
-                  changingTopic = session.topic
-                }
-                Button(L.t("walletconnect.menu_options.disconnect"), role: .destructive) {
-                  Task {
-                    do { try await walletConnect.disconnect(session) }
-                    catch { self.error = error.localizedDescription }
-                  }
-                }
               }
+              .buttonStyle(.plain)
               .accessibilityIdentifier("wallet_connect_v2_list_item")
             }
         }

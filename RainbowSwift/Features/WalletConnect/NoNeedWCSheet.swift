@@ -7,15 +7,14 @@ struct NoNeedWCSheet: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      Text("😮").font(.system(size: 40)).padding(.top, 12)
+      Text("😮").font(.system(size: 32)).padding(.top, 12)
       Text(L.t("dapp_browser.no_wc_needed.title"))
-        .font(.custom(RainbowWeight.bold.rawValue, size: 22))
+        .font(.custom(RainbowWeight.bold.rawValue, size: 23))
         .foregroundStyle(RColor.label)
         .padding(.top, 9)
-      Text(L.t("dapp_browser.no_wc_needed.description"))
-        .font(.custom(RainbowWeight.medium.rawValue, size: 17))
-        .foregroundStyle(RColor.secondary60)
-        .multilineTextAlignment(.center)
+      RText(L.t("dapp_browser.no_wc_needed.description"),
+            RainbowType(size: 15, lineHeight: 28, tracking: 0, weight: .medium),
+            token: .secondary60, align: .center)
         .padding(.top, 16)
         .padding(.bottom, 23)
       Button { dismiss() } label: {

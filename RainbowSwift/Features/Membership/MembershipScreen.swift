@@ -11,6 +11,7 @@ struct MembershipScreen: View {
   @State private var store = MembershipStore()
   @State private var showTiers = false
   @State private var showUnstake = false
+  @State private var showStakingLearn = false
   @State private var showRewardsClaim = false
   @State private var badgeWidth: CGFloat = 0
 
@@ -65,7 +66,17 @@ struct MembershipScreen: View {
     .task(id: app.account?.address) { await refresh() }
     .refreshable { await refresh() }
     .sheet(isPresented: $showTiers) { MembershipTiersSheet(store: store) }
-    .sheet(isPresented: $showUnstake) { RnbwUnstakeSheet() }
+    .sheet(isPresented: $showUnstake) {
+      RnbwUnstakeSheet { address in
+        for attempt in 0..<5 {
+          guard app.account?.address == address else { return }
+          await store.load(address: address, currency: NativeCurrency.selected.code.lowercased())
+          if store.position?.hasPosition == false { return }
+          if attempt < 4 { try? await Task.sleep(for: .seconds(1)) }
+        }
+      }
+    }
+    .fullScreenCover(isPresented: $showStakingLearn) { RnbwStakingLearnScreen() }
     .sheet(isPresented: $showRewardsClaim, onDismiss: { Task { await refresh() } }) {
       if let rewards = store.rewards {
         RewardsClaimSheet(balance: RewardsBalance(claimableRnbw: rewards.claimableRnbw,
@@ -136,13 +147,19 @@ struct MembershipScreen: View {
         VStack(spacing: 12) {
           HStack(spacing: 10) {
             if hasPosition {
-              Button { showUnstake = true } label: {
+              Button {
+                guard router.allowsWalletAction(inSheet: router.sheet == .membership, isReadOnly: app.account?.isReadOnly) else { return }
+                showUnstake = true
+              } label: {
                 RText(L.t("rnbw_membership.staking_card.unstake"), .heading22, weight: .heavy, token: .label)
                   .frame(maxWidth: .infinity).frame(height: 44).background(RColor.fill, in: Capsule())
               }.buttonStyle(.pressAnimation(scaleTo: 0.96))
             }
             Button {
-              if canStake { router.present(.staking) } else {
+              if canStake {
+                guard router.allowsWalletAction(inSheet: router.sheet == .membership, isReadOnly: app.account?.isReadOnly) else { return }
+                if hasPosition { router.present(.staking) } else { showStakingLearn = true }
+              } else {
                 let asset = app.userAssets?.first { $0.chainId == 8453 && $0.address.lowercased() == "0xa53887f7e7c1bf5010b8627f1c1ba94fe7a5d6e0" } ?? WalletAsset(token: "0xa53887f7e7c1bf5010b8627f1c1ba94fe7a5d6e0", chainId: 8453, chainName: "Base", symbol: "RNBW", name: "Rainbow", decimals: 18, iconURL: StakingStore.iconURL, primaryColor: "#F2C745")
                 router.presentSwap(SwapPrefill(inputAsset: nil, outputAsset: asset))
               }
@@ -222,8 +239,17 @@ struct MembershipScreen: View {
     HStack {
       RText(label, .body17, weight: .bold)
       Spacer(minLength: 8)
-      RText("\(membershipNumber(value)) RNBW", .body17, weight: .bold, resolvedColor: { [self] mode, contextAccent in value == 0 ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : RColor.positive })
+      RText("\(earningsAmount(value)) RNBW", .body17, weight: .bold, resolvedColor: { [self] mode, contextAccent in value == 0 ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : RColor.positive })
     }
+  }
+
+  private func earningsAmount(_ value: Decimal) -> String {
+    guard value != 0 else { return "0" }
+    var amount = value
+    var truncated = Decimal()
+    NSDecimalRound(&truncated, &amount, 2, .down)
+    guard truncated >= Decimal(string: "0.01")! else { return "< 0.01" }
+    return AmountFormatting.grouped(truncated, fractionDigits: AmountFormatting.decimalPlaces(truncated))
   }
 
   private var tierCard: some View {

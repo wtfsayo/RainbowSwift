@@ -10,6 +10,7 @@ final class LedgerBluetooth: NSObject, ObservableObject {
   @Published private(set) var state: State = .idle
   @Published private(set) var deviceID: UUID?
   @Published private(set) var lastError: String?
+  @Published private(set) var adapterState: CBManagerState = .unknown
 
   private static let models = ["0004", "6004", "3004"]
   private static func uuid(_ model: String, _ characteristic: String) -> CBUUID {
@@ -28,6 +29,15 @@ final class LedgerBluetooth: NSObject, ObservableObject {
   private var writing = false
   private var waitingForMTU = false
   private var reconnectID: UUID?
+  private var discovering = false
+
+  func startDiscovery() {
+    disconnect()
+    discovering = true
+    reconnectID = nil
+    state = .scanning
+    central = CBCentralManager(delegate: self, queue: .main, options: [CBCentralManagerOptionShowPowerAlertKey: false])
+  }
 
   func connect(deviceID: UUID? = nil) async throws {
     if state == .ready, deviceID == nil || self.deviceID == deviceID { return }
@@ -43,6 +53,7 @@ final class LedgerBluetooth: NSObject, ObservableObject {
   }
 
   func disconnect() {
+    discovering = false
     central?.stopScan()
     if let peripheral { central?.cancelPeripheralConnection(peripheral) }
     failPending(LedgerError.disconnected)
@@ -51,6 +62,7 @@ final class LedgerBluetooth: NSObject, ObservableObject {
     notifyCharacteristic = nil
     central?.delegate = nil
     central = nil
+    adapterState = .unknown
     deviceID = nil
     state = .idle
   }
@@ -94,8 +106,10 @@ final class LedgerBluetooth: NSObject, ObservableObject {
 
 extension LedgerBluetooth: CBCentralManagerDelegate {
   func centralManagerDidUpdateState(_ central: CBCentralManager) {
+    adapterState = central.state
     switch central.state {
     case .poweredOn:
+      if discovering && deviceID != nil { return }
       if let id = reconnectID, let known = central.retrievePeripherals(withIdentifiers: [id]).first {
         peripheral = known
         known.delegate = self
@@ -105,13 +119,20 @@ extension LedgerBluetooth: CBCentralManagerDelegate {
         central.scanForPeripherals(withServices: Self.models.map { Self.uuid($0, "0000") })
       }
     case .unknown, .resetting: break
-    default: fail(LedgerError.bluetoothUnavailable)
+    default:
+      if !discovering { fail(LedgerError.bluetoothUnavailable) }
     }
   }
 
   func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                       advertisementData: [String: Any], rssi RSSI: NSNumber) {
     guard reconnectID == nil || reconnectID == peripheral.identifier else { return }
+    if discovering {
+      guard deviceID == nil else { return }
+      central.stopScan()
+      deviceID = peripheral.identifier
+      return
+    }
     central.stopScan()
     self.peripheral = peripheral
     peripheral.delegate = self

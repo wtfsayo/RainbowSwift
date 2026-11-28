@@ -47,9 +47,9 @@ struct WalletConnectNoticeSheet: View {
       } else {
         VStack(spacing: 0) {
           Text(notice.id == WalletConnectService.Notice.signCanceled.id || notice.id == WalletConnectService.Notice.transactionCanceled.id ? "👻" : "🥳")
-            .font(.system(size: 40)).padding(.top, 12)
+            .font(.system(size: 32)).padding(.top, 12)
           Text(L.t("walletconnect.titles.\(titleKey)"))
-            .font(.custom(RainbowWeight.bold.rawValue, size: 17))
+            .font(.custom(RainbowWeight.bold.rawValue, size: 23))
             .foregroundStyle(RColor.Legacy.dark).padding(.top, 9)
           Text(L.t("walletconnect.go_back_to_your_browser"))
             .font(.custom(RainbowWeight.medium.rawValue, size: 17))

@@ -67,6 +67,7 @@ struct ClaimClaimablePanel: View {
   @State private var gasFeeDisplay: String?
   @State private var error: String?
   @State private var swapFailed = false
+  @State private var showingNetworks = false
 
   private var gasRefreshKey: String {
     let asset = model.userAssets?.first { $0.chainId == claimable.network && $0.isNativeAsset }
@@ -123,6 +124,7 @@ struct ClaimClaimablePanel: View {
   private var outputKey: String { "\(outputSymbol ?? ""):\(outputChain ?? 0):\(outputInitialized)" }
 
   private func resetOutput() {
+    quoteNativeValue = nil
     outputSymbol = sourceAsset?.symbol
     outputChain = claimable.network
     outputInitial = true
@@ -172,17 +174,13 @@ struct ClaimClaimablePanel: View {
         }
       }.padding(.horizontal, 24).padding(.top, 24)
       VStack(spacing: 42) {
-        VStack(spacing: 32) {
-          HStack(spacing: 8) {
-            if claimable.assets.count == 1, let asset = claimable.assets.first {
-              RainbowCoinIcon(icon: requiresSwap ? outputToken?.icon : asset.asset.iconURL.flatMap(URL.init(string:)),
-                symbol: requiresSwap ? (outputToken?.symbol ?? asset.asset.symbol) : asset.asset.symbol,
-                chainBadge: (requiresSwap ? outputChain : claimable.network).flatMap { chain in
-                  chain == 1 ? nil : networks.first(where: { $0.id == chain })?.icons?.badgeURL.flatMap(URL.init(string:))
-                })
+        VStack(spacing: 20) {
+          VStack(spacing: 32) {
+            if claimable.assets.count == 1 {
+              singleClaimValue
+            } else {
+              RText(AmountFormatting.nativeDisplay(claimable.totalValue), .heading44, weight: .black)
             }
-            RText(quoteNativeValue ?? quotedValue ?? AmountFormatting.nativeDisplay(claimable.totalValue), .heading44, weight: .black)
-          }
           if claimable.assets.count > 1 {
             VStack(spacing: 4) {
               ForEach(Array(claimable.assets.enumerated()), id: \.offset) { index, asset in
@@ -200,6 +198,7 @@ struct ClaimClaimablePanel: View {
                 .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(highlighted ? tint.opacity(0.01) : .clear, lineWidth: 1))
               }
             }.padding(.horizontal, 8)
+          }
           }
           if swapEnabled { customization }
         }
@@ -219,7 +218,6 @@ struct ClaimClaimablePanel: View {
           }
         } else {
           VStack(spacing: 12) {
-            if let error { RText(error, .caption13, color: RColor.negative) }
             if submitted || swapFailed {
               ClaimDoneButton { dismiss() }
             } else {
@@ -294,8 +292,8 @@ struct ClaimClaimablePanel: View {
       }
     }
     .overlay {
-      Toast(text: submitted ? headerTitle : (error ?? L.t("claimables.panel.claim_in_progress")),
-            isVisible: busy || submitted || error != nil)
+      Toast(text: submitted ? headerTitle : ((claimable.actionType == "sponsored" ? error : nil) ?? L.t("claimables.panel.claim_in_progress")),
+            isVisible: busy || submitted || (claimable.actionType == "sponsored" && error != nil))
     }
     .watchingModeAlert(inSheet: true)
   }
@@ -315,6 +313,28 @@ struct ClaimClaimablePanel: View {
     return L.t("claimables.panel.claim")
   }
 
+  private var singleClaimValue: some View {
+    Group {
+      if let token = outputToken, let chain = outputChain {
+        HStack(spacing: 8) {
+          RainbowCoinIcon(icon: token.icon, symbol: token.symbol,
+            chainBadge: chain == 1 ? nil : networks.first(where: { $0.id == chain })?.icons?.badgeURL.flatMap(URL.init(string:)))
+          if let value = requiresSwap ? quoteNativeValue : AmountFormatting.nativeDisplay(claimable.totalValue) {
+            RText(value, .heading44, weight: .black)
+          } else {
+            claimValueSkeleton(width: 200, height: 31)
+          }
+        }
+      } else {
+        claimValueSkeleton(width: 248, height: 40)
+      }
+    }
+  }
+
+  private func claimValueSkeleton(width: CGFloat, height: CGFloat) -> some View {
+    ClaimValueShimmer().frame(width: width, height: height)
+  }
+
   private var quotedValue: String? {
     guard requiresSwap, let quote, let token = outputToken else { return nil }
     return AmountFormatting.plainString(AmountFormatting.decimalAmount(raw: quote.buyAmountMinusFees ?? quote.buyAmount, decimals: token.decimals))
@@ -330,7 +350,7 @@ struct ClaimClaimablePanel: View {
           (outputInitial || outputChain == nil || token.networks[outputChain ?? 0] != nil) &&
           (!token.native || token.symbol == "ETH" || token.networks[outputChain ?? 0] != nil)
         }, id: \.symbol) { token in
-          Button { outputSymbol = token.symbol; if token.networks[outputChain ?? 0] == nil { outputChain = nil }; outputInitial = false } label: {
+          Button { quoteNativeValue = nil; outputSymbol = token.symbol; if token.networks[outputChain ?? 0] == nil { outputChain = nil }; outputInitial = false } label: {
             HStack {
               AsyncImage(url: token.icon) { image in image.resizable().scaledToFill() } placeholder: { RColor.fill }
                 .frame(width: 20, height: 20).clipShape(Circle())
@@ -342,32 +362,12 @@ struct ClaimClaimablePanel: View {
         HStack(spacing: 4) {
           RText(outputSymbol ?? L.t("claimables.panel.a_token"), .body17, weight: .heavy, token: outputInitial ? .labelQuaternary : .label)
           Image(systemName: "chevron.down").font(.caption2.weight(.heavy)).foregroundStyle(RColor.labelSecondary)
-        }.padding(.horizontal, 7).frame(minHeight: 44)
+        }.padding(.horizontal, 7).frame(height: 28)
+          .background(RColor.Claimables.surface, in: RoundedRectangle(cornerRadius: 12))
+          .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(RColor.Claimables.surface, lineWidth: 1.33))
       }
       RText(L.t("claimables.panel.on"), .body17, weight: .bold, token: .labelTertiary)
-      Menu {
-        Button { resetOutput() } label: { Label(L.t("claimables.panel.reset"), systemImage: "arrow.counterclockwise") }
-        ForEach(networks.filter { network in
-          outputInitial || (network.id != outputChain && (outputToken == nil || outputToken?.networks[network.id] != nil))
-        }.sorted { a, b in
-          let assets = model.userAssets ?? []
-          let aValue = assets.filter { $0.chainId == a.id }.reduce(Decimal.zero) { $0 + $1.nativeValue }
-          let bValue = assets.filter { $0.chainId == b.id }.reduce(Decimal.zero) { $0 + $1.nativeValue }
-          return aValue == bValue ? a.id < b.id : aValue > bValue
-        }, id: \.id) { network in
-          Button {
-            outputChain = network.id
-            if outputToken?.networks[network.id] == nil { outputSymbol = nil }
-            outputInitial = false
-          } label: {
-            HStack {
-              AsyncImage(url: network.icons?.badgeURL.flatMap(URL.init(string:))) { image in image.resizable().scaledToFill() } placeholder: { RColor.fill }
-                .frame(width: 20, height: 20).clipShape(Circle())
-              Text(network.label)
-            }
-          }
-        }
-      } label: {
+      Button { showingNetworks = true } label: {
         HStack(spacing: 4) {
           if let badge = networks.first(where: { $0.id == outputChain })?.icons?.badgeURL.flatMap(URL.init(string:)) {
             AsyncImage(url: badge) { image in image.resizable().scaledToFill() } placeholder: { RColor.fill }
@@ -375,10 +375,32 @@ struct ClaimClaimablePanel: View {
           }
           RText(networks.first(where: { $0.id == outputChain })?.label ?? L.t("claimables.panel.select_a_network"), .body17, weight: .heavy, token: outputInitial ? .labelQuaternary : .label)
           Image(systemName: "chevron.down").font(.caption2.weight(.heavy)).foregroundStyle(RColor.labelSecondary)
-        }.padding(.horizontal, 7).frame(minHeight: 44)
+        }.padding(.horizontal, 7).frame(height: 28)
+          .background(RColor.Claimables.surface, in: RoundedRectangle(cornerRadius: 12))
+          .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(RColor.Claimables.surface, lineWidth: 1.33))
       }
     }
     .disabled(busy || submitted || swapFailed || pendingHash != nil || (sequence?.completed ?? 0) > 0 || sequence?.pendingHash != nil)
+    .sheet(isPresented: $showingNetworks) {
+      NetworkSelector(
+        selected: Binding(get: { outputChain }, set: { _ in }),
+        onSelect: { chain in
+          guard let chain else { return }
+          quoteNativeValue = nil
+          outputChain = chain
+          if outputToken?.networks[chain] == nil { outputSymbol = nil }
+          outputInitial = false
+          showingNetworks = false
+        },
+        allowedNetworks: networks.filter { network in
+          outputInitial || (network.id != outputChain && (outputToken == nil || outputToken?.networks[network.id] != nil))
+        }.map(\.id),
+        mastheadAction: NetworkSelectorAction {
+          resetOutput()
+          showingNetworks = false
+        }
+      )
+    }
   }
 
   @MainActor private func updateQuoteAndGas() async {
@@ -740,4 +762,25 @@ private struct SponsoredClaimResponse: Decodable {
     enum CodingKeys: String, CodingKey { case success; case claimTransactionStatus = "claim_transaction_status" }
   }
   let payload: Payload
+}
+
+private struct ClaimValueShimmer: View {
+  @State private var phase: CGFloat = -1.5
+
+  var body: some View {
+    GeometryReader { geometry in
+      ZStack {
+        RColor.Claimables.surface
+        LinearGradient(colors: [.clear, .white.opacity(0.2), .clear], startPoint: .trailing, endPoint: .leading)
+          .frame(width: geometry.size.width)
+          .offset(x: phase * geometry.size.width)
+      }
+      .clipShape(RoundedRectangle(cornerRadius: 20))
+    }
+    .onAppear {
+      withAnimation(.timingCurve(0.76, 0, 0.24, 1, duration: 2.5).repeatForever(autoreverses: false)) {
+        phase = 1.5
+      }
+    }
+  }
 }

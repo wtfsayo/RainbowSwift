@@ -319,8 +319,13 @@ struct CashDepositSetupScreen: View {
         .accessibilityIdentifier(key == "name" ? "cash-setup-review-edit-identity" : key == "date_of_birth" ? "cash-setup-review-edit-dob" : "cash-setup-review-edit-ssn")
     }.padding(.vertical, 12)
   }
-  private var canGoBack: Bool { [.confirmPhone, .ssn, .review, .cardDetails].contains(setup.step) }
+  private var canGoBack: Bool { editingReview || [.confirmPhone, .ssn, .review, .cardDetails].contains(setup.step) }
   private func back() {
+    if editingReview {
+      editingReview = false
+      setup.step = .review
+      return
+    }
     switch setup.step {
     case .confirmPhone: setup.step = .phone
     case .ssn: setup.step = .identity
@@ -361,6 +366,7 @@ struct CashDepositSetupScreen: View {
       !zip.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
   private var actionLabel: String {
+    if editingReview && (setup.step == .identity || setup.step == .ssn) { return L.t("button.done") }
     switch setup.step {
     case .confirmPhone: return L.t("cash.deposit_setup.confirm_phone.confirm")
     case .review: return L.t("cash.deposit_setup.review.confirm")

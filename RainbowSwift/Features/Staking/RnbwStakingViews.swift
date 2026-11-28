@@ -268,6 +268,7 @@ struct RnbwStakingScreen: View {
 }
 
 struct RnbwUnstakeSheet: View {
+  var onConfirmed: @MainActor (String) async -> Void
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
   @Environment(RemoteConfigStore.self) private var remoteConfig
@@ -331,6 +332,7 @@ struct RnbwUnstakeSheet: View {
                 RText(L.t("rnbw_staking.unstake_sheet.warning_description", ["exitFeePercentage": fee]), RainbowType(size: 17, lineHeight: 23, tracking: 0.37, weight: .semibold), token: .labelTertiary, align: .center)
               }
             }
+            if let error { RText(error, .caption13, color: RColor.negative, align: .center) }
             VStack(spacing: 16) {
               Button { confirmed = true } label: {
                 RText(L.t("button.continue"), .heading22, weight: .heavy, color: .red60).frame(maxWidth: .infinity).frame(height: 48)
@@ -377,11 +379,22 @@ struct RnbwUnstakeSheet: View {
     }
   }
   @MainActor private func submit() async {
-    guard !processing, let address = model.account?.address else { return }
+    guard !processing, let address = model.account?.address, let displayedFee = store.exitFeeBps else { return }
     processing = true
     error = nil
     defer { processing = false }
     do {
+      await store.load(address: address)
+      guard model.account?.address == address else { return }
+      guard let fee = store.exitFeeBps, store.position != nil else {
+        self.error = store.error
+        return
+      }
+      guard fee == displayedFee else {
+        self.error = "[unstakeRnbw]: Exit fee percentage changed"
+        confirmed = false
+        return
+      }
       let review: SponsoredCallsReview?
       if canUseSponsoredUnstake, let account = model.account {
         if preparedAddress == address, let sponsoredReview, let preparedAt, Date().timeIntervalSince(preparedAt) < 12 {
@@ -407,6 +420,7 @@ struct RnbwUnstakeSheet: View {
           } else {
             try await store.waitForUnstake(hash: hash, address: address)
           }
+          await onConfirmed(address)
           await model.refreshUserAssets()
         } catch {
           NSLog("Unstake confirmation failed: %@", error.localizedDescription)

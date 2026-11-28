@@ -18,6 +18,7 @@ struct PairHardwareWalletSheet: View {
   @State private var signingSetup = false
   @State private var busy = false
   @State private var errorMessage: String?
+  @State private var bluetoothAlert: CBManagerState?
   @State private var deviceError: Bool?
   @State private var errorDeviceID: UUID?
   @State private var selectedDeviceID: UUID?
@@ -50,7 +51,7 @@ struct PairHardwareWalletSheet: View {
             .opacity(colorScheme == .dark ? 0.5 : 1)
             .transition(.opacity)
         }
-        LedgerCircles(connected: ledger.state == .ready)
+        LedgerCircles(connected: ledger.deviceID != nil)
           .frame(width: geometry.size.width * scale, height: geometry.size.width * 1.5 * scale)
           .opacity(searching ? 1 : 0)
           .animation(.easeInOut(duration: 0.2), value: searching)
@@ -63,9 +64,9 @@ struct PairHardwareWalletSheet: View {
           .offset(y: (UIScreen.main.bounds.height - 100 - geometry.size.height) / 2)
         VStack {
           VStack(spacing: 20) {
-            RText(L.t(searching ? (ledger.state == .ready ? "hardware_wallets.device_connected" : "hardware_wallets.looking_for_devices") : "hardware_wallets.pair_your_nano"), .heading26, weight: .bold, align: .center)
+            RText(L.t(searching ? (ledger.deviceID != nil ? "hardware_wallets.device_connected" : "hardware_wallets.looking_for_devices") : "hardware_wallets.pair_your_nano"), .heading26, weight: .bold, align: .center)
             VStack(spacing: 10) {
-              RText(L.t(searching ? (ledger.state == .ready ? "hardware_wallets.almost_done" : "hardware_wallets.make_sure_bluetooth_enabled") : "hardware_wallets.connect_your_ledger"), RainbowType(size: 15, lineHeight: 20.25, tracking: 0.44, weight: .semibold), token: .labelTertiary, align: .center)
+              RText(L.t(searching ? (ledger.deviceID != nil ? "hardware_wallets.almost_done" : "hardware_wallets.make_sure_bluetooth_enabled") : "hardware_wallets.connect_your_ledger"), RainbowType(size: 15, lineHeight: 20.25, tracking: 0.44, weight: .semibold), token: .labelTertiary, align: .center)
               if !searching {
                 Button { if let url = URL(string: "https://www.ledger.com") { openURL(url) } } label: {
                   RText(L.t("hardware_wallets.learn_more_about_ledger"), RainbowType(size: 15, lineHeight: 20.25, tracking: 0.44, weight: .semibold), color: RColor.blue, align: .center)
@@ -76,8 +77,8 @@ struct PairHardwareWalletSheet: View {
           Spacer()
           if searching {
             VStack(spacing: 16) {
-              if ledger.state == .ready {
-                Button { selectedDeviceID = ledger.deviceID; signingSetup = true } label: {
+              if ledger.deviceID != nil {
+                Button { selectedDeviceID = ledger.deviceID; ledger.disconnect(); signingSetup = true } label: {
                   RText(L.t("button.next"), .title20, weight: .heavy, align: .center)
                     .frame(maxWidth: .infinity).frame(height: 56).rainbowBackground(.purple, in: Capsule())
                 }.buttonStyle(.pressAnimation(scaleTo: 0.9)).padding(.horizontal, 20)
@@ -90,7 +91,7 @@ struct PairHardwareWalletSheet: View {
           } else {
             Button {
               withAnimation(.easeInOut(duration: 0.2)) { searching = true }
-              Task { do { try await ledger.connect() } catch { if searching { errorMessage = error.localizedDescription } } }
+              ledger.startDiscovery()
             } label: {
               RText(L.t("hardware_wallets.pair_a_new_ledger"), .title20, weight: .heavy, align: .center)
                 .frame(maxWidth: .infinity).frame(height: 56).rainbowBackground(.purple, in: Capsule())
@@ -106,6 +107,10 @@ struct PairHardwareWalletSheet: View {
         wasOnboarding = !app.onboardingComplete
         capturedContext = true
       }
+    }
+    .onChange(of: ledger.adapterState) { _, state in
+      guard searching && !signingSetup else { return }
+      if state == .poweredOff || state == .unauthorized { bluetoothAlert = state }
     }
     .panModalSheet(isPresented: Binding(
       get: { deviceError != nil },
@@ -167,11 +172,27 @@ struct PairHardwareWalletSheet: View {
       .presentationBackground(.clear)
     }
     .onDisappear { if profile == nil && deviceError == nil { ledger.disconnect() } }
-    .alert(L.t("hardware_wallets.pairing_error_alert.title"), isPresented: Binding(
-      get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
+    .alert(L.t(bluetoothAlert == nil ? "hardware_wallets.pairing_error_alert.title" : "bluetooth.\(bluetoothAlert == .unauthorized ? "permissions_alert" : "powered_off_alert").title"), isPresented: Binding(
+      get: { errorMessage != nil || bluetoothAlert != nil },
+      set: { if !$0 { errorMessage = nil; bluetoothAlert = nil } }
     )) {
-      Button(L.t("button.ok"), role: .cancel) {}
-    } message: { Text(errorMessage ?? "") }
+      if let bluetoothAlert {
+        let key = bluetoothAlert == .unauthorized ? "permissions_alert" : "powered_off_alert"
+        Button(L.t("bluetooth.\(key).open_settings")) {
+          let urlString = bluetoothAlert == .unauthorized ? UIApplication.openSettingsURLString : "App-Prefs:Bluetooth"
+          if let url = URL(string: urlString) { openURL(url) }
+        }
+        Button(L.t("bluetooth.\(key).cancel"), role: .cancel) {}
+      } else {
+        Button(L.t("button.ok"), role: .cancel) {}
+      }
+    } message: {
+      if let bluetoothAlert {
+        Text(L.t("bluetooth.\(bluetoothAlert == .unauthorized ? "permissions_alert" : "powered_off_alert").message"))
+      } else {
+        Text(errorMessage ?? "")
+      }
+    }
   }
 
   private func beginImport() {
@@ -181,18 +202,8 @@ struct PairHardwareWalletSheet: View {
       defer { busy = false }
       do {
         let path = "m/44'/60'/0'/0/0"
-        let address: String
-        do {
-          address = try await LedgerEthereum(path: path).address()
-        } catch LedgerError.disconnected {
-          do {
-            try await ledger.connect(deviceID: deviceID)
-            address = try await LedgerEthereum(path: path).address()
-          } catch {
-            errorMessage = error.localizedDescription
-            return
-          }
-        }
+        try await ledger.connect(deviceID: deviceID)
+        let address = try await LedgerEthereum(path: path).address()
         let name = (try? await EnsResolver().name(forAddress: address)) ?? ""
         var avatarURL: URL?
         if profilesEnabled, !name.isEmpty, let record = try? await EnsResolver().text(forName: name, key: "avatar") {

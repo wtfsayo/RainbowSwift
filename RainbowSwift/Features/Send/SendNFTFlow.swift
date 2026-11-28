@@ -382,7 +382,7 @@ struct SendNFTFlow: View {
                                         iconURL: (token.images.lowResUrl ?? token.images.highResUrl).flatMap(URL.init(string:)),
                                         decimals: 0, createdAt: Date(), action: "send",
                                         maxFee: AmountFormatting.plainString(selectedFee), priorityFee: AmountFormatting.plainString(selectedPriority), gasPricingType: isEIP1559 ? "eip1559" : "legacy", legacyGasPrice: isEIP1559 ? nil : AmountFormatting.plainString(selectedFee),
-                                        call: PendingSend.Call(to: contract, value: "0", data: quote.data)))
+                                        call: PendingSend.Call(to: contract, value: "0", data: quote.data), assetType: "nft"))
       await refresh()
       dismissAfterSend = true
       self.quote = nil

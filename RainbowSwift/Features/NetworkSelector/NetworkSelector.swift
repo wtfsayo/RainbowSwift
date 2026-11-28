@@ -7,12 +7,17 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 
+struct NetworkSelectorAction {
+  let perform: () -> Void
+}
+
 struct NetworkSelector: View {
   @Binding var selected: Int?
   var onSelect: (Int?) -> Void
   var preferredNetworks: [BackendNetwork]? = nil
   var allowedNetworks: [Int]? = nil
   var selectorTitle: String? = nil
+  var mastheadAction: NetworkSelectorAction? = nil
   @Environment(\.colorScheme) private var colorScheme
   private var networks: [BackendNetwork] { BackendNetworksStore.shared.networks }
   @State private var pinned: [Int] = UserDefaults.standard.array(forKey: "networkSelectorPinned") as? [Int] ?? [8453, 1, 10, 42161, 137]
@@ -70,7 +75,7 @@ struct NetworkSelector: View {
       let favorites = pinnedNetworks.filter { allowedNetworks.contains($0.id) }
       let remainder = unpinnedNetworks.filter { allowedNetworks.contains($0.id) }
       let ordered = favorites + remainder
-      let capacity = max(0, Int((panelHeight - 66 - 68) / 60)) * 2
+      let capacity = max(0, Int((panelHeight - 66 - 68 - (mastheadAction == nil ? 0 : 76)) / 60)) * 2
       let initial = Array(ordered.prefix(capacity))
       let excess = Array(ordered.dropFirst(capacity))
       VStack(spacing: 0) {
@@ -93,6 +98,20 @@ struct NetworkSelector: View {
             if isSearching {
               grid(searchResults.filter { allowedNetworks.contains($0.id) })
             } else {
+              if let mastheadAction {
+                Button(action: mastheadAction.perform) {
+                  RText(L.t("claimables.panel.reset"), .body17, weight: .bold)
+                    .frame(maxWidth: .infinity).frame(height: 48)
+                    .overlay(alignment: .leading) {
+                      RText("􀅉", RainbowType(size: 23, lineHeight: 28, tracking: 0, weight: .bold), token: .labelTertiary)
+                        .padding(.leading, 20)
+                    }
+                    .background(RColor.fill.opacity(0.1), in: Capsule())
+                    .overlay(Capsule().stroke(RColor.labelSecondary.opacity(0.02), lineWidth: 4.0 / 3.0))
+                }
+                .buttonStyle(.pressAnimation(scaleTo: 0.94))
+                .padding(.bottom, 28)
+              }
               grid(initial, showMoreChip: !expanded && !excess.isEmpty && initial.count % 2 != 0, moreCount: excess.count)
               if !excess.isEmpty {
                 if expanded || initial.count % 2 == 0 { moreButton(asChip: false, count: excess.count) }

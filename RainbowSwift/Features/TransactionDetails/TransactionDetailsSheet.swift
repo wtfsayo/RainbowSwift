@@ -181,11 +181,7 @@ private struct PlatformTransactionDetailsSheet: View {
       }
     }
     .overlay {
-      HStack(spacing: -6) {
-        RText("􀯻", .deprecated16, weight: .semibold, token: .secondary60)
-        RText("􀯻", .deprecated16, weight: .semibold, token: .secondary40)
-      }
-      .frame(width: 32, height: 32).rainbowBackground(.body, in: Circle())
+      TransactionMastheadChevron()
     }
   }
 
@@ -205,6 +201,7 @@ private struct PlatformTransactionDetailsSheet: View {
       RText(title, .deprecated16, weight: .semibold, token: .label, numberOfLines: 1, align: .center)
       RText(contract.map { AccountProfile.abbreviateAddress($0, truncationLength: 4, firstSectionLength: 6) } ?? "", .deprecated14, weight: .semibold, token: .labelSecondary, numberOfLines: 1, align: .center)
     }
+    .padding(.horizontal, 20)
     .frame(maxWidth: .infinity).frame(height: 135)
     .background((contract.map { RColor.avatarPalette[AccountProfile.addressHashedColorIndex($0)] } ?? RColor.labelTertiary).opacity(0.08), in: RoundedRectangle(cornerRadius: 30))
   }
@@ -361,6 +358,7 @@ private struct TransactionIdentityTile: View {
         RText(asset == nil && (name != short || (title != nil && asset == nil)) ? short : (subtitle ?? ""), .deprecated14, weight: .semibold, token: .labelSecondary, numberOfLines: 1, align: .center)
       }
     }
+    .padding(.horizontal, 20)
     .frame(maxWidth: .infinity).frame(height: 135)
     .background((dominantColor ?? avatarColor).opacity(0.08), in: RoundedRectangle(cornerRadius: 30))
     .task(id: address) {
@@ -445,6 +443,7 @@ struct PendingSend: Codable, Identifiable {
   // callsExecutionTracking.ts:47-55; managed executions are keyed by relay ID before an onchain hash exists.
   var relayExecutionID: String? = nil
   var relayDestinationTxHashes: [String]? = nil
+  var assetType: String? = nil
 
   func hasSamePendingIdentity(as other: PendingSend) -> Bool {
     guard chainID == other.chainID, from.caseInsensitiveCompare(other.from) == .orderedSame else { return false }
@@ -724,6 +723,23 @@ struct ReplacementSheet: View {
   }
 }
 
+private struct TransactionMastheadChevron: View {
+  @Environment(\.colorScheme) private var colorScheme
+
+  var body: some View {
+    let shadow = RForeground.shadowFar.resolve(mode: colorScheme == .dark ? .dark : .light)
+    HStack(spacing: -6) {
+      RText("􀯻", .deprecated16, weight: .semibold, token: .secondary60)
+      RText("􀯻", .deprecated16, weight: .semibold, token: .secondary40)
+    }
+    .frame(width: 32, height: 32).rainbowBackground(.body, in: Circle())
+    .rainbowShadow([
+      ShadowLayer(x: 0, y: 3.5, blur: 10.5, color: shadow, opacity: 0.06),
+      ShadowLayer(x: 0, y: 7, blur: 21, color: shadow, opacity: 0.04),
+    ])
+  }
+}
+
 private struct PendingTransactionDetailsSheet: View {
   let pending: PendingSend
   let onRetrySwap: () -> Void
@@ -744,25 +760,23 @@ private struct PendingTransactionDetailsSheet: View {
         RText(L.t("transactions.type.\(pending.action == "speed_up" ? "speed_up" : pending.action == "cancel" ? "cancel" : pending.action == "swap" ? "swap" : "send").\(pending.resolution == "confirmed" ? "confirmed" : pending.resolution == "failed" ? "failed" : "pending")"), .heading22, weight: .heavy, token: statusToken)
           .padding(.top, 16).padding(.bottom, 24)
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
-        HStack(spacing: 9) {
-          if pending.action == "swap", let output = pending.swapOutput {
-            pendingSwapTile(icon: pending.iconURL, symbol: pending.symbol, raw: pending.amountUnits, decimals: pending.decimals, price: pending.price)
-            pendingSwapTile(icon: output.iconURL, symbol: output.symbol, raw: output.amountUnits, decimals: output.decimals, price: output.price)
-          } else {
-            TransactionIdentityTile(address: pending.from, asset: nil, title: nil, subtitle: nil, imageURL: nil, chainBadge: nil)
-            TransactionIdentityTile(address: pending.to, asset: nil, title: nil, subtitle: nil, imageURL: nil, chainBadge: nil)
+        VStack(spacing: 19) {
+          Rectangle().rainbowForeground(.divider40).frame(height: 2)
+          HStack(spacing: 9) {
+            if pending.action == "swap", let output = pending.swapOutput {
+              pendingSwapTile(icon: pending.iconURL, symbol: pending.symbol, raw: pending.amountUnits, decimals: pending.decimals, price: pending.price)
+              pendingSwapTile(icon: output.iconURL, symbol: output.symbol, raw: output.amountUnits, decimals: output.decimals, price: output.price)
+            } else {
+              TransactionIdentityTile(address: pending.from, asset: nil, title: nil, subtitle: nil, imageURL: nil, chainBadge: nil)
+              TransactionIdentityTile(address: pending.to, asset: nil, title: nil, subtitle: nil, imageURL: nil, chainBadge: nil)
+            }
           }
-        }
-        .overlay {
-          HStack(spacing: -6) {
-            RText("􀯻", .deprecated16, weight: .semibold, token: .secondary60)
-            RText("􀯻", .deprecated16, weight: .semibold, color: RColor.Legacy.blueGreyDark.opacity(0.4))
-          }
-            .frame(width: 32, height: 32).background(RColor.surfacePrimary, in: Circle())
+          .overlay { TransactionMastheadChevron() }
+          Rectangle().rainbowForeground(.divider40).frame(height: 2)
         }
         .padding(.vertical, 10)
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
-        if pending.action != "cancel" && pending.action != "speed_up" && !(pending.action == "swap" && pending.resolution == nil) {
+        if pending.assetType != "nft" && pending.action != "cancel" && pending.action != "speed_up" && !(pending.action == "swap" && pending.resolution == nil) {
           HStack(spacing: 10) {
             RainbowCoinIcon(icon: pending.iconURL, symbol: pending.symbol, size: 40)
             VStack(alignment: .leading, spacing: 10) {
@@ -832,6 +846,7 @@ private struct PendingTransactionDetailsSheet: View {
       RText(AmountFormatting.balanceDisplay(amount, decimals: decimals, symbol: symbol), .deprecated16, weight: .semibold, token: .label, numberOfLines: 1, align: .center)
       RText(native, .deprecated14, weight: .semibold, token: .labelSecondary, numberOfLines: 1, align: .center)
     }
+    .padding(.horizontal, 20)
     .frame(maxWidth: .infinity).frame(height: 135)
     .background(RColor.labelTertiary.opacity(0.08), in: RoundedRectangle(cornerRadius: 30))
   }

@@ -39,7 +39,7 @@ struct PerpsAddToPositionSheet: View {
             if let balance = store.availableBalance { RText(AmountFormatting.nativeDisplay(balance) + " " + L.t("perps.inputs.available"), .sub15, weight: .bold, token: .labelSecondary) }
           }
           Spacer()
-          TextField("$0", text: $amount).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+          TextField("$0", text: perpsAmountInput($amount)).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
             .font(.custom(RainbowWeight.heavy.rawValue, size: 30)).foregroundStyle(perpsGreen)
         }
         let balance = store.availableBalance ?? 0

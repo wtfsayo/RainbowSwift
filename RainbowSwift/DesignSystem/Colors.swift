@@ -150,6 +150,11 @@ enum RColor {
     static let solana = Color(hex: 0x7A70FF)
   }
 
+  /// screens/claimables/shared/components/ClaimableMenu.tsx:31-35, ClaimValueDisplay.tsx:50,61 — menu pill and skeleton surface.
+  enum Claimables {
+    static let surface = themed(0x09111F, 0xF5F8FF, lightAlpha: 0.02, darkAlpha: 0.04)
+  }
+
   /// rnbw-rewards hero/intro colors (AirdropIntroScene.tsx, RnbwHeroCoin.tsx).
   enum Rewards {
     static let introText = Color(hex: 0x989A9E)
