@@ -141,6 +141,14 @@ enum RColor {
     static let surfacePrimary = themed(0xFFFFFF, 0x171E20)
   }
 
+  /// rnbw-rewards hero/intro colors (AirdropIntroScene.tsx, RnbwHeroCoin.tsx).
+  enum Rewards {
+    static let introText = Color(hex: 0x989A9E)
+    static let heroGlow = Color(hex: 0xF6D56B)
+    static let successBadge = Color(hex: 0x1F9E39)
+    static let coinEdge = Color(hex: 0x633F0A)
+  }
+
   /// palettes.ts globalColors grey60 / grey80 (light-only literals, used by FeatureHintTooltip).
   static let grey60 = Color(rnRed: 26, green: 28, blue: 31, opacity: 0.36)
   static let grey80 = Color(rnRed: 27, green: 29, blue: 31, opacity: 0.7)

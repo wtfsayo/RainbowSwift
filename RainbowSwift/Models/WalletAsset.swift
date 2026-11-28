@@ -84,7 +84,7 @@ struct WalletAsset: Identifiable, Hashable, Codable {
     nativePrice = asset.price?.value.map { Decimal($0) }
     priceChangedAt = asset.price?.changedAt
     transferable = asset.transferable
-    mainnetAddress = asset.mainnetAddress
+    mainnetAddress = asset.networks?["1"]?.address ?? asset.mainnetAddress
     creationDate = Self.parseCreationDate(asset.creationDate)
     self.networks = asset.networks.map { entries in
       Dictionary(entries.compactMap { key, value in Int(key).map { ($0, value.address) } }, uniquingKeysWith: { first, _ in first })
@@ -113,6 +113,7 @@ struct WalletAsset: Identifiable, Hashable, Codable {
     self.type = type
     self.transferable = transferable
     self.creationDate = creationDate
+    self.mainnetAddress = networks?[1]
     self.networks = networks
     self.iconURL = iconURL
     self.primaryColor = primaryColor

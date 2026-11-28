@@ -447,7 +447,7 @@ struct PolymarketEventScreen: View {
           .padding(.horizontal, 12).frame(height: 36)
           .background {
             if !single {
-              Capsule().fill((colorScheme == .dark ? Color(hex: won ? 0x1F9E39 : 0xD53F35) : (won ? RColor.positive : RColor.negative)).shadow(.inner(color: accent.opacity(0.24), radius: 2.5, x: 0, y: 1)))
+              Capsule().fill((colorScheme == .dark ? Color(hex: won ? 0x1F9E39 : 0xD53F35) : (won ? RColor.positive : RColor.negative)).shadow(.inner(color: store.marketColors(for: market).color.color(isDark: colorScheme == .dark).opacity(0.24), radius: 2.5, x: 0, y: 1)))
             } else {
               Capsule().fill(won ? RColor.positive : RColor.negative)
             }

@@ -183,9 +183,11 @@ struct AssetChart: View {
   private func chartTimestamp(_ timestamp: Double) -> String {
     let date = Date(timeIntervalSince1970: timestamp)
     let calendar = Calendar.current
-    let timeFormatter = DateFormatter()
-    timeFormatter.locale = Locale.current
-    timeFormatter.dateFormat = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") == true ? "hh:mm a" : "HH:mm"
+    let is12Hour = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") == true
+    let hour = calendar.component(.hour, from: date)
+    let minute = calendar.component(.minute, from: date)
+    let displayHour = is12Hour ? (hour % 12 == 0 ? 12 : hour % 12) : hour
+    let time = String(format: "%02d:%02d", displayHour, minute) + (is12Hour ? (hour < 12 ? " AM" : " PM") : "")
     let day: String
     if calendar.isDateInToday(date) {
       day = L.t("time.today_caps")
@@ -197,7 +199,7 @@ struct AssetChart: View {
       let year = calendar.component(.year, from: date)
       day = "\(month) \(dateNumber)" + (year == calendar.component(.year, from: Date()) ? "" : ", \(year)")
     }
-    return "\(timeFormatter.string(from: date)) \(day)"
+    return "\(time) \(day)"
   }
 
   private func priceDisplay(_ price: Double) -> String {

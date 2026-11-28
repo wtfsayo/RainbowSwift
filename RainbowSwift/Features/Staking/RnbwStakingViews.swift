@@ -215,6 +215,7 @@ struct RnbwStakingScreen: View {
       .task(id: model.account?.address) {
         guard let address = model.account?.address else { return }
         flow.resetForAccountChange()
+        flow.displayCurrency = .selected
         await rewards.load(address: address, currency: NativeCurrency.selected.code)
         guard model.account?.address == address else { return }
         flow.configureFixedSource(source, balance: stakeable)

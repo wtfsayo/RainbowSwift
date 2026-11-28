@@ -104,18 +104,9 @@ enum SwapSigner {
         state.pendingHash = hash
         state.pendingSigned = signed
         onHash(state.completed, hash, signed)
-        do {
-          let returned = try await network.rpc.sendRawTransaction(signedHex: signed)
-          guard returned.lowercased() == hash.lowercased() else { throw RPCError.badResponse }
-        } catch RPCError.node(let message) {
-          if ["insufficient funds", "intrinsic gas too low", "invalid sender", "exceeds block gas limit"].contains(where: message.lowercased().contains) {
-            state.pendingHash = nil
-            state.pendingSigned = nil
-          }
-          throw RPCError.node(message)
-        }
-      } else if let hash = state.pendingHash, let signed = state.pendingSigned,
-                try await network.rpc.transactionReceipt(hash: hash) == nil {
+      }
+      if let hash = state.pendingHash, let signed = state.pendingSigned,
+         try await network.rpc.transactionReceipt(hash: hash) == nil {
         guard let bytes = Data(hexString: signed.hasPrefix("0x") ? String(signed.dropFirst(2)) : signed),
               ("0x" + Hash.keccak256(data: bytes).hexString).lowercased() == hash.lowercased() else {
           throw SwapExecutionError.invalidQuote
@@ -125,8 +116,17 @@ enum SwapSigner {
           guard returned.lowercased() == hash.lowercased() else { throw RPCError.badResponse }
         } catch RPCError.node(let message) {
           let reason = message.lowercased()
-          guard reason.contains("already known") || reason.contains("known transaction") || reason.contains("nonce too low") else {
-            throw RPCError.node(message)
+          if !reason.contains("already known") && !reason.contains("known transaction") {
+            let rejected = ["insufficient funds", "intrinsic gas too low", "invalid sender",
+                            "exceeds block gas limit", "fee cap", "max fee per gas less than",
+                            "underpriced", "nonce too low", "nonce too high"].contains(where: reason.contains)
+            if rejected, try await network.rpc.transactionExists(hash: hash) == false {
+              state.pendingHash = nil
+              state.pendingSigned = nil
+              throw RPCError.node(message)
+            } else if !rejected {
+              throw RPCError.node(message)
+            }
           }
         }
       }

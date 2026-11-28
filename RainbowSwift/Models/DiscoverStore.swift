@@ -108,7 +108,7 @@ struct DiscoverToken: Codable, Identifiable {
   func walletAsset(networks: [Int: BackendNetwork]) -> WalletAsset {
     let asset = PlatformAsset(address: address, chainId: LossyInt(chainId), name: name, symbol: symbol,
       decimals: decimals, type: type ?? "token", iconUrl: iconURL, network: nil, verified: isVerified,
-      transferable: nil, probableSpam: nil, mainnetAddress: nil,
+      transferable: nil, probableSpam: nil, mainnetAddress: self.networks?["1"]?.address,
       colors: colors.map { PlatformAsset.Colors(primary: $0.primary, fallback: $0.fallback, shadow: $0.shadow) },
       price: price.map { PlatformAsset.Price(value: $0.value, changedAt: nil, relativeChange24h: $0.relative_change_24h) },
       networks: self.networks?.mapValues { PlatformAsset.NetworkAddress(address: $0.address, decimals: $0.decimals) })

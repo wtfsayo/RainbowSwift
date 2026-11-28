@@ -11,9 +11,9 @@ final class LedgerSigningState: ObservableObject {
 
   func begin() { phase = .connecting; presented = true }
   func ready() { phase = .confirming }
-  func finish() { presented = false }
-  func waitForRetry(blindSigning: Bool = false) async -> Bool {
-    phase = blindSigning ? .blindSigning : .rejected
+  func finish() { if phase != .blindSigning { presented = false } }
+  func waitForRetry() async -> Bool {
+    phase = .rejected
     return await withCheckedContinuation { retryContinuation = $0 }
   }
   func retry() {

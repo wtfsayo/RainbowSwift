@@ -736,12 +736,13 @@ struct SwapScreen: View {
     let fallback: WalletAsset? = assets.max { $0.nativeValue < $1.nativeValue }
     let prefilled: WalletAsset? = initial?.inputAsset
     let candidates: [WalletAsset?] = [prefilled, preferredNative, native, preferred, fallback]
-    if let asset = candidates.lazy.compactMap({ $0 }).first {
+    let asset = candidates.lazy.compactMap { $0 }.first
+    slippageTenths = defaultSlippageTenths(for: asset?.chainId ?? 1)
+    if let asset {
       sell = SwapAsset(asset)
       amount = AmountFormatting.plainString(asset.amount / 2)
       sliderDerivedAmount = amount
       amountFromSlider = true
-      slippageTenths = defaultSlippageTenths(for: asset.chainId)
     }
     let output: SwapAsset? = initial?.outputAsset.map(SwapAsset.init)
     buy = output
@@ -1086,15 +1087,14 @@ struct SwapScreen: View {
   private var panelDismissGesture: some Gesture {
     DragGesture(minimumDistance: 12)
       .updating($panelDragOffset) { value, offset, transaction in
-        guard (editingGas || showingSettings || reviewing), !holdingSwap,
-              abs(value.translation.height) > abs(value.translation.width) else { return }
+        guard (editingGas || showingSettings || reviewing), !holdingSwap else { return }
         transaction.animation = nil
         let y = value.translation.height
         let upward = max(-200, min(0, y))
         offset = max(0, y) + upward / (1 - upward * 9 / 200)
       }
       .onEnded { value in
-        guard !holdingSwap, value.translation.height > abs(value.translation.width),
+        guard !holdingSwap,
               (value.velocity.height >= 0 && value.translation.height > 80) || value.velocity.height > 500 else { return }
         if editingGas { closeGasPanel() }
         else if showingSettings { showingSettings = false }

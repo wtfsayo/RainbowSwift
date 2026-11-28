@@ -41,10 +41,8 @@ private func volume(_ value: String) -> String {
 struct PerpsMarketRow: View {
   let market: PerpsMarket
   var verticalPadding: CGFloat = 10
-  @Environment(\.scenePhase) private var scenePhase
-  @State private var liveTokens = LiveTokenStore()
 
-  private var liveChange: Double { liveTokens.quote?.dayChange ?? change(market) }
+  private var liveChange: Double { change(market) }
   init(market: PerpsMarket, verticalPadding: CGFloat = 10) {
     self.market = market
     self.verticalPadding = verticalPadding
@@ -58,7 +56,7 @@ struct PerpsMarketRow: View {
           HStack {
             RText(market.symbol.components(separatedBy: ":").last ?? market.symbol, .body17, weight: .bold)
             Spacer()
-            RText(price(liveTokens.quote?.midPrice ?? liveTokens.quote?.price ?? market.price), .body17, weight: .bold)
+            RText(price(market.price), .body17, weight: .bold)
           }
           HStack(spacing: 7) {
             RText(L.t("perps.up_to").uppercased(), .mini11, weight: .bold, token: .labelQuaternary)
@@ -72,13 +70,6 @@ struct PerpsMarketRow: View {
           }
         }
       }.padding(.vertical, verticalPadding).contentShape(Rectangle())
-      .task(id: "\(market.symbol)-\(scenePhase)") {
-        guard scenePhase == .active else { return }
-        while !Task.isCancelled {
-          try? await liveTokens.refresh(address: market.symbol, chainId: 1337, currency: "USD")
-          do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
-        }
-      }
     
   }
 }

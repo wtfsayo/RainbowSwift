@@ -92,20 +92,20 @@ struct AddCashSheet: View {
       case "auth": authenticated = false
       case "notPlaced":
         presentError("cash.add_cash_screen.not_placed_title", "cash.add_cash_screen.not_placed_description")
-        if accounts.selectedCard == nil {
-          Task {
-            do {
-              let token = try await CashAuthentication.shared.accessToken()
-              accounts.setCards(try await CashRampClient().cards(token: token))
-            } catch { authenticated = false; authError = true }
-          }
-        }
       case "success": onClose()
       case "failed":
         if case .failed(let rejected) = orders.state {
           presentError("cash.add_cash_screen.buy_error_title", rejected ? "cash.add_cash_screen.payment_rejected" : "cash.add_cash_screen.buy_error_generic")
         }
       default: break
+      }
+      if (phase == "failed" || phase == "notPlaced"), !loading, accounts.selectedCard == nil {
+        Task {
+          do {
+            let token = try await CashAuthentication.shared.accessToken()
+            accounts.setCards(try await CashRampClient().cards(token: token))
+          } catch { authenticated = false; authError = true }
+        }
       }
     }
     .alert(errorTitle, isPresented: $showError) { Button("OK", role: .cancel) {} } message: { Text(errorMessage) }
@@ -158,7 +158,11 @@ struct AddCashSheet: View {
       switch orders.state {
       case .paused, .probing, .submitting, .polling, .authRequired:
         await orders.resume(activity: activity)
-        if case .notPlaced = orders.state { accounts.setCards(try await CashRampClient().cards(token: token)) }
+        switch orders.state {
+        case .failed, .notPlaced:
+          if accounts.selectedCard == nil { accounts.setCards(try await CashRampClient().cards(token: token)) }
+        default: break
+        }
       default: accounts.setCards(try await CashRampClient().cards(token: token))
       }
       if case .authRequired = orders.state { authError = true; authenticated = false }
@@ -334,7 +338,6 @@ struct AddCashSheet: View {
   private func submit() async {
     guard let card = accounts.selectedCard, validAmount else { return }
     await orders.submit(cardID: card.id, amount: amount, address: walletAddress, activity: activity)
-    if case .failed = orders.state { presentError("cash.add_cash_screen.buy_error_title", "cash.add_cash_screen.buy_error_generic") }
   }
   private var pendingContent: some View {
     let probing: Bool = {

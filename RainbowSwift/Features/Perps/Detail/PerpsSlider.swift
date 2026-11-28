@@ -36,7 +36,6 @@ struct PerpsSlider: View {
           switch state {
           case .began:
             startValue = value
-            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
             withAnimation(.interpolatingSpring(mass: 1.25, stiffness: 450, damping: 40)) { active = true }
           case .changed:
             guard enabled, let startValue else { return }

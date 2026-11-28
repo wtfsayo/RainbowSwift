@@ -580,7 +580,17 @@ private struct NewPositionAmountCard: View {
 
   private var displayedAmount: Binding<String> {
     Binding(
-      get: { amount.isEmpty ? "" : "$" + amount },
+      get: {
+        guard !amount.isEmpty else { return "" }
+        let decimalIndex = amount.firstIndex(of: ".") ?? amount.endIndex
+        let integer = amount[..<decimalIndex]
+        var grouped = ""
+        for (index, digit) in integer.reversed().enumerated() {
+          if index > 0 && index.isMultiple(of: 3) { grouped.append(",") }
+          grouped.append(digit)
+        }
+        return "$" + String(grouped.reversed()) + amount[decimalIndex...]
+      },
       set: { amount = Self.formatInputForEditing($0) }
     )
   }

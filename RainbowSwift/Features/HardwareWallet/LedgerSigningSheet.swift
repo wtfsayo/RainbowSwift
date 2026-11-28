@@ -65,10 +65,10 @@ struct LedgerSigningSheet: View {
     .rainbowBackgroundMode(.surfaceSecondary)
     .panModalSheet(isPresented: Binding(
       get: { state.phase == .blindSigning },
-      set: { if !$0 && state.phase == .blindSigning { state.retry() } }
+      set: { if !$0 && state.phase == .blindSigning { state.cancel() } }
     ), longFormHeight: .full, backdropOpacity: 1, background: RColor.surfaceSecondary,
        transitionDuration: 0.2, springDamping: 1) {
-      LedgerBlindSigningInstructions(label: "hardware_wallets.blind_signing_enabled", disabled: false) { state.retry() }
+      LedgerBlindSigningInstructions(label: "hardware_wallets.blind_signing_enabled", disabled: false) { state.cancel() }
     }
     .onAppear {
       withAnimation(.linear(duration: 1).delay(1).repeatForever(autoreverses: true)) { indicatorVisible = false }

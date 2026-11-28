@@ -14,7 +14,7 @@ struct NetworkSelector: View {
   var allowedNetworks: [Int]? = nil
   var selectorTitle: String? = nil
   @Environment(\.colorScheme) private var colorScheme
-  @State private var networks: [BackendNetwork] = (try? BackendNetworksClient.bundledNetworks()) ?? []
+  private var networks: [BackendNetwork] { BackendNetworksStore.shared.networks }
   @State private var pinned: [Int] = UserDefaults.standard.array(forKey: "networkSelectorPinned") as? [Int] ?? [8453, 1, 10, 42161, 137]
   @State private var editing = false
   @State private var expanded = false
@@ -76,15 +76,43 @@ struct NetworkSelector: View {
       VStack(spacing: 0) {
         RText(selectorTitle ?? L.t("network_selector.network"), .title20, weight: .heavy)
           .frame(maxWidth: .infinity).frame(height: 66)
+          .overlay(alignment: .trailing) {
+            if isSearching {
+              Button(L.t("button.cancel")) {
+                isSearching = false
+                searchFocused = false
+                search = ""
+              }
+              .font(.custom(RainbowWeight.bold.rawValue, size: 14)).foregroundStyle(RColor.label)
+              .padding(.horizontal, 10).frame(height: 28)
+              .background(RColor.fill, in: Capsule()).buttonStyle(.pressAnimation())
+            }
+          }
         ScrollView {
           VStack(spacing: 0) {
-            grid(initial, showMoreChip: !expanded && !excess.isEmpty && initial.count % 2 != 0, moreCount: excess.count)
-            if !excess.isEmpty {
-              if expanded || initial.count % 2 == 0 { moreButton(asChip: false, count: excess.count) }
-              if expanded { grid(excess) }
+            if isSearching {
+              grid(searchResults.filter { allowedNetworks.contains($0.id) })
+            } else {
+              grid(initial, showMoreChip: !expanded && !excess.isEmpty && initial.count % 2 != 0, moreCount: excess.count)
+              if !excess.isEmpty {
+                if expanded || initial.count % 2 == 0 { moreButton(asChip: false, count: excess.count) }
+                if expanded { grid(excess) }
+              }
             }
           }.padding(.top, 14).padding(.bottom, 18)
-        }.scrollIndicators(.hidden)
+        }
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) {
+          if expanded {
+            TextField(L.t("network_selector.search"), text: $search)
+              .focused($searchFocused)
+              .onChange(of: searchFocused) { _, focused in if focused { isSearching = true } }
+              .textInputAutocapitalization(.never)
+              .padding(12).background(RColor.fill, in: RoundedRectangle(cornerRadius: 16))
+              .padding(.bottom, 18)
+          }
+        }
       }
       .padding(.horizontal, 18)
       .networkSelectorPanel(height: panelHeight, colorScheme: colorScheme)
@@ -346,7 +374,7 @@ struct NetworkSelector: View {
     UserDefaults.standard.set(bannerDismissedAt, forKey: "customizeNetworksBannerDismissedAt")
   }
   private func load() async {
-    do { networks = try await BackendNetworksClient().fetchNetworks(); error = false }
+    do { _ = try await BackendNetworksClient().fetchNetworks(); error = false }
     catch { self.error = true }
   }
 }

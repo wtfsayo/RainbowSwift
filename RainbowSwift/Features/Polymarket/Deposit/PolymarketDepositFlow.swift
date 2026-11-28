@@ -62,6 +62,7 @@ final class PolymarketDepositFlow {
   private(set) var lastInteractionWasSlider = true
   var gasSpeed = PolymarketDepositGasSpeed.fast
   var alert: AlertContent?
+  var displayCurrency: NativeCurrency = .usd
   /// Full balance used for the quote when the slider is at Max (amountFromSliderProgress `trueBalance`).
   private var exactAmount: Decimal?
   private var hasConfiguredAsset = false
@@ -148,7 +149,8 @@ final class PolymarketDepositFlow {
   private func display(_ field: Field) -> String {
     let raw = field == .native ? nativeText : amountText
     let formatted = Self.addCommas(raw.isEmpty ? "0" : raw)
-    return field == .native ? "$\(formatted)" : formatted
+    guard field == .native else { return formatted }
+    return displayCurrency.code == "RUB" ? formatted + displayCurrency.symbol : displayCurrency.symbol + formatted
   }
 
   // MARK: Asset selection
@@ -218,7 +220,8 @@ final class PolymarketDepositFlow {
   func applySlider(_ progress: Double) {
     sliderProgress = progress
     lastInteractionWasSlider = true
-    let result = Self.amountFromProgress(progress, balance: maxSwappable, price: price, decimals: decimals)
+    let result = Self.amountFromProgress(progress, balance: maxSwappable, price: price, decimals: decimals,
+                                         nativeDecimals: displayCurrency.decimals)
     amountText = result.amount
     nativeText = result.native
     exactAmount = result.trueBalance
@@ -240,7 +243,7 @@ final class PolymarketDepositFlow {
     guard asset != nil else { return }
     var text = field == .native ? nativeText : amountText
     if text == "0" && key != "." && key != "delete" { text = "" }
-    let limit = field == .native ? 2 : decimals
+    let limit = field == .native ? displayCurrency.decimals : decimals
     switch key {
     case "delete":
       if !text.isEmpty { text.removeLast() }
@@ -259,7 +262,7 @@ final class PolymarketDepositFlow {
     case .asset:
       amountText = text
       let value = Self.parse(text)
-      nativeText = value == 0 ? "0" : Self.fixed(value * price, places: 2, mode: .plain)
+      nativeText = value == 0 ? "0" : Self.fixed(value * price, places: displayCurrency.decimals, mode: .plain)
     case .native:
       nativeText = text
       let value = Self.parse(text)
@@ -280,7 +283,7 @@ final class PolymarketDepositFlow {
 
   // MARK: Slider math (utils/sliderWorklets.ts)
 
-  static func amountFromProgress(_ progress: Double, balance: Decimal, price: Decimal, decimals: Int)
+  static func amountFromProgress(_ progress: Double, balance: Decimal, price: Decimal, decimals: Int, nativeDecimals: Int = 2)
     -> (amount: String, native: String, trueBalance: Decimal?) {
     let clamped = min(sliderMax, max(0, progress))
     if progress == 0 || balance == 0 { return ("0", "0", nil) }
@@ -293,12 +296,12 @@ final class PolymarketDepositFlow {
         places = min(decimals, 3)
       }
       let display = fixed(balance, places: max(0, places), mode: .down, trimmed: true)
-      let native = fixed(parse(display) * price, places: 2, mode: .plain)
+      let native = fixed(parse(display) * price, places: nativeDecimals, mode: .plain)
       return (display, native, balance)
     }
     let raw = balance * Decimal(clamped / sliderMax)
     let formatted = AmountFormatting.significantDecimals(raw, decimals: decimals).replacingOccurrences(of: ",", with: "")
-    let native = fixed(parse(formatted) * price, places: 2, mode: .plain)
+    let native = fixed(parse(formatted) * price, places: nativeDecimals, mode: .plain)
     return (formatted, native, nil)
   }
 

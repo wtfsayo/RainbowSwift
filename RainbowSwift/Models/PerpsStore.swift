@@ -34,7 +34,7 @@ struct PerpsMarketContext: Decodable {
   let prevDayPx: String
   let dayNtlVlm: String
   let markPx: String
-  let midPx: String?
+  var midPx: String?
 }
 
 struct PerpsMarketSnapshot: Decodable {
@@ -72,7 +72,7 @@ struct PerpsTokensResponse: Decodable {
 struct PerpsMarket: Identifiable {
   let dex: String
   let asset: PerpsMarketMeta.Asset
-  let context: PerpsMarketContext
+  var context: PerpsMarketContext
   let metadata: PerpsTokenMetadata?
   var marginTiers: [PerpsMarketMeta.MarginTier] = []
   var id: String { dex + ":" + asset.name }
@@ -339,6 +339,34 @@ enum PerpsMarketSortOrder: String, CaseIterable {
       error = nil
     } catch {
       self.error = error.localizedDescription
+    }
+  }
+
+  // Port of src/features/perps/stores/hyperliquidMarketsStore.ts:198-214,235-275.
+  func refreshMidPrices() async {
+    let dexes = Set(markets.map(\.dex))
+    guard !dexes.isEmpty else { return }
+    let responses = await withTaskGroup(of: (String, [String: String]?).self) { group in
+      for dex in dexes {
+        group.addTask { [client] in
+          let mids: [String: String]? = try? await client.request(["type": "allMids", "dex": dex])
+          return (dex, mids)
+        }
+      }
+      var result: [String: [String: String]] = [:]
+      for await (dex, mids) in group {
+        if let mids { result[dex] = mids }
+      }
+      return result
+    }
+    guard !Task.isCancelled else { return }
+    for index in markets.indices {
+      let market = markets[index]
+      guard let mids = responses[market.dex],
+            let mid = mids[market.symbol] ?? mids[market.asset.name] else { continue }
+      if market.context.midPx != mid {
+        markets[index].context.midPx = mid
+      }
     }
   }
 

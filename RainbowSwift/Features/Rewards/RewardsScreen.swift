@@ -20,6 +20,7 @@ struct RewardsScreen: View {
   @State private var statusIndex = 0
   @State private var scrollOffset: CGFloat = 0
   @State private var statusLongWait = false
+  @State private var coinRotation = 0.0
   private var isStatusScene: Bool { scene == .eligibility || scene == .airdropClaiming || scene == .rewardsClaiming }
   private var statusLabels: [String] {
     switch scene {
@@ -186,8 +187,7 @@ struct RewardsScreen: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .overlay(alignment: .top) {
       if scene != .loading && (scene != .overview || store.balance != nil) {
-        Image("RnbwCoin").resizable().frame(width: 160, height: 160)
-          .scaleEffect(heroSize / 160, anchor: .top)
+        heroCoin
           .offset(y: 44 + heroTop + (scene == .overview ? scrollOffset : 0))
           .animation(.timingCurve(0.2, 0.9, 0.2, 1, duration: 1).delay(0.1), value: scene)
           .allowsHitTesting(false)
@@ -207,6 +207,24 @@ struct RewardsScreen: View {
       }
     }
     .onAppear { floating = true }
+    .onChange(of: scene) { oldScene, newScene in
+      let spin: (turns: Double, duration: Double)?
+      switch (oldScene, newScene) {
+      case (.airdropPrompt, .airdropClaiming), (.airdropClaimed, .overview), (.rewardsClaimed, .overview):
+        spin = (0.5, 1.8)
+      case (.eligibility, .airdropPrompt):
+        spin = (2, 3)
+      case (.overview, .rewardsClaiming):
+        spin = (0.5, 3)
+      default:
+        spin = nil
+      }
+      if let spin {
+        withAnimation(.timingCurve(0.2, 0.9, 0.2, 1, duration: spin.duration)) {
+          coinRotation += spin.turns * 360
+        }
+      }
+    }
     .task(id: app.account?.address) { await initialize() }
     .task(id: scene) {
       guard isStatusScene else { return }
@@ -231,6 +249,41 @@ struct RewardsScreen: View {
     } message: {
       Text(L.t("rnbw_rewards.claim.claim_failed_message"))
     }
+  }
+
+  private var heroCoin: some View {
+    ZStack {
+      Circle()
+        .fill(RColor.Rewards.heroGlow.opacity(0.2))
+        .frame(width: 224, height: 224)
+        .blur(radius: 47)
+        .opacity(scene == .eligibility ? 0 : 1)
+      Image("RewardsRadialCircle")
+        .resizable()
+        .frame(width: 633, height: 633)
+        .offset(y: -21.4225)
+      Image("RnbwCoin")
+        .resizable()
+        .frame(width: 160, height: 160)
+        .modifier(RewardsCoinSpin(angle: coinRotation))
+        .shadow(color: .gray.opacity(0.27), radius: 17, y: 8)
+      ZStack {
+        if scene == .airdropClaimed || scene == .rewardsClaimed {
+          ZStack {
+            Circle().fill(RColor.Rewards.successBadge)
+            Circle().stroke(Color.white.opacity(0.12), lineWidth: 2)
+            Text("􀆅").font(.system(size: 26, weight: .heavy)).foregroundStyle(.white)
+          }
+          .frame(width: 52, height: 52)
+          .shadow(radius: 24)
+          .offset(x: 58, y: 54)
+          .transition(.scale.combined(with: .opacity))
+        }
+      }
+      .animation(.timingCurve(0.2, 0.9, 0.2, 1, duration: 0.25).delay(0.25), value: scene)
+    }
+    .frame(width: 160, height: 160)
+    .scaleEffect(heroSize / 160, anchor: .top)
   }
 
   private var heroSize: CGFloat {
@@ -285,7 +338,13 @@ struct RewardsScreen: View {
           RText(L.t("rnbw_rewards.introduction.introducing"), .heading22, weight: .heavy, token: .labelQuaternary, align: .center)
           RText(L.t("rnbw_rewards.introduction.rainbow_token"), .heading34, weight: .heavy, align: .center)
         }
-        RText(L.t("rnbw_rewards.introduction.description_prefix") + "$RNBW." + L.t("rnbw_rewards.introduction.description_suffix"), .body17, weight: .semibold, token: .labelTertiary, align: .center)
+        (Text(L.t("rnbw_rewards.introduction.description_prefix"))
+          .foregroundColor(RColor.Rewards.introText)
+         + Text("$RNBW.").font(.custom(RainbowWeight.bold.rawValue, size: 17)).foregroundColor(.white)
+         + Text(L.t("rnbw_rewards.introduction.description_suffix")).foregroundColor(RColor.Rewards.introText))
+          .font(.custom(RainbowWeight.semibold.rawValue, size: 17))
+          .multilineTextAlignment(.center)
+          .modifier(CapsizeTrim(size: 17, lineHeight: 25.5))
         Button {
           if router.allowsWalletAction(inSheet: router.sheet == .rewards, isReadOnly: app.account?.isReadOnly) { Task { await checkEligibility() } }
         } label: {
@@ -500,6 +559,21 @@ struct RewardsScreen: View {
       .offset(x: left * scale + (floating ? x : 0),
               y: top * scale + (floating ? y : 0))
       .animation(.easeInOut(duration: duration).repeatForever(autoreverses: true), value: floating)
+  }
+}
+
+private struct RewardsCoinSpin: AnimatableModifier {
+  var angle: Double
+  var animatableData: Double {
+    get { angle }
+    set { angle = newValue }
+  }
+
+  func body(content: Content) -> some View {
+    content.layerEffect(
+      ShaderLibrary.rewardsCoin(.float(Float(angle * .pi / 180)), .color(RColor.Rewards.coinEdge)),
+      maxSampleOffset: CGSize(width: 160, height: 160)
+    )
   }
 }
 

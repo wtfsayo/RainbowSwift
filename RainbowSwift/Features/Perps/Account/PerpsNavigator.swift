@@ -5,6 +5,7 @@ import SwiftUI
 struct PerpsNavigator: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
+  @Environment(\.scenePhase) private var scenePhase
   @State private var initialMarket: String?
   @State private var initialSearch = false
   @State private var store = PerpsStore.shared
@@ -30,6 +31,13 @@ struct PerpsNavigator: View {
     }
     .task(id: app.account?.address) {
       if let address = app.account?.address { await store.refresh(address: address) }
+    }
+    .task(id: scenePhase) {
+      guard scenePhase == .active else { return }
+      while !Task.isCancelled {
+        await store.refreshMidPrices()
+        do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
+      }
     }
   }
 }
@@ -171,7 +179,13 @@ struct PerpsAccountScreen: View {
           RText(AmountFormatting.nativeDisplay(equity), .heading30, weight: .heavy, resolvedColor: { [self] mode, contextAccent in positions.isEmpty ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : RForeground.label.resolve(mode: mode, accent: contextAccent) })
           Spacer()
           if !positions.isEmpty {
-            RText((pnl > 0 ? "+" : "-") + AmountFormatting.nativeDisplay(abs(pnl)), .heading22, weight: .heavy, resolvedColor: { [self] mode, contextAccent in pnl > 0 ? RColor.positive : pnl < 0 ? RColor.negative : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
+            let pnlColor = pnl > 0 ? RColor.positive : pnl < 0 ? RColor.negative : RColor.labelTertiary
+            HStack(spacing: 2) {
+              RText(pnl > 0 ? "+" : "-", .title20, weight: .heavy, color: pnlColor)
+                .shadow(color: colorScheme == .dark ? pnlColor.opacity(0.2) : .clear, radius: 16)
+              RText(AmountFormatting.nativeDisplay(abs(pnl)), .heading22, weight: .heavy, color: pnlColor)
+                .shadow(color: colorScheme == .dark ? pnlColor.opacity(0.2) : .clear, radius: 16)
+            }
           }
         }
       }.padding(.horizontal, 4)

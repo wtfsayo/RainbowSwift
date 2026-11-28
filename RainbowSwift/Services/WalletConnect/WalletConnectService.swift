@@ -106,7 +106,7 @@ final class WalletConnectService {
 
   func approve(_ proposal: Proposal, address: String) async throws {
     try configure()
-    let chains = try BackendNetworksClient.bundledNetworks().compactMap { WalletConnectUtils.Blockchain("eip155:\($0.id)") }
+    let chains = BackendNetworksStore.shared.networks.compactMap { WalletConnectUtils.Blockchain("eip155:\($0.id)") }
     let accounts = chains.compactMap { WalletConnectUtils.Account(blockchain: $0, address: address) }
     guard !accounts.isEmpty else { throw ServiceError.invalidAccount }
     let methods = ["eth_sign", "personal_sign", "eth_signTypedData", "eth_signTypedData_v1", "eth_signTypedData_v3", "eth_signTypedData_v4", "eth_sendTransaction", "wallet_switchEthereumChain"]
@@ -239,6 +239,7 @@ final class WalletConnectService {
         } catch {
           response = .error(JSONRPCError(code: -32603, message: error.localizedDescription))
         }
+        requests.removeAll { $0.id == pending.id }
         if let notice { enqueueNotice(notice) }
         do {
           try await respond(pending, result: response)

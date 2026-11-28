@@ -442,16 +442,17 @@ private struct DiscoverPredictionCard: View {
       return $0.active != false && $0.closed != true && resolution != "resolved" && resolution != "inactive"
     }
     guard let first = markets.first else { return [] }
-    if markets.count == 1 {
-      return Array(first.outcomeNames.prefix(2).enumerated()).compactMap { index, title in
-        guard index < first.tokenIDs.count else { return nil }
-        return (first, index, title, index < first.prices.count ? (Double(first.prices[index]) ?? 0) : 0)
-      }
-    }
     func odds(_ market: PolymarketMarket) -> Double {
       market.lastTradePrice ?? ((market.bestAsk != nil && market.bestBid != nil)
         ? ((market.bestAsk ?? 0) + (market.bestBid ?? 0)) / 2
         : (market.prices.first.flatMap(Double.init) ?? 0))
+    }
+    if markets.count == 1 {
+      return Array(first.outcomeNames.prefix(2).enumerated()).compactMap { index, title in
+        guard index < first.tokenIDs.count else { return nil }
+        let price = index < first.prices.count ? Double(first.prices[index]) : nil
+        return (first, index, title, price ?? odds(first))
+      }
     }
     let aboveFive = markets.filter { odds($0) >= 0.05 }
     let aboveOne = markets.filter { odds($0) >= 0.01 }
@@ -879,7 +880,7 @@ private struct DiscoverPredictionEventCard: View {
     }
     func odds(_ market: PolymarketMarket) -> Double {
       market.lastTradePrice ?? ((market.bestAsk != nil && market.bestBid != nil)
-        ? ((market.bestAsk ?? 0) + (market.bestBid ?? 0)) / 2 : (market.prices.first.flatMap(Double.init) ?? 0))
+        ? ((market.bestAsk ?? 0) + (market.bestBid ?? 0)) / 2 : 0)
     }
     let filtered = [0.05, 0.01].map { threshold in markets.filter { ($0.lastTradePrice ?? 0) >= threshold } }.first { $0.count >= 2 } ?? markets
     return filtered.prefix(2).map { ($0.groupItemTitle ?? $0.outcomeNames.first ?? $0.question, odds($0), $0.tokenIDs.first) }

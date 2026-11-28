@@ -118,6 +118,7 @@
 		38DBBFD0F93749E44763CE14 /* bridge.js in Resources */ = {isa = PBXBuildFile; fileRef = 348213244E9C41ECADB3C1ED /* bridge.js */; };
 		38EBEA1F334ED005DF84FA41 /* AddressValidationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE0EB4220114017137BFA9C8 /* AddressValidationTests.swift */; };
 		3907B574DC0A20398E51C7FF /* BalanceCoinRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 369A837E75234C3A3149FA59 /* BalanceCoinRow.swift */; };
+		396051C87501562E41F6FEB0 /* RewardsCoin.metal in Sources */ = {isa = PBXBuildFile; fileRef = 1AFB5051ED024722BB9463CA /* RewardsCoin.metal */; };
 		399A1E3C7C7A4A2977852413 /* es_419.json in Resources */ = {isa = PBXBuildFile; fileRef = 4EB59B2C94C961FACD42483E /* es_419.json */; };
 		3A09916C2DDB2180815954CE /* mog@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 407A88DF5A56B267849A080A /* mog@2x.png */; };
 		3D55CB20F57F1256E1EA088E /* 42161.json in Resources */ = {isa = PBXBuildFile; fileRef = AA4083C6F19D9D9F30997133 /* 42161.json */; };
@@ -525,6 +526,7 @@
 		16739E9932F8D973EA77A4E0 /* RelayFeeDerivation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayFeeDerivation.swift; sourceTree = "<group>"; };
 		18D3609F5BE766AE2FA25A8C /* ja_JP.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = ja_JP.json; sourceTree = "<group>"; };
 		1AE0C7FFDF9A460AF17E236E /* PerpsTradeHistoryScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerpsTradeHistoryScreen.swift; sourceTree = "<group>"; };
+		1AFB5051ED024722BB9463CA /* RewardsCoin.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = RewardsCoin.metal; sourceTree = "<group>"; };
 		1B406603DAB98D0E92BEF7FA /* RelayPreparedDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayPreparedDecoder.swift; sourceTree = "<group>"; };
 		1C4F406B2CA2426365665B9D /* BrowserHomepage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserHomepage.swift; sourceTree = "<group>"; };
 		1D5A317BE7E28C6127BA8A1E /* raindoge@3x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "raindoge@3x.png"; sourceTree = "<group>"; };
@@ -1745,6 +1747,7 @@
 			isa = PBXGroup;
 			children = (
 				83F518E00ED045D2ABDF1044 /* RewardsClaim.swift */,
+				1AFB5051ED024722BB9463CA /* RewardsCoin.metal */,
 				AC774271F8119058F8082822 /* RewardsEstimateSheet.swift */,
 				912A18939411A86C4A04CA0E /* RewardsScreen.swift */,
 			);
@@ -2804,6 +2807,7 @@
 				6EA59B719CF628E83E2A64BC /* ReviewPrompt.swift in Sources */,
 				0DC40D60FFD3A6B09E2AA545 /* RevokeDelegationPanel.swift in Sources */,
 				C71C6DFFCC47E46E5086888C /* RewardsClaim.swift in Sources */,
+				396051C87501562E41F6FEB0 /* RewardsCoin.metal in Sources */,
 				F06359D53F05527E78AB8DD4 /* RewardsEstimateSheet.swift in Sources */,
 				54ACE78484CF885792EF5AFC /* RewardsScreen.swift in Sources */,
 				16392F0F0B4971C07996267F /* RewardsStore.swift in Sources */,

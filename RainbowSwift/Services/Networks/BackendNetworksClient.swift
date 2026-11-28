@@ -1,4 +1,15 @@
 import Foundation
+import Observation
+
+@MainActor @Observable
+final class BackendNetworksStore {
+  static let shared = BackendNetworksStore()
+  private(set) var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
+
+  func update(_ networks: [BackendNetwork]) {
+    self.networks = networks
+  }
+}
 
 // Networks from Rainbow's metadata graph, as fetched by src/features/network/api/fetchBackendNetworks.ts:
 //   POST `${METADATA_BASE_URL}/v1/graph`, no auth header, variables { device: "APP", includeTestnets: true }.
@@ -149,7 +160,9 @@ struct BackendNetworksClient {
     ])
     let (data, _) = try await session.data(for: request)
     let networks = try Self.decode(data)
-    return AppEnvironment.isTest ? networks + [.anvil, .anvilOptimism] : networks
+    let supported = AppEnvironment.isTest ? networks + [.anvil, .anvilOptimism] : networks
+    await MainActor.run { BackendNetworksStore.shared.update(supported) }
+    return supported
   }
 
   static func decode(_ data: Data) throws -> [BackendNetwork] {

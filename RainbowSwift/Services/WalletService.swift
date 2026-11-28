@@ -452,7 +452,8 @@ final class WalletService {
       } catch LedgerError.status(0x6985) {
         guard await LedgerSigningState.shared.waitForRetry() else { throw LedgerError.status(0x6985) }
       } catch LedgerError.status(0x6a80) {
-        guard await LedgerSigningState.shared.waitForRetry(blindSigning: true) else { throw LedgerError.status(0x6a80) }
+        LedgerSigningState.shared.phase = .blindSigning
+        throw LedgerError.status(0x6a80)
       } catch LedgerError.status(0x6511) {
         LedgerSigningState.shared.phase = .openApp
         try await Task.sleep(nanoseconds: 1_000_000_000)

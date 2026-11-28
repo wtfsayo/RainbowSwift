@@ -15,11 +15,11 @@ struct WalletConnectApprovalSheet: View {
   @State private var approvalAccount: Account?
   @State private var showingWallets = false
   @State private var showingNetworks = false
-  @State private var selectedNetwork: Int?
+  private let networkStore = BackendNetworksStore.shared
   @State private var dappName: String?
   @State private var dappIcon: String?
   @State private var dappStatus: String?
-  @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
+  private var networks: [BackendNetwork] { networkStore.networks }
   private var dappURL: String { proposal?.value.proposer.url ?? request?.origin.absoluteString ?? "" }
   private var displayName: String {
     [dappName, proposal?.value.proposer.name, request?.dappName, request?.origin.host]
@@ -36,7 +36,7 @@ struct WalletConnectApprovalSheet: View {
     return false
   }
   private var chainIDs: [Int] {
-    if let request { return [selectedNetwork ?? request.chainID] }
+    if let request { return [request.chainID] }
     guard let proposal else { return [] }
     let namespaces = [proposal.value.requiredNamespaces["eip155"], proposal.value.optionalNamespaces?["eip155"]]
     let supported = Set(networks.map(\.id))
@@ -131,7 +131,6 @@ struct WalletConnectApprovalSheet: View {
     .background(Color.black.opacity(0.7))
     .interactiveDismissDisabled()
     .onAppear {
-      if selectedNetwork == nil { selectedNetwork = request?.chainID }
       if let address = request?.proposedAddress,
          let account = app.wallets.first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame }) {
         approvalAccount = account
@@ -140,14 +139,14 @@ struct WalletConnectApprovalSheet: View {
       } else if approvalAccount == nil { approvalAccount = app.account }
     }
     .task { await loadDappMetadata() }
-    .task { if let refreshed = try? await BackendNetworksClient().fetchNetworks() { networks = refreshed } }
+    .task { _ = try? await BackendNetworksClient().fetchNetworks() }
     .fullScreenCover(isPresented: $showingWallets) {
       ChangeWalletSheet(currentAccountAddress: approvalAccount?.address, onChangeWallet: { approvalAccount = $0 }, watchOnly: true)
         .presentationBackground(.clear)
     }
     .sheet(isPresented: $showingNetworks) {
-      NetworkSelector(selected: $selectedNetwork, onSelect: { _ in showingNetworks = false },
-        allowedNetworks: proposal == nil ? nil : chainIDs,
+      NetworkSelector(selected: .constant(nil), onSelect: { _ in },
+        allowedNetworks: isConnect && request != nil ? networks.filter { !$0.testnet }.map(\.id) : chainIDs,
         selectorTitle: chainIDs.count > 1 ? L.t("walletconnect.approval_sheet_networks", ["length": String(chainIDs.count)]) : L.t("walletconnect.approval_sheet_network"))
     }
     .sheet(item: $explanation, onDismiss: {
@@ -165,7 +164,7 @@ struct WalletConnectApprovalSheet: View {
       if let request, let queue {
         if approved {
           if case .connect = request.kind, let account = approvalAccount {
-            _ = try await DappProvider.shared.approveConnection(request: request, account: account, chainID: selectedNetwork ?? request.chainID)
+            _ = try await DappProvider.shared.approveConnection(request: request, account: account, chainID: request.chainID)
           } else {
             _ = try await request.approve(nil)
           }

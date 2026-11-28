@@ -219,7 +219,7 @@ struct ClaimClaimablePanel: View {
           VStack(spacing: 12) {
             if let error { RText(error, .caption13, color: RColor.negative) }
             if submitted || swapFailed {
-              Button(L.t("button.done")) { dismiss() }
+              ClaimDoneButton { dismiss() }
             } else {
               DelegationHoldToActivateButton(backgroundColor: Color.blue50,
                 disabledBackgroundColor: Color.blue50.opacity(0.2),
@@ -302,7 +302,7 @@ struct ClaimClaimablePanel: View {
     if submitted { return L.t(sponsoredPending ? "claimables.panel.tokens_on_the_way" : "claimables.panel.claimed") }
     if busy { return L.t("claimables.panel.claiming") }
     if error != nil {
-      if requiresSwap, (sequence?.completed ?? 0) >= (claimable.actions?.count ?? 1) {
+      if swapFailed {
         return L.t("claimables.panel.swap_failed")
       }
       return L.t("claimables.panel.claiming_failed")
@@ -446,7 +446,8 @@ struct ClaimClaimablePanel: View {
 
   @MainActor private func estimateGas() async {
     let key = outputKey
-    gasStatus = .estimating
+    let hadEstimate = gasStatus == .ready || gasStatus == .insufficient
+    if !hadEstimate { gasStatus = .estimating }
     do {
       guard let network = TransferNetwork.broadcasting(chainId: claimable.network),
             let actions = claimable.actions, !actions.isEmpty else { throw RPCError.badResponse }
@@ -509,7 +510,7 @@ struct ClaimClaimablePanel: View {
       gasStatus = funds >= fee ? .ready : .insufficient
     } catch {
       guard !Task.isCancelled, outputKey == key, !busy, !submitted, !swapFailed else { return }
-      gasStatus = .error
+      if !hadEstimate { gasStatus = .error }
     }
   }
 
@@ -561,8 +562,26 @@ struct ClaimClaimablePanel: View {
           sequence = running
           UserDefaults.standard.removeObject(forKey: recoveryKey)
         } catch {
+          let currentProgress = sequence?.completed == running.completed ? sequence : nil
+          let pending = running.pendingHash ?? currentProgress?.pendingHash
+          let signed = running.pendingSigned ?? currentProgress?.pendingSigned
+          var definitive = false
+          if let executionError = error as? SwapExecutionError, case .reverted = executionError {
+            definitive = true
+          } else if let pending, let rpcError = error as? RPCError, case .node(let message) = rpcError,
+                    isDefinitiveRejection(message),
+                    (try? await network.rpc.transactionExists(hash: pending)) == false {
+            definitive = true
+          }
+          if definitive {
+            running.pendingHash = nil
+            running.pendingSigned = nil
+          } else {
+            running.pendingHash = pending
+            running.pendingSigned = signed
+          }
           sequence = running
-          if running.completed >= actions.count {
+          if definitive && running.completed >= actions.count {
             swapFailed = true
             UserDefaults.standard.removeObject(forKey: recoveryKey)
           } else {
@@ -605,7 +624,7 @@ struct ClaimClaimablePanel: View {
           pendingNonce = nonce
           saveDirectRecovery()
         }
-        guard let hash = pendingHash, let signed = pendingSigned, let nonce = pendingNonce else { throw RPCError.badResponse }
+        guard let hash = pendingHash, let signed = pendingSigned, pendingNonce != nil else { throw RPCError.badResponse }
         if try await network.rpc.transactionReceipt(hash: hash) == nil {
           do {
             let returned = try await network.rpc.sendRawTransaction(signedHex: signed)
@@ -613,18 +632,8 @@ struct ClaimClaimablePanel: View {
           } catch RPCError.node(let message) {
             let reason = message.lowercased()
             if !reason.contains("already known") && !reason.contains("known transaction") {
-              let rejected = ["insufficient funds", "intrinsic gas too low", "invalid sender", "exceeds block gas limit"]
-                .contains(where: reason.contains)
-              var displaced = false
-              if reason.contains("nonce too low") || reason.contains("replacement transaction underpriced") || reason.contains("replacement underpriced") {
-                if try await network.rpc.transactionExists(hash: hash) == false {
-                  let current = reason.contains("nonce too low")
-                    ? try await network.rpc.confirmedNonce(address: address)
-                    : try await network.rpc.nonce(address: address)
-                  displaced = current > nonce
-                }
-              }
-              if rejected || displaced {
+              if isDefinitiveRejection(message),
+                 (try? await network.rpc.transactionExists(hash: hash)) == false {
                 pendingHash = nil
                 pendingSigned = nil
                 pendingNonce = nil
@@ -657,6 +666,13 @@ struct ClaimClaimablePanel: View {
     }
   }
 
+  private func isDefinitiveRejection(_ message: String) -> Bool {
+    let reason = message.lowercased()
+    return ["insufficient funds", "intrinsic gas too low", "invalid sender", "exceeds block gas limit",
+            "fee cap", "max fee per gas less than", "underpriced", "nonce too low", "nonce too high"]
+      .contains(where: reason.contains)
+  }
+
   @MainActor private func claimSponsored(_ action: AddysClaimable.Action) async throws -> Bool {
     guard canClaim, try WalletService.shared.ethereumAddress().lowercased() == address.lowercased(),
           let base = URL(string: Env.addysBaseURL), let rawURL = action.url,
@@ -680,6 +696,35 @@ struct ClaimClaimablePanel: View {
     let payload = try JSONDecoder().decode(SponsoredClaimResponse.self, from: data).payload
     guard payload.success else { throw URLError(.badServerResponse) }
     return payload.claimTransactionStatus?.transactionHash == nil
+  }
+}
+
+private struct ClaimDoneButton: View {
+  let action: () -> Void
+  @State private var shimmerOffset: CGFloat = -1.5
+
+  var body: some View {
+    Button(action: action) {
+      GeometryReader { geometry in
+        ZStack {
+          Color.blue50
+          RText(L.t("button.done"), .title20, weight: .heavy, color: .white)
+          LinearGradient(colors: [.clear, .white.opacity(0.2), .clear],
+                         startPoint: .trailing, endPoint: .leading)
+            .frame(width: geometry.size.width)
+            .offset(x: geometry.size.width * shimmerOffset)
+            .allowsHitTesting(false)
+        }
+        .clipShape(Capsule())
+      }
+      .frame(height: 48)
+    }
+    .buttonStyle(.pressAnimation(scaleTo: 0.96))
+    .onAppear {
+      withAnimation(.timingCurve(0.76, 0, 0.24, 1, duration: 2.5).repeatForever(autoreverses: false)) {
+        shimmerOffset = 1.5
+      }
+    }
   }
 }
 

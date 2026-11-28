@@ -318,6 +318,7 @@ private struct ToastIcon: View {
         RainbowCoinIcon(icon: transaction.iconURL, symbol: transaction.symbol, size: size)
         RainbowCoinIcon(icon: output.iconURL, symbol: output.symbol, size: size)
       }
+      .frame(width: size == 25 ? 50.4 : nil, height: size == 25 ? 28 : nil, alignment: .topLeading)
     } else if base {
       let image = row?.transaction.meta?.contractIconUrl.flatMap(URL.init(string:)) ?? transaction.iconURL ?? row?.transaction.meta?.asset?.iconUrl.flatMap(URL.init(string:)) ?? row?.transaction.changes?.first?.asset?.imageUrl.flatMap(URL.init(string:))
       Group {

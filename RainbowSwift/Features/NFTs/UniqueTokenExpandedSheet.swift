@@ -304,17 +304,22 @@ struct UniqueTokenExpandedSheet: View {
     }
     .task {
       networks = (try? await BackendNetworksClient().fetchNetworks()) ?? []
+    }
+    .task {
       if token.type == "ens", let name = token.name {
         ensConfigurationLoading = true
-        ensRecordsLoading = true
         async let configuration = try? EnsResolver().configuration(forName: name)
-        async let records = try? ENSRecordsService.fetch(name: name)
         ensConfiguration = await configuration
         ensConfigurationLoading = false
         if let address = app.account?.address { primaryName = try? await EnsResolver().name(forAddress: address) }
         if let owner = ensConfiguration?.owner { ownerName = try? await EnsResolver().name(forAddress: owner) }
         if let registrant = ensConfiguration?.registrant { registrantName = try? await EnsResolver().name(forAddress: registrant) }
-        if let records = await records { await applyENSRecords(records) }
+      }
+    }
+    .task {
+      if token.type == "ens", let name = token.name {
+        ensRecordsLoading = true
+        if let records = try? await ENSRecordsService.fetch(name: name) { await applyENSRecords(records) }
         ensRecordsLoading = false
       }
     }
@@ -334,7 +339,7 @@ struct UniqueTokenExpandedSheet: View {
             .simultaneousGesture(MagnifyGesture()
               .onChanged { value in
                 guard token.images.animatedMimeType?.lowercased().contains("video") != true else { return }
-                zoom = min(4, value.magnification)
+                zoom = value.magnification
                 let x: CGFloat = (0.5 - value.startAnchor.x) * width * (zoom - 1)
                 let y: CGFloat = (0.5 - value.startAnchor.y) * width / artworkAspectRatio * (zoom - 1)
                 pan = CGSize(width: x, height: y)
@@ -342,9 +347,13 @@ struct UniqueTokenExpandedSheet: View {
               .onEnded { _ in
                 if width * zoom >= UIScreen.main.bounds.width,
                    token.images.animatedMimeType?.lowercased().contains("video") != true {
-                  let fullWidth = min(UIScreen.main.bounds.width, UIScreen.main.bounds.height * artworkAspectRatio)
-                  zoom = zoom * width / fullWidth
+                  let viewport = UIScreen.main.bounds.size
+                  let fullWidth = min(viewport.width, viewport.height * artworkAspectRatio)
+                  zoom = min(4, zoom * width / fullWidth)
                   zoomStart = zoom
+                  let maxX = max(0, (fullWidth * zoom - viewport.width) / 2)
+                  let maxY = max(0, (fullWidth / artworkAspectRatio * zoom - viewport.height) / 2)
+                  pan = CGSize(width: min(maxX, max(-maxX, pan.width)), height: min(maxY, max(-maxY, pan.height)))
                   panStart = pan
                   enterArtworkFocus()
                 } else {
@@ -758,7 +767,7 @@ struct UniqueTokenExpandedSheet: View {
     VStack(alignment: .leading, spacing: 1) {
       SwiftUI.Text(trait.name.uppercased()).font(.custom(RainbowWeight.heavy.rawValue, size: 10))
         .foregroundStyle(actionColor)
-      SwiftUI.Text(trait.text.prefix(1).uppercased() + String(trait.text.dropFirst()))
+      SwiftUI.Text(trait.original.lowercased().hasPrefix("https://") ? trait.text : trait.text.prefix(1).uppercased() + String(trait.text.dropFirst()))
         .font(.custom(RainbowWeight.semibold.rawValue, size: 15))
     }
     .padding(.vertical, 8).padding(.horizontal, 10)
@@ -867,6 +876,13 @@ private struct NFTMarkdownBlock: View {
             SwiftUI.Text(ordered ? "\(start + index)." : "·").monospacedDigit()
             AnyView(NFTMarkdownBlocks(nodes: Array(item.children), spacing: 19))
           }
+        }
+      }
+    } else if node is Markdown.Table.Head || node is Markdown.Table.Row {
+      HStack(alignment: .top, spacing: 0) {
+        ForEach(Array(node.children.enumerated()), id: \.offset) { _, cell in
+          inline(cell.children.map { $0.format() }.joined())
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
       }
     } else if let code = node as? CodeBlock {

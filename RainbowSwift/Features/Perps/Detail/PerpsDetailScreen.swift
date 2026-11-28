@@ -659,13 +659,20 @@ private func aboutStat(_ icon: String, _ title: String, _ value: String, highlig
     .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(highlighted ? perpsGreen.opacity(0.02) : .clear, lineWidth: 5 / 3))
 }
 private func compactUSD(_ value: Decimal) -> String {
-  let number = NSDecimalNumber(decimal: value).doubleValue
-  let magnitude = abs(number)
-  let divisor: Double = magnitude >= 1_000_000_000_000 ? 1_000_000_000_000 : magnitude >= 1_000_000_000 ? 1_000_000_000 : magnitude >= 1_000_000 ? 1_000_000 : magnitude >= 1_000 ? 1_000 : 1
+  let magnitude = abs(value)
+  let divisor: Decimal = magnitude >= 1_000_000_000_000 ? 1_000_000_000_000 : magnitude >= 1_000_000_000 ? 1_000_000_000 : magnitude >= 1_000_000 ? 1_000_000 : magnitude >= 1_000 ? 1_000 : 1
   let suffix = divisor == 1_000_000_000_000 ? "T" : divisor == 1_000_000_000 ? "B" : divisor == 1_000_000 ? "M" : divisor == 1_000 ? "K" : ""
-  let formatted = String(format: "%.2f", magnitude / divisor)
-  let trimmed = suffix.isEmpty ? formatted : formatted.replacingOccurrences(of: "\\.?0+$", with: "", options: .regularExpression)
-  return "\(number < 0 ? "-" : "")$\(trimmed)\(suffix)"
+  var scaled = magnitude / divisor
+  var rounded = Decimal()
+  NSDecimalRound(&rounded, &scaled, 2, .plain)
+  let formatter = NumberFormatter()
+  formatter.locale = Locale(identifier: "en_US_POSIX")
+  formatter.numberStyle = .decimal
+  formatter.usesGroupingSeparator = suffix.isEmpty
+  formatter.minimumFractionDigits = suffix.isEmpty ? 2 : 0
+  formatter.maximumFractionDigits = 2
+  let formatted = formatter.string(from: NSDecimalNumber(decimal: rounded)) ?? "0"
+  return "\(value < 0 ? "-" : "")$\(formatted)\(suffix)"
 }
 private func usd(_ value: String) -> String { AmountFormatting.nativeDisplay(perpsDecimal(value)) }
 private func usdProduct(_ a: String, _ b: String) -> String { AmountFormatting.nativeDisplay(perpsDecimal(a) * perpsDecimal(b)) }
