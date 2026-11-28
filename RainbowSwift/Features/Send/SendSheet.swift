@@ -976,7 +976,7 @@ struct SendSheet: View {
           relayExecutionID: status.executionId, relayDestinationTxHashes: status.destinationHashes))
         dismissAfterSend = true
         confirmation = nil
-        await app.assetStore.refresh(app: app)
+        await app.assetStore.refresh(account: { app.account })
         return
       }
       guard let gasSuggestions else { return }
@@ -1008,7 +1008,7 @@ struct SendSheet: View {
                                         call: call))
       dismissAfterSend = true
       confirmation = nil
-      await app.assetStore.refresh(app: app)
+      await app.assetStore.refresh(account: { app.account })
     } catch {
       let sponsorshipFailure: Bool
       switch error {

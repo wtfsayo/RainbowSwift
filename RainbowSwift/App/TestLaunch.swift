@@ -2,7 +2,6 @@ import Foundation
 
 // RN env.ts:12 and App.tsx:89 expose test mode and its deep-link handler.
 enum TestLaunch {
-  static let isTest = Preference<Bool>.isTest.value
 
   @MainActor static func prepare(_ model: AppModel, defaults: UserDefaults = .standard) {
     guard defaults.bool(forKey: "UITestFreshInstall") else { return }

@@ -264,7 +264,7 @@ struct RootView: View {
         }
     }
     .task(id: connectedToAnvil) {
-      if app.account != nil { await app.assetStore.refresh(app: app) }
+      if app.account != nil { await app.assetStore.refresh(account: { app.account }) }
     }
     .modifier(SessionEntryPromptSync())
     .animation(.spring(response: 0.3, dampingFraction: 1), value: notificationPending)
@@ -279,7 +279,7 @@ struct RootView: View {
         do {
           if try await activity.pollPending(address: address) {
             Task {
-              await app.assetStore.refresh(app: app)
+              await app.assetStore.refresh(account: { app.account })
               await activity.refresh(address: address)
             }
           }
@@ -391,7 +391,7 @@ struct MainTabView: View {
         case ("EDIT", let name?): RegisterENSFlow(editing: name, focus: focus)
         case ("RENEW", let name?): RegisterENSFlow(renewing: name, expiry: nil, avatarURL: avatar)
         case ("SET_NAME", let name?): RegisterENSFlow(settingPrimary: name, avatarURL: avatar) {
-          Task { await app.assetStore.refresh(app: app) }
+          Task { await app.assetStore.refresh(account: { app.account }) }
         }
         case ("SEARCH", _): RegisterENSFlow(initialName: name ?? "")
         default: RegisterENSFlow()

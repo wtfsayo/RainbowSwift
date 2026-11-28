@@ -44,10 +44,10 @@ final class ENSRecordsTests: XCTestCase {
     let calls = try ENSRecordsService.clearRecordsCalls(name: ensName, records: records)
     XCTAssertEqual(calls.count, 5)
     let hash = Data(hexString: node)!
-    XCTAssertEqual(calls[0], ENSRegistration.encode("setContenthash(bytes32,bytes)", [.word(hash), .dynamic(Data())]))
+    XCTAssertEqual(calls[0], ENSABI.encode("setContenthash(bytes32,bytes)", [.word(hash), .dynamic(Data())]))
     XCTAssertEqual(calls[1], try ENSRecordsService.setAddrCall(name: ensName, coinType: 60, address: ""))
     XCTAssertEqual(calls[2], try ENSRecordsService.setAddrCall(name: ensName, coinType: 999, address: ""))
-    XCTAssertEqual(calls[3], ENSRegistration.encode("setText(bytes32,string,string)", [.word(hash), .dynamic(Data("avatar".utf8)), .dynamic(Data())]))
-    XCTAssertEqual(calls[4], ENSRegistration.encode("setText(bytes32,string,string)", [.word(hash), .dynamic(Data("url".utf8)), .dynamic(Data())]))
+    XCTAssertEqual(calls[3], ENSABI.encode("setText(bytes32,string,string)", [.word(hash), .dynamic(Data("avatar".utf8)), .dynamic(Data())]))
+    XCTAssertEqual(calls[4], ENSABI.encode("setText(bytes32,string,string)", [.word(hash), .dynamic(Data("url".utf8)), .dynamic(Data())]))
   }
 }

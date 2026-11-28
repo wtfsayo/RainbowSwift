@@ -79,7 +79,7 @@ final class WalletDataCoordinator {
   }
 
   func loadFeatures(app: AppModel, perpsEnabled: () -> Bool, polymarketEnabled: () -> Bool) async {
-    await app.assetStore.refresh(app: app)
+    await app.assetStore.refresh(account: { app.account })
     if !AppEnvironment.isTest, perpsEnabled(), let address = app.account?.address {
       await perps.refreshMarkets()
       await perps.refresh(address: address)
@@ -92,7 +92,7 @@ final class WalletDataCoordinator {
 
   func refreshAll(app: AppModel, currency: String, currentCurrency: @escaping () -> String) async {
     async let minimum: Void = { do { try await Task.sleep(for: .milliseconds(1250)) } catch {} }()
-    async let assets: Void = app.assetStore.refresh(app: app)
+    async let assets: Void = app.assetStore.refresh(account: { app.account })
     async let eth: Void = ethCard.load()
     async let walletInfo: Void = app.refreshWalletInfo()
     async let networks = try? BackendNetworksClient().fetchNetworks()

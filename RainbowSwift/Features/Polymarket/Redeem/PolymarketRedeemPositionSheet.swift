@@ -38,7 +38,7 @@ struct PolymarketRedeemPositionSheet: View {
           Text(position.currentValue.formatted(.currency(code: "USD")))
             .font(.system(size: 44, weight: .heavy)).monospacedDigit().foregroundStyle(RColor.label)
           RText((position.unrealizedPnl >= 0 ? "+" : "-") + abs(position.unrealizedPnl).formatted(.currency(code: "USD")), .title20, weight: .bold,
-                color: (position.unrealizedPnl >= 0 ? RColor.Polymarket.outcomeGreen : RColor.Polymarket.outcomeThemeRed).color(isDark: dark))
+                color: (position.unrealizedPnl >= 0 ? RColor.Polymarket.outcomeGreen : RColor.Polymarket.outcomeThemeRed).resolve(dark: dark))
         }
         .frame(maxWidth: .infinity).padding(.top, 71).padding(.bottom, 54)
         positionCard
@@ -112,12 +112,12 @@ struct PolymarketRedeemPositionSheet: View {
   }
 
   private var badgeColor: Color {
-    colorScheme == .dark ? (isClaim ? RColor.Polymarket.wonDark : RColor.Polymarket.lostDark) : (isClaim ? RColor.Polymarket.outcomeGreen : RColor.Polymarket.outcomeThemeRed).color(isDark: false)
+    colorScheme == .dark ? (isClaim ? RColor.Polymarket.wonDark : RColor.Polymarket.lostDark) : (isClaim ? RColor.Polymarket.outcomeGreen : RColor.Polymarket.outcomeThemeRed).resolve(dark: false)
   }
 
   private var outcomeBadge: some View {
     let standard = ["yes", "no", "over", "under"].contains(position.outcome.lowercased())
-    let tint = standard ? (position.outcomeIndex == 0 ? RColor.Polymarket.outcomeGreen.color(isDark: colorScheme == .dark) : (colorScheme == .dark ? RColor.Polymarket.outcomeRedDark : Color.red50)) : accent
+    let tint = standard ? (position.outcomeIndex == 0 ? RColor.Polymarket.outcomeGreen.resolve(dark: colorScheme == .dark) : (colorScheme == .dark ? RColor.Polymarket.outcomeRedDark : Color.red50)) : accent
     return RText(position.outcome.uppercased(), .mini11, weight: .heavy, color: tint)
       .padding(.horizontal, 6).frame(height: 18)
       .background(tint.opacity(0.12), in: Capsule())

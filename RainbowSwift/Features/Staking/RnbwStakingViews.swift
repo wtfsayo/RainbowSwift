@@ -259,10 +259,16 @@ struct RnbwStakingScreen: View {
         guard let suggestions = flow.gasSuggestions else { throw RPCError.badResponse }
         try await store.stake(amount: amount, address: address, fee: suggestions.fee(flow.gasSpeed),
                               maxFeePerGas: suggestions.maxFeePerGas(flow.gasSpeed),
-                              sponsoredReview: flow.directQuote?.sponsoredReview, remoteConfig: remoteConfig)
+                              sponsoredReview: flow.directQuote?.sponsoredReview, remoteConfig: remoteConfig) {
+          let rewards = RewardsStore()
+          await rewards.load(address: address, currency: NativeCurrency.selected.code)
+          if let error = rewards.error { throw error }
+          guard let balance = rewards.balance else { throw RPCError.badResponse }
+          return balance
+        }
       }
     if success {
-      await model.assetStore.refresh(app: model)
+      await model.assetStore.refresh(account: { model.account })
       dismiss()
     }
   }
@@ -422,7 +428,7 @@ struct RnbwUnstakeSheet: View {
           dismiss()
         }
         await onConfirmed(address)
-        await model.assetStore.refresh(app: model)
+        await model.assetStore.refresh(account: { model.account })
       } catch {
         if submitted {
           NSLog("Unstake confirmation failed: %@", error.localizedDescription)

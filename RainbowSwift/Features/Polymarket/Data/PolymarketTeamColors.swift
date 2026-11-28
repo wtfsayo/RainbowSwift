@@ -40,6 +40,18 @@ struct PolymarketThemeColor: Equatable, Sendable {
   let light: PolymarketRGBA
   let dark: PolymarketRGBA
 
+  init(light: PolymarketRGBA, dark: PolymarketRGBA) {
+    self.light = light
+    self.dark = dark
+  }
+
+  init(_ token: RColor.ThemedColor) {
+    let light = PolymarketRGBA(hex: token.light)
+    let dark = PolymarketRGBA(hex: token.dark)
+    self.light = PolymarketRGBA(red: light.red, green: light.green, blue: light.blue, alpha: Double(token.lightAlpha))
+    self.dark = PolymarketRGBA(red: dark.red, green: dark.green, blue: dark.blue, alpha: Double(token.darkAlpha))
+  }
+
   /// RN `getColorValueForThemeWorklet(colors, isDarkMode)` / `colors[isDarkMode ? 'dark' : 'light']`.
   func rgba(isDark: Bool) -> PolymarketRGBA { isDark ? dark : light }
   func color(isDark: Bool) -> Color { rgba(isDark: isDark).color }
@@ -95,8 +107,8 @@ enum PolymarketTeamColors {
   /// getOutcomeColors. Without `teams`, outcome 0 is green and every other outcome red; with `teams`, a draw market is
   /// grey and every other outcome takes its team's color.
   static func outcomeColors(market: PolymarketMarket, outcome: String, outcomeIndex: Int, teams: [PolymarketTeam]?) -> PolymarketThemeColor {
-    guard let teams else { return outcomeIndex == 0 ? RColor.Polymarket.outcomeGreen : RColor.Polymarket.outcomeThemeRed }
-    return isDrawMarket(market) ? RColor.Polymarket.draw : teamColor(outcome: outcome, outcomeIndex: outcomeIndex, teams: teams)
+    guard let teams else { return PolymarketThemeColor(outcomeIndex == 0 ? RColor.Polymarket.outcomeGreen : RColor.Polymarket.outcomeThemeRed) }
+    return isDrawMarket(market) ? PolymarketThemeColor(RColor.Polymarket.draw) : teamColor(outcome: outcome, outcomeIndex: outcomeIndex, teams: teams)
   }
 
   /// The selected-outcome accent for one outcome of a market, the way SingleMarketEvent.tsx derives it: the outcome
@@ -141,7 +153,7 @@ enum PolymarketTeamColors {
     let hex = colorFromSeed(seed)
     if let adjusted = highContrastColor(hex) { return adjusted }
     // oklchToHex always yields a valid #rrggbb, so the grey fallback is unreachable.
-    guard let parsed = parseHex(hex) else { return RColor.Polymarket.draw }
+    guard let parsed = parseHex(hex) else { return PolymarketThemeColor(RColor.Polymarket.draw) }
     return .uniform(parsed.rgba)
   }
 

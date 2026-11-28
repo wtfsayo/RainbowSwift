@@ -30,20 +30,10 @@ final class UserAssetsStore {
   private(set) var networkRefreshError: String?
 
   init() {}
-  static func chainsWithBalance(assets: [WalletAsset], positions: DisplayPositions?) -> [Int] {
-    let poolAddresses = Set((positions?.positions ?? []).flatMap {
-      ($0.deposits + $0.pools + $0.stakes + $0.borrows + $0.rewards).compactMap { $0.poolAddress?.lowercased() }
-    })
-    var balances: [Int: Decimal] = [:]
-    for asset in assets where !poolAddresses.contains(asset.address.lowercased()) {
-      balances[asset.chainId, default: 0] += asset.nativeValue
-    }
-    return balances.compactMap { $0.value == 0 ? nil : $0.key }
-  }
 
 
-  @MainActor func refresh(app: AppModel) async {
-    guard let address = app.account?.address else { return }
+  @MainActor func refresh(account: () -> Account?) async {
+    guard let address = account()?.address else { return }
     let currency = NativeCurrency.selected.code
     let key = address.lowercased() + "|" + currency.lowercased()
     if cacheKey != key {
@@ -60,7 +50,7 @@ final class UserAssetsStore {
     if TransferNetwork.connectedToAnvil {
       do {
         let assets = try await anvilAssets(address: address)
-        guard !Task.isCancelled, requestID == currentRequest, app.account?.address == address, NativeCurrency.selected.code == currency, TransferNetwork.connectedToAnvil else { return }
+        guard !Task.isCancelled, requestID == currentRequest, account()?.address == address, NativeCurrency.selected.code == currency, TransferNetwork.connectedToAnvil else { return }
         userAssets = assets
         WalletDataCache.save(assets, name: "assets", address: address, currency: currency, version: 2)
       } catch {
@@ -90,7 +80,7 @@ final class UserAssetsStore {
       let assets = try await PlatformClient().fetchUserAssets(
         address: address, currency: currency, chainIds: availableNetworks.map(\.id)
       )
-      guard !Task.isCancelled, requestID == currentRequest, app.account?.address == address, NativeCurrency.selected.code == currency, !TransferNetwork.connectedToAnvil else { return }
+      guard !Task.isCancelled, requestID == currentRequest, account()?.address == address, NativeCurrency.selected.code == currency, !TransferNetwork.connectedToAnvil else { return }
       if let assets {
         let networksByID = Dictionary(availableNetworks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         userAssets = assets.map { WalletAsset($0, networks: networksByID) }
@@ -103,11 +93,11 @@ final class UserAssetsStore {
       do {
         refreshedNetworks = try await task.value
       } catch {
-        guard !Task.isCancelled, requestID == currentRequest, app.account?.address == address, NativeCurrency.selected.code == currency, !TransferNetwork.connectedToAnvil else { return }
+        guard !Task.isCancelled, requestID == currentRequest, account()?.address == address, NativeCurrency.selected.code == currency, !TransferNetwork.connectedToAnvil else { return }
         networkRefreshError = error.localizedDescription
         refreshedNetworks = nil
       }
-      guard !Task.isCancelled, requestID == currentRequest, app.account?.address == address, NativeCurrency.selected.code == currency, !TransferNetwork.connectedToAnvil else { return }
+      guard !Task.isCancelled, requestID == currentRequest, account()?.address == address, NativeCurrency.selected.code == currency, !TransferNetwork.connectedToAnvil else { return }
       networksTask = nil
       if let refreshedNetworks {
         networks = refreshedNetworks
@@ -115,14 +105,14 @@ final class UserAssetsStore {
            let updatedAssets = try await PlatformClient().fetchUserAssets(
              address: address, currency: currency, chainIds: refreshedNetworks.map(\.id)
            ) {
-          guard !Task.isCancelled, requestID == currentRequest, app.account?.address == address, NativeCurrency.selected.code == currency, !TransferNetwork.connectedToAnvil else { return }
+          guard !Task.isCancelled, requestID == currentRequest, account()?.address == address, NativeCurrency.selected.code == currency, !TransferNetwork.connectedToAnvil else { return }
           let networksByID = Dictionary(refreshedNetworks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
           userAssets = updatedAssets.map { WalletAsset($0, networks: networksByID) }
           WalletDataCache.save(userAssets!, name: "assets", address: address, currency: currency, version: 2)
         }
       }
     } catch {
-      guard !Task.isCancelled, requestID == currentRequest, app.account?.address == address, NativeCurrency.selected.code == currency, !TransferNetwork.connectedToAnvil else { return }
+      guard !Task.isCancelled, requestID == currentRequest, account()?.address == address, NativeCurrency.selected.code == currency, !TransferNetwork.connectedToAnvil else { return }
       networksTask = nil
       self.error = error.localizedDescription
       if userAssets == nil {

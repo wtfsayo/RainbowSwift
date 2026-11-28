@@ -67,7 +67,7 @@ struct ENSRegistration {
 
   func rentPrice(_ name: String, duration: Int) async throws -> Decimal {
     guard duration > 0 else { throw ENSRegistrationError.invalidDuration }
-    let result = try await read("rentPrice(string,uint256)", [.dynamic(Data(try Self.label(name).utf8)), .word(Self.uint(duration))])
+    let result = try await read("rentPrice(string,uint256)", [.dynamic(Data(try Self.label(name).utf8)), .word(ENSABI.uint(duration))])
     guard result.count == 32, let amount = Decimal(hexQuantity: "0x" + result.hexString) else { throw ENSRegistrationError.invalidResponse }
     return amount
   }
@@ -80,12 +80,12 @@ struct ENSRegistration {
     try Self.validateRecords(records)
     var secret = Data(count: 32)
     guard secret.withUnsafeMutableBytes({ SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!) }) == errSecSuccess else { throw ENSRegistrationError.random }
-    let fields: [ABIValue] = [.dynamic(Data(label.utf8)), .word(ownerWord), .word(secret), .word(try Self.address(Self.resolver)), .word(ownerWord)]
+    let fields: [ENSABI.ABIValue] = [.dynamic(Data(label.utf8)), .word(ownerWord), .word(secret), .word(try Self.address(Self.resolver)), .word(ownerWord)]
     let hash = try await read("makeCommitmentWithConfig(string,address,bytes32,address,address)", fields)
     guard hash.count == 32 else { throw ENSRegistrationError.invalidResponse }
     var commitment = ENSCommitment(id: UUID(), name: label + ".eth", owner: owner, duration: duration, records: records, commitmentHash: "0x" + hash.hexString)
     try save(commitment, secret: secret)
-    let data = Self.encode("commit(bytes32)", [.word(hash)])
+    let data = ENSABI.encode("commit(bytes32)", [.word(hash)])
     _ = try await send(to: Self.controller, data: data, value: 0, owner: owner, waitForConfirmation: false) { transactionHash, nonce in
       commitment.commitTransactionHash = transactionHash
       commitment.commitTransactionNonce = nonce
@@ -141,8 +141,8 @@ struct ENSRegistration {
     let label = try Self.label(commitment.name)
     try await waitForCommitment(commitment, requireConfirmed: true)
     let owner = try Self.address(commitment.owner)
-    let data = Self.encode("registerWithConfig(string,address,uint256,bytes32,address,address)", [
-      .dynamic(Data(label.utf8)), .word(owner), .word(Self.uint(commitment.duration)), .word(secret),
+    let data = ENSABI.encode("registerWithConfig(string,address,uint256,bytes32,address,address)", [
+      .dynamic(Data(label.utf8)), .word(owner), .word(ENSABI.uint(commitment.duration)), .word(secret),
       .word(try Self.address(Self.resolver)), .word(owner)
     ])
     let price = try await rentPrice(label, duration: commitment.duration)
@@ -165,7 +165,7 @@ struct ENSRegistration {
     guard duration > 0 else { throw ENSRegistrationError.invalidDuration }
     guard try WalletService.shared.ethereumAddress().lowercased() == owner.lowercased() else { throw ENSRegistrationError.invalidOwner }
     let label = try Self.label(name)
-    let data = Self.encode("renew(string,uint256)", [.dynamic(Data(label.utf8)), .word(Self.uint(duration))])
+    let data = ENSABI.encode("renew(string,uint256)", [.dynamic(Data(label.utf8)), .word(ENSABI.uint(duration))])
     var buffered = try await rentPrice(label, duration: duration) * Decimal(string: "1.1")!
     var value = Decimal()
     NSDecimalRound(&value, &buffered, 0, .up)
@@ -199,7 +199,7 @@ struct ENSRegistration {
     let input = name.contains(".") ? name : name + ".eth"
     guard let fullName = AddressValidation.normalizedASCIIName(input), !fullName.isEmpty else { throw ENSRegistrationError.invalidName }
     let owner = try WalletService.shared.ethereumAddress()
-    let data = Self.encode("setName(string)", [.dynamic(Data(fullName.utf8))])
+    let data = ENSABI.encode("setName(string)", [.dynamic(Data(fullName.utf8))])
     return try await send(to: Self.reverseRegistrar, data: data, value: 0, owner: owner,
                           waitForConfirmation: waitForReceipts, nonce: nonce, action: "ens_set_name")
   }
@@ -216,7 +216,7 @@ struct ENSRegistration {
       .dynamic(Data(label.utf8)), .word(ownerWord), .word(secret), .word(try Self.address(Self.resolver)), .word(ownerWord)
     ])
     guard hash.count == 32 else { throw ENSRegistrationError.invalidResponse }
-    let commitData = Self.encode("commit(bytes32)", [.word(hash)])
+    let commitData = ENSABI.encode("commit(bytes32)", [.word(hash)])
     let rpc = network.rpc
     let commitGas = try await rpc.estimateGas(from: owner, to: Self.controller, value: 0, data: commitData)
     var gas = commitGas * Decimal(string: "1.1")! + 280_000
@@ -226,7 +226,7 @@ struct ENSRegistration {
       gas += recordGas * Decimal(string: "1.1")!
     }
     if setReverseRecord {
-      let data = Self.encode("setName(string)", [.dynamic(Data((label + ".eth").utf8))])
+      let data = ENSABI.encode("setName(string)", [.dynamic(Data((label + ".eth").utf8))])
       let reverseGas = try await rpc.estimateGas(from: owner, to: Self.reverseRegistrar, value: 0, data: data)
       gas += reverseGas * Decimal(string: "1.1")!
     }
@@ -276,7 +276,7 @@ struct ENSRegistration {
     func reverseLimit() async throws -> Int {
       let input = name.contains(".") ? name : name + ".eth"
       guard let normalized = AddressValidation.normalizedASCIIName(input), !normalized.isEmpty else { throw ENSRegistrationError.invalidName }
-      return try await limit(Self.reverseRegistrar, Self.encode("setName(string)", [.dynamic(Data(normalized.utf8))]))
+      return try await limit(Self.reverseRegistrar, ENSABI.encode("setName(string)", [.dynamic(Data(normalized.utf8))]))
     }
     switch step {
     case .commit:
@@ -288,7 +288,7 @@ struct ENSRegistration {
         .dynamic(Data(label.utf8)), .word(ownerWord), .word(secret), .word(try Self.address(Self.resolver)), .word(ownerWord)
       ])
       guard hash.count == 32 else { throw ENSRegistrationError.invalidResponse }
-      let current = try await limit(Self.controller, Self.encode("commit(bytes32)", [.word(hash)]))
+      let current = try await limit(Self.controller, ENSABI.encode("commit(bytes32)", [.word(hash)]))
       let recordGas = try await recordsLimit(senderless: true)
       let reverseGas = reverse ? try await reverseLimit() : 0
       return (current, current + 280_000 + recordGas + reverseGas, 0)
@@ -296,8 +296,8 @@ struct ENSRegistration {
       guard let commitment else { throw ENSRegistrationError.missingCommitment }
       let label = try Self.label(commitment.name)
       let ownerWord = try Self.address(owner)
-      let data = Self.encode("registerWithConfig(string,address,uint256,bytes32,address,address)", [
-        .dynamic(Data(label.utf8)), .word(ownerWord), .word(Self.uint(commitment.duration)), .word(try loadSecret(commitment)),
+      let data = ENSABI.encode("registerWithConfig(string,address,uint256,bytes32,address,address)", [
+        .dynamic(Data(label.utf8)), .word(ownerWord), .word(ENSABI.uint(commitment.duration)), .word(try loadSecret(commitment)),
         .word(try Self.address(Self.resolver)), .word(ownerWord)
       ])
       var buffered = try await rentPrice(label, duration: commitment.duration) * Decimal(string: "1.1")!
@@ -311,7 +311,7 @@ struct ENSRegistration {
     case .renew:
       guard duration > 0 else { throw ENSRegistrationError.invalidDuration }
       let label = try Self.label(name)
-      let data = Self.encode("renew(string,uint256)", [.dynamic(Data(label.utf8)), .word(Self.uint(duration))])
+      let data = ENSABI.encode("renew(string,uint256)", [.dynamic(Data(label.utf8)), .word(ENSABI.uint(duration))])
       var buffered = try await rentPrice(label, duration: duration) * Decimal(string: "1.1")!
       var value = Decimal()
       NSDecimalRound(&value, &buffered, 0, .up)
@@ -337,12 +337,12 @@ struct ENSRegistration {
       let value = records[key]!
       if let type = ENSCoinRecord.types[key] {
         let bytes = try ENSCoinRecord.encode(key: key, value: value)
-        return Self.encode("setAddr(bytes32,uint256,bytes)", [.word(node), .word(Self.uint(type)), .dynamic(bytes)])
+        return ENSABI.encode("setAddr(bytes32,uint256,bytes)", [.word(node), .word(ENSABI.uint(type)), .dynamic(bytes)])
       }
       if key == "contenthash" {
-        return Self.encode("setContenthash(bytes32,bytes)", [.word(node), .dynamic(try ENSContenthash.contenthash(value))])
+        return ENSABI.encode("setContenthash(bytes32,bytes)", [.word(node), .dynamic(try ENSContenthash.contenthash(value))])
       }
-      return Self.encode("setText(bytes32,string,string)", [.word(node), .dynamic(Data(key.utf8)), .dynamic(Data(value.utf8))])
+      return ENSABI.encode("setText(bytes32,string,string)", [.word(node), .dynamic(Data(key.utf8)), .dynamic(Data(value.utf8))])
     }
     return calls.count == 1 ? calls[0] : Self.multicall(calls)
   }
@@ -461,9 +461,9 @@ struct ENSRegistration {
     guard network.chainID == 1, try await network.rpc.chainID() == network.chainID else { throw ENSRegistrationError.unsupportedNetwork }
   }
 
-  private func read(_ signature: String, _ args: [ABIValue]) async throws -> Data {
+  private func read(_ signature: String, _ args: [ENSABI.ABIValue]) async throws -> Data {
     try await checkNetwork()
-    let hex = try await network.rpc.ethCall(to: Self.controller, data: "0x" + Self.encode(signature, args).hexString)
+    let hex = try await network.rpc.ethCall(to: Self.controller, data: "0x" + ENSABI.encode(signature, args).hexString)
     guard hex.hasPrefix("0x"), let data = Data(hexString: String(hex.dropFirst(2))) else { throw ENSRegistrationError.invalidResponse }
     return data
   }
@@ -536,11 +536,6 @@ struct ENSRegistration {
 
 
 
-  enum ABIValue { case word(Data), dynamic(Data) }
-  static func uint(_ value: Int) -> Data {
-    let bytes = Data.bigEndianInt(value)
-    return Data(repeating: 0, count: 32 - bytes.count) + bytes
-  }
   private static func address(_ value: String) throws -> Data {
     guard AddressValidation.isValidAddress(value), let bytes = Data(hexString: String(value.dropFirst(2))), bytes.count == 20 else { throw ENSRegistrationError.invalidOwner }
     return Data(repeating: 0, count: 12) + bytes
@@ -553,21 +548,6 @@ struct ENSRegistration {
     guard bytes.count == 32, bytes.prefix(24).allSatisfy({ $0 == 0 }) else { return nil }
     let value = bytes.suffix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
     return value <= UInt64(Int.max) ? Int(value) : nil
-  }
-  private static func padded(_ data: Data) -> Data {
-    uint(data.count) + data + Data(repeating: 0, count: (32 - data.count % 32) % 32)
-  }
-  static func encode(_ signature: String, _ args: [ABIValue]) -> Data {
-    var head = Data(), tail = Data()
-    for arg in args {
-      switch arg {
-      case .word(let word): head += word
-      case .dynamic(let bytes):
-        head += uint(args.count * 32 + tail.count)
-        tail += padded(bytes)
-      }
-    }
-    return Hash.keccak256(data: Data(signature.utf8)).prefix(4) + head + tail
   }
   private static func multicall(_ calls: [Data]) -> Data {
     ENSCallTransport.multicall(calls)

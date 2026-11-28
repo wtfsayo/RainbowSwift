@@ -172,7 +172,7 @@ enum ENSRecordsService {
   }
 
   static func resolverAddress(name: String) async throws -> String {
-    let call = ENSRegistration.encode("resolver(bytes32)", [.word(try node(name))])
+    let call = ENSABI.encode("resolver(bytes32)", [.word(try node(name))])
     let result = try await read(to: registry, data: call)
     guard result.count == 32, result.prefix(12).allSatisfy({ $0 == 0 }), result.suffix(20).contains(where: { $0 != 0 }) else { throw ENSRecordError.invalidResponse }
     return AddressValidation.checksumAddress("0x" + result.suffix(20).hexString)
@@ -184,13 +184,13 @@ enum ENSRecordsService {
     let indexed = textKeys == nil || coinTypes == nil ? try await recordIndex(name: normalized) : (texts: [], coins: [])
     let texts = Array(Set(textKeys ?? (profileTexts + indexed.texts))).sorted()
     let coins = Array(Set(coinTypes ?? (profileCoins + indexed.coins))).sorted()
-    var calls = texts.map { ENSRegistration.encode("text(bytes32,string)", [.word(hash), .dynamic(Data($0.utf8))]) }
+    var calls = texts.map { ENSABI.encode("text(bytes32,string)", [.word(hash), .dynamic(Data($0.utf8))]) }
     calls += coins.map { coin in
       coin == 60
-        ? ENSRegistration.encode("addr(bytes32)", [.word(hash)])
-        : ENSRegistration.encode("addr(bytes32,uint256)", [.word(hash), .word(ENSRegistration.uint(coin))])
+        ? ENSABI.encode("addr(bytes32)", [.word(hash)])
+        : ENSABI.encode("addr(bytes32,uint256)", [.word(hash), .word(ENSABI.uint(coin))])
     }
-    calls.append(ENSRegistration.encode("contenthash(bytes32)", [.word(hash)]))
+    calls.append(ENSABI.encode("contenthash(bytes32)", [.word(hash)]))
     let values: [Data]
     do {
       values = try await ENSCallTransport.records(name: normalized, calls: calls)
@@ -237,13 +237,13 @@ enum ENSRecordsService {
     let hash = try node(name)
     var calls: [Data] = []
     if records.contenthash != nil {
-      calls.append(ENSRegistration.encode("setContenthash(bytes32,bytes)", [.word(hash), .dynamic(Data())]))
+      calls.append(ENSABI.encode("setContenthash(bytes32,bytes)", [.word(hash), .dynamic(Data())]))
     }
     for coin in records.coins.keys.sorted() {
       calls.append(try setAddrCall(name: name, coinType: coin, address: ""))
     }
     for key in records.text.keys.sorted() {
-      calls.append(ENSRegistration.encode("setText(bytes32,string,string)", [.word(hash), .dynamic(Data(key.utf8)), .dynamic(Data())]))
+      calls.append(ENSABI.encode("setText(bytes32,string,string)", [.word(hash), .dynamic(Data(key.utf8)), .dynamic(Data())]))
     }
     return calls
   }
@@ -260,7 +260,7 @@ enum ENSRecordsService {
     } else {
       throw ENSRecordError.unsupportedRecord("coin type \(coinType)")
     }
-    return ENSRegistration.encode("setAddr(bytes32,uint256,bytes)", [.word(try node(name)), .word(ENSRegistration.uint(coinType)), .dynamic(value)])
+    return ENSABI.encode("setAddr(bytes32,uint256,bytes)", [.word(try node(name)), .word(ENSABI.uint(coinType)), .dynamic(value)])
   }
 
   private static func coinKey(_ coin: Int) -> String? {

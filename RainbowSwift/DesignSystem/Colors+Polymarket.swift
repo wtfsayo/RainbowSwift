@@ -54,8 +54,8 @@ extension RColor.Polymarket {
   /// getImageColors.ts fallback for monochrome image colors.
   static let imageFallbackHex = "#525b66"
   /// getMarketColor.ts DRAW_COLOR and foregroundColors green/red.
-  static let draw = PolymarketThemeColor.uniform(PolymarketRGBA(hex: 0x808080))
-  static let outcomeGreen = PolymarketThemeColor(light: PolymarketRGBA(hex: 0x1DB847), dark: PolymarketRGBA(hex: 0x4BD166))
-  static let outcomeThemeRed = PolymarketThemeColor(light: PolymarketRGBA(hex: 0xFA423C), dark: PolymarketRGBA(hex: 0xFF584D))
+  static let draw = RColor.ThemedColor(0x808080, 0x808080)
+  static let outcomeGreen = RColor.ThemedColor(0x1DB847, 0x4BD166)
+  static let outcomeThemeRed = RColor.ThemedColor(0xFA423C, 0xFF584D)
 }
 

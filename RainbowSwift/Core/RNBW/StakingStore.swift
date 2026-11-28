@@ -126,17 +126,16 @@ final class StakingStore {
   }
 
   func stake(amount: Decimal, address: String, fee: TransferSigner.Fee? = nil, maxFeePerGas: Decimal? = nil,
-             sponsoredReview: SponsoredCallsReview? = nil, remoteConfig: RemoteConfigStore? = nil) async throws {
+             sponsoredReview: SponsoredCallsReview? = nil, remoteConfig: RemoteConfigStore? = nil,
+             loadRewards: () async throws -> RewardsBalance) async throws {
     guard pendingTransactionHash == nil, amount >= 1, let network = TransferNetwork.broadcasting(chainId: Self.chainID),
           AddressValidation.isValidAddress(address),
           let owner = Data(hexString: String(address.dropFirst(2))),
           let spender = Data(hexString: String(Self.contract.dropFirst(2))) else {
       throw TransferError.invalidAmount
     }
-    let rewards = RewardsStore()
-    await rewards.load(address: address, currency: NativeCurrency.selected.code)
-    if let error = rewards.error { throw error }
-    guard let balance = rewards.balance, let rawRewards = Decimal(string: balance.claimableRnbw) else { throw RPCError.badResponse }
+    let balance = try await loadRewards()
+    guard let rawRewards = Decimal(string: balance.claimableRnbw) else { throw RPCError.badResponse }
     let claimable = balance.hasPendingClaim ? 0 : rawRewards / pow(Decimal(10), balance.decimals)
     let claimToStaking = claimable >= 1 && amount >= claimable
     let requiredWallet = amount >= claimable ? amount - claimable : amount

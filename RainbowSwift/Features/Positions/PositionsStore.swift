@@ -399,3 +399,16 @@ enum PositionsTransform {
     return DisplayPositions(positions: positions, totals: totals)
   }
 }
+
+extension UserAssetsStore {
+  static func chainsWithBalance(assets: [WalletAsset], positions: DisplayPositions?) -> [Int] {
+    let poolAddresses = Set((positions?.positions ?? []).flatMap {
+      ($0.deposits + $0.pools + $0.stakes + $0.borrows + $0.rewards).compactMap { $0.poolAddress?.lowercased() }
+    })
+    var balances: [Int: Decimal] = [:]
+    for asset in assets where !poolAddresses.contains(asset.address.lowercased()) {
+      balances[asset.chainId, default: 0] += asset.nativeValue
+    }
+    return balances.compactMap { $0.value == 0 ? nil : $0.key }
+  }
+}

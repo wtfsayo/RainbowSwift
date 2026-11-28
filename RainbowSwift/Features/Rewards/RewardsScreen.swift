@@ -482,7 +482,7 @@ struct RewardsScreen: View {
       await finishStatus(started: started, labelCount: 2)
       guard app.account?.address == address else { return }
       scene = .airdropClaimed
-      await app.assetStore.refresh(app: app)
+      await app.assetStore.refresh(account: { app.account })
       if let response = try? await RnbwClient().airdrop(address: address, currency: NativeCurrency.selected.code),
          app.account?.address == address { airdrop = response }
     } catch {
@@ -511,7 +511,7 @@ struct RewardsScreen: View {
       guard app.account?.address == address else { return }
       scene = .rewardsClaimed
       Task {
-        await app.assetStore.refresh(app: app)
+        await app.assetStore.refresh(account: { app.account })
         guard app.account?.address == address else { return }
         await load()
       }
@@ -616,7 +616,7 @@ struct RewardsClaimSheet: View {
       guard app.account?.address == address else { return }
       try await RewardsClaim.submit(prepared: prepared, currency: NativeCurrency.selected.code)
       guard app.account?.address == address else { return }
-      await app.assetStore.refresh(app: app)
+      await app.assetStore.refresh(account: { app.account })
       dismiss()
     } catch { showError = true }
   }

@@ -77,20 +77,20 @@ enum CloudBackupPayload {
   /// Reads every wallet secret through the authenticated keychain path and serializes RN's {createdAt, secrets}.
   /// Throws (nothing is returned) when any secret cannot be read, so a partial backup is never saved.
   @MainActor
-  static func make(app: AppModel, account: Account? = nil, now: Date = Date()) async throws -> Data {
+  static func make(wallets: [Account], walletService: WalletService, account: Account? = nil, now: Date = Date()) async throws -> Data {
     var entries: [String: MnemonicEntry] = [:]
     var order: [String] = []
     var groupPhrase: [UUID: String] = [:]
     var importedKeys: [UUID: PrivateKey] = [:]
 
-    let accounts = eligibleAccounts(app.wallets, account: account)
+    let accounts = eligibleAccounts(wallets, account: account)
     for account in accounts {
       let index = account.derivationIndex ?? 0
       if let groupID = account.groupID, let phraseKey = groupPhrase[groupID] {
         entries[phraseKey]?.indices.insert(index)
         continue
       }
-      let wallet = app.walletService.accountWallet(for: account)
+      let wallet = walletService.accountWallet(for: account)
       switch try await wallet.authenticatedSecret() {
       case .privateKey(let key):
         guard account.groupID == nil else { throw WalletError.keychain }
@@ -212,67 +212,4 @@ enum CloudBackupPayload {
     return (data.hexString, CoinType.ethereum.deriveAddress(privateKey: key))
   }
 
-  /// Imports through AppModel (real keychain secrets) and selects the first restored wallet (updateWalletsBackedUpState.ts:47-58).
-  /// Throws `.incomplete` if anything fails after some wallets were already imported.
-  @MainActor
-  static func restore(_ parsed: Parsed, into app: AppModel) async throws -> Int {
-    var done = 0
-    var first: Account?
-    do {
-      for mnemonic in parsed.mnemonics {
-        try app.importWallet(mnemonic: mnemonic.phrase)
-        guard let account = app.account, let groupID = account.groupID else { throw WalletError.keychain }
-        first = first ?? account
-        guard let hd = HDWallet(mnemonic: mnemonic.phrase, passphrase: "", check: false) else { throw WalletError.invalidMnemonic }
-        var index = 1
-        var lookup = 0
-        while lookup < 2 {
-          let key = hd.getKey(coin: .ethereum, derivationPath: WalletService.evmDerivationPath(index: index))
-          let address = CoinType.ethereum.deriveAddress(privateKey: key)
-          if await hasPreviousTransactions(address) {
-            try await app.createAccount(inGroup: groupID, index: index)
-            index += 1
-          } else {
-            lookup += 1
-          }
-        }
-        done += 1
-      }
-      for hex in parsed.privateKeys {
-        guard let data = Data(hexString: hex), let key = PrivateKey(data: data) else { throw WalletError.invalidPrivateKey }
-        let address = CoinType.ethereum.deriveAddress(privateKey: key)
-        // An existing mnemonic-held account at this address keeps its HD secret; importing the key would replace it.
-        if let existing = app.wallets.first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame }),
-           !existing.isReadOnly, existing.groupID != nil {
-          first = first ?? existing
-          done += 1
-          continue
-        }
-        try app.importPrivateKey("0x" + hex)
-        first = first ?? app.account
-        done += 1
-      }
-    } catch {
-      if let first { app.select(first) }
-      if done == 0 { throw error }
-      throw CloudBackupPayloadError.incomplete(restored: done, total: parsed.total, underlying: error)
-    }
-    if let first { app.select(first) }
-    return done
-  }
-
-  // hasPreviousTransactions.ts:4-13 and wallet.ts:557-652.
-  private static func hasPreviousTransactions(_ address: String) async -> Bool {
-    guard var components = URLComponents(string: "https://aha.rainbow.me/") else { return false }
-    components.queryItems = [URLQueryItem(name: "address", value: address)]
-    guard let url = components.url else { return false }
-    do {
-      let (data, response) = try await URLSession.shared.data(from: url)
-      guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode),
-            let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-            let payload = root["data"] as? [String: Any],
-            let addresses = payload["addresses"] as? [String: Bool] else { return false }
-      return addresses[address.lowercased()] == true
-    } catch { return false }
-  }
 }

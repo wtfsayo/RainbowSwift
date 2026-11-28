@@ -3,7 +3,7 @@ import Foundation
 
 enum TestDeepLinkHandler {
   @MainActor static func handle(_ url: URL, app: AppModel, router: AppRouter) throws {
-    guard TestLaunch.isTest, let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+    guard AppEnvironment.isTest, let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
           components.scheme == "rainbow", components.host == "e2e" else { return }
     let values = components.queryItems ?? []
     func value(_ name: String) -> String? { values.first { $0.name == name }?.value }

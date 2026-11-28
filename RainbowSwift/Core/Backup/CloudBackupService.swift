@@ -58,24 +58,6 @@ private final class CloudBackupListing: @unchecked Sendable {
 // rainbow/src/handlers/cloudBackup.ts and src/features/backup/{backup,backupFile}.ts.
 // Call off the main thread: coordinated reads of an evicted document wait for iCloud to download it.
 enum CloudBackupService {
-  @MainActor
-  static func createBackup(app: AppModel, account: Account?, password: String, addToCurrentBackup: Bool = true) async throws {
-    let date = Date()
-    let accounts = CloudBackupPayload.eligibleAccounts(app.wallets, account: account)
-    let data = try await CloudBackupPayload.make(app: app, account: account, now: date)
-    let existing = account != nil && addToCurrentBackup
-      ? try await Task.detached { try list().first }.value : nil
-    let file: CloudBackupFile
-    if account != nil, addToCurrentBackup, let existing {
-      try await Task.detached { try addWallet(data, password: password, to: existing) }.value
-      file = existing
-    } else {
-      file = try await Task.detached { try save(data, password: password) }.value
-    }
-    try LocalBackupPassword.save(password)
-    app.markBackedUp(Set(accounts.map(\.id)), type: .cloud, date: file.date, file: file.name)
-    BackupsStore.backupProvider = .cloud
-  }
 
   private static let containerID = "iCloud.me.rainbowswift.app"
 
