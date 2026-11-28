@@ -75,8 +75,8 @@ struct DiscoverSections: View {
                               .frame(width: isTile ? 176 : 220, height: isTile ? 186 : 68)
                           }
                         }
-                      }.padding(.horizontal, 12)
-                    }.scrollIndicators(.hidden)
+                      }.scrollTargetLayout().padding(.horizontal, 12)
+                    }.scrollIndicators(.hidden).scrollTargetBehavior(.viewAligned)
                   }
                 }
               }
@@ -124,8 +124,8 @@ struct DiscoverSections: View {
                       } else {
                         ForEach(0..<5) { _ in BlockSkeleton(borderRadius: 30).frame(width: 280, height: 280) }
                       }
-                    }.padding(.horizontal, 12)
-                  }.scrollIndicators(.hidden)
+                    }.scrollTargetLayout().padding(.horizontal, 12)
+                  }.scrollIndicators(.hidden).scrollTargetBehavior(.viewAligned)
                 }
               }
             } else if ["prediction_tile.carousel", "prediction_tile.grid", "prediction_event_card.carousel", "prediction_event_card.list"].contains(section.display ?? ""),
@@ -171,8 +171,8 @@ struct DiscoverSections: View {
                               .buttonStyle(.pressAnimation(scaleTo: 0.96))
                               .frame(width: isEvent ? UIScreen.main.bounds.width - (visible.count == 1 ? 24 : 30) : (UIScreen.main.bounds.width - 48) / 2)
                           }
-                        }.padding(.horizontal, 12)
-                      }.scrollIndicators(.hidden)
+                        }.scrollTargetLayout().padding(.horizontal, 12)
+                      }.scrollIndicators(.hidden).scrollTargetBehavior(.viewAligned)
                     }
                   } else {
                     BlockSkeleton(borderRadius: 26).frame(height: 224).padding(.horizontal, 12)
@@ -274,6 +274,9 @@ private struct DiscoverPerpCard: View {
   let tile: Bool
   var flexible = false
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var livePrice: String?
+  private var price: String { livePrice ?? market.price }
   private var accent: Color {
     let hex = market.metadata?.colors.color ?? market.metadata?.colors.fallbackColor ?? "#3ECFAD"
     return Color(hex: UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0x3ECFAD)
@@ -281,7 +284,7 @@ private struct DiscoverPerpCard: View {
 
   private var change: Double {
     let previous = Double(market.context.prevDayPx) ?? 0
-    return previous > 0 ? ((Double(market.price) ?? 0) / previous - 1) * 100 : 0
+    return previous > 0 ? ((Double(price) ?? 0) / previous - 1) * 100 : 0
   }
 
   var body: some View {
@@ -294,11 +297,11 @@ private struct DiscoverPerpCard: View {
             RText(String(format: "%@ %.2f%%", change >= 0 ? "↑" : "↓", abs(change)), .sub15, weight: .bold,
                   color: change >= 0 ? RColor.positive : RColor.negative)
           }
-          DiscoverPerpSparkline(market: market).frame(height: 52).padding(.top, 6)
+          DiscoverPerpSparkline(market: market, price: price).frame(height: 52).padding(.top, 6)
           Spacer(minLength: 0)
           VStack(alignment: .leading, spacing: 12) {
             RText(market.symbol.components(separatedBy: ":").last ?? market.symbol, .body17, weight: .bold, numberOfLines: 1)
-            RText(perpsAssetPrice(market.price), .sub15, weight: .bold, token: .labelSecondary)
+            RText(perpsAssetPrice(price), .sub15, weight: .bold, token: .labelSecondary)
           }
         }
         .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 18)
@@ -335,13 +338,21 @@ private struct DiscoverPerpCard: View {
         .overlay(Capsule().strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.05 : 0.8)))
       }
     }
+    .task(id: "\(market.symbol)-\(scenePhase)") {
+      guard scenePhase == .active else { return }
+      while !Task.isCancelled {
+        let mids: [String: String]? = try? await HyperliquidInfoClient().request(["type": "allMids", "dex": market.dex])
+        if !Task.isCancelled, let mid = mids?[market.symbol] ?? mids?[market.asset.name] { livePrice = mid }
+        do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
+      }
+    }
   }
 
   private func icon(size: CGFloat) -> some View {
     DiscoverPerpIcon(market: market, size: size, badgeOnRight: !tile)
   }
   private var priceText: some View {
-    RText(perpsAssetPrice(market.price), .caption13, weight: .bold, token: .labelSecondary)
+    RText(perpsAssetPrice(price), .caption13, weight: .bold, token: .labelSecondary)
   }
   private var changeText: some View {
     RText(String(format: "%@ %.2f%%", change >= 0 ? "↑" : "↓", abs(change)), .caption13, weight: .bold,
@@ -374,8 +385,9 @@ private struct DiscoverPerpIcon: View {
 // hyperliquidLineChartsStore.ts:34-49: one-day, one-hour candle closes.
 private struct DiscoverPerpSparkline: View {
   let market: PerpsMarket
+  let price: String
   @State private var points: [Double] = []
-  private var positive: Bool { (Double(market.price) ?? 0) >= (Double(market.context.prevDayPx) ?? 0) }
+  private var positive: Bool { (Double(price) ?? 0) >= (Double(market.context.prevDayPx) ?? 0) }
   var body: some View {
     ZStack {
       DiscoverSparkline(points: points, filled: true)
@@ -397,9 +409,12 @@ private struct DiscoverPerpSparkline: View {
 
 private struct DiscoverPerpRow: View {
   let market: PerpsMarket
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var livePrice: String?
+  private var price: String { livePrice ?? market.price }
   private var change: Double {
     let previous = Double(market.context.prevDayPx) ?? 0
-    return previous > 0 ? ((Double(market.price) ?? 0) / previous - 1) * 100 : 0
+    return previous > 0 ? ((Double(price) ?? 0) / previous - 1) * 100 : 0
   }
   var body: some View {
     HStack(spacing: 12) {
@@ -407,16 +422,24 @@ private struct DiscoverPerpRow: View {
       VStack(alignment: .leading, spacing: 12) {
         RText(market.symbol.components(separatedBy: ":").last ?? market.symbol, .body17, weight: .heavy, numberOfLines: 1)
         HStack(spacing: 8) {
-          RText(AmountFormatting.nativeDisplay(Decimal(string: market.price) ?? 0), .sub15, weight: .bold, token: .labelSecondary)
+          RText(AmountFormatting.nativeDisplay(Decimal(string: price) ?? 0), .sub15, weight: .bold, token: .labelSecondary)
           RText(String(format: "%@ %.2f%%", change >= 0 ? "↑" : "↓", abs(change)), .sub15, weight: .bold,
                 color: change >= 0 ? RColor.positive : RColor.negative)
         }
       }
       Spacer(minLength: 0)
-      DiscoverPerpSparkline(market: market).frame(width: 64, height: 34).padding(.trailing, 4)
+      DiscoverPerpSparkline(market: market, price: price).frame(width: 64, height: 34).padding(.trailing, 4)
     }
     .padding(.leading, 12).padding(.trailing, 18).frame(height: 64)
     .background(RColor.surfaceSecondaryElevated.opacity(0.4), in: RoundedRectangle(cornerRadius: 24))
+    .task(id: "\(market.symbol)-\(scenePhase)") {
+      guard scenePhase == .active else { return }
+      while !Task.isCancelled {
+        let mids: [String: String]? = try? await HyperliquidInfoClient().request(["type": "allMids", "dex": market.dex])
+        if !Task.isCancelled, let mid = mids?[market.symbol] ?? mids?[market.asset.name] { livePrice = mid }
+        do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
+      }
+    }
   }
 }
 
@@ -567,10 +590,17 @@ private struct DiscoverPredictionCard: View {
 
 private struct DiscoverMarketRow: View {
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.scenePhase) private var scenePhase
+  @AppStorage("nativeCurrency") private var currencyCode = "USD"
+  @State private var liveTokens = LiveTokenStore()
+  @State private var chartPoints: [Double]?
   let token: DiscoverMarketToken
   @State private var accent = Color.clear
+  private var livePrice: Double { liveTokens.quote?.value ?? token.price }
+  private var liveChange: Double { liveTokens.quote?.dayChange ?? token.change }
+  private var points: [Double] { chartPoints ?? token.points }
   private var changeColor: Color {
-    token.change > 0 ? RColor.positive : token.change < 0 ? RColor.negative : RColor.labelTertiary
+    liveChange > 0 ? RColor.positive : liveChange < 0 ? RColor.negative : RColor.labelTertiary
   }
 
   var body: some View {
@@ -588,18 +618,18 @@ private struct DiscoverMarketRow: View {
       VStack(alignment: .leading, spacing: 12) {
         RText(token.name, .body17, weight: .heavy, numberOfLines: 1)
         HStack(spacing: 8) {
-          RText(token.price >= 1 ? AmountFormatting.nativeDisplay(Decimal(token.price)) : NativeCurrency.selected.symbol + AmountFormatting.significantDecimals(Decimal(token.price), decimals: 8), .sub15, weight: .bold, token: .labelSecondary)
-          RText(token.change >= 0 ? "􀄨" : "􀄩", RainbowType(size: 12, lineHeight: 16, tracking: 0, weight: .heavy), color: changeColor)
+          RText(livePrice >= 1 ? AmountFormatting.nativeDisplay(Decimal(livePrice)) : NativeCurrency.selected.symbol + AmountFormatting.significantDecimals(Decimal(livePrice), decimals: 8), .sub15, weight: .bold, token: .labelSecondary)
+          RText(liveChange >= 0 ? "􀄨" : "􀄩", RainbowType(size: 12, lineHeight: 16, tracking: 0, weight: .heavy), color: changeColor)
             .frame(width: 12, height: 8)
-          RText(String(format: "%.2f%%", abs(token.change)), .sub15, weight: .bold, color: changeColor)
+          RText(String(format: "%.2f%%", abs(liveChange)), .sub15, weight: .bold, color: changeColor)
         }
       }
       Spacer(minLength: 0)
       ZStack {
-        DiscoverSparkline(points: token.points, filled: true)
+        DiscoverSparkline(points: points, filled: true)
           .fill(LinearGradient(colors: [changeColor.opacity(0.35), changeColor.opacity(0)],
                                startPoint: .top, endPoint: .bottom))
-        DiscoverSparkline(points: token.points)
+        DiscoverSparkline(points: points)
           .stroke(changeColor, style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
       }
       .frame(width: 64, height: 34).padding(.trailing, 4)
@@ -612,6 +642,28 @@ private struct DiscoverMarketRow: View {
     .task(id: "\(token.id)-\(colorScheme)") {
       let color = await AssetColor.color(for: token.walletAsset(networks: [:]), isDark: colorScheme == .dark)
       if !Task.isCancelled { accent = color }
+    }
+    .task(id: "\(token.id)-\(currencyCode)-\(scenePhase)") {
+      guard scenePhase == .active else { return }
+      while !Task.isCancelled {
+        try? await liveTokens.refresh(address: token.address, chainId: token.chainId, currency: currencyCode)
+        do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
+      }
+    }
+    .task(id: "\(token.id)-\(currencyCode)-\(scenePhase)") {
+      chartPoints = nil
+      guard scenePhase == .active else { return }
+      let query = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { priceCharts { day { points } } } }"
+      while !Task.isCancelled {
+        if let result = try? await ExternalTokenCache.fetch(address: token.address, chainID: token.chainId, currency: currencyCode, query: query),
+           !Task.isCancelled,
+           let charts = result["priceCharts"] as? [String: Any],
+           let day = charts["day"] as? [String: Any],
+           let rawPoints = day["points"] as? [[Double]] {
+          chartPoints = rawPoints.compactMap { $0.count >= 2 && $0[1].isFinite ? $0[1] : nil }
+        }
+        do { try await Task.sleep(for: .seconds(120)) } catch { return }
+      }
     }
   }
 }

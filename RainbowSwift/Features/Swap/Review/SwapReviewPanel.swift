@@ -179,8 +179,9 @@ struct SwapGasPanel: View {
   private var base: Decimal { speed == .custom ? (customFee?.base ?? suggestions.maxBaseFee(for: .normal)) : suggestions.maxBaseFee(for: speed) }
   private var priority: Decimal { speed == .custom ? (customFee?.priority ?? suggestions.priority(for: .normal)) : suggestions.priority(for: speed) }
   private var step: Decimal {
-    let count = AmountFormatting.plainString(current).count
-    return max(100_000, pow(10, max(0, count - 2)))
+    let baseFee = suggestions.data.currentBaseFee
+    guard !baseFee.isEmpty, Decimal(string: baseFee) != nil else { return 100_000 }
+    return baseFee.count == 1 ? Decimal(string: "0.1")! : pow(10, baseFee.count - 2)
   }
   private var warning: String? {
     if base < current * Decimal(string: "0.2")! { return L.t("gas.likely_to_fail") }

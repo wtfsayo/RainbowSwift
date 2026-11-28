@@ -191,28 +191,46 @@ struct ExpandedAssetSheet: View {
       SwapScreen(prefill: swapPrefill, onSubmitted: dismissAsset)
     }
     .watchingModeAlert(inSheet: true)
+    .task(id: "\(asset.id)|\(NativeCurrency.selected.code)") {
+      metadata = nil
+      metadataLoading = true
+      let result = try? await AssetSheetAPI.metadata(asset: asset)
+      guard !Task.isCancelled else { return }
+      metadata = result
+      metadataLoading = false
+    }
+    .task(id: "\(asset.id)|\(NativeCurrency.selected.code)") {
+      let result = (try? await AssetSheetAPI.marketStats(asset: asset)) ?? []
+      guard !Task.isCancelled else { return }
+      marketStats = result
+      selectedMarketTimeframe = marketStats.last?.duration
+    }
     .task(id: "\(asset.id)|\(model.account?.address ?? "")|\(NativeCurrency.selected.code)") {
+      interactions = []
       if let address = model.account?.address {
         interactions = AssetSheetAPI.cachedInteractions(asset: asset, account: address) ?? []
+        if let refreshed = try? await AssetSheetAPI.interactions(asset: asset, account: address), !Task.isCancelled { interactions = refreshed }
       }
-      metadataLoading = true
-      metadata = try? await AssetSheetAPI.metadata(asset: asset)
-      metadataLoading = false
-      if !asset.isNativeAsset, metadata?.type != nil, metadata?.type != "stablecoin", metadata?.type != "native" {
-        if ExperimentalFlags.isOn(.topHolders) {
-          holdersLoading = true
-          holderLists = (try? await SpotData.holders(asset: asset)) ?? SpotHolderLists()
-          holdersLoading = false
-        }
-        if ExperimentalFlags.isOn(.spotPnl), let address = model.account?.address {
-          ownTrade = try? await SpotData.trade(asset: asset, wallet: address)
-        }
-      }
-      marketStats = (try? await AssetSheetAPI.marketStats(asset: asset)) ?? []
-      selectedMarketTimeframe = marketStats.last?.duration
-      if let address = model.account?.address {
-        if let refreshed = try? await AssetSheetAPI.interactions(asset: asset, account: address) { interactions = refreshed }
-      }
+    }
+    .task(id: "\(asset.id)|\(metadata?.type ?? "")|\(remoteConfig.bool("top_holders_enabled"))|\(ExperimentalFlags.isOn(.topHolders))|\(String(describing: remoteConfig.value("top_holders_wallet_filter")))") {
+      holderLists = SpotHolderLists()
+      holdersLoading = false
+      guard !asset.isNativeAsset, let type = metadata?.type, type != "stablecoin", type != "native",
+            remoteConfig.bool("top_holders_enabled") || ExperimentalFlags.isOn(.topHolders) else { return }
+      holdersLoading = true
+      let lists = (try? await SpotData.holders(asset: asset, filter: remoteConfig.value("top_holders_wallet_filter"))) ?? SpotHolderLists()
+      guard !Task.isCancelled else { return }
+      holderLists = lists
+      holdersLoading = false
+    }
+    .task(id: "\(asset.id)|\(metadata?.type ?? "")|\(model.account?.address ?? "")|\(remoteConfig.bool("spot_pnl_enabled"))|\(ExperimentalFlags.isOn(.spotPnl))") {
+      ownTrade = nil
+      guard !asset.isNativeAsset, let type = metadata?.type, type != "stablecoin", type != "native",
+            remoteConfig.bool("spot_pnl_enabled") || ExperimentalFlags.isOn(.spotPnl),
+            let address = model.account?.address else { return }
+      let trade = try? await SpotData.trade(asset: asset, wallet: address)
+      guard !Task.isCancelled else { return }
+      ownTrade = trade
     }
     .task(id: "\(model.account?.address ?? "")|\(NativeCurrency.selected.code)") {
       guard let address = model.account?.address else { return }
@@ -662,12 +680,30 @@ struct ExpandedAssetSheet: View {
 
 
   private func formattedStat(_ value: Double, currency: Bool) -> String {
-    let magnitude = abs(value)
-    let divisor: Double = magnitude >= 1_000_000_000 ? 1_000_000_000 : magnitude >= 1_000_000 ? 1_000_000 : magnitude >= 1_000 ? 1_000 : 1
-    let suffix = divisor == 1_000_000_000 ? "b" : divisor == 1_000_000 ? "m" : divisor == 1_000 ? "k" : ""
-    let precision = currency ? 2 : 1
-    let number = (value / divisor).formatted(.number.precision(.fractionLength(currency ? 2...2 : 0...precision)))
-    return (currency ? NativeCurrency.selected.symbol : "") + number + suffix
+    if !currency {
+      let magnitude = abs(value)
+      let divisor: Double = magnitude >= 1_000_000_000 ? 1_000_000_000 : magnitude >= 1_000_000 ? 1_000_000 : magnitude >= 1_000 ? 1_000 : 1
+      let suffix = divisor == 1_000_000_000 ? "b" : divisor == 1_000_000 ? "m" : divisor == 1_000 ? "k" : ""
+      return (value / divisor).formatted(.number.precision(.fractionLength(0...1))) + suffix
+    }
+    let divisor: Double = value > 1_000_000_000 ? 1_000_000_000 : value > 1_000_000 ? 1_000_000 : 1
+    let suffix = divisor == 1_000_000_000 ? "b" : divisor == 1_000_000 ? "m" : ""
+    let amount = Decimal(value / divisor)
+    let currency = NativeCurrency.selected
+    let precision: Int
+    if abs(amount) < 1 {
+      let fraction = AmountFormatting.plainString(abs(amount)).split(separator: ".", omittingEmptySubsequences: false)
+      let digits = fraction.count > 1 ? String(fraction[1]) : ""
+      let first = digits.firstIndex { $0 != "0" }.map { digits.distance(from: digits.startIndex, to: $0) } ?? -1
+      precision = max(0, min(first + 3, 8))
+    } else {
+      precision = min(currency.decimals, 3)
+    }
+    let rounded = AmountFormatting.round(amount, places: precision)
+    let digits = AmountFormatting.decimalPlaces(rounded)
+    let places = digits <= 2 ? (divisor == 1 ? 0 : 2) : digits
+    let number = AmountFormatting.grouped(AmountFormatting.round(rounded, places: places), fractionDigits: places)
+    return (currency.code == "RUB" ? "\(number) \(currency.symbol)" : currency.symbol + number) + suffix
   }
 
 
@@ -803,21 +839,18 @@ struct ExpandedAssetSheet: View {
               Button { selectedPnl = SpotSelection(address: holder.address, trade: holder.trade) } label: {
                 HStack(spacing: 0) {
                   RText(String(index + 1), .heading22, weight: .semibold, color: accent).frame(width: 40, alignment: .leading)
-                  Text(AccountProfile.addressHashedEmoji(holder.address)).frame(width: 32, height: 32)
-                    .background(RColor.avatarPalette[AccountProfile.addressHashedColorIndex(holder.address)], in: Circle())
-                  VStack(alignment: .leading, spacing: 10) {
-                    RText(AccountProfile.abbreviateAddress(holder.address, truncationLength: 4, firstSectionLength: 6), .body17, weight: .semibold, numberOfLines: 1)
-                    if current.0 == "holding", let percentage = holder.percentage {
-                      RText("\(percentage < Decimal(string: "0.01")! ? "<0.01%" : String(format: "%.2f%%", NSDecimalNumber(decimal: percentage).doubleValue)) \(L.t("expanded_state.sections.top_holders.of_supply"))", .caption13, weight: .semibold, token: .labelQuaternary)
-                    } else if let subtitle = holder.subtitle {
-                      RText("\(L.t("spot_pnl_sheet.avg_entry")) \(subtitle)", .caption13, weight: .semibold, token: .labelQuaternary)
-                    }
-                  }.padding(.leading, 12)
+                  HolderIdentity(holder: holder, holding: current.0 == "holding")
                   Spacer(minLength: 4)
                   VStack(alignment: .trailing, spacing: 10) {
-                    RText(AmountFormatting.nativeDisplay(holder.value, currency: .usd), .body17, weight: .semibold)
+                    if let rate = usdToNativeRate {
+                      let value = holder.value * rate
+                      let display = current.0 == "holding"
+                        ? AmountFormatting.nativeDisplay(value)
+                        : (pnlAmountDisplay(abs(value)) == pnlAmountDisplay(0) ? "" : value < 0 ? "-" : "+") + pnlAmountDisplay(abs(value))
+                      RText(display, .body17, weight: .semibold)
+                    }
                     if current.0 != "holding", let percentage = holder.percentage {
-                      RText(AmountFormatting.percentChange(NSDecimalNumber(decimal: percentage).doubleValue), .sub15, weight: .bold, color: holder.value >= 0 ? RColor.positive : RColor.negative)
+                      RText(pnlPercentageDisplay(percentage), .sub15, weight: .bold, color: holder.value >= 0 ? RColor.positive : RColor.negative)
                     }
                   }
                 }.frame(height: 58).contentShape(Rectangle())
@@ -1485,5 +1518,51 @@ private struct AssetCandlestickChart: View {
                  URLQueryItem(name: "token_id", value: "\(asset.address):\(asset.chainId)")]
     if let start { query.append(URLQueryItem(name: "start_time", value: String(Int(start)))) }
     return try await PlatformClient().get("/tokens/charts/GetCandleChart", query: query)
+  }
+}
+
+private struct HolderIdentity: View {
+  let holder: SpotHolder
+  let holding: Bool
+  @State private var name: String?
+  @State private var avatar: URL?
+
+  private var displayName: String {
+    guard let name else { return AccountProfile.abbreviateAddress(holder.address, truncationLength: 4, firstSectionLength: 6) }
+    let parts = name.split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count > 1, let first = parts.first, first.count > 22 else { return name }
+    return "\(first.prefix(16))...\(first.suffix(4)).\(parts.dropFirst().joined(separator: "."))"
+  }
+
+  var body: some View {
+    HStack(spacing: 12) {
+      Group {
+        if let avatar {
+          AccountAvatarImage(url: avatar) { RColor.Legacy.skeleton }.clipShape(Circle())
+        } else {
+          Text(AccountProfile.addressHashedEmoji(holder.address)).frame(width: 32, height: 32)
+            .background(RColor.avatarPalette[AccountProfile.addressHashedColorIndex(holder.address)], in: Circle())
+        }
+      }.frame(width: 32, height: 32)
+      VStack(alignment: .leading, spacing: 10) {
+        RText(displayName, .body17, weight: .semibold, numberOfLines: 1)
+        if holding, let percentage = holder.percentage {
+          RText("\(percentage < Decimal(string: "0.01")! ? "<0.01%" : String(format: "%.2f%%", NSDecimalNumber(decimal: percentage).doubleValue)) \(L.t("expanded_state.sections.top_holders.of_supply"))", .caption13, weight: .semibold, token: .labelQuaternary)
+        } else if let subtitle = holder.subtitle {
+          RText("\(L.t("spot_pnl_sheet.avg_entry")) \(subtitle)", .caption13, weight: .semibold, token: .labelQuaternary)
+        }
+      }
+    }
+    .task(id: holder.address) {
+      name = nil
+      avatar = nil
+      let resolver = EnsResolver()
+      guard let resolved = try? await resolver.name(forAddress: holder.address), !Task.isCancelled else { return }
+      name = resolved
+      if let record = try? await resolver.text(forName: resolved, key: "avatar"),
+         let url = try? await resolver.imageURL(record: record), !Task.isCancelled {
+        avatar = url
+      }
+    }
   }
 }

@@ -16,6 +16,7 @@ struct DappControlPanel: View {
   @State private var connectedAddress: String?
   @State private var selectedAddress: String?
   @State private var balances: [String: Decimal] = [:]
+  @State private var totalBalances: [String: Decimal] = [:]
   @State private var dragOffset: CGFloat = 0
   private var selectedNetwork: BackendNetwork? { networks.first { $0.id == selectedChainID } }
 
@@ -26,6 +27,15 @@ struct DappControlPanel: View {
   private var favorite: Bool { origin.map { browser.isFavorite($0.absoluteString) } ?? false }
   private var selected: Account? {
     app.wallets.first { $0.address.lowercased() == selectedAddress?.lowercased() } ?? app.account
+  }
+  private var sortedWallets: [Account] {
+    let signing = app.wallets.filter { !$0.isReadOnly && $0.ledgerDeviceID == nil }
+    let bluetooth = app.wallets.filter { !$0.isReadOnly && $0.ledgerDeviceID != nil }
+    let readOnly = app.wallets.filter(\.isReadOnly)
+    let byBalance: (Account, Account) -> Bool = {
+      (totalBalances[$0.address] ?? 0) > (totalBalances[$1.address] ?? 0)
+    }
+    return signing.sorted(by: byBalance) + bluetooth.sorted(by: byBalance) + readOnly
   }
   private var accent: Color { selected?.id == app.account?.id ? app.accentColor : (selected?.accentColor ?? .blue50) }
   private var rowFill: Color { colorScheme == .dark ? Color(hex: 0x1B1C1E) : Color(hex: 0xF7F7F9) }
@@ -123,7 +133,7 @@ struct DappControlPanel: View {
       panelHeader(L.t("dapp_browser.control_panel.switch_wallet")) { showingWallets = false }
       ScrollView {
         VStack(spacing: 0) {
-          ForEach(app.wallets) { wallet in
+          ForEach(sortedWallets) { wallet in
             Button {
               if connectedAddress != nil, let origin {
                 guard DappProvider.shared.setPanelConnection(wallet.address, origin: origin, tab: browser.active) else { return }
@@ -242,6 +252,8 @@ struct DappControlPanel: View {
   private func loadBalance(_ wallet: Account) async {
     guard !wallet.isReadOnly, balances[wallet.address] == nil,
           let total = try? await WalletSummaryClient().balance(address: wallet.address, addresses: [wallet.address], currency: NativeCurrency.selected.code) else { return }
+    guard !Task.isCancelled else { return }
+    totalBalances[wallet.address] = total
     let hiddenCoins = CoinListPreferences.shared.hidden(for: wallet.address)
     var hidden: Decimal = 0
     if !hiddenCoins.isEmpty {

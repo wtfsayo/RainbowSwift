@@ -270,7 +270,7 @@ final class BrowserStore {
   }
 
   func fetchFeatured(address: String) async {
-    guard !AppEnvironment.isTest, ExperimentalFlags.isOn(.featuredResults),
+    guard !AppEnvironment.isTest, (ExperimentalFlags.isOn(.featuredResults) || RemoteConfigStore.shared.bool("featured_results")),
           let url = URL(string: Env.arcGraphQLURL) else { featured = nil; return }
     featured = WalletDataCache.load(BrowserFeaturedResult.self, name: "featured-results-dapp-browser-us", address: address, version: 2, maxAge: 4 * 7 * 24 * 60 * 60)
     struct Envelope: Decodable {

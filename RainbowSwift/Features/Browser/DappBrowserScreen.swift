@@ -32,6 +32,7 @@ private struct BrowserScrollOffsetKey: PreferenceKey {
 
 struct DappBrowserScreen: View {
   @Environment(AppModel.self) private var app
+  @Environment(RemoteConfigStore.self) private var remoteConfig
   @Environment(AppRouter.self) private var router
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
@@ -132,7 +133,7 @@ struct DappBrowserScreen: View {
       async let apps: Void = store.fetchSearchableApps()
       _ = await (trending, apps)
     }
-    .task(id: app.account?.address) {
+    .task(id: "\(app.account?.address ?? "")-\(remoteConfig.bool("featured_results"))") {
       if let address = app.account?.address { await store.fetchFeatured(address: address) }
     }
     .onChange(of: store.activeID) { _, _ in

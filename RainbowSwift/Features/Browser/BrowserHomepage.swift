@@ -150,7 +150,11 @@ struct BrowserHomepage: View {
             if recent {
             Menu {
               let isFavorite = store.isFavorite(site.url)
-              Button(L.t(isFavorite ? "dapp_browser.menus.undo_favorite" : "dapp_browser.menus.favorite"), systemImage: isFavorite ? "star.slash" : "star") { store.toggleFavorite(site) }
+              Button(L.t(isFavorite ? "dapp_browser.menus.undo_favorite" : "dapp_browser.menus.favorite"), systemImage: isFavorite ? "star.slash" : "star") {
+                var favorite = site
+                if !isFavorite { favorite.name = favoriteName(for: site.url) }
+                store.toggleFavorite(favorite)
+              }
               Button(L.t("dapp_browser.menus.remove"), systemImage: "trash") { store.recents.removeAll { $0.url == site.url } }
             } label: {
               RText("􀍠", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .heavy), token: .labelSecondary, align: .center)
@@ -167,6 +171,26 @@ struct BrowserHomepage: View {
     }
     .padding(.horizontal, -24)
     .scrollIndicators(.hidden)
+  }
+
+  private func favoriteName(for url: String) -> String {
+    var formatted = url
+    if let host = URL(string: url)?.host {
+      formatted = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    } else if formatted.hasSuffix("/") {
+      formatted.removeLast()
+    }
+    let parts = formatted.components(separatedBy: ".")
+    let index: Int
+    if parts.count > 2 && parts[parts.count - 2].count <= 2 {
+      index = parts.count - 3
+    } else if parts.count >= 2 {
+      index = parts.count - 2
+    } else {
+      return url
+    }
+    let name = parts[index]
+    return name.prefix(1).uppercased() + name.dropFirst()
   }
 
   private func siteIcon(_ site: BrowserSite, size: CGFloat) -> some View {

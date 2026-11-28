@@ -10,6 +10,7 @@ import SwiftUI
 struct TransactionRow: View {
   let row: ActivityRowModel
   @Environment(AppModel.self) private var app
+  @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
     switch row.source {
@@ -17,7 +18,7 @@ struct TransactionRow: View {
       PlatformTransactionRow(row: platform)
     case .pending(let pending):
       HStack(spacing: 10) {
-        RainbowCoinIcon(icon: pending.iconURL, symbol: pending.symbol, size: 40)
+        pendingIcon(pending)
         VStack(alignment: .leading, spacing: 10) {
           HStack(spacing: 2) {
             if pending.resolution == nil {
@@ -33,7 +34,7 @@ struct TransactionRow: View {
             RText(pending.activityValues(assets: app.userAssets).0, .deprecated14, weight: .regular, token: .labelTertiary, numberOfLines: 1, align: .trailing)
           }
           HStack {
-            RText(pending.assetName, .deprecated16, weight: .regular, token: .label, numberOfLines: 1)
+            RText(pending.action == "swap" ? pending.swapOutput.map { "\(pending.symbol) 􀄫 \($0.symbol)" } ?? pending.assetName : pending.assetName, .deprecated16, weight: .regular, token: .label, numberOfLines: 1)
             Spacer(minLength: 8)
             RText(pending.activityValues(assets: app.userAssets).1, .deprecated16, weight: .regular, token: .labelSecondary, numberOfLines: 1, align: .trailing)
           }
@@ -43,6 +44,34 @@ struct TransactionRow: View {
       .padding(.horizontal, 19)
       .frame(height: 59)
       .accessibilityElement(children: .combine)
+    }
+  }
+
+  @ViewBuilder private func pendingIcon(_ pending: PendingSend) -> some View {
+    if pending.action == "swap", let output = pending.swapOutput,
+       let outIcon = pending.iconURL, let inIcon = output.iconURL {
+      ZStack(alignment: .topLeading) {
+        RainbowCoinIcon(icon: outIcon, symbol: pending.symbol, size: 30)
+        RainbowCoinIcon(icon: inIcon, symbol: output.symbol, size: 34)
+          .padding(2).background(RColor.surfacePrimary, in: Circle())
+          .offset(x: 4, y: 4)
+      }
+      .frame(width: 40, height: 40)
+      .overlay(alignment: .bottomLeading) {
+        if pending.chainID != 1,
+           let url = BackendNetworksStore.shared.networks.first(where: { $0.id == pending.chainID })?.icons?.badgeURL.flatMap(URL.init(string:)) {
+          let image = AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+            .frame(width: 32, height: 32)
+            .offset(x: -6, y: -4)
+            .frame(width: 20, height: 20, alignment: .topLeading)
+          Group {
+            if colorScheme == .dark { image.clipShape(Circle()) } else { image }
+          }
+          .offset(x: -9)
+        }
+      }
+    } else {
+      RainbowCoinIcon(icon: pending.iconURL, symbol: pending.symbol, size: 40)
     }
   }
 }

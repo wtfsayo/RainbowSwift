@@ -90,10 +90,14 @@ struct WalletView: View {
   @AppStorage("experimental.ENS Profiles") private var profilesEnabled = true
   @AppStorage("experimental.RNBW Rewards") private var rewardsEnabled = false
   @AppStorage("experimental.RNBW Membership") private var membershipEnabled = false
+  @AppStorage("experimental.Defi Positions") private var defiPositionsEnabled = true
+  @AppStorage("experimental.Claimables") private var claimablesEnabled = false
   @AppStorage("dismissed-rnbw-feature-card") private var dismissedRnbwCard = false
   @State private var perps = PerpsStore.shared
   @State private var polymarket = PolymarketBrowseStore()
   @State private var polymarketWallet = PolymarketStore()
+  @State private var closePerpsPosition: PerpsClearinghouse.PositionEntry.Position?
+  @State private var selectedPolymarketPosition: PolymarketPosition?
 
   private let navbarHeight: CGFloat = 60
 
@@ -195,6 +199,14 @@ struct WalletView: View {
     .accessibilityIdentifier("wallet-screen")
     .sheet(isPresented: $showLearn) {
       if let learnURL { LearnWebViewScreen(url: learnURL) }
+    }
+    .sheet(item: $selectedPolymarketPosition) { position in
+      PolymarketEventScreen(eventId: position.eventId)
+    }
+    .panModalSheet(isPresented: Binding(get: { closePerpsPosition != nil }, set: { if !$0 { closePerpsPosition = nil } }), longFormHeight: .content, cornerRadius: 0, background: .clear, showsHandle: false) {
+      if let closePerpsPosition {
+        PerpsClosePositionSheet(position: closePerpsPosition).environment(perps).panModalContent()
+      }
     }
     .expandedAssetSheet(item: $selectedAsset, onDismiss: {
       if sendAfterAssetDismissal {
@@ -355,6 +367,7 @@ struct WalletView: View {
       smallBalancesOpen = false
       await app.refreshUserAssets()
       if !AppEnvironment.isTest, remoteConfig.bool("perps_enabled"), let address = app.account?.address {
+        await perps.refreshMarkets()
         await perps.refresh(address: address)
       }
       if !AppEnvironment.isTest && remoteConfig.bool("polymarket_enabled"), let address = app.account?.address {
@@ -532,16 +545,20 @@ struct WalletView: View {
         }
       }
     }
-    if !hasPerpsContent && !AppEnvironment.isTest && remoteConfig.bool("perps_enabled") && perps.accountValue != nil {
+    if !hasPerpsContent && !AppEnvironment.isTest && remoteConfig.bool("perps_enabled") {
       perpsSection
     }
     if !AppEnvironment.isTest && remoteConfig.bool("polymarket_enabled") && (!hasPerpsContent || !hasPolymarketContent) {
       polymarketSection
     }
     if !coinPreferences.isEditing, let address = app.account?.address {
-      if !isLoadingUserAssets {
-        ClaimablesSection(address: address, store: balanceClaimables)
-        PositionsSection(address: address, store: balancePositions)
+      if !isLoadingUserAssets && !AppEnvironment.isTest {
+        if remoteConfig.bool("claimables") || claimablesEnabled {
+          ClaimablesSection(address: address, store: balanceClaimables)
+        }
+        if defiPositionsEnabled {
+          PositionsSection(address: address, store: balancePositions)
+        }
       }
       if ExperimentalFlags.isOn(.nftsEnabled) || remoteConfig.bool("nfts_enabled") {
         CollectiblesSection(address: address, store: nftStore)
@@ -579,30 +596,11 @@ struct WalletView: View {
           }
         }.padding(.horizontal, 20).frame(height: 48).contentShape(Rectangle())
       }.buttonStyle(.pressAnimation(scaleTo: 1.05))
-      if hasPolymarketContent, let balance = polymarketWallet.collateralBalance {
-        Button { router.present(.polymarket) } label: {
-          HStack {
-            RText(L.t("perps.account.available_balance"), .body17Semibold)
-            Spacer()
-            RText(AmountFormatting.nativeDisplay(balance), .body17Semibold)
-          }.padding(.horizontal, 20).frame(height: 59).contentShape(Rectangle())
-        }.buttonStyle(.pressAnimation())
+      if hasPolymarketContent {
+        WalletAvailableBalanceRow(balance: polymarketWallet.collateralBalance ?? 0) { router.present(.polymarket) }
       }
       ForEach(polymarket.positions) { position in
-        Button { router.present(.polymarket) } label: {
-          HStack(spacing: 12) {
-            if let url = position.icon.flatMap(URL.init(string:)) {
-              AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
-                .frame(width: 40, height: 40).clipShape(Circle())
-            }
-            VStack(alignment: .leading, spacing: 4) {
-              RText(position.slug, .body17Semibold, numberOfLines: 1)
-              RText(position.outcome, .caption13, token: .labelSecondary)
-            }
-            Spacer()
-            RText(AmountFormatting.nativeDisplay(Decimal(position.currentValue)), .body17Semibold)
-          }.padding(.horizontal, 20).frame(height: 59).contentShape(Rectangle())
-        }.buttonStyle(.pressAnimation())
+        WalletPolymarketPositionRow(position: position) { selectedPolymarketPosition = position }
       }
     }
   }
@@ -621,26 +619,14 @@ struct WalletView: View {
         }.padding(.horizontal, 20).frame(height: 48).contentShape(Rectangle())
       }.buttonStyle(.pressAnimation(scaleTo: 1.05))
       if hasPerpsContent {
-        if let value = perps.availableBalance {
-          Button { router.present(.perps) } label: {
-            HStack {
-              RText(L.t("perps.account.available_balance"), .body17Semibold)
-              Spacer()
-              RText(AmountFormatting.nativeDisplay(value), .body17Semibold)
-            }.padding(.horizontal, 20).frame(height: 59).contentShape(Rectangle())
-          }.buttonStyle(.pressAnimation())
-        }
+        WalletAvailableBalanceRow(balance: perps.availableBalance ?? 0) { router.present(.perps) }
         ForEach(Array(perpsPositions.enumerated()), id: \.offset) { _, position in
-          Button { router.present(.perps) } label: {
-            HStack {
-              VStack(alignment: .leading, spacing: 4) {
-                RText(position.coin, .body17Semibold)
-                RText("\(position.leverage.value)× \(position.leverage.type)", .caption13, token: .labelSecondary)
-              }
-              Spacer()
-              RText(AmountFormatting.nativeDisplay(Decimal(string: position.positionValue) ?? 0), .body17Semibold)
-            }.padding(.horizontal, 20).frame(height: 59).contentShape(Rectangle())
-          }.buttonStyle(.pressAnimation())
+          WalletPerpsPositionRow(position: position, market: perps.markets.first { $0.symbol == position.coin }) { market in
+            router.perpsDestination = .market(market)
+            router.present(.perps)
+          } onClose: {
+            closePerpsPosition = position
+          }
         }
       }
     }
@@ -1174,6 +1160,7 @@ private struct NavbarOverlay: View {
   @Environment(\.colorScheme) private var scheme
   @Environment(\.colorMode) private var colorMode
   @Environment(RemoteConfigStore.self) private var remoteConfig
+  @Environment(ActivityStore.self) private var activity
   @AppStorage("experimental.Polymarket") private var polymarketEnabled = false
   let accent: Color
   let name: String
@@ -1224,7 +1211,13 @@ private struct NavbarOverlay: View {
             .accessibilityIdentifier("settings-menu")
 
             if !AppEnvironment.isTest && (remoteConfig.bool("polymarket_enabled") || polymarketEnabled) {
-              Button(action: onPressActivity) { NavbarTextIcon(icon: "\u{10042B}", color: accent) }
+              Button(action: onPressActivity) {
+                if activity.pendingTransactions.isEmpty {
+                  NavbarTextIcon(icon: "\u{10042B}", color: accent)
+                } else {
+                  WalletPendingActivityIcon(count: activity.pendingTransactions.count, accent: accent)
+                }
+              }
                 .buttonStyle(.pressAnimation())
                 .accessibilityLabel("Activity")
                 .accessibilityIdentifier("activity-button")
@@ -1258,6 +1251,199 @@ private struct NavbarTextIcon: View {
         .shadow(color: ((colorMode?.isDark ?? (scheme == .dark)) ? Color.black : color).opacity(0.3), radius: 3, x: 0, y: 2)
     }
     .frame(width: 36, height: 36)
+  }
+}
+
+// Port of src/components/asset-list/RecyclerAssetList2/SectionAvailableBalance.tsx
+private struct WalletAvailableBalanceRow: View {
+  @Environment(\.colorScheme) private var scheme
+  let balance: Decimal
+  let onPress: () -> Void
+
+  var body: some View {
+    let color = RColor.Perps.usdcPrimary
+    let background = LinearGradient(colors: [color.opacity(scheme == .dark ? 0.06 : 0.03), .clear], startPoint: UnitPoint(x: 0.2, y: 0), endPoint: .trailing)
+    let border = LinearGradient(colors: [color.opacity(scheme == .dark ? 0.06 : 0.02), .clear], startPoint: UnitPoint(x: 0.2, y: 0), endPoint: .trailing)
+    Button(action: onPress) {
+      HStack(spacing: 4) {
+        RText(L.t("perps.account.available_balance"), .body17Semibold, token: .labelTertiary)
+        Spacer()
+        AsyncImage(url: PolymarketDepositConfig.usdcIconURL) { image in
+          image.resizable().scaledToFit()
+        } placeholder: { Color.clear }
+        .frame(width: 16, height: 16)
+        RText(perpsFormatUSD(balance), .body17Semibold, token: .labelSecondary)
+      }
+      .padding(.leading, 12)
+      .frame(height: 36)
+      .background(background, in: RoundedRectangle(cornerRadius: 14))
+      .overlay(RoundedRectangle(cornerRadius: 14).stroke(border, lineWidth: 1))
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.pressAnimation(scaleTo: 0.96))
+    .padding(.leading, 16).padding(.trailing, 20)
+    .frame(height: 48)
+  }
+}
+
+// Port of src/components/asset-list/RecyclerAssetList2/perps/PerpsPositionRow.tsx
+private struct WalletPerpsPositionRow: View {
+  let position: PerpsClearinghouse.PositionEntry.Position
+  let market: PerpsMarket?
+  let onOpen: (PerpsMarket) -> Void
+  let onClose: () -> Void
+
+  private var pnl: Decimal { Decimal(string: position.unrealizedPnl) ?? 0 }
+  private var equity: Decimal {
+    (Decimal(string: position.marginUsed) ?? 0) + (position.leverage.type == "isolated" ? 0 : pnl)
+  }
+  private var isLong: Bool { (Decimal(string: position.szi) ?? 0) > 0 }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      Rectangle().fill(RColor.separatorTertiary).frame(height: 1)
+      Button {
+        if let market { onOpen(market) }
+      } label: {
+        VStack(spacing: 16) {
+          HStack(spacing: 8) {
+            RainbowCoinIcon(icon: market?.metadata?.iconUrl.flatMap(URL.init(string:)), symbol: position.coin, size: 20)
+            RText(position.coin.components(separatedBy: ":").last ?? position.coin, .body17Semibold)
+            RText("\(position.leverage.value)x", .mini11, weight: .heavy, token: .labelTertiary)
+              .padding(.horizontal, 5.5).frame(height: 18).background(RColor.labelTertiary.opacity(0.08), in: Capsule())
+            RText(L.t(isLong ? "perps.position_side.long" : "perps.position_side.short"), .mini11, weight: .heavy, color: isLong ? RColor.positive : RColor.negative)
+              .padding(.horizontal, 6).frame(height: 18).background((isLong ? RColor.positive : RColor.negative).opacity(0.08), in: Capsule())
+            Spacer(minLength: 0)
+            RText(perpsFormatUSD(equity), .body17Semibold)
+          }
+          HStack(spacing: 4) {
+            RText(L.t("perps.common.liq").uppercased(), .mini11, weight: .bold, token: .labelQuaternary)
+            RText(position.liquidationPx.map(perpsAssetPrice) ?? L.t("perps.common.not_available"), .mini11, weight: .heavy, token: .labelTertiary)
+            Spacer()
+            RText("\(pnl < 0 ? "􀄩" : "􀄨") \(perpsFormatUSD(abs(pnl)))", .mini11, weight: .heavy, color: pnl < 0 ? RColor.negative : RColor.positive)
+              .padding(.horizontal, 6).frame(height: 18)
+              .background((pnl < 0 ? RColor.negative : RColor.positive).opacity(0.04), in: Capsule())
+          }
+        }.frame(maxWidth: .infinity).frame(height: 64).contentShape(Rectangle())
+      }
+      .buttonStyle(.pressAnimation(scaleTo: 0.96))
+      .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+        if market != nil { onClose() }
+      })
+    }.padding(.horizontal, 20)
+  }
+}
+
+// Port of src/components/asset-list/RecyclerAssetList2/polymarket/PolymarketPositionRow.tsx
+private struct WalletPolymarketPositionRow: View {
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var livePrices = PolymarketLivePrices()
+  @State private var eventColor: PolymarketThemeColor?
+  let position: PolymarketPosition
+  let onOpen: () -> Void
+
+  private var accent: Color {
+    let eventColor = eventColor ?? PolymarketTeamColors.colorBySeed(position.event?.id ?? position.eventId)
+    let marketColor = position.market.map { PolymarketTeamColors.marketColors(market: $0, eventColor: eventColor).color } ?? eventColor
+    return PolymarketTeamColors.positionColors(outcome: position.outcome, outcomeIndex: position.outcomeIndex ?? 0, teams: position.teams, marketColor: marketColor).color(isDark: scheme == .dark)
+  }
+  private var value: Double {
+    let raw = livePrices.buy[position.tokenId] ?? position.currentPrice ?? 0
+    let tick = position.market?.orderPriceMinTickSize ?? 0.01
+    let price = tick > 0 && tick.isFinite ? ceil(raw / tick) * tick : raw
+    return position.currentSize * price
+  }
+  private var pnl: Double {
+    position.redeemable ? position.unrealizedPnl : value - (position.entryCostUSDC ?? (position.currentValue - position.unrealizedPnl))
+  }
+  private var won: Bool { position.currentSize == position.currentValue }
+  private var badgeColor: Color {
+    if scheme == .dark { return won ? RColor.Polymarket.wonDark : RColor.Polymarket.lostDark }
+    return won ? RColor.positive : RColor.negative
+  }
+  private var outcomeColor: Color {
+    guard ["yes", "no", "over", "under"].contains(position.outcome.lowercased()) else { return accent }
+    return (position.outcomeIndex ?? 0) == 0 ? (scheme == .dark ? RColor.positive : Color.green60) : RColor.Polymarket.outcomeRed
+  }
+
+  var body: some View {
+    Button(action: onOpen) {
+      HStack(spacing: 12) {
+        AsyncImage(url: position.icon.flatMap(URL.init(string:))) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
+          .frame(width: 28, height: 28).clipShape(RoundedRectangle(cornerRadius: 9))
+        VStack(alignment: .leading, spacing: 12) {
+          HStack(spacing: 4) {
+            if position.redeemable {
+              Image(systemName: won ? "checkmark" : "xmark")
+                .font(.system(size: 8, weight: .heavy)).foregroundStyle(.white)
+                .frame(width: 16, height: 16)
+                .background(Circle().fill(badgeColor.shadow(.inner(color: .white.opacity(0.28), radius: 2.5, x: 0, y: 1))))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: scheme == .dark ? 1 : 2 / 3))
+            }
+            RText((position.market?.groupItemTitle?.isEmpty == false ? position.market?.groupItemTitle : nil) ?? position.outcome, .sub15, weight: .bold, numberOfLines: 1)
+            if position.market?.groupItemTitle?.isEmpty == false {
+              RText(position.outcome.uppercased(), .mini11, weight: .heavy, color: outcomeColor)
+                .padding(.horizontal, 6).frame(height: 18)
+                .background(outcomeColor.opacity(0.12), in: Capsule())
+                .overlay(Capsule().strokeBorder(outcomeColor.opacity(0.08), lineWidth: 4 / 3))
+                .shadow(color: outcomeColor.opacity(0.24), radius: 12)
+            }
+            Spacer(minLength: 0)
+            if position.redeemable {
+              RText(L.t(won ? "predictions.position.won_badge" : "predictions.position.lost_badge"), .mini11, weight: .heavy, color: .white)
+                .padding(.horizontal, 5).frame(height: 18)
+                .background(Capsule().fill(badgeColor.shadow(.inner(color: .white.opacity(0.28), radius: 2.5, x: 0, y: 1))))
+                .overlay(Capsule().strokeBorder((scheme == .dark ? Color.white : Color.black).opacity(0.12), lineWidth: scheme == .dark ? 2 : 2 / 3))
+            }
+          }
+          RText(position.event?.title ?? position.market?.question ?? "", .caption13, weight: .semibold, token: .labelSecondary, numberOfLines: 1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }.frame(maxWidth: .infinity)
+        VStack(alignment: .trailing, spacing: 12) {
+          RText(perpsFormatUSD(Decimal(value)), .sub15, weight: .bold)
+          RText("\(pnl > 0 ? "+" : "-") \(perpsFormatUSD(Decimal(abs(pnl))))", .caption13, weight: .bold, color: pnl > 0 ? RColor.positive : RColor.negative)
+        }
+      }
+      .padding(.leading, 14).frame(height: 66)
+      .background(LinearGradient(colors: scheme == .dark ? [accent.opacity(0.14), .clear] : [RColor.surfaceSecondary.opacity(0.6), .clear], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 24))
+      .overlay(RoundedRectangle(cornerRadius: 24).stroke(LinearGradient(colors: [accent.opacity(scheme == .dark ? 0.06 : 0.02), .clear], startPoint: .leading, endPoint: .trailing), lineWidth: 1))
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.pressAnimation(scaleTo: 0.96))
+    .padding(.horizontal, 20)
+    .frame(height: 76)
+    .task(id: "\(position.tokenId):\(scenePhase):\(position.redeemable)") {
+      guard scenePhase == .active && !position.redeemable else { return }
+      await livePrices.poll(tokenIDs: [position.tokenId], interval: .seconds(5))
+    }
+    .task(id: "\(position.eventId):\(position.event?.image ?? position.event?.icon ?? "")") {
+      eventColor = await PolymarketRedeemImageColor.card(url: (position.event?.image ?? position.event?.icon).flatMap(URL.init(string:)))
+    }
+  }
+}
+
+// Port of src/components/asset-list/RecyclerAssetList2/index.tsx ActivityIcon
+private struct WalletPendingActivityIcon: View {
+  let count: Int
+  let accent: Color
+  @State private var rotation = false
+
+  private var textType: RainbowType {
+    if count < 10 { return .sub15 }
+    if count < 20 { return RainbowType(size: 12, lineHeight: 16, tracking: 0.54, weight: .heavy) }
+    return .mini11
+  }
+
+  var body: some View {
+    ZStack {
+      NavbarTextIcon(icon: "", color: accent)
+      Image("TabSpinner").resizable().renderingMode(.template).foregroundStyle(accent)
+        .frame(width: 35, height: 35).rotationEffect(.degrees(rotation ? 360 : 0))
+      RText("\(count)", textType, weight: .heavy, color: accent, align: .center)
+    }
+    .frame(width: 36, height: 36)
+    .onAppear { withAnimation(.linear(duration: 0.5).repeatForever(autoreverses: false)) { rotation = true } }
   }
 }
 

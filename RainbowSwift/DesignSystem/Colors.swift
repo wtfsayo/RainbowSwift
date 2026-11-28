@@ -139,6 +139,8 @@ enum RColor {
   /// features/perps/context/PerpsAccentColorContext.tsx:98 perps surfacePrimary.
   enum Perps {
     static let surfacePrimary = themed(0xFFFFFF, 0x171E20)
+    /// features/perps/constants.ts:72-75 USDC_COLORS.primary.
+    static let usdcPrimary = Color(hex: 0x2775CA)
   }
 
   /// features/discover/components/markets/cards/PredictionMarketTileCard.tsx:50-56 ASSET_ACCENT_COLORS.
@@ -153,6 +155,14 @@ enum RColor {
   /// screens/claimables/shared/components/ClaimableMenu.tsx:31-35, ClaimValueDisplay.tsx:50,61 — menu pill and skeleton surface.
   enum Claimables {
     static let surface = themed(0x09111F, 0xF5F8FF, lightAlpha: 0.02, darkAlpha: 0.04)
+  }
+
+  /// features/polymarket/components/WinOrLossBadge.tsx:32-33, CheckOrXBadge.tsx:31-32 (dark-mode won/lost fills;
+  /// light mode uses the green/red foreground tokens) and OutcomeBadge.tsx:26 outcome red.
+  enum Polymarket {
+    static let wonDark = Color(hex: 0x1F9E39)
+    static let lostDark = Color(hex: 0xD53F35)
+    static let outcomeRed = themed(0xFF584D, 0xFF655A)
   }
 
   /// rnbw-rewards hero/intro colors (AirdropIntroScene.tsx, RnbwHeroCoin.tsx).

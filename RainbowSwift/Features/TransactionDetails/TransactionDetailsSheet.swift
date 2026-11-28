@@ -67,7 +67,7 @@ private struct PlatformTransactionDetailsSheet: View {
           VStack(spacing: 20) {
             if showValue, let raw = value, let asset = row.asset {
               let amount = AmountFormatting.decimalAmount(raw: raw, decimals: asset.decimals ?? 18)
-              detailRow(title: L.t("transaction_details.value"), value: AmountFormatting.balanceDisplay(amount, decimals: asset.decimals ?? 18, symbol: asset.symbol ?? ""), secondary: (asset.price?.value).flatMap { $0.value > 0 ? AmountFormatting.nativeDisplay(amount * Decimal($0.value)) : nil }) {
+              detailRow(title: L.t("transaction_details.value"), value: AmountFormatting.balanceDisplay(amount, decimals: asset.decimals ?? 18, symbol: asset.symbol ?? ""), secondary: valueNativeDisplay) {
                 coin(asset, size: 40)
               }
             }
@@ -123,6 +123,13 @@ private struct PlatformTransactionDetailsSheet: View {
     if let change = row.changes.first?.value, !change.isEmpty { return change }
     guard let balance = transaction.balance?.display, !balance.isEmpty else { return nil }
     return balance
+  }
+
+  private var valueNativeDisplay: String? {
+    guard let asset = transaction.changes?.first?.asset,
+          let price = asset.price?.value?.value, price != 0,
+          let amount = Decimal(string: asset.balance?.amount ?? "") else { return nil }
+    return AmountFormatting.nativeDisplay(amount * Decimal(price))
   }
 
   private var replacementPending: PendingSend? {

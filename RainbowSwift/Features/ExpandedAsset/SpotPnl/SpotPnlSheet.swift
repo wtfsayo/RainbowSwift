@@ -75,7 +75,7 @@ enum SpotData {
     return response.filterTokenWallets.results.first
   }
 
-  static func holders(asset: WalletAsset) async throws -> SpotHolderLists {
+  static func holders(asset: WalletAsset, filter: Any?) async throws -> SpotHolderLists {
     let query = """
     query TopHolders($tokenId: String!, $address: String!, $networkId: Int!, $excludeLabels: [String]) {
       holders(input: { tokenId: $tokenId, limit: 200, sort: { attribute: BALANCE, direction: DESC } }) { status items { address balance wallet { category identityLabels } } }
@@ -85,7 +85,17 @@ enum SpotData {
       realized: filterTokenWallets(input: { tokenIds: [$tokenId], limit: 10, excludeLabels: $excludeLabels, rankings: [{ attribute: realizedProfitUsd1y, direction: DESC }], filtersV2: { tokenAmountSold1y: { gt: 0 } } }) { results { \(fields) } }
     }
     """
-    let excluded = ["BOT", "MEV_BOT", "BRIDGE", "DEX"]
+    let configured = filter as? [String: Any]
+    let categories: [String]
+    let excluded: [String]
+    if let configuredCategories = configured?["categories"] as? [String],
+       let configuredExcluded = configured?["excludedLabels"] as? [String] {
+      categories = configuredCategories
+      excluded = configuredExcluded
+    } else {
+      categories = ["NORMIE"]
+      excluded = ["BOT", "MEV_BOT", "BRIDGE", "DEX"]
+    }
     let response: Response = try await request(query, variables: ["tokenId": "\(asset.address):\(asset.chainId)", "address": asset.address, "networkId": asset.chainId, "excludeLabels": excluded])
     let price = response.prices.first.flatMap { $0?.priceUsd?.value } ?? 0
     var lists = SpotHolderLists()
@@ -93,7 +103,8 @@ enum SpotData {
     if price > 0, let token = response.token, response.holders.status == "ENABLED" {
       let supply = token.info?.totalSupply?.value ?? 0
       for holder in response.holders.items {
-        guard holder.wallet?.category == "NORMIE", !(holder.wallet?.identityLabels ?? []).contains(where: excluded.contains) else { continue }
+        guard let category = holder.wallet?.category, categories.contains(category),
+              !(holder.wallet?.identityLabels ?? []).contains(where: excluded.contains) else { continue }
         let balance = AmountFormatting.decimalAmount(raw: NSDecimalNumber(decimal: holder.balance.value).stringValue, decimals: token.decimals)
         lists.holding.append(SpotHolder(address: holder.address, value: balance * price, percentage: supply > 0 ? balance / supply * 100 : 0, subtitle: nil, trade: traders.first { $0.address?.lowercased() == holder.address.lowercased() }))
         if lists.holding.count == 10 { break }

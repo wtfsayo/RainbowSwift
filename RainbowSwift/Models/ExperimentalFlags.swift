@@ -25,7 +25,7 @@ enum ExperimentalFlags {
       case .hardwareWallets, .l2Transactions, .languageSettings, .notifications, .profiles,
            .defiPositions, .defiPositionsThresholdFilter, .goRelayBackend: true
       case .dappBrowser, .nftsEnabled: AppEnvironment.isTest
-      case .candlestickCharts: true
+      case .candlestickCharts: !AppEnvironment.isStoreInstall
       default: false
       }
     }
@@ -161,7 +161,7 @@ final class RemoteConfigStore {
     #else
     let isDev = false
     #endif
-    let isStore = !isDev && Bundle.main.appStoreReceiptURL?.lastPathComponent != "sandboxReceipt"
+    let isStore = AppEnvironment.isStoreInstall
     var config: [String: Any] = [
       "default_slippage_bips": Dictionary(uniqueKeysWithValues: zip(names, bips)),
       "default_slippage_bips_chainId": Dictionary(uniqueKeysWithValues: zip(ids.map(String.init), bips)),

@@ -6,12 +6,14 @@
 // L2 confirmation: network disclaimer (20px badge, 10px inset, 16px radius).
 import SwiftUI
 import UIKit
+import WalletCore
 
 struct SendSheet: View {
   @Environment(AppModel.self) private var app
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
   @Environment(AppRouter.self) private var router
+  @Environment(RemoteConfigStore.self) private var remoteConfig
   /// Explicit params when pushed over another sheet (expanded asset / NFT); app-level presentations use `router.sendPrefill`.
   private let prefill: SendPrefill?
 
@@ -22,6 +24,7 @@ struct SendSheet: View {
   @State private var selected: WalletAsset?
   @State private var validatedRecipient: String?
   @State private var resolvingRecipient = false
+  @State private var recipientResolutionError: String?
   @State private var tokenColor: Color = RColor.Legacy.blueGreyDark
   @State private var selectedNFT: UniqueToken?
   @State private var nftStore = NFTStore()
@@ -44,6 +47,9 @@ struct SendSheet: View {
   @State private var gasLimitAssetID: String?
   @State private var lastGasLimit: Int?
   @State private var gasBalance: Decimal?
+  @State private var sponsoredReview: SponsoredCallsReview?
+  @State private var sponsoredResolvedKey: String?
+  @State private var sponsorshipSupported = false
   @State private var confirmation: SendQuote?
   @State private var explanation: ExplainType?
   @State private var sending = false
@@ -94,6 +100,21 @@ struct SendSheet: View {
   private var gasEstimateID: String {
     "\(gasSpeed.rawValue)|\(customFee?.base.description ?? "")|\(customFee?.priority.description ?? "")|\(gasSuggestions?.isEIP1559.description ?? "")|\(gasSuggestions?.data.baseFeeSuggestion ?? "")|\(gasSuggestions?.data.maxPriorityFeeSuggestions.normal ?? "")|\(gasSuggestions?.data.maxPriorityFeeSuggestions.fast ?? "")|\(gasSuggestions?.data.maxPriorityFeeSuggestions.urgent ?? "")|\(gasSuggestions?.legacyPrices?.normal.description ?? "")|\(gasSuggestions?.legacyPrices?.fast.description ?? "")|\(gasSuggestions?.legacyPrices?.urgent.description ?? "")"
   }
+  private var sponsorshipNetwork: BackendNetwork? {
+    guard remoteConfig.bool("sponsored_sends_enabled"), let asset = selected, resolved != nil,
+          let account = app.account, DelegationExecutionService(remoteConfig: remoteConfig).canUseDelegatedExecution(account: account),
+          TransferNetwork.broadcasting(chainId: asset.chainId) != nil else { return nil }
+    return BackendNetworksStore.shared.networks.first { $0.id == asset.chainId && BackendNetworksStore.shared.isSponsorshipEligible($0.id) }
+  }
+
+  private var sponsorshipKey: String {
+    "\(app.account?.address.lowercased() ?? "")|\(selected?.id ?? "")|\(resolved?.lowercased() ?? "")|\(amount)|\(sponsorshipNetwork?.id ?? 0)"
+  }
+
+  private var isSponsored: Bool {
+    sponsorshipNetwork != nil && sponsoredResolvedKey == sponsorshipKey && sponsoredReview != nil
+  }
+
 
   private func currentGasPrice(_ quote: SendQuote) -> Decimal {
     guard let gasSuggestions else { return quote.gasPrice }
@@ -118,6 +139,7 @@ struct SendSheet: View {
     let gasLimit: Int
     let priority: Decimal
     let l1Fee: Decimal
+    var sponsored: SponsoredCallsReview? = nil
   }
 
   var body: some View {
@@ -241,10 +263,20 @@ struct SendSheet: View {
             .background(tokenColor, in: Capsule())
             .buttonStyle(.pressAnimation(scaleTo: 0.96))
             .disabled(!reviewState.enabled)
-          SendGasButton(suggestions: gasSuggestions, speed: $gasSpeed, gasLimit: gasLimit, customFee: customFee,
-                        ethPrice: app.nativeAssetPrice(chainId: asset.chainId), l1Fee: l1Fee, chainId: asset.chainId,
-                        networkName: asset.chainName ?? "Ethereum") { editingGas = true }
-            .padding(.top, 19)
+          if sponsorshipNetwork != nil {
+            SmartWalletActivationCallout(wallet: app.account, chainId: asset.chainId) { account, chainId in
+              await DelegationExecutionService(remoteConfig: remoteConfig).willDelegate(account: account, chainId: chainId)
+            }
+            .padding(.top, 16)
+          }
+          if sponsorshipNetwork != nil && (sponsoredResolvedKey != sponsorshipKey || isSponsored) {
+            Color.clear.frame(height: 18).padding(.top, 19)
+          } else {
+            SendGasButton(suggestions: gasSuggestions, speed: $gasSpeed, gasLimit: gasLimit, customFee: customFee,
+                          ethPrice: app.nativeAssetPrice(chainId: asset.chainId), l1Fee: l1Fee, chainId: asset.chainId,
+                          networkName: asset.chainName ?? "Ethereum") { editingGas = true }
+              .padding(.top, 19)
+          }
         }.padding(.horizontal, 19).padding(.bottom, keyboardVisible ? 63 : 19)
       } else if !canSelectAsset {
         ScrollView {
@@ -272,7 +304,7 @@ struct SendSheet: View {
               (recipient.isEmpty || $0.displayName.localizedCaseInsensitiveContains(recipient))
             }
             ForEach([false, true], id: \.self) { watching in
-              let group = wallets.filter { $0.isReadOnly == watching && contacts.contact(for: $0.address) == nil }
+              let group = wallets.filter { $0.isReadOnly == watching && (watching || contacts.contact(for: $0.address) == nil) }
               if !group.isEmpty {
                 RText((watching ? (colorScheme == .dark ? "􀨭 " : "􀦧 ") : "􀢲 ") + L.t(watching ? "contacts.watching" : "contacts.my_wallets"), .deprecated14, weight: .bold, token: .secondary60)
                   .frame(height: 40, alignment: .bottom).padding(.bottom, 7)
@@ -416,8 +448,14 @@ struct SendSheet: View {
       maxEnabled = false
       showNativeBalance = true
     }
-    .task(id: "\(maxEnabled)|\(maxRequest)|\(selected?.id ?? "")|\(resolved ?? "")|\(app.account?.address ?? "")|\(gasEstimateID)") {
+    .task(id: "\(maxEnabled)|\(maxRequest)|\(selected?.id ?? "")|\(resolved ?? "")|\(app.account?.address ?? "")|\(gasEstimateID)|\(sponsorshipSupported)") {
       if maxEnabled { await setMax() }
+    }
+    .task(id: "\(app.account?.address ?? "")|\(sponsorshipNetwork?.id ?? 0)") {
+      await updateSponsorshipSupport()
+    }
+    .task(id: sponsorshipKey) {
+      await prepareSponsorship()
     }
     .task(id: selected?.id) {
       gasSuggestions = nil
@@ -432,8 +470,8 @@ struct SendSheet: View {
         try? await Task.sleep(for: .seconds(15))
       }
     }
-    .task(id: "\(selected?.id ?? "")|\(resolved ?? "")|\(app.account?.address ?? "")|\(amount)|\(maxEnabled)") {
-      guard !maxEnabled || selected?.isNativeAsset != true else { return }
+    .task(id: "\(selected?.id ?? "")|\(resolved ?? "")|\(app.account?.address ?? "")|\(amount)|\(maxEnabled)|\(sponsorshipSupported)") {
+      guard !maxEnabled || selected?.isNativeAsset != true || sponsorshipSupported else { return }
       let previousLimit = gasLimitAssetID == selected?.id ? lastGasLimit : nil
       gasLimit = nil
       l1Fee = nil
@@ -648,8 +686,18 @@ struct SendSheet: View {
   }
 
   private var reviewState: (enabled: Bool, label: String) {
+    if let recipientResolutionError { return (false, L.t(recipientResolutionError)) }
+    guard resolved != nil else { return (false, L.t("button.confirm_exchange.loading")) }
     guard let asset = selected, let value = Decimal(string: amount), value > 0 else {
       return (false, L.t("button.confirm_exchange.enter_amount"))
+    }
+    if sponsorshipNetwork != nil && sponsoredResolvedKey != sponsorshipKey {
+      return (false, L.t("button.confirm_exchange.loading"))
+    }
+    if isSponsored {
+      return value > asset.amount
+        ? (false, L.t("button.confirm_exchange.insufficient_funds"))
+        : (true, L.t("button.confirm_exchange.review"))
     }
     guard TransferNetwork.broadcasting(chainId: asset.chainId) != nil,
           let suggestions = gasSuggestions, let limit = gasLimit, let l1Fee, let gasBalance else {
@@ -674,6 +722,7 @@ struct SendSheet: View {
   @MainActor private func resolveRecipient() async {
     let query = recipient.trimmingCharacters(in: .whitespacesAndNewlines)
     resolved = nil
+    recipientResolutionError = nil
     resolvingRecipient = false
     if validatedRecipient != query { validatedRecipient = nil }
     if AddressValidation.isValidAddress(query) { resolved = query; validatedRecipient = query; return }
@@ -688,15 +737,67 @@ struct SendSheet: View {
       }
       guard !Task.isCancelled, recipient.trimmingCharacters(in: .whitespacesAndNewlines) == query else { return }
       resolved = result
-      validatedRecipient = result == nil ? nil : query
+      if result == nil {
+        recipientResolutionError = "modal.invalid_address"
+      } else {
+        validatedRecipient = query
+      }
       resolvingRecipient = false
-    } catch { if !Task.isCancelled { resolved = nil; validatedRecipient = nil; resolvingRecipient = false } }
+    } catch {
+      if !Task.isCancelled {
+        resolved = nil
+        recipientResolutionError = "error_boundary.something_went_wrong"
+        resolvingRecipient = false
+      }
+    }
   }
+  @MainActor private func updateSponsorshipSupport() async {
+    sponsorshipSupported = false
+    guard let account = app.account, let chainId = sponsorshipNetwork?.id,
+          let network = TransferNetwork.broadcasting(chainId: chainId) else { return }
+    do {
+      let status = try await DelegationStatusClient().network(address: account.address, chainId: chainId)
+      let rpc = DelegationRPC(network: network)
+      let onchain = try await rpc.delegatedContract(account: account.address)
+      guard let authority = DelegationExecutionService.authority(status: status, chainId: chainId, onchain: onchain) else { return }
+      try await rpc.verifyRuntime(contract: authority.address)
+      if !Task.isCancelled { sponsorshipSupported = true }
+    } catch {
+      if !Task.isCancelled { Log.warn("[send] sponsorship support unavailable: \(error.localizedDescription)") }
+    }
+  }
+
+  @MainActor private func prepareSponsorship() async {
+    let key = sponsorshipKey
+    sponsoredReview = nil
+    sponsoredResolvedKey = nil
+    guard let network = sponsorshipNetwork, let asset = selected, let to = resolved, let account = app.account,
+          let value = Decimal(string: amount), value > 0, (0...38).contains(asset.decimals) else { return }
+    do {
+      try await Task.sleep(for: .milliseconds(300))
+      let units = Units.baseUnits(value, decimals: asset.decimals)
+      guard Decimal(string: units).map({ $0 / pow(10, asset.decimals) == value }) == true else {
+        if !Task.isCancelled { sponsoredResolvedKey = key }
+        return
+      }
+      let data = asset.isNativeAsset ? Data() : try TransferSigner.erc20TransferData(to: to, amountUnits: units)
+      let call = RelayCall(to: asset.isNativeAsset ? to : asset.address, value: asset.isNativeAsset ? units : "0", data: "0x" + data.hexString)
+      let review = try await DelegationExecutionService(remoteConfig: remoteConfig).prepareSponsoredCalls(account: account, network: network, calls: [call])
+      guard !Task.isCancelled, key == sponsorshipKey else { return }
+      sponsoredReview = review
+      sponsoredResolvedKey = key
+    } catch {
+      guard !Task.isCancelled, key == sponsorshipKey else { return }
+      Log.warn("[send] sponsored preparation unavailable: \(error.localizedDescription)")
+      sponsoredResolvedKey = key
+    }
+  }
+
 
   @MainActor private func setMax() async {
     guard let asset = selected else { return }
     guard let network = TransferNetwork.broadcasting(chainId: asset.chainId) else { error = "The network specified in this request is not supported by Rainbow."; return }
-    if !asset.isNativeAsset {
+    if !asset.isNativeAsset || sponsorshipSupported {
       amount = AmountFormatting.plainString(asset.amount)
       updateUSD(amount)
       return
@@ -751,6 +852,16 @@ struct SendSheet: View {
           asset.decimals >= 0, asset.decimals <= 38 else { error = "Enter an amount within your balance."; return }
     let units = Units.baseUnits(value, decimals: asset.decimals)
     guard Decimal(string: units).map({ $0 / pow(10, asset.decimals) == value }) == true else { error = "Amount has too many decimal places."; return }
+    if isSponsored, let review = sponsoredReview {
+      focusedField = nil
+      recipientFocused = false
+      confirmationFeeID = gasEstimateID
+      confirmation = SendQuote(asset: asset, amount: amount, recipient: contacts.contact(for: to)?.nickname ?? app.wallets.first(where: { $0.address.caseInsensitiveCompare(to) == .orderedSame })?.displayName ?? recipient,
+                               recipientAddress: to, owner: account.address, ownerName: account.displayName,
+                               isOwnWallet: app.wallets.contains { $0.address.caseInsensitiveCompare(to) == .orderedSame && !$0.isReadOnly },
+                               gasPrice: 0, gasLimit: 0, priority: 0, l1Fee: 0, sponsored: review)
+      return
+    }
     do {
       let data = asset.isNativeAsset ? Data() : try TransferSigner.erc20TransferData(to: to, amountUnits: units)
       guard let amountUnits = Decimal(string: units) else { throw RPCError.badResponse }
@@ -809,6 +920,11 @@ struct SendSheet: View {
 
   @MainActor private func validateConfirmationGas(_ quote: SendQuote) async {
     let id = gasEstimateID
+    if quote.sponsored != nil {
+      confirmationFeeID = id
+      confirmationGasChecking = false
+      return
+    }
     confirmationGasChecking = true
     do {
       guard let network = TransferNetwork.broadcasting(chainId: quote.asset.chainId),
@@ -831,7 +947,7 @@ struct SendSheet: View {
   }
 
   @MainActor private func broadcast(_ quote: SendQuote) async {
-    guard !sending, !confirmationGasChecking, confirmationFeeID == gasEstimateID, let gasSuggestions, let account = app.account, !account.isReadOnly,
+    guard !sending, !confirmationGasChecking, confirmationFeeID == gasEstimateID, let account = app.account, !account.isReadOnly,
           account.address == quote.owner, selected?.id == quote.asset.id, resolved == quote.recipientAddress,
           amount == quote.amount, let value = Decimal(string: quote.amount), value > 0,
           let network = TransferNetwork.broadcasting(chainId: quote.asset.chainId) else { return }
@@ -839,6 +955,23 @@ struct SendSheet: View {
     sending = true
     defer { sending = false }
     do {
+      if let review = quote.sponsored {
+        guard isSponsored, sponsoredReview?.executionId == review.executionId else { return }
+        let service = DelegationExecutionService(remoteConfig: remoteConfig)
+        let status = try await service.execute(review, wallet: app.walletService)
+        let units = Units.baseUnits(value, decimals: asset.decimals)
+        PendingSendStore.save(PendingSend(hash: status.originHash ?? status.executionId, from: account.address, to: to,
+          contract: asset.isNativeAsset ? nil : asset.address, amountUnits: units, gasLimit: nil, nonce: nil,
+          chainID: asset.chainId, symbol: asset.symbol, assetName: asset.name, iconURL: asset.iconURL,
+          decimals: asset.decimals, createdAt: Date(), action: "send", maxFee: nil, priorityFee: nil,
+          relayExecutionID: status.executionId, relayDestinationTxHashes: status.destinationHashes))
+        dismissAfterSend = true
+        confirmation = nil
+        await app.refreshUserAssets()
+        return
+      }
+      guard let gasSuggestions else { return }
+
       let rpc = network.rpc
       async let nonce = rpc.nonce(address: account.address)
       async let chain = rpc.chainID()
@@ -867,7 +1000,15 @@ struct SendSheet: View {
       dismissAfterSend = true
       confirmation = nil
       await app.refreshUserAssets()
-    } catch { confirmation = nil; self.error = error.localizedDescription }
+    } catch {
+      let message = error.localizedDescription
+      if quote.sponsored != nil && (message.contains("INSUFFICIENT_SPONSOR_BALANCE") ||
+          message.contains("Managed relay execution failed") || message.contains("Managed relay execution reverted")) {
+        BackendNetworksStore.shared.disableSponsorshipUntilNextFetch(asset.chainId)
+      }
+      confirmation = nil
+      self.error = message
+    }
   }
 
   // web3.ts:299-368, 666-687; useSendSubmit.ts:497-523.

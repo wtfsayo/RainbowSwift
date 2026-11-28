@@ -5,9 +5,19 @@ import Observation
 final class BackendNetworksStore {
   static let shared = BackendNetworksStore()
   private(set) var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
+  private var sponsorshipDisabled: Set<Int> = []
 
   func update(_ networks: [BackendNetwork]) {
     self.networks = networks
+    sponsorshipDisabled.removeAll()
+  }
+
+  func isSponsorshipEligible(_ chainId: Int) -> Bool {
+    !sponsorshipDisabled.contains(chainId) && (networks.first { $0.id == chainId }?.sponsorshipEligible ?? false)
+  }
+
+  func disableSponsorshipUntilNextFetch(_ chainId: Int) {
+    sponsorshipDisabled.insert(chainId)
   }
 }
 

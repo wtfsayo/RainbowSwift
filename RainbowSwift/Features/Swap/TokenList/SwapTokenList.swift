@@ -274,13 +274,24 @@ struct SwapTokenList: View {
       .accessibilityElement(children: .ignore)
       .accessibilityLabel("\(token.name), \(token.symbol)")
       .accessibilityIdentifier("token-to-buy-\(token.name.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: "-"))-\(token.chainId)")
-      Menu {
-        Button(L.t("exchange.coin_row.copy_contract_address")) { UIPasteboard.general.string = token.address }
-        if let base = store.networks[token.chainId]?.defaultExplorer?.url,
-           let url = URL(string: base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/address/" + token.address) {
-          Link(L.t("exchange.coin_row.view_on", ["blockExplorerName": store.networks[token.chainId]?.defaultExplorer?.label ?? "Explorer"]), destination: url)
+      NativeContextMenu(
+        title: "\(L.t(token.isVerified || token.isNativeAsset ? "token_search.section_header.verified" : "token_search.section_header.unverified")) \(L.t("exchange.coin_row.token"))",
+        primaryAction: true,
+        actions: {
+          var actions: [UIMenuElement] = [
+            UIAction(title: L.t("exchange.coin_row.copy_contract_address"), image: UIImage(systemName: "doc.on.doc")) { _ in
+              UIPasteboard.general.string = token.address
+            }
+          ]
+          if let base = store.networks[token.chainId]?.defaultExplorer?.url,
+             let url = URL(string: base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/address/" + token.address) {
+            actions.append(UIAction(title: L.t("exchange.coin_row.view_on", ["blockExplorerName": store.networks[token.chainId]?.defaultExplorer?.label ?? "Explorer"]), image: UIImage(systemName: "link")) { _ in
+              UIApplication.shared.open(url)
+            })
+          }
+          return actions
         }
-      } label: {
+      ) {
         RText("􀅳", RainbowType(size: 14, lineHeight: 14, tracking: 0, weight: .heavy), token: .labelQuaternary)
           .opacity(colorScheme == .dark ? 1 : 0.75)
           .frame(width: 28, height: 28)

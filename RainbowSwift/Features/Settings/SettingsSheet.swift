@@ -1364,16 +1364,12 @@ struct SettingsSheet: View {
     return "\(info?["CFBundleShortVersionString"] as? String ?? "") (\(info?["CFBundleVersion"] as? String ?? ""))"
   }
 
+  /// RN AppVersionStamp.tsx:43: dev, else store or internal per IS_STORE_INSTALL.
   private static var installType: String {
     #if DEBUG
     return "dev"
-    #elseif targetEnvironment(simulator)
-    return "internal"
     #else
-    if Bundle.main.path(forResource: "embedded", ofType: "mobileprovision") != nil {
-      return "internal"
-    }
-    return Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" ? "internal" : "store"
+    return AppEnvironment.isStoreInstall ? "store" : "internal"
     #endif
   }
 
@@ -1576,8 +1572,10 @@ struct SettingsSheet: View {
       Spacer(minLength: 8)
       if let selection { RText(selection, itemType, token: .secondary60) }
       if warning {
-        Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Color.red50)
-          .frame(width: 44, height: 44).accessibilityLabel(L.t("wallet.back_ups.not_backed_up"))
+        Image(BackupsStore.backupProvider == .cloud ? "CloudBackupWarning" : "BackupWarning")
+          .resizable().frame(width: 44, height: 44)
+          .padding(.bottom, 2).padding(.trailing, 8)
+          .accessibilityLabel(L.t("wallet.back_ups.not_backed_up"))
       }
       if arrow { Image("SettingsCaret").resizable().renderingMode(.template).foregroundStyle(RColor.secondary60).frame(width: 7, height: 16).padding(.leading, 9) }
       if chevron { Image("SettingsChevron").resizable().renderingMode(.template).foregroundStyle(RColor.secondary60).frame(width: 16, height: 17).padding(.leading, 9) }
