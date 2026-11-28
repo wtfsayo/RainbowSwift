@@ -96,24 +96,40 @@ final class AppRouter {
   var notificationENSAvatar: URL?
   var notificationTransaction: ActivityRowModel?
   var notificationActivityPresented = false
+  private(set) var notificationGeneration = 0
   private(set) var pendingAfterDismiss: Sheet?
   private var actionAfterDismiss: (() -> Void)?
-  private var notificationActivityDismissing = false
+  /// The Activity overlay presentation (by generation) whose dismissal is animating, and the navigation queued behind it.
+  private var dismissingNotificationGeneration: Int?
   private var actionsAfterNotificationActivity: [() -> Void] = []
 
+  /// Called once per notification that opens Activity: it supersedes any handoff queued behind an older presentation.
+  @discardableResult
+  func notificationWillPresentActivity() -> Int {
+    notificationGeneration += 1
+    dismissingNotificationGeneration = nil
+    actionsAfterNotificationActivity.removeAll()
+    return notificationGeneration
+  }
+
+  /// RN pushes these routes on the same root stack as the activity sheet; the port's overlay window must go first.
   private func dismissNotificationActivityThen(_ action: @escaping () -> Void) -> Bool {
-    guard notificationActivityPresented || notificationActivityDismissing else { return false }
-    actionsAfterNotificationActivity.append(action)
-    guard !notificationActivityDismissing else { return true }
-    notificationActivityDismissing = true
+    let generation = notificationGeneration
+    if dismissingNotificationGeneration == generation {
+      actionsAfterNotificationActivity.append(action)
+      return true
+    }
+    guard notificationActivityPresented else { return false }
+    dismissingNotificationGeneration = generation
+    actionsAfterNotificationActivity = [action]
     withAnimation(.spring(response: 0.3, dampingFraction: 1), completionCriteria: .removed) {
       notificationActivityPresented = false
     } completion: { [self] in
-      notificationActivityDismissing = false
+      // A newer notification superseded this presentation; its own dismissal owns the queue now.
+      guard dismissingNotificationGeneration == generation else { return }
+      dismissingNotificationGeneration = nil
       let actions = actionsAfterNotificationActivity
       actionsAfterNotificationActivity.removeAll()
-      // A newer notification re-presented Activity during the dismissal: it supersedes the queued navigation.
-      guard !notificationActivityPresented else { return }
       actions.forEach { $0() }
     }
     return true

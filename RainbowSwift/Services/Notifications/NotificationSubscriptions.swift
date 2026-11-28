@@ -89,7 +89,7 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
             let type = payload["transaction_type"] as? String, !type.isEmpty,
             let wallet = app.wallets.first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame }) else { return }
       if app.account?.address.caseInsensitiveCompare(address) != .orderedSame { app.select(wallet) }
-      openActivity(router)
+      let generation = openActivity(router)
       Task {
         do {
           let response: NotificationTransactionResponse = try await PlatformClient().get(
@@ -101,7 +101,8 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
               URLQueryItem(name: "chainIds", value: String(chainID))
             ]
           )
-          guard let transaction = response.result else { return }
+          // A newer notification opened Activity meanwhile: this result is stale.
+          guard let transaction = response.result, router.notificationGeneration == generation else { return }
           let network = (try? BackendNetworksClient.bundledNetworks())?.first { $0.id == chainID }
           router.notificationTransaction = ActivityRowModel(source: .platform(PlatformActivityRowModel(transaction: transaction, network: network)))
         } catch PlatformAPIError.http(404, _) {
@@ -280,7 +281,9 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
     }
   }
 
-  private func openActivity(_ router: AppRouter) {
+  @discardableResult
+  private func openActivity(_ router: AppRouter) -> Int {
+    let generation = router.notificationWillPresentActivity()
     let showSports = !AppEnvironment.isTest &&
       (RemoteConfigStore.shared.bool("polymarket_enabled") || ExperimentalFlags.isOn(.polymarket))
     if showSports {
@@ -288,6 +291,7 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
     } else {
       router.selectedTab = .activity
     }
+    return generation
   }
 
   private func settingsRoute(_ screen: String) -> SettingsRoute? {

@@ -23,7 +23,7 @@ struct ActivityScreen: View {
   @State private var showChangeWallet = false
   @State private var scrollOffset: CGFloat = 0
   @State private var sheetDragStartedAtTop: Bool?
-  @State private var retrySwapAfterDismiss = false
+  @State private var retrySwapGeneration: Int?
 
   var body: some View {
     VStack(spacing: 0) {
@@ -132,14 +132,15 @@ struct ActivityScreen: View {
     .fullScreenCover(isPresented: $showChangeWallet) { ChangeWalletSheet().presentationBackground(.clear) }
     .panModalSheet(item: $selectedTransaction, onDismiss: {
       if let address = app.account?.address { Task { await store.refresh(address: address) } }
-      if retrySwapAfterDismiss {
-        retrySwapAfterDismiss = false
+      if let generation = retrySwapGeneration {
+        retrySwapGeneration = nil
+        guard generation == router.notificationGeneration else { return }
         if router.sheet != nil { router.presentAfterDismiss(.swap) }
         else { router.selectedTab = .wallet; router.presentSwap(nil) }
       }
     }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7, background: RColor.surfacePrimaryElevated, handleStyle: .slackBlur) { row in
       TransactionDetailsSheet(row: store.rows.first(where: { $0.id == row.id }) ?? row) {
-        retrySwapAfterDismiss = true
+        retrySwapGeneration = router.notificationGeneration
         selectedTransaction = nil
       }
         .accessibilityElement(children: .contain)

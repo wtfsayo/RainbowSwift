@@ -168,7 +168,7 @@ private final class NotificationActivityWindow: UIWindow {
 private struct NotificationActivityWindowContent: View {
   @Environment(AppRouter.self) private var router
   @State private var dragOffset: CGFloat = 0
-  @State private var retrySwap = false
+  @State private var retrySwapGeneration: Int?
 
   var body: some View {
     GeometryReader { geometry in
@@ -206,15 +206,16 @@ private struct NotificationActivityWindowContent: View {
       if presented { dragOffset = 0 }
     }
     .panModalSheet(item: Binding(get: { router.notificationTransaction }, set: { router.notificationTransaction = $0 }), onDismiss: {
-      if retrySwap {
-        retrySwap = false
+      if let generation = retrySwapGeneration {
+        retrySwapGeneration = nil
+        guard generation == router.notificationGeneration else { return }
         router.selectedTab = .wallet
         router.presentSwap(nil)
       }
     }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7,
        background: RColor.surfacePrimaryElevated, handleStyle: .slackBlur) { row in
       TransactionDetailsSheet(row: row) {
-        retrySwap = true
+        retrySwapGeneration = router.notificationGeneration
         router.notificationTransaction = nil
       }
       .accessibilityIdentifier("transaction-details-sheet")
