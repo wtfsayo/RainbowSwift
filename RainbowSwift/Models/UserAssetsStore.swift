@@ -42,8 +42,9 @@ final class UserAssetsStore {
     if TransferNetwork.connectedToAnvil {
       do {
         let assets = try await anvilAssets(address: address)
-        guard !Task.isCancelled, requestID == currentRequest, app.account?.address == address, TransferNetwork.connectedToAnvil else { return }
+        guard !Task.isCancelled, requestID == currentRequest, app.account?.address == address, NativeCurrency.selected.code == currency, TransferNetwork.connectedToAnvil else { return }
         app.userAssets = assets
+        WalletDataCache.save(assets, name: "assets", address: address, currency: currency, version: 2)
       } catch {
         guard requestID == currentRequest else { return }
         self.error = error.localizedDescription
@@ -78,6 +79,7 @@ final class UserAssetsStore {
         WalletDataCache.save(app.userAssets!, name: "assets", address: address, currency: currency, version: 2)
       } else if app.userAssets == nil {
         app.userAssets = []
+        WalletDataCache.save([WalletAsset](), name: "assets", address: address, currency: currency, version: 2)
       }
       if let refreshedNetworks = try? await task.value {
         guard !Task.isCancelled, requestID == currentRequest, app.account?.address == address, NativeCurrency.selected.code == currency, !TransferNetwork.connectedToAnvil else { return }
@@ -100,7 +102,10 @@ final class UserAssetsStore {
       guard !Task.isCancelled, requestID == currentRequest, app.account?.address == address, NativeCurrency.selected.code == currency, !TransferNetwork.connectedToAnvil else { return }
       networksTask = nil
       self.error = error.localizedDescription
-      if app.userAssets == nil { app.userAssets = [] }
+      if app.userAssets == nil {
+        app.userAssets = []
+        WalletDataCache.save([WalletAsset](), name: "assets", address: address, currency: currency, version: 2)
+      }
     }
   }
 

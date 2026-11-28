@@ -49,7 +49,7 @@ struct WalletView: View {
   @State private var scrollState = WalletScrollState()
   @State private var toastVisible = false
   @State private var ethCard = EthCardLoader()
-  @State private var ethBadgeURL: URL?
+  @State private var ethBadgeURL: URL? = BackendNetworksStore.shared.networks.first { $0.id == 1 }?.icons?.badgeURL.flatMap(URL.init(string:))
   @State private var nftStore = NFTStore()
   @State private var summaryBalance: Decimal? = {
     guard let data = UserDefaults.standard.data(forKey: "wallets"),
@@ -330,7 +330,9 @@ struct WalletView: View {
       async let networks = try? BackendNetworksClient().fetchNetworks()
       await ethCard.load()
       let loadedNetworks = await networks
-      ethBadgeURL = loadedNetworks?.first { $0.id == 1 }?.icons?.badgeURL.flatMap(URL.init(string:))
+      if let loadedNetworks {
+        ethBadgeURL = loadedNetworks.first { $0.id == 1 }?.icons?.badgeURL.flatMap(URL.init(string:))
+      }
     }
     .task(id: "\(app.account?.address ?? "")|\(currencyCode)|\(remoteConfig.bool("perps_enabled"))|\(remoteConfig.bool("polymarket_enabled"))") {
       coinPreferences.load(address: app.account?.address ?? "")
@@ -387,7 +389,9 @@ struct WalletView: View {
       _ = await (nfts, perpRefresh, marketRefresh, sectionRefresh)
     }
     let loadedNetworks = await networks
-    ethBadgeURL = loadedNetworks?.first { $0.id == 1 }?.icons?.badgeURL.flatMap(URL.init(string:))
+    if let loadedNetworks {
+      ethBadgeURL = loadedNetworks.first { $0.id == 1 }?.icons?.badgeURL.flatMap(URL.init(string:))
+    }
     _ = await (minimum, assets, eth, walletInfo)
     await app.refreshWalletInfo(useCachedENS: true)
     await loadAvatarProfile()
