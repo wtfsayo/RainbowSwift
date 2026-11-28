@@ -104,6 +104,8 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
           // NotificationsHandler.tsx:137-150: the details open when the lookup completes, over whatever is current.
           guard let transaction = response.result else { return }
           let network = (try? BackendNetworksClient.bundledNetworks())?.first { $0.id == chainID }
+          // The completion is the latest navigation action: it supersedes routes still queued behind the overlay.
+          router.notificationNavigationBegan()
           router.notificationTransaction = ActivityRowModel(source: .platform(PlatformActivityRowModel(transaction: transaction, network: network)))
         } catch PlatformAPIError.http(404, _) {
           return
@@ -285,6 +287,8 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
   @discardableResult
   private func openActivity(_ router: AppRouter) -> Int {
     let generation = router.notificationNavigationBegan()
+    // Activity is the newer action: earlier notification transaction details must not stay above it.
+    router.notificationTransaction = nil
     let showSports = !AppEnvironment.isTest &&
       (RemoteConfigStore.shared.bool("polymarket_enabled") || ExperimentalFlags.isOn(.polymarket))
     if showSports {
