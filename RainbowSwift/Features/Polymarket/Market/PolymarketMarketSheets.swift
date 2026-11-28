@@ -202,6 +202,7 @@ struct PolymarketTradeSheet: View {
   @Environment(\.colorMode) private var colorMode
   @Environment(\.colorScheme) private var colorScheme
   @State private var wallet = PolymarketStore()
+  @State private var sharedWallet = PolymarketStore.sharedWallet
   @State private var details: NewPositionLoad<String>
   @State private var balance: NewPositionLoad<Decimal> = .loading
   @State private var detailsAttempt = 0
@@ -256,8 +257,8 @@ struct PolymarketTradeSheet: View {
       case .loaded(let available):
         NewPositionForm(
           market: market, event: event, outcomeIndex: outcomeIndex, tokenID: resolvedTokenID,
-          balance: available, mode: mode, accent: accent, cardColor: cardColor, buttonColor: buttonColor,
-          onDeposit: { showingDeposit = true }, refreshBalance: { await loadBalance() }, onSuccess: onSuccess
+          balance: sharedWallet.collateralBalance ?? available, mode: mode, accent: accent, cardColor: cardColor, buttonColor: buttonColor,
+          teams: wallet.teams, onDeposit: { showingDeposit = true }, onSuccess: onSuccess
         )
         .id(resolvedTokenID)
       }
@@ -299,9 +300,9 @@ struct PolymarketTradeSheet: View {
       balance = .failed
       return
     }
-    await wallet.loadWallet(owner: address)
+    await sharedWallet.loadWallet(owner: address)
     guard !Task.isCancelled else { return }
-    balance = wallet.collateralBalance.map { NewPositionLoad<Decimal>.loaded($0) } ?? .failed
+    balance = sharedWallet.collateralBalance.map { NewPositionLoad<Decimal>.loaded($0) } ?? .failed
   }
 }
 
@@ -316,8 +317,8 @@ private struct NewPositionForm: View {
   let accent: Color
   let cardColor: Color
   let buttonColor: Color
+  let teams: [PolymarketTeam]?
   let onDeposit: () -> Void
-  let refreshBalance: @MainActor () async -> Void
   let onSuccess: (() -> Void)?
   @Environment(AppModel.self) private var app
   @Environment(\.dismiss) private var dismiss
@@ -414,12 +415,24 @@ private struct NewPositionForm: View {
           let tokens = Decimal(string: quote.tokensBought), let average = Decimal(string: quote.averagePrice),
           let fee = Decimal(string: quote.fee), let rainbowFee = Decimal(string: quote.rainbowFee),
           let best = Decimal(string: quote.bestPrice), let worst = Decimal(string: quote.worstPrice),
-          let spread = Decimal(string: quote.spread) else {
+          let spread = Decimal(string: quote.spread), let proxy = PolymarketStore.sharedWallet.walletAddress else {
       showOrderAlert(title: "predictions.errors.title", message: "predictions.errors.failed_to_place_bet")
       return
     }
     processing = true
     defer { processing = false }
+    let wallet = PolymarketStore.sharedWallet
+    let updates = PolymarketPositionUpdates.shared
+    var trackedProxy = proxy
+    var balanceID = wallet.beginBuyBalance(proxy: proxy, debit: 0)
+    var positionID = updates.beginBuy(proxy: proxy, tokenID: tokenID)
+    var handedOff = false
+    defer {
+      if !handedOff {
+        wallet.finishBuyBalance(proxy: trackedProxy, id: balanceID, adjustment: nil)
+        updates.finishBuy(proxy: trackedProxy, tokenID: tokenID, id: positionID, amounts: nil, discard: true)
+      }
+    }
     do {
       let request = PolymarketBuyOrder(
         tokenID: tokenID, conditionID: conditionID, version: version, negRisk: negRisk,
@@ -429,13 +442,15 @@ private struct NewPositionForm: View {
                                    quotedTotalFeeUsd: fee, quotedRainbowFeeUsd: rainbowFee,
                                    bestPriceUsd: best, orderPriceUsd: worst, spread: spread))
       let submission = try await PolymarketTrading.buy(request)
-      let name = Notification.Name("PolymarketBuyPositionsChanged")
-      NotificationCenter.default.post(name: name, object: submission.wallet.address)
-      Task {
-        _ = await submission.settlement.value
-        NotificationCenter.default.post(name: name, object: submission.wallet.address)
-        await refreshBalance()
+      if submission.wallet.address.caseInsensitiveCompare(trackedProxy) != .orderedSame {
+        wallet.finishBuyBalance(proxy: trackedProxy, id: balanceID, adjustment: nil)
+        updates.finishBuy(proxy: trackedProxy, tokenID: tokenID, id: positionID, amounts: nil, discard: true)
+        trackedProxy = submission.wallet.address
+        balanceID = wallet.beginBuyBalance(proxy: trackedProxy, debit: 0)
+        positionID = updates.beginBuy(proxy: trackedProxy, tokenID: tokenID)
       }
+      handedOff = true
+      Task { await reconcile(submission, order: request, balanceID: balanceID, positionID: positionID) }
       if submission.isDelayed {
         showOrderAlert(title: "predictions.errors.order.unconfirmed.title", message: "predictions.errors.order.unconfirmed.message")
       } else {
@@ -453,6 +468,58 @@ private struct NewPositionForm: View {
     } catch {
       showOrderAlert(title: "predictions.errors.title", message: "predictions.errors.failed_to_place_bet")
     }
+  }
+
+  @MainActor private func reconcile(_ submission: PolymarketOrderSubmission, order: PolymarketBuyOrder,
+                                    balanceID: UUID, positionID: UUID) async {
+    let proxy = submission.wallet.address
+    let accepted: PolymarketOrderAmounts?
+    if let fill = submission.pendingFill {
+      do { accepted = (try await fill.value).amounts }
+      catch {
+        PolymarketStore.sharedWallet.finishBuyBalance(proxy: proxy, id: balanceID, adjustment: nil)
+        PolymarketPositionUpdates.shared.finishBuy(proxy: proxy, tokenID: tokenID, id: positionID, amounts: nil, discard: true)
+        await refreshStores(proxy: proxy)
+        return
+      }
+    } else if submission.response.status?.lowercased() == "matched",
+              let tokens = PolymarketNumber.decimal(submission.response.takingAmount),
+              let usd = PolymarketNumber.decimal(submission.response.makingAmount), tokens > 0, usd > 0 {
+      accepted = PolymarketOrderAmounts(tokens: tokens, usd: usd)
+    } else {
+      accepted = nil
+    }
+    let expected = accepted ?? PolymarketOrderAmounts(tokens: order.quote.expectedTokens, usd: order.quote.expectedUsd)
+    let wallet = PolymarketStore.sharedWallet
+    wallet.applyBuyBalance(proxy: proxy, id: balanceID, debit: expected.usd + order.quote.quotedTotalFeeUsd)
+    let updates = PolymarketPositionUpdates.shared
+    updates.publishBuy(proxy: proxy, tokenID: tokenID, id: positionID, market: market, event: event,
+                       outcomeIndex: outcomeIndex, teams: teams, amounts: expected)
+    Task { await refreshStores(proxy: proxy) }
+    switch await submission.settlement.value {
+    case .failed, .unconfirmed:
+      updates.finishBuy(proxy: proxy, tokenID: tokenID, id: positionID, amounts: nil, discard: true)
+      wallet.finishBuyBalance(proxy: proxy, id: balanceID, adjustment: nil)
+    case .unresolved:
+      break
+    case .matched(let amounts, let collectedFee):
+      if accepted == nil {
+        updates.finishBuy(proxy: proxy, tokenID: tokenID, id: positionID, amounts: amounts, discard: false)
+      }
+      if let collectedFee {
+        let adjustment = expected.usd - amounts.usd + order.quote.quotedRainbowFeeUsd - collectedFee
+        wallet.finishBuyBalance(proxy: proxy, id: balanceID, adjustment: adjustment)
+      }
+    }
+    await refreshStores(proxy: proxy)
+  }
+
+  @MainActor private func refreshStores(proxy: String) async {
+    let wallet = PolymarketStore.sharedWallet
+    guard wallet.walletAddress?.caseInsensitiveCompare(proxy) == .orderedSame else { return }
+    async let positions: Void = PolymarketBrowseStore.sharedPositions.loadPositions(address: proxy)
+    async let balance: Void = wallet.refreshWithdrawalBalance(proxyAddress: proxy)
+    _ = await (positions, balance)
   }
 
   private func showOrderAlert(title: String, message: String) {

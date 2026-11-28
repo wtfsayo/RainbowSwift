@@ -14,8 +14,8 @@ struct SportsScreen: View {
   var initialScope = "live"
   var predictionsHost = false
   @State private var store = SportsStore()
-  @State private var predictionsWallet = PolymarketStore()
-  @State private var predictionsPositions = PolymarketBrowseStore()
+  @State private var predictionsWallet = PolymarketStore.sharedWallet
+  @State private var predictionsPositions = PolymarketBrowseStore.sharedPositions
   @State private var livePrices = PolymarketLivePrices()
   @State private var usdToNativeRate: Decimal?
   @State private var expanded: Set<String> = []
@@ -61,7 +61,8 @@ struct SportsScreen: View {
       SportsOutcomeTradeSheet(outcome: selection.outcome)
     }
     .task(id: app.account?.address) {
-      guard !predictionsHost, let address = app.account?.address else { return }
+      guard !predictionsHost else { return }
+      guard let address = app.account?.address else { predictionsWallet.clearWallet(); return }
       await predictionsWallet.loadWallet(owner: address)
     }
     .task(id: predictionsWallet.walletAddress) {
@@ -92,9 +93,6 @@ struct SportsScreen: View {
     }
     .onChange(of: router.sheet) { previous, current in
       if previous == .polymarket && current != .polymarket { refreshPredictions() }
-    }
-    .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PolymarketBuyPositionsChanged"))) { notification in
-      refreshPredictions(notification)
     }
     .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PolymarketSellPositionsChanged"))) { notification in
       refreshPredictions(notification)

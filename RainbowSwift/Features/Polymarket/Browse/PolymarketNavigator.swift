@@ -17,7 +17,8 @@ struct PolymarketNavigator: View {
   @State private var livePrices = PolymarketLivePrices()
   @State private var eventColors: [String: PolymarketThemeColor] = [:]
   @State private var visibleEventTokens: [String: [String]] = [:]
-  @State private var wallet = PolymarketStore()
+  @State private var wallet = PolymarketStore.sharedWallet
+  @State private var positions = PolymarketBrowseStore.sharedPositions
   @State private var showingDeposit = false
   @State private var showingWithdrawal = false
   @State private var page: Page = .browse
@@ -98,7 +99,7 @@ struct PolymarketNavigator: View {
       router.polymarketSportsScope = nil
       await store.selectCategory(category)
     }
-    .task(id: wallet.walletAddress) { await store.loadPositions(address: wallet.walletAddress) }
+    .task(id: wallet.walletAddress) { await positions.loadPositions(address: wallet.walletAddress) }
     .task(id: "\(visibleEventTokens.values.flatMap { $0 }.sorted().joined(separator: ",")):\(scenePhase):\(page)") {
       guard scenePhase == .active && page != .portfolio else { return }
       await livePrices.poll(tokenIDs: visibleEventTokens.values.flatMap { $0 }, interval: .seconds(5), includeBuy: false)
@@ -112,7 +113,7 @@ struct PolymarketNavigator: View {
     }
     .sheet(item: $selectedPosition, onDismiss: {
       Task {
-        await store.loadPositions(address: wallet.walletAddress)
+        await positions.loadPositions(address: wallet.walletAddress)
         await refreshBalance()
       }
     }) { position in
@@ -264,26 +265,26 @@ struct PolymarketNavigator: View {
         balanceCard
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
         VStack(alignment: .leading, spacing: 16) {
-          RText(L.t("perps.positions.open_positions"), .body17, weight: .heavy, resolvedColor: { [self] mode, contextAccent in store.positions.isEmpty ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
-          if store.positionsLoading { ProgressView() }
-          else if store.positionsError == nil {
-            RText(store.positions.reduce(0) { $0 + $1.currentValue }.formatted(.currency(code: "USD")), .heading30, weight: .heavy, resolvedColor: { [self] mode, contextAccent in store.positions.isEmpty ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : RForeground.label.resolve(mode: mode, accent: contextAccent) })
+          RText(L.t("perps.positions.open_positions"), .body17, weight: .heavy, resolvedColor: { [self] mode, contextAccent in positions.positions.isEmpty ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
+          if positions.positionsLoading { ProgressView() }
+          else if positions.positionsError == nil {
+            RText(positions.positions.reduce(0) { $0 + $1.currentValue }.formatted(.currency(code: "USD")), .heading30, weight: .heavy, resolvedColor: { [self] mode, contextAccent in positions.positions.isEmpty ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : RForeground.label.resolve(mode: mode, accent: contextAccent) })
           }
-          if store.positionsError != nil {
+          if positions.positionsError != nil {
             RText(L.t("predictions.errors.failed_to_load"), .body17, weight: .bold, token: .labelSecondary)
-            Button(L.t("sports.retry")) { Task { await store.loadPositions(address: wallet.walletAddress) } }.foregroundStyle(accent)
-          } else if !store.positionsLoading && store.positions.isEmpty {
+            Button(L.t("sports.retry")) { Task { await positions.loadPositions(address: wallet.walletAddress) } }.foregroundStyle(accent)
+          } else if !positions.positionsLoading && positions.positions.isEmpty {
             VStack(spacing: 20) {
               RText("\u{100AF8}", RainbowType(size: 34, lineHeight: 34, tracking: 0, weight: .heavy), weight: .heavy, color: accent)
               RText(L.t("predictions.position.no_open_positions"), .title20, weight: .heavy, token: .labelSecondary)
             }.frame(maxWidth: .infinity).frame(height: 124)
           } else {
-            let active = store.positions.filter { !$0.redeemable || $0.currentValue != 0 }
+            let active = positions.positions.filter { !$0.redeemable || $0.currentValue != 0 }
               .sorted {
                 if $0.redeemable != $1.redeemable { return !$0.redeemable }
                 return $0.currentValue > $1.currentValue
               }
-            let lost = store.positions.filter { $0.redeemable && $0.currentValue == 0 }
+            let lost = positions.positions.filter { $0.redeemable && $0.currentValue == 0 }
             ForEach(active) { position in positionRow(position) }
             if !lost.isEmpty {
               Button {
@@ -301,9 +302,9 @@ struct PolymarketNavigator: View {
         }.padding(.horizontal, 8)
       }.padding(.horizontal, 16).padding(.top, 8)
     }.refreshable {
-      async let positions: Void = store.loadPositions(address: wallet.walletAddress)
+      async let refreshedPositions: Void = positions.loadPositions(address: wallet.walletAddress)
       async let balance: Void = refreshBalance()
-      _ = await (positions, balance)
+      _ = await (refreshedPositions, balance)
     }
   }
 
@@ -317,9 +318,9 @@ struct PolymarketNavigator: View {
     guard let proxy = notification.object as? String,
           wallet.walletAddress?.caseInsensitiveCompare(proxy) == .orderedSame else { return }
     Task {
-      async let positions: Void = store.loadPositions(address: proxy)
+      async let refreshedPositions: Void = positions.loadPositions(address: proxy)
       async let balance: Void = wallet.refreshWithdrawalBalance(proxyAddress: proxy)
-      _ = await (positions, balance)
+      _ = await (refreshedPositions, balance)
     }
   }
 
@@ -383,7 +384,7 @@ struct PolymarketNavigator: View {
   }
 
   @MainActor private func refreshBalance() async {
-    guard let address = app.account?.address else { wallet = PolymarketStore(); return }
+    guard let address = app.account?.address else { wallet.clearWallet(); return }
     await wallet.loadWallet(owner: address)
   }
 

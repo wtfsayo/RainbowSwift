@@ -65,6 +65,7 @@ struct PolymarketOrderSubmission: Sendable {
   let wallet: PolymarketWalletDescriptor
   /// Continues observation, settlement and Rainbow fee collection. Never throws.
   let settlement: Task<PolymarketOrderSettlement, Never>
+  var pendingFill: Task<PolymarketOrderFill, Error>? = nil
 
   var isDelayed: Bool { response.status?.lowercased() == "delayed" }
 }
@@ -117,7 +118,7 @@ enum PolymarketTrading {
     let settlement = Task<PolymarketOrderSettlement, Never> {
       await PolymarketOrderReconciler.reconcile(accepted: accepted, order: order, client: client, wallet: wallet, signer: signer)
     }
-    return PolymarketOrderSubmission(response: accepted.response, wallet: wallet, settlement: settlement)
+    return PolymarketOrderSubmission(response: accepted.response, wallet: wallet, settlement: settlement, pendingFill: accepted.pendingFill)
   }
 
   private static func resolve(_ signer: PolymarketSigner?) async throws -> PolymarketSigner {

@@ -50,6 +50,84 @@ struct PolymarketPosition: Codable, Identifiable {
 
   private var redemptions: [UUID: Redemption] = [:]
   private var latest: [String: [String: PolymarketPosition]] = [:]
+  private struct BuyChange {
+    let id: UUID
+    let market: PolymarketMarket
+    let event: PolymarketEvent
+    let outcomeIndex: Int
+    let teams: [PolymarketTeam]?
+    var amounts: PolymarketOrderAmounts
+  }
+  private struct PendingBuys {
+    let baseline: PolymarketPosition?
+    var changes: [BuyChange]
+    var reservations: Set<UUID>
+    var updatedAt: Date
+  }
+  private var buys: [String: [String: PendingBuys]] = [:]
+
+  func beginBuy(proxy: String, tokenID: String) -> UUID {
+    let address = key(proxy)
+    let id = UUID()
+    var pending = buys[address]?[tokenID] ?? PendingBuys(baseline: latest[address]?[tokenID], changes: [], reservations: [], updatedAt: Date())
+    pending.reservations.insert(id)
+    pending.updatedAt = Date()
+    buys[address, default: [:]][tokenID] = pending
+    return id
+  }
+
+  func publishBuy(proxy: String, tokenID: String, id: UUID, market: PolymarketMarket, event: PolymarketEvent,
+                  outcomeIndex: Int, teams: [PolymarketTeam]?, amounts: PolymarketOrderAmounts) {
+    let address = key(proxy)
+    guard var pending = buys[address]?[tokenID], pending.reservations.remove(id) != nil else { return }
+    pending.changes.append(BuyChange(id: id, market: market, event: event, outcomeIndex: outcomeIndex, teams: teams, amounts: amounts))
+    pending.updatedAt = Date()
+    buys[address]?[tokenID] = pending
+    latest[address, default: [:]][tokenID] = expectedPosition(pending, proxy: proxy, tokenID: tokenID)
+  }
+
+  func finishBuy(proxy: String, tokenID: String, id: UUID, amounts: PolymarketOrderAmounts?, discard: Bool) {
+    let address = key(proxy)
+    guard var pending = buys[address]?[tokenID] else { return }
+    if discard {
+      pending.reservations.remove(id)
+      pending.changes.removeAll { $0.id == id }
+    } else if let index = pending.changes.firstIndex(where: { $0.id == id }), let amounts {
+      pending.changes[index].amounts = amounts
+    }
+    pending.updatedAt = Date()
+    if pending.changes.isEmpty && pending.reservations.isEmpty {
+      buys[address]?.removeValue(forKey: tokenID)
+      latest[address]?[tokenID] = pending.baseline
+    } else {
+      buys[address]?[tokenID] = pending
+      latest[address]?[tokenID] = expectedPosition(pending, proxy: proxy, tokenID: tokenID)
+    }
+  }
+
+  private func expectedPosition(_ pending: PendingBuys, proxy: String, tokenID: String) -> PolymarketPosition? {
+    pending.changes.reduce(pending.baseline) { current, change in
+      let index = change.outcomeIndex
+      guard index >= 0, index < change.market.outcomeNames.count else { return current }
+      let size = (current?.currentSize ?? 0) + NSDecimalNumber(decimal: change.amounts.tokens).doubleValue
+      let cost = (current?.entryCostUSDC ?? 0) + NSDecimalNumber(decimal: change.amounts.usd).doubleValue
+      let price = index < change.market.prices.count ? Double(change.market.prices[index]) ?? (size == 0 ? 0 : cost / size) : (size == 0 ? 0 : cost / size)
+      let value = size * price
+      return PolymarketPosition(tokenId: tokenID, eventId: change.event.id, slug: change.market.slug ?? "",
+        icon: change.market.icon, outcome: change.market.outcomeNames[index], currentSize: size, currentValue: value,
+        unrealizedPnl: value - cost, redeemable: false, proxyWallet: proxy, conditionId: change.market.conditionId,
+        entryCostUSDC: cost, currentPrice: price, eventSlug: change.event.slug, outcomeIndex: index,
+        negativeRisk: change.market.negRisk, market: change.market, event: change.event, teams: current?.teams ?? change.teams)
+    }
+  }
+
+  func mergeBuys(_ positions: [PolymarketPosition], proxy: String) -> [PolymarketPosition] {
+    var result = Dictionary(positions.map { ($0.tokenId, $0) }, uniquingKeysWith: { _, last in last })
+    for (token, pending) in buys[key(proxy)] ?? [:] {
+      result[token] = expectedPosition(pending, proxy: proxy, tokenID: token)
+    }
+    return Array(result.values)
+  }
 
   private func key(_ address: String) -> String { address.lowercased() }
 
@@ -97,7 +175,15 @@ struct PolymarketPosition: Codable, Identifiable {
 
   func publish(_ positions: [PolymarketPosition], proxy: String) {
     let address = key(proxy)
-    latest[address] = Dictionary(positions.map { ($0.tokenId, $0) }, uniquingKeysWith: { _, last in last })
+    for (token, pending) in buys[address] ?? [:] {
+      let expected = expectedPosition(pending, proxy: proxy, tokenID: token)
+      let actual = positions.first { $0.tokenId == token }
+      let caughtUp = actual.flatMap { backend in expected.map { backend.currentSize >= $0.currentSize } } ?? false
+      if Date().timeIntervalSince(pending.updatedAt) >= 120 || (pending.reservations.isEmpty && caughtUp) {
+        buys[address]?.removeValue(forKey: token)
+      }
+    }
+    latest[address] = Dictionary(mergeBuys(positions, proxy: proxy).map { ($0.tokenId, $0) }, uniquingKeysWith: { _, last in last })
     let tokens = Set(positions.map(\.tokenId))
     for id in redemptions.keys {
       guard var update = redemptions[id], update.settled,
@@ -125,12 +211,14 @@ struct PolymarketPosition: Codable, Identifiable {
 }
 
 @MainActor @Observable final class PolymarketBrowseStore {
+  static let sharedPositions = PolymarketBrowseStore()
   private(set) var events: [PolymarketEvent] = []
   private(set) var searchEvents: [PolymarketEvent] = []
   private var fetchedPositions: [PolymarketPosition] = []
   var positions: [PolymarketPosition] {
     guard let positionsAddress else { return [] }
-    return fetchedPositions.filter { !PolymarketPositionUpdates.shared.isRemoved(tokenID: $0.tokenId, proxy: positionsAddress) }
+    return PolymarketPositionUpdates.shared.mergeBuys(fetchedPositions, proxy: positionsAddress)
+      .filter { !PolymarketPositionUpdates.shared.isRemoved(tokenID: $0.tokenId, proxy: positionsAddress) }
   }
   private(set) var loading = false
   private(set) var searchLoading = false
