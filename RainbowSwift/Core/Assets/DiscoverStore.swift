@@ -54,7 +54,7 @@ struct DiscoverToken: Codable, Identifiable {
   }
 
   func asNativeEthereum() -> DiscoverToken {
-    DiscoverToken(address: "eth", chainId: 1, name: "Ethereum", symbol: "ETH", iconURL: "https://rainbowme-res.cloudinary.com/image/upload/v1668565116/assets/ethereum/eth.png", decimals: 18, type: type, price: price, colors: colors, isVerified: true, highLiquidity: highLiquidity, isRainbowCurated: isRainbowCurated, isNativeAsset: true, market: market, networks: nil, bridging: nil)
+    DiscoverToken(address: EthereumAssetMetadata.address, chainId: EthereumAssetMetadata.chainID, name: EthereumAssetMetadata.name, symbol: EthereumAssetMetadata.symbol, iconURL: EthereumAssetMetadata.iconURL, decimals: EthereumAssetMetadata.decimals, type: type, price: price, colors: colors, isVerified: true, highLiquidity: highLiquidity, isRainbowCurated: isRainbowCurated, isNativeAsset: true, market: market, networks: nil, bridging: nil)
   }
 
   private init(address: String, chainId: Int, name: String, symbol: String, iconURL: String?, decimals: Int, type: String?, price: Price?, colors: Colors?,
@@ -124,7 +124,7 @@ struct DiscoverToken: Codable, Identifiable {
   let favoritesStore = FavoritesStore.shared
   var favorites: [DiscoverToken] { Array(favoritesStore.tokens.values) }
   var networks: [Int: BackendNetwork] = Dictionary(
-    uniqueKeysWithValues: ((try? BackendNetworksClient.bundledNetworks()) ?? []).map { ($0.id, $0) }
+    uniqueKeysWithValues: BackendNetworksStore.currentNetworks.map { ($0.id, $0) }
   )
   var selectedChain: Int?
 

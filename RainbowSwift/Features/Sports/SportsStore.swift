@@ -66,6 +66,7 @@ private struct SportsResponse: Decodable { let result: SportsResult }
   private(set) var eventGames: [String: SportsGame] = [:]
   private(set) var isLoading = false
   private(set) var error: String?
+  private(set) var eventRefreshErrors: [String: String] = [:]
   private(set) var nextPageToken: String?
   private(set) var searchQuery: String?
   var destination = "live"
@@ -156,8 +157,10 @@ private struct SportsResponse: Decodable { let result: SportsResult }
       guard !Task.isCancelled else { return }
       if let catalog = result.catalog { self.catalog = catalog }
       if let game = result.games?.first { eventGames[eventId] = game }
+      eventRefreshErrors.removeValue(forKey: eventId)
     } catch {
-      // Retain the last successful game while a refresh fails.
+      guard !Task.isCancelled else { return }
+      eventRefreshErrors[eventId] = error.localizedDescription
     }
   }
 

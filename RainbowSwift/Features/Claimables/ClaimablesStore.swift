@@ -14,6 +14,13 @@ struct ClaimablesResponse: Decodable {
   let payload: Payload
 }
 
+enum ClaimableEligibility {
+  static func supports(actionType: String?, hasActions: Bool) -> Bool {
+    guard hasActions, let actionType else { return false }
+    return actionType == "transaction" || actionType == "multi_transaction" || actionType == "sponsored"
+  }
+}
+
 struct AddysClaimable: Codable, Identifiable {
   struct Colors: Codable {
     let primary: String?
@@ -120,10 +127,8 @@ final class ClaimablesStore {
       let (data, response) = try await session.data(for: request)
       guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw URLError(.badServerResponse) }
       let result = try JSONDecoder().decode(ClaimablesResponse.self, from: data)
-      let accepted = Set(["transaction", "multi_transaction", "sponsored"])
       let values = result.payload.claimables.filter {
-        guard let type = $0.actionType, accepted.contains(type), let actions = $0.actions else { return false }
-        return !actions.isEmpty
+        ClaimableEligibility.supports(actionType: $0.actionType, hasActions: !($0.actions?.isEmpty ?? true))
       }.sorted { $0.totalValue > $1.totalValue }
       guard generation == requestGeneration else { return }
       claimables = values

@@ -14,18 +14,18 @@ final class ENSRegistrationTests: XCTestCase {
     let vectors: [(String, UInt8)] = [("BTC", 0), ("LTC", 48), ("DOGE", 30)]
     for (coin, version) in vectors {
       let address = Base58.encode(data: Data([version]) + payload)
-      XCTAssertEqual(try ENSRegistration.coinRecord(key: coin, value: address).hexString, script)
+      XCTAssertEqual(try ENSCoinRecord.encode(key: coin, value: address).hexString, script)
     }
-    XCTAssertEqual(try ENSRegistration.coinRecord(key: "ETH", value: "").count, 0)
-    XCTAssertThrowsError(try ENSRegistration.coinRecord(key: "BTC", value: "not-an-address"))
+    XCTAssertEqual(try ENSCoinRecord.encode(key: "ETH", value: "").count, 0)
+    XCTAssertThrowsError(try ENSCoinRecord.encode(key: "BTC", value: "not-an-address"))
     let cid = "QmRAQB6YaCyidP37UdDnjFY5vQuiBrcqdyoW1CuDgwxkD4"
     let multihash = "122029f2d17be6139079dc48696d1f582a8530eb9805b561eda517e22a892c7e3f1f"
-    XCTAssertEqual(try ENSRegistration.contenthash("ipfs://" + cid).hexString, "e3010170" + multihash)
-    XCTAssertEqual(try ENSRegistration.contenthash("ipns://" + cid).hexString, "e5010172" + multihash)
-    XCTAssertEqual(try ENSRegistration.contenthash("ipfs://bafybeibj6lixxzqtsb45ysdjnupvqkufgdvzqbnvmhw2kf7cfkesy7r7d4").hexString, "e3010170" + multihash)
+    XCTAssertEqual(try ENSContenthash.contenthash("ipfs://" + cid).hexString, "e3010170" + multihash)
+    XCTAssertEqual(try ENSContenthash.contenthash("ipns://" + cid).hexString, "e5010172" + multihash)
+    XCTAssertEqual(try ENSContenthash.contenthash("ipfs://bafybeibj6lixxzqtsb45ysdjnupvqkufgdvzqbnvmhw2kf7cfkesy7r7d4").hexString, "e3010170" + multihash)
     let swarm = "d1de9994b4d039f6548d191eb26786769f580809256b4685ef316805265ea162"
-    XCTAssertEqual(try ENSRegistration.contenthash("bzz://" + swarm).hexString, "e40101701b20" + swarm)
-    XCTAssertThrowsError(try ENSRegistration.contenthash("ipns://not-a-cid"))
+    XCTAssertEqual(try ENSContenthash.contenthash("bzz://" + swarm).hexString, "e40101701b20" + swarm)
+    XCTAssertThrowsError(try ENSContenthash.contenthash("ipns://not-a-cid"))
   }
   private let registrar = "0x57f1887a8BF19b14fC0dF6Fd9B2acc9Af147eA85"
 

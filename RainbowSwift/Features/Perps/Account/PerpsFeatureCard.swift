@@ -1,7 +1,4 @@
 // Port of src/components/asset-list/RecyclerAssetList2/cards/PerpsFeatureCard.tsx
-// Card: height 92, padding 16, radius 28, dark accent fill 16%, gradient border
-// 8-16%; orb 60/radius 30, row gap 16; text NEW 12, title 20, subtitle 15;
-// dismiss button 24 at top/right 16; press scales 0.96 and 0.8.
 import SwiftUI
 
 struct PerpsFeatureCard: View {

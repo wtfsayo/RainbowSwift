@@ -4,7 +4,6 @@ import WalletCore
 struct EnsResolver {
   var rpc: EthereumRPC = .mainnetReadOnly
 
-  private static let registry = "0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e"
 
   static func namehash(_ name: String) -> String? {
     if name.isEmpty { return "0x" + String(repeating: "0", count: 64) }
@@ -54,12 +53,12 @@ struct EnsResolver {
 
   func configuration(forName name: String) async throws -> Configuration? {
     guard let node = Self.namehash(name) else { return nil }
-    let ownerResult = try await rpc.ethCall(to: Self.registry, data: "0x02571be3" + node.dropFirst(2))
+    let ownerResult = try await rpc.ethCall(to: ENSRecordsService.registry, data: "0x02571be3" + node.dropFirst(2))
     var owner = Self.decodeAddress(ownerResult).map(AddressValidation.checksumAddress)
     let wrapper = "0xD4416b13d2b3a9aBae7AcD5D6C2BbDBE25686401"
     var wrappedOwner: String?
-    if owner?.caseInsensitiveCompare(wrapper) == .orderedSame,
-       let result = try? await rpc.ethCall(to: wrapper, data: "0x6352211e" + node.dropFirst(2)) {
+    if owner?.caseInsensitiveCompare(wrapper) == .orderedSame {
+      let result = try await rpc.ethCall(to: wrapper, data: "0x6352211e" + node.dropFirst(2))
       wrappedOwner = Self.decodeAddress(result).map(AddressValidation.checksumAddress)
       owner = wrappedOwner
     }
@@ -74,12 +73,11 @@ struct EnsResolver {
         func selector(_ signature: String) -> String {
           Hash.keccak256(data: Data(signature.utf8)).prefix(4).hexString
         }
-        if let result = try? await rpc.ethCall(to: registrar, data: "0x" + selector("ownerOf(uint256)") + label) {
-          registrant = Self.decodeAddress(result).map(AddressValidation.checksumAddress)
-          if registrant?.caseInsensitiveCompare(wrapper) == .orderedSame { registrant = wrappedOwner }
-        }
-        if let result = try? await rpc.ethCall(to: registrar, data: "0x" + selector("nameExpires(uint256)") + label),
-           let value = Decimal(hexQuantity: result), value > 0 {
+        let ownerResult = try await rpc.ethCall(to: registrar, data: "0x" + selector("ownerOf(uint256)") + label)
+        registrant = Self.decodeAddress(ownerResult).map(AddressValidation.checksumAddress)
+        if registrant?.caseInsensitiveCompare(wrapper) == .orderedSame { registrant = wrappedOwner }
+        let expiryResult = try await rpc.ethCall(to: registrar, data: "0x" + selector("nameExpires(uint256)") + label)
+        if let value = Decimal(hexQuantity: expiryResult), value > 0 {
           expiry = Date(timeIntervalSince1970: NSDecimalNumber(decimal: value).doubleValue)
         }
       }
@@ -114,6 +112,11 @@ struct EnsResolver {
     let result = try await rpc.ethCall(to: resolver, data: "0xbc1c58d1" + node.dropFirst(2))
     guard let data = Self.decodeBytes(result), !data.isEmpty else { return nil }
     return ENSContenthash.decode(data)
+  }
+
+  func avatarURL(forName name: String) async throws -> URL? {
+    guard let record = try await text(forName: name, key: "avatar") else { return nil }
+    return try await imageURL(record: record)
   }
 
   func imageURL(record: String) async throws -> URL? {
@@ -189,7 +192,7 @@ struct EnsResolver {
   }
 
   private func resolver(for node: String) async throws -> String? {
-    let result = try await rpc.ethCall(to: Self.registry, data: "0x0178b8bf" + node.dropFirst(2))
+    let result = try await rpc.ethCall(to: ENSRecordsService.registry, data: "0x0178b8bf" + node.dropFirst(2))
     return Self.decodeAddress(result)
   }
 

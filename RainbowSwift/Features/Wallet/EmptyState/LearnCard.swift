@@ -21,7 +21,6 @@ struct RotatingLearnCard: View {
   var body: some View {
     let card = Self.cards[index]
     GenericCard(
-      type: .stretch,
       color: card.category.shadow,
       gradient: LinearGradient(colors: card.category.gradient(isDark: colorScheme == .dark), startPoint: .leading, endPoint: .trailing),
       onPress: {

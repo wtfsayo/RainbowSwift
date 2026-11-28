@@ -14,19 +14,9 @@ struct PerpsPnlShareCard: View {
     trade.fill.dir.contains("Long")
   }
   private var leverage: Decimal {
-    let cloid = trade.fill.cloid ?? trade.order.cloid ?? ""
-    if cloid.count == 34, cloid.lowercased().hasPrefix("0x7262") {
-      let start = cloid.index(cloid.startIndex, offsetBy: 6)
-      let end = cloid.index(start, offsetBy: 4)
-      if let bps = Int(cloid[start..<end], radix: 16), bps >= 100 { return Decimal(bps) / 100 }
-    }
-    return Decimal(market?.asset.maxLeverage ?? 1)
+    PerpsRules.leverage(cloid: trade.fill.cloid ?? trade.order.cloid ?? "") ?? Decimal(market?.asset.maxLeverage ?? 1)
   }
-  private var entry: Decimal {
-    let pnl = perpsDecimal(trade.fill.closedPnl), size = perpsDecimal(trade.fill.sz)
-    guard pnl != 0, size != 0 else { return perpsDecimal(trade.fill.px) }
-    return perpsDecimal(trade.fill.px) - pnl / (trade.fill.side == "B" ? -size : size)
-  }
+  private var entry: Decimal { PerpsRules.entryPrice(trade.fill) ?? perpsDecimal(trade.fill.px) }
   private var percent: Decimal {
     guard entry > 0 else { return 0 }
     let change = (perpsDecimal(trade.fill.px) - entry) / entry * 100 * leverage

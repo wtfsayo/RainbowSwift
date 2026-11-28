@@ -11,6 +11,7 @@ import LocalAuthentication
 import UIKit
 import SwiftUI
 import StoreKit
+import OSLog
 
 struct RegisterENSFlow: View {
   var initialName: String? = nil
@@ -83,6 +84,7 @@ struct RegisterENSFlow: View {
   @State private var commitment: ENSCommitment?
   @State private var waitingSince: Date?
   @State private var error: String?
+  @State private var finishAfterDisappear = false
   @State private var recordsLoading = false
   @State private var uploading: Set<String> = []
   @State private var nftPreviews: [String: URL] = [:]
@@ -163,8 +165,13 @@ struct RegisterENSFlow: View {
       if value == .complete { finishRegistration() }
     }
     .onChange(of: app.dismissModalsToWallet) { _, _ in dismiss() }
+    .onDisappear {
+      guard finishAfterDisappear else { return }
+      finishAfterDisappear = false
+      finishNavigation()
+    }
     .onChange(of: setReverseRecord) { _, value in
-      if let commitment { Preference<Bool>.ensReverse(commitment.id).set(value) }
+      if let commitment { commitment.reverseRecord = value }
     }
     .task(id: app.account?.address) {
       if let editName {
@@ -175,22 +182,14 @@ struct RegisterENSFlow: View {
     .task(id: suggestedName) {
       suggestedProfileExists = false
       guard let name = suggestedName else { return }
-      let resolver = EnsResolver(rpc: TransferNetwork.mainnet.rpc)
-      let keys = ENSRecordField.all.map(\.key).filter { !["BTC", "LTC", "DOGE", "contenthash"].contains($0) } + ["avatar", "header", "me.rainbow.displayName", "content"]
-      await withTaskGroup(of: Bool.self) { group in
-        for key in keys {
-          group.addTask { (try? await resolver.text(forName: name, key: key))?.isEmpty == false }
-        }
-        for key in ["BTC", "LTC", "DOGE"] {
-          group.addTask { (try? await resolver.coinAddress(forName: name, key: key))?.isEmpty == false }
-        }
-        group.addTask { (try? await resolver.contenthash(forName: name))?.isEmpty == false }
-        for await exists in group where exists {
-          guard !Task.isCancelled else { return }
-          suggestedProfileExists = true
-          group.cancelAll()
-          return
-        }
+      do {
+        let records = try await ENSRecordsService.profileRecords(name: name, textKeys: ENSRecordField.editorTextKeys, resolver: EnsResolver(rpc: TransferNetwork.mainnet.rpc))
+        guard !Task.isCancelled else { return }
+        suggestedProfileExists = records.values.contains { !$0.isEmpty }
+      } catch is CancellationError {
+        return
+      } catch {
+        Logger(subsystem: Bundle.main.bundleIdentifier ?? "RainbowSwift", category: "ENS").error("Suggested profile lookup failed: \(error.localizedDescription, privacy: .public)")
       }
     }
     .task(id: app.account?.address) {
@@ -278,6 +277,7 @@ struct RegisterENSFlow: View {
           RText(L.t("profiles.intro.ens_profile"), RainbowType(size: 34, lineHeight: 41, tracking: 0.6, weight: .heavy), token: .action, align: .center)
         }
         .padding(.top, small ? 34 : 55)
+        // ENSIntroSheet.tsx:174 hides the marquee under IS_TEST.
         if !AppEnvironment.isTest {
           ENSIntroMarquee(small: small) { previewName = $0 }
             .padding(.top, small ? 30 : 38)
@@ -798,19 +798,21 @@ struct RegisterENSFlow: View {
   }
 
   private func finishRegistration() {
-    let showSports = !AppEnvironment.isTest && (remoteConfig.bool("polymarket_enabled") || polymarketEnabled)
     app.nftRefreshRequest += 1
+    if router.sheet != nil {
+      router.dismissThen { finishNavigation() }
+    } else {
+      finishAfterDisappear = true
+    }
     dismiss()
-    if showSports, router.sheet != nil {
-      router.presentAfterDismiss(.activity)
-    } else if !showSports {
-      router.selectedTab = .activity
-    }
-    Task {
-      try? await Task.sleep(for: .milliseconds(500))
-      if showSports, router.sheet == nil { router.present(.activity) }
-      ReviewPrompt.handle(.ensNameRegistration) { requestReview() }
-    }
+  }
+
+  private func finishNavigation() {
+    // useShowSportsTab.ts:5 disables Sports under IS_TEST.
+    let showSports = !AppEnvironment.isTest && (remoteConfig.bool("polymarket_enabled") || polymarketEnabled)
+    if showSports { router.present(.activity) }
+    else { router.selectedTab = .activity }
+    ReviewPrompt.handle(.ensNameRegistration) { requestReview() }
   }
 
   /// The Review / Skip press of ENSAssignRecordsSheet.tsx:314-334.
@@ -1101,24 +1103,10 @@ struct RegisterENSFlow: View {
     uploading = []
     recordsLoading = true
     page = .assign
-    let resolver = EnsResolver(rpc: TransferNetwork.mainnet.rpc)
-    var fetched: [String: String] = [:]
     do {
-      let keys = ENSRecordField.all.map(\.key).filter { !["BTC", "LTC", "DOGE", "contenthash"].contains($0) } + ["avatar", "header", "me.rainbow.displayName", "content"]
-      try await withThrowingTaskGroup(of: (String, String?).self) { group in
-        for key in keys { group.addTask { (key, try await resolver.text(forName: name, key: key)) } }
-        for key in ["BTC", "LTC", "DOGE"] { group.addTask { (key, try? await resolver.coinAddress(forName: name, key: key)) } }
-        group.addTask { ("contenthash", try? await resolver.contenthash(forName: name)) }
-        for try await (key, value) in group { fetched[key] = value }
-      }
+      let fetched = try await ENSRecordsService.profileRecords(name: name, textKeys: ENSRecordField.editorTextKeys, resolver: EnsResolver(rpc: TransferNetwork.mainnet.rpc))
       initialRecords = fetched
-      var migrated = fetched
-      for (oldKey, key) in [("me.rainbow.displayName", "name"), ("content", "contenthash")] {
-        if let value = migrated[oldKey], !value.isEmpty {
-          if migrated[key] == nil { migrated[key] = value }
-          migrated[oldKey] = ""
-        }
-      }
+      let migrated = ENSRecordsService.migratedEditRecords(fetched)
       records = migrated
       let fields = Set(ENSRecordField.all.filter { migrated[$0.key] != nil }.map(\.key))
       selected = fields.isEmpty ? ["name", "description", "url", "com.twitter"] : fields
@@ -1186,7 +1174,7 @@ struct RegisterENSFlow: View {
   private func resume(_ item: ENSCommitment) async {
     commitment = item
     waitingSince = nil
-    setReverseRecord = Preference<Bool>.ensReverse(item.id).value
+    setReverseRecord = item.reverseRecord
     query = item.name.replacingOccurrences(of: ".eth", with: "")
     records = item.records
     nftPreviews = [:]
@@ -1222,8 +1210,7 @@ struct RegisterENSFlow: View {
         if Task.isCancelled { return }
       }
       guard let node = EnsResolver.namehash(item.name) else { throw ENSRegistrationError.invalidName }
-      let registry = "0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e"
-      let result = try await TransferNetwork.mainnet.rpc.ethCall(to: registry, data: "0x02571be3" + node.dropFirst(2))
+      let result = try await TransferNetwork.mainnet.rpc.ethCall(to: ENSRecordsService.registry, data: "0x02571be3" + node.dropFirst(2))
       guard result.hasPrefix("0x"), result.count == 66 else { throw ENSRegistrationError.invalidResponse }
       let registeredOwner = "0x" + result.suffix(40)
       if registeredOwner.lowercased() == item.owner.lowercased() {
@@ -1234,7 +1221,7 @@ struct RegisterENSFlow: View {
             try service.discard(item)
             confirmation = .complete
           }
-        } else if Preference<Bool>.ensRecordsApplied(item.id).value {
+        } else if item.recordsApplied {
           if setReverseRecord { confirmation = .primary }
           else {
             try service.discard(item)
@@ -1259,7 +1246,7 @@ struct RegisterENSFlow: View {
     do {
       let values = records.filter { !$0.value.isEmpty }
       commitment = try await service.commit(name: fullName, owner: owner, duration: years * yearSeconds, records: values)
-      if let commitment { Preference<Bool>.ensReverse(commitment.id).set(setReverseRecord) }
+      if let commitment { commitment.reverseRecord = setReverseRecord }
       if let commitment { await watchCommitment(commitment) }
       refreshPending()
     } catch {
@@ -1271,22 +1258,16 @@ struct RegisterENSFlow: View {
 
   private func watchCommitment(_ item: ENSCommitment) async {
     do {
-      while !Task.isCancelled {
-        let status = try await service.commitmentStatus(item)
-        if let confirmedAt = status.confirmedAt {
+      try await service.waitForCommitment(item) { confirmedAt, ready in
+        if let confirmedAt {
           waitingSince = confirmedAt
           if commitment?.commitConfirmedAt != confirmedAt {
             commitment = try service.rememberConfirmation(item, at: confirmedAt)
           }
-          if status.ready {
-            confirmation = .register
-            return
-          }
-          confirmation = .waiting
+          confirmation = ready ? .register : .waiting
         } else {
           confirmation = .committing
         }
-        try await Task.sleep(for: .seconds(1))
       }
     } catch is CancellationError {
       return
@@ -1324,7 +1305,7 @@ struct RegisterENSFlow: View {
       else { recordsNonce = try await TransferNetwork.mainnet.rpc.nonce(address: commitment.owner) }
       _ = try await service.setRecords(name: commitment.name, records: commitment.records,
                                        waitForReceipts: false, nonce: recordsNonce, afterRegistration: afterRegistration)
-      Preference<Bool>.ensRecordsApplied(commitment.id).set(true)
+      commitment.recordsApplied = true
       if setReverseRecord { await writePrimary(nonce: recordsNonce + 1, afterRegistration: afterRegistration) }
       else { confirmation = .complete }
     } catch {

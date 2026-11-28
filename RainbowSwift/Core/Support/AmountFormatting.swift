@@ -69,6 +69,41 @@ enum AmountFormatting {
     return spaced.hasSuffix("%") ? spaced : spaced + "%"
   }
 
+  static func chartPrice(_ price: Double, currency: NativeCurrency) -> String {
+    let symbol = currency.symbol
+    let magnitude = abs(price)
+    let sign = price < 0 ? "-" : ""
+    if magnitude >= 1_000_000 {
+      let exponent = Int(floor(log10(magnitude)))
+      let superscripts = Array("⁰¹²³⁴⁵⁶⁷⁸⁹")
+      let digits = String(exponent).compactMap(\.wholeNumberValue).map { String(superscripts[$0]) }.joined()
+      return "\(symbol)\(sign)\(String(format: "%.2f", magnitude / pow(10, Double(exponent))))×10\(digits)"
+    }
+    if magnitude >= 10 { return symbol + sign + AmountFormatting.grouped(AmountFormatting.round(Decimal(magnitude), places: 2), fractionDigits: 2) }
+    if magnitude >= 1 {
+      return "\(symbol)\(sign)" + AmountFormatting.grouped(AmountFormatting.round(Decimal(magnitude), places: 4), fractionDigits: 4)
+    }
+    if magnitude == 0 { return "\(symbol)0.00" }
+    if magnitude >= 0.0001 {
+      let places = max(4, Int(ceil(-log10(magnitude))) + 3)
+      return "\(symbol)\(sign)" + String(format: "%.*f", places, magnitude)
+    }
+    let parts = String(magnitude).lowercased().split(separator: "e")
+    let mantissa = String(parts[0])
+    let significant: Substring
+    let zeros: Int
+    if parts.count == 2, let exponent = Int(parts[1]) {
+      zeros = -exponent - 1
+      significant = mantissa.replacingOccurrences(of: ".", with: "").prefix(4)
+    } else {
+      let fraction = mantissa.dropFirst(2)
+      zeros = fraction.prefix { $0 == "0" }.count
+      significant = fraction.dropFirst(zeros).prefix(4)
+    }
+    let subscriptDigits = Array("₀₁₂₃₄₅₆₇₈₉")
+    let zeroCount = String(zeros).compactMap(\.wholeNumberValue).map { String(subscriptDigits[$0]) }.joined()
+    return "\(symbol)\(sign)0.0\(zeroCount)\(significant)"
+  }
   // MARK: - Decimal helpers
 
   /// Round half away from zero to `places` (negative places round to tens, hundreds...).

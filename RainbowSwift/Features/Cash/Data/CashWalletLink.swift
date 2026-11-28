@@ -9,6 +9,7 @@ struct CashWalletLink {
 
   init(walletService: WalletService) { self.walletService = walletService }
 
+  // RN features/cash/services/walletLinkService.ts:38 treats test wallets as linked.
   func isLinked(address: String) async throws -> Bool {
     if CashTestMode.enabled { return true }
     let token = try await CashAuthentication.shared.accessToken()

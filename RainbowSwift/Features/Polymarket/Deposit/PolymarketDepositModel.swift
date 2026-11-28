@@ -8,15 +8,14 @@ enum PolymarketDepositConfig {
   /// depositConfig.ts:15 `id`.
   static let id = "polymarketDeposit"
   /// depositConfig.ts:25 `to.chainId` (ChainId.polygon).
-  static let polygonChainID = 137
-  /// polymarket/constants.ts:10-11 POLYGON_USDC_ADDRESS / POLYGON_USDC_DECIMALS (USDC.e).
-  static let usdcAddress = "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174"
-  static let usdcDecimals = 6
+  static let polygonChainID = PolymarketConfig.chainID
+  static let usdcAddress = PolymarketConfig.usdcAddress
+  static let usdcDecimals = PolymarketConfig.usdcDecimals
   /// depositConfig.ts:26-32 `to.token` (`symbol` 'USDC', iconUrl USDC_ICON_URL from perps/constants.ts:70).
   static let usdcSymbol = "USDC"
   static let usdcIconURL = URL(string: "https://rainbowme-res.cloudinary.com/image/upload/v1668633498/assets/ethereum/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.png")
   /// polymarket/constants.ts:29 POLYMARKET_COLLATERAL_ONRAMP_ADDRESS (wrap USDC.e -> pUSD).
-  static let collateralOnramp = "0x93070a847efEf7F70739046A929D47a521F5B8ee"
+  static let collateralOnramp = PolymarketConfig.collateralOnramp
   /// depositConfig.ts:21-22 `quote: { feeBps: 0, slippage: 1 }`; the quote API reads slippage in percent.
   static let quoteSlippage = "1"
   static let feeBasisPoints = 0

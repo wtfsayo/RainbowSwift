@@ -1,20 +1,24 @@
 import Foundation
 
+extension Preference where Value == Bool {
+  static var connectedToAnvil: Self { Self(key: "connectedToAnvil", defaultValue: false) }
+}
+
 struct TransferNetwork {
   let rpc: EthereumRPC
   let chainID: Int
   let name: String
   let explorer: URL?
 
-  private static let networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
   static var connectedToAnvil: Bool { Preference<Bool>.connectedToAnvil.value }
   static var mainnet: TransferNetwork { broadcasting(chainId: 1)! }
-  static func chainName(_ chainID: Int) -> String? { networks.first { $0.id == chainID }?.name }
+  static func chainName(_ chainID: Int) -> String? { BackendNetworksStore.currentNetworks.first { $0.id == chainID }?.name }
   static let sepolia = TransferNetwork(rpc: .sepolia, chainID: 11155111, name: "Sepolia", explorer: URL(string: "https://sepolia.etherscan.io"))
 
   static func broadcasting(chainId: Int) -> TransferNetwork? {
-    guard let network = networks.first(where: { $0.id == chainId }),
+    guard let network = BackendNetworksStore.currentNetworks.first(where: { $0.id == chainId }),
           let endpoint = network.defaultRPC?.url,
+          // RN: src/features/network/stores/backendNetworksStore.ts:372.
           let url = URL(string: chainId == 1 && connectedToAnvil ? "http://127.0.0.1:8545" : endpoint + Env.rpcProxyAPIKey) else { return nil }
     return TransferNetwork(rpc: EthereumRPC(endpoint: url), chainID: chainId, name: network.label,
                            explorer: network.defaultExplorer?.url.flatMap(URL.init(string:)))

@@ -59,7 +59,7 @@ final class WalletStoreTests: XCTestCase {
     app.select(second)
     let selectedSecondSignature = try await service.sign(input)
     XCTAssertEqual(selectedSecondSignature, secondSignature)
-    let scoped = service.delegationWallet(for: first)
+    let scoped = service.accountWallet(for: first)
     let scopedSignature = try await scoped.signDelegationCall(input, account: first.address)
     XCTAssertEqual(scopedSignature, firstSignature)
     XCTAssertEqual(try service.ethereumAddress(), second.address)
@@ -99,7 +99,6 @@ final class WalletStoreTests: XCTestCase {
   }
   func testSecretAccessRequiresAuthenticationAndHonorsCancellation() async throws {
     let suite = "WalletStoreTests.\(UUID().uuidString)"
-    let id = UUID()
     var allowed = true
     var prompts = 0
     let service = WalletService(keychainService: suite) {
@@ -107,16 +106,17 @@ final class WalletStoreTests: XCTestCase {
       if !allowed { throw WalletError.authenticationFailed }
       return nil
     }
-    defer { try? service.removeSecret(for: id) }
     try service.importWallet(mnemonic: "test test test test test test test test test test test junk")
     let address = try service.ethereumAddress()
-    try service.saveSelectedSecret(for: id)
-    service.selectSecret(for: id, address: address)
+    let account = Account(address: address)
+    defer { try? service.removeSecret(for: account.id) }
+    try service.saveSelectedSecret(for: account.id)
+    service.selectAccount(account)
     XCTAssertEqual(try service.ethereumAddress(), address)
     XCTAssertEqual(prompts, 0)
     allowed = false
     do {
-      _ = try await service.authenticatedMnemonic()
+      _ = try await service.authenticatedSecret()
       XCTFail("Expected mnemonic authentication to fail")
     } catch {}
     do {
@@ -125,7 +125,9 @@ final class WalletStoreTests: XCTestCase {
     } catch {}
     XCTAssertEqual(prompts, 2)
     allowed = true
-    let mnemonic = try await service.authenticatedMnemonic()
+    guard case .mnemonic(let mnemonic) = try await service.authenticatedSecret() else {
+      return XCTFail("Expected mnemonic secret")
+    }
     XCTAssertFalse(mnemonic.isEmpty)
     _ = try await service.signingKey()
     XCTAssertEqual(prompts, 4)

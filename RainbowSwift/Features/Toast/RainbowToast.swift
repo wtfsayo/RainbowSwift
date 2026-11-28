@@ -9,7 +9,6 @@ import Observation
 struct RainbowToast: Identifiable {
   let id: String
   var transaction: PendingSend
-  var updatedAt: Date
 }
 
 @MainActor @Observable final class RainbowToastStore {
@@ -25,8 +24,9 @@ struct RainbowToast: Identifiable {
     let id = "\(transaction.relayExecutionID ?? transaction.nonce.map(String.init) ?? transaction.hash)-\(transaction.chainID)"
     timers[id]?.cancel()
     toasts.removeAll { $0.id == id }
-    toasts.insert(RainbowToast(id: id, transaction: transaction, updatedAt: Date()), at: 0)
+    toasts.insert(RainbowToast(id: id, transaction: transaction), at: 0)
     timers[id] = Task { [weak self] in
+      // RN components/rainbow-toast/constants.ts uses a longer timeout in tests.
       do { try await Task.sleep(for: .seconds(AppEnvironment.isTest ? 15 : 4)) } catch { return }
       self?.expire(id)
     }
@@ -67,15 +67,16 @@ struct RainbowToastDisplay: View {
   @AppStorage(.experimental(.rainbowToasts)) private var experimental: Bool
   @State private var store = RainbowToastStore.shared
   @State private var selected: PendingSend?
-  @State private var retrySwapAfterDismiss = false
+  @State private var retrySwapGeneration: Int?
   @State private var verticalOffset: CGFloat = 0
   @State private var verticalOpacity = 1.0
   @State private var verticalGestureActive = false
   @State private var verticalGestureFailed = false
-  @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
+  @State private var networks = BackendNetworksStore.currentNetworks
 
   var body: some View {
     Group {
+      // RN useRainbowToastEnabled.ts forces toast visibility in tests.
       if AppEnvironment.isTest || experimental || config.bool("rainbow_toasts_enabled") {
         if store.expanded { expanded } else { stack }
       }
@@ -105,15 +106,14 @@ struct RainbowToastDisplay: View {
     .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.toasts.map(\.id))
     .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.expanded)
     .sheet(item: $selected, onDismiss: {
-      if retrySwapAfterDismiss {
-        retrySwapAfterDismiss = false
-        if router.sheet != nil { router.presentAfterDismiss(.swap) }
-        else { router.selectedTab = .wallet; router.presentSwap(nil) }
+      if let generation = retrySwapGeneration {
+        retrySwapGeneration = nil
+        router.retrySwap(after: generation)
       }
     }) { transaction in
       let row = ActivityRowModel(source: .pending(transaction))
       TransactionDetailsSheet(row: activity.rows.first(where: { $0.id == row.id }) ?? row) {
-        retrySwapAfterDismiss = true
+        retrySwapGeneration = router.notificationGeneration
         selected = nil
       }
     }
@@ -123,6 +123,7 @@ struct RainbowToastDisplay: View {
     ZStack(alignment: .top) {
       ForEach(Array(store.toasts.prefix(3).enumerated()), id: \.element.id) { index, toast in
         ToastCapsule(toast: toast, row: platformRow(for: toast), network: network(for: toast), index: index, dismiss: { store.remove(toast.id) }, expand: { store.expanded = true })
+          // RN RainbowToast.tsx:420-427 separates test toasts for observation.
           .scaleEffect(AppEnvironment.isTest ? 1 : 1 - CGFloat(index) * 0.025)
           .offset(y: CGFloat(index) * (index > 1 ? 3.5 : 4) + (AppEnvironment.isTest ? CGFloat(index) * 52 : 0))
           .zIndex(Double(3 - index))

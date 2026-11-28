@@ -63,9 +63,8 @@ actor SigningWallet {
       return key
     }
     guard let wallet = HDWallet(strength: 128, passphrase: "") else { throw Failure.invalidData }
-    let key = wallet.getKey(coin: .ethereum, derivationPath: "m/44'/60'/0'/0/0")
+    let key = wallet.getKey(coin: .ethereum, derivationPath: WalletService.evmDerivationPath)
     try encryptedSave("0x" + key.data.hexString, name: "signingWallet")
-    try save(Data(CoinType.ethereum.deriveAddress(privateKey: key).utf8), name: "signingWalletAddress")
     return key
   }
 
@@ -97,7 +96,7 @@ actor SigningWallet {
   private static func signWithUserWallet(address: String, message: String) async throws -> String {
     guard let account = AccountStorage.accounts().first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame && !$0.isReadOnly })
     else { throw Failure.unavailableWallet }
-    let wallet = WalletService.shared.delegationWallet(for: account)
+    let wallet = WalletService.shared.accountWallet(for: account)
     guard try wallet.ethereumAddress().caseInsensitiveCompare(address) == .orderedSame else { throw Failure.unavailableWallet }
     return try await wallet.signPersonalMessage(Data(message.utf8))
   }

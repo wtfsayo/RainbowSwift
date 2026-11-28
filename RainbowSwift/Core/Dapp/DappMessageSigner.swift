@@ -16,12 +16,6 @@ enum DappMessageSigner {
     return "0x" + signature.hexString
   }
 
-  static func personalHex(_ message: String, key: PrivateKey) throws -> String {
-    guard message.hasPrefix("0x"), let bytes = Data(hexString: String(message.dropFirst(2))) else {
-      throw SigningError.invalidMessage
-    }
-    return try personal(bytes, key: key)
-  }
 
   static func typedData(_ json: String, key: PrivateKey) throws -> String {
     guard let data = json.data(using: .utf8),

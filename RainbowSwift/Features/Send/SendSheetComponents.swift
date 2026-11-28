@@ -180,6 +180,7 @@ struct CustomGasSheet: View {
   private var baseWei: Decimal? { wei(base) }
   private var priorityWei: Decimal? { wei(priority) }
   private var current: Decimal { Decimal(string: suggestions.data.currentBaseFee)! }
+  // gasFees.ts:31 and FeesPanel.tsx:379-421 define RN test comparators.
   private var comparisonBase: Decimal { AppEnvironment.isTest ? 100 * pow(10, 9) : current }
   private var baseWarning: String? {
     guard let baseWei, baseWei > 0, baseWei >= comparisonBase / 10 else { return L.t("gas.max_base_fee_too_low_error") }
@@ -376,6 +377,7 @@ struct CustomGasSheet: View {
           .onChange(of: value.wrappedValue) { _, _ in
             if focusedFee == (isTip ? .priority : .base) { selectedSpeed = .custom }
           }
+        // GweiInputPill.tsx:100 hides the unit in RN test mode.
         if !AppEnvironment.isTest {
           RText(L.t("cards.gas.gwei"), .deprecated16, weight: .heavy, token: .primary)
         }
@@ -516,12 +518,12 @@ struct SendConfirmation: View {
   let amount: String
   let recipient: String
   let recipientAddress: String
-  let from: String
   let fromAddress: String
   let isOwnWallet: Bool
   let fee: String
   let sending: Bool
   let networkName: String
+  var gasEstimating = false
   var insufficientGas = false
   var ensAvailableOptions: Set<ENSTransferOption> = []
   @Binding var ensOptions: Set<ENSTransferOption>
@@ -545,7 +547,7 @@ struct SendConfirmation: View {
   @State private var historyLoading = false
   @State private var supportsNetwork = false
   @State private var tokenColor: Color = RColor.Legacy.blueGreyDark
-  @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
+  @State private var networks = BackendNetworksStore.currentNetworks
 
   private var isL2: Bool {
     chainId != 1 && !(networks.first { $0.id == chainId }?.testnet ?? false)
@@ -555,7 +557,7 @@ struct SendConfirmation: View {
     isL2 && !isOwnWallet && (interactionCounts?.chain ?? 0) < 3
   }
 
-  private var canSend: Bool { !sending && !ensEstimating && !insufficientGas && (!requiresNetworkCheck || supportsNetwork) }
+  private var canSend: Bool { !sending && !gasEstimating && !ensEstimating && !insufficientGas && (!requiresNetworkCheck || supportsNetwork) }
   private var tapToSend: Bool { biometry == .none || biometry == .faceID }
   private var sendLabel: String {
     if requiresNetworkCheck && !supportsNetwork { return "􀄨 " + L.t("wallet.transaction.complete_check") }
@@ -571,10 +573,7 @@ struct SendConfirmation: View {
   private var recipientContact: Contact? { contacts.contact(for: recipientAddress) }
   private var recipientImage: URL? { (profilesEnabled ? recipientAvatarURL : nil) ?? recipientWallet?.avatarURL }
   private var recipientEmoji: String {
-    if let first = recipientWallet?.label?.first,
-       first.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation || ($0.properties.isEmoji && $0.value > 0x7f) || $0.value == 0x20e3 }) {
-      return String(first)
-    }
+    if let emoji = ProfileNickname.firstEmoji(recipientWallet?.label ?? "") { return emoji }
     return AccountProfile.addressHashedEmoji(recipientAddress)
   }
   private var recipientColor: Color {
@@ -586,7 +585,7 @@ struct SendConfirmation: View {
   // SendConfirmationSheet.tsx:352-356: useColorForAsset(asset), overridden by colors.appleBlue for NFTs.
   private var assetColor: Color { asset == nil ? RColor.Legacy.appleBlue : tokenColor }
 
-  init(asset: WalletAsset, amount: String, recipient: String, recipientAddress: String, from: String, fromAddress: String, isOwnWallet: Bool, fee: String, sending: Bool, networkName: String, gasContent: AnyView? = nil, gasEstimating: Bool = false, send: @escaping () -> Void) {
+  init(asset: WalletAsset, amount: String, recipient: String, recipientAddress: String, fromAddress: String, isOwnWallet: Bool, fee: String, sending: Bool, networkName: String, gasEstimating: Bool = false, send: @escaping () -> Void) {
     self.asset = asset
     self.nft = nil
     self.nftChainId = nil
@@ -594,19 +593,17 @@ struct SendConfirmation: View {
     self.amount = amount
     self.recipient = recipient
     self.recipientAddress = recipientAddress
-    self.from = from
     self.fromAddress = fromAddress
     self.isOwnWallet = isOwnWallet
     self.fee = fee
     self.sending = sending
     self.networkName = networkName
     self.send = send
-    self.ensGasContent = gasContent
-    self.ensEstimating = gasEstimating
+    self.gasEstimating = gasEstimating
     self._ensOptions = .constant([])
   }
 
-  init(nft: UniqueToken, chainId: Int, badgeURL: URL?, recipient: String, recipientAddress: String, from: String, fromAddress: String, isOwnWallet: Bool, fee: String, insufficientGas: Bool = false, sending: Bool, networkName: String, ensAvailableOptions: Set<ENSTransferOption> = [], ensOptions: Binding<Set<ENSTransferOption>> = .constant([]), ensEstimating: Bool = false, isENS: Bool = false, ensGasContent: AnyView? = nil, send: @escaping () -> Void) {
+  init(nft: UniqueToken, chainId: Int, badgeURL: URL?, recipient: String, recipientAddress: String, fromAddress: String, isOwnWallet: Bool, fee: String, insufficientGas: Bool = false, sending: Bool, networkName: String, ensAvailableOptions: Set<ENSTransferOption> = [], ensOptions: Binding<Set<ENSTransferOption>> = .constant([]), ensEstimating: Bool = false, isENS: Bool = false, ensGasContent: AnyView? = nil, send: @escaping () -> Void) {
     self.asset = nil
     self.nft = nft
     self.nftChainId = chainId
@@ -614,7 +611,6 @@ struct SendConfirmation: View {
     self.amount = ""
     self.recipient = recipient
     self.recipientAddress = recipientAddress
-    self.from = from
     self.fromAddress = fromAddress
     self.isOwnWallet = isOwnWallet
     self.fee = fee
@@ -804,9 +800,7 @@ struct SendConfirmation: View {
     .task(id: recipientAddress) {
       let name = recipientContact?.ens ?? recipientWallet?.ens ?? recipient
       guard profilesEnabled, AddressValidation.getNameService(name) == .ens else { recipientAvatarURL = nil; return }
-      let resolver = EnsResolver()
-      guard let record = try? await resolver.text(forName: name, key: "avatar") else { return }
-      recipientAvatarURL = try? await resolver.imageURL(record: record)
+      recipientAvatarURL = try? await EnsResolver().avatarURL(forName: name)
     }
     .task(id: "\(asset?.id ?? "")|\(colorScheme)") {
       if let asset {
@@ -874,7 +868,6 @@ struct SendConfirmation: View {
     }
   }
 
-  // Extracted to keep SendConfirmation.body within the type checker's budget.
   private var sendButton: some View {
       ZStack(alignment: .leading) {
         // SendButton.js:22-29,36-51; HoldToAuthorizeButtonContent.tsx:66-68,239-252.
@@ -892,6 +885,7 @@ struct SendConfirmation: View {
             .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
         }
         .foregroundStyle(Color.white).frame(maxWidth: .infinity)
+        // ShimmerAnimation.tsx:121 disables shimmer in RN test mode.
         if !AppEnvironment.isTest {
           GeometryReader { geometry in
             LinearGradient(colors: [.clear, .white.opacity(0.2), .clear], startPoint: .trailing, endPoint: .leading)

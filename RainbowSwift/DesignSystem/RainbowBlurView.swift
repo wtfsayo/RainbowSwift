@@ -138,7 +138,11 @@ final class RainbowBlurSurface: UIView {
   }
 
   private func applyFilters() {
-    guard let backdrop = findBackdrop(in: effect), let blur, let saturationFilter else { return }
+    guard let backdrop = findBackdrop(in: effect), let blur, let saturationFilter else {
+      effect.subviews.forEach { $0.isHidden = false }
+      surface.layer.filters = []
+      return
+    }
     if let screen = window?.screen { backdrop.setValue(screen.scale, forKey: "scale") }
     if variable == nil { blur.setValue(intensity, forKey: "inputRadius") }
     saturationFilter.setValue(saturation, forKey: "inputAmount")

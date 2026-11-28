@@ -5,7 +5,7 @@ final class StakingTests: XCTestCase {
   func testPositionAndExitFee() throws {
     let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
       .appendingPathComponent("Fixtures/StakingPosition.json")
-    let response = try JSONDecoder().decode(StakingPositionResponse.self, from: Data(contentsOf: fixture))
+    let response = try JSONDecoder().decode(RewardsResponse<StakingPosition>.self, from: Data(contentsOf: fixture))
     let values = response.result.amounts(exitFeeBps: 1000)
     XCTAssertEqual(values.balance, 1000)
     XCTAssertEqual(values.receive, 900)

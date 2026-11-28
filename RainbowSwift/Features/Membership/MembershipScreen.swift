@@ -13,6 +13,7 @@ struct MembershipScreen: View {
   @State private var showUnstake = false
   @State private var showStakingLearn = false
   @State private var showRewardsClaim = false
+  @State private var pendingRewardsClaim = false
   @State private var claimBalance = RewardsBalance(claimableRnbw: "0", claimableValueInCurrency: "0", decimals: 18, hasPendingClaim: false)
   @State private var badgeWidth: CGFloat = 0
 
@@ -69,7 +70,8 @@ struct MembershipScreen: View {
       case .tiers: showTiers = true
       case .unstake: showUnstake = true
       case .stakingLearn: showStakingLearn = true
-      case .rewardsClaim: presentRewardsClaim()
+      case .rewardsClaim:
+        if store.rewards == nil { pendingRewardsClaim = true } else { presentRewardsClaim() }
       case nil: break
       }
       router.membershipDestination = nil
@@ -79,9 +81,12 @@ struct MembershipScreen: View {
     .sheet(isPresented: $showTiers) { MembershipTiersSheet(store: store) }
     .sheet(isPresented: $showUnstake) {
       RnbwUnstakeSheet { address in
+        // RN pollForStakingUpdate.ts:6-20 waits for indexed pool shares to change.
+        let originalShares = store.position?.poolShares
         for attempt in 0..<5 {
           guard app.account?.address == address else { return }
           await store.load(address: address, currency: NativeCurrency.selected.code.lowercased())
+          if let originalShares, let currentShares = store.position?.poolShares, currentShares != originalShares { return }
           if store.position?.hasPosition == false { return }
           if attempt < 4 { try? await Task.sleep(for: .seconds(1)) }
         }
@@ -98,16 +103,18 @@ struct MembershipScreen: View {
   }
 
   private func refresh() async {
-    if let address = app.account?.address { await store.load(address: address, currency: NativeCurrency.selected.code.lowercased()) }
+    if let address = app.account?.address {
+      await store.load(address: address, currency: NativeCurrency.selected.code.lowercased())
+      if pendingRewardsClaim, store.rewards != nil {
+        pendingRewardsClaim = false
+        presentRewardsClaim()
+      }
+    }
   }
 
   private func presentRewardsClaim() {
-    if let address = app.account?.address,
-       let cached = RewardsStore.cachedBalance(address: address, currency: NativeCurrency.selected.code) {
-      claimBalance = cached
-    } else {
-      claimBalance = RewardsBalance(claimableRnbw: "0", claimableValueInCurrency: "0", decimals: 18, hasPendingClaim: false)
-    }
+    guard let balance = store.rewards else { return }
+    claimBalance = balance
     showRewardsClaim = true
   }
 
@@ -136,18 +143,13 @@ struct MembershipScreen: View {
   }
 
   private func airdropAmount(_ value: String) -> String {
-    guard var amount = Decimal(string: value) else { return value }
-    if amount == 0 { return "0" }
-    if amount < Decimal(string: "0.01")! { return "<0.01" }
-    var truncated = Decimal()
-    NSDecimalRound(&truncated, &amount, 1, .down)
-    if truncated == 0 { return "<0.01" }
-    return AmountFormatting.grouped(truncated, fractionDigits: AmountFormatting.decimalPlaces(truncated))
+    guard let amount = Decimal(string: value) else { return value }
+    return RnbwFormatting.amount(amount, small: "<0.01")
   }
 
   private var availableRnbw: Decimal {
     let wallet = app.userAssets?.first {
-      $0.chainId == 8453 && $0.address.lowercased() == "0xa53887f7e7c1bf5010b8627f1c1ba94fe7a5d6e0"
+      $0.chainId == StakingStore.chainID && $0.address.lowercased() == StakingStore.token
     }?.amount ?? 0
     return wallet + AmountFormatting.decimalAmount(raw: store.rewards?.claimableRnbw ?? "0", decimals: 18)
   }
@@ -181,7 +183,7 @@ struct MembershipScreen: View {
                 guard router.allowsWalletAction(inSheet: router.sheet == .membership, isReadOnly: app.account?.isReadOnly) else { return }
                 if hasPosition { router.present(.staking) } else { showStakingLearn = true }
               } else {
-                let asset = app.userAssets?.first { $0.chainId == 8453 && $0.address.lowercased() == "0xa53887f7e7c1bf5010b8627f1c1ba94fe7a5d6e0" } ?? WalletAsset(token: "0xa53887f7e7c1bf5010b8627f1c1ba94fe7a5d6e0", chainId: 8453, chainName: "Base", symbol: "RNBW", name: "Rainbow", decimals: 18, iconURL: StakingStore.iconURL, primaryColor: "#F2C745")
+                let asset = app.userAssets?.first { $0.chainId == StakingStore.chainID && $0.address.lowercased() == StakingStore.token } ?? WalletAsset(token: StakingStore.token, chainId: StakingStore.chainID, chainName: "Base", symbol: "RNBW", name: "Rainbow", decimals: 18, iconURL: StakingStore.iconURL, primaryColor: "#F2C745")
                 router.presentSwap(SwapPrefill(inputAsset: nil, outputAsset: asset))
               }
             } label: {
@@ -239,12 +241,7 @@ struct MembershipScreen: View {
   }
 
   private func stakingAmount(_ value: Decimal, decimals: Int) -> String {
-    guard value != 0 else { return "0" }
-    var amount = value
-    var truncated = Decimal()
-    NSDecimalRound(&truncated, &amount, decimals, .down)
-    guard truncated >= Decimal(string: "0.01")! else { return "< 0.01" }
-    return AmountFormatting.grouped(truncated, fractionDigits: AmountFormatting.decimalPlaces(truncated))
+    RnbwFormatting.amount(value, decimals: decimals)
   }
 
   private func earningsCard(_ position: MembershipPosition?) -> some View {

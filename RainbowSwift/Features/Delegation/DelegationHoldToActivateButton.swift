@@ -72,6 +72,7 @@ struct DelegationHoldToActivateButton: View {
         }
         .frame(maxWidth: .infinity)
         .animation(.interpolatingSpring(mass: 0.8, stiffness: 800, damping: 42), value: isProcessing ? processingLabel : label)
+        // RN components/animations/ShimmerAnimation.tsx:121 hides shimmer in tests.
         if !disabled && !disableShimmerAnimation && !AppEnvironment.isTest {
           LinearGradient(colors: [Color.white.opacity(0), Color.white.opacity(0.2), Color.white.opacity(0)],
                          startPoint: .trailing, endPoint: .leading)
@@ -136,9 +137,11 @@ struct DelegationHoldToActivateButton: View {
     }
     pressStart = nil
     withAnimation(Self.curve(Self.scaleDuration)) { scale = 1 }
-    withAnimation(Self.curve(reverse)) { progress = 0 }
-    // circleFillProgressOverride clears once the shared value is back at 0 (HoldToAuthorizeButtonIcon.tsx:32-37).
-    DispatchQueue.main.asyncAfter(deadline: .now() + reverse) { if pressStart == nil { latched = false } }
+    withAnimation(Self.curve(reverse), completionCriteria: .logicallyComplete) {
+      progress = 0
+    } completion: {
+      if pressStart == nil { latched = false }
+    }
   }
 
   // MARK: Shimmer (ShimmerAnimation.tsx:19-23,59-70): -1.5w → 1.5w, 2500 ms, bezier(0.76, 0, 0.24, 1), repeating.
@@ -232,7 +235,8 @@ struct DelegationSpinner: View {
       .task { @MainActor in
         withAnimation(.linear(duration: 0.5).repeatForever(autoreverses: false)) { rotation = 360 }
         // SPINNER_ENTER_ANIMATION = FadeIn.delay(400).duration(150) (HoldToActivateButton.tsx:38).
-        try? await Task.sleep(for: .milliseconds(400))
+        do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+        guard !Task.isCancelled else { return }
         withAnimation(.easeInOut(duration: 0.15)) { visible = true }
       }
   }

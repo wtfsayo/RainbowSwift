@@ -51,7 +51,7 @@ struct ClaimClaimablePanel: View {
   @State private var pendingAccepted: Bool?
   @State private var completedActions = 0
   @Environment(\.colorScheme) private var colorScheme
-  @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
+  @State private var networks = BackendNetworksStore.currentNetworks
   @State private var gasStatus: ClaimGasStatus = .estimating
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @AppStorage(.nativeCurrency) private var currencyCode: String
@@ -75,8 +75,8 @@ struct ClaimClaimablePanel: View {
   }
 
   private var canClaim: Bool {
-    (claimable.actionType == "sponsored" ||
-      ((claimable.actionType == "transaction" || claimable.actionType == "multi_transaction") && TransferNetwork.broadcasting(chainId: claimable.network) != nil)) &&
+    ClaimableEligibility.supports(actionType: claimable.actionType, hasActions: !(claimable.actions?.isEmpty ?? true)) &&
+      (claimable.actionType == "sponsored" || TransferNetwork.broadcasting(chainId: claimable.network) != nil) &&
       model.account?.isReadOnly == false && model.account?.address.lowercased() == address.lowercased()
   }
 
@@ -395,10 +395,19 @@ struct ClaimClaimablePanel: View {
         allowedNetworks: networks.filter { network in
           outputInitial || (network.id != outputChain && (outputToken == nil || outputToken?.networks[network.id] != nil))
         }.map(\.id),
-        mastheadAction: NetworkSelectorAction {
+        mastheadAction: AnyView(Button {
           resetOutput()
           showingNetworks = false
-        }
+        } label: {
+          RText(L.t("claimables.panel.reset"), .body17, weight: .bold)
+            .frame(maxWidth: .infinity).frame(height: 48)
+            .overlay(alignment: .leading) {
+              RText("􀅉", RainbowType(size: 23, lineHeight: 28, tracking: 0, weight: .bold), token: .labelTertiary)
+                .padding(.leading, 20)
+            }
+            .background(RColor.fill.opacity(0.1), in: Capsule())
+            .overlay(Capsule().stroke(RColor.labelSecondary.opacity(0.02), lineWidth: 4.0 / 3.0))
+        }.buttonStyle(.pressAnimation(scaleTo: 0.94)))
       )
     }
   }
@@ -622,7 +631,7 @@ struct ClaimClaimablePanel: View {
           let input = try TransferSigner.contractCallInput(to: to, valueWei: "0", data: data,
             fee: fee, gasLimit: NSDecimalNumber(decimal: gas).intValue,
             nonce: nonce, chainId: network.chainID)
-          let signed = try await TransferSigner.sign(input)
+          let signed = try await WalletService.shared.sign(input)
           guard try await network.rpc.chainID() == network.chainID,
                 let bytes = Data(hexString: signed.hasPrefix("0x") ? String(signed.dropFirst(2)) : signed) else {
             throw RPCError.badResponse

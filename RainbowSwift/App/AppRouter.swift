@@ -225,6 +225,15 @@ final class AppRouter {
 
   func clearSwapPrefill() { swapPrefill = nil }
 
+  func retrySwap(after generation: Int, prefill: SwapPrefill? = nil) {
+    guard generation == notificationGeneration else { return }
+    dismissThen {
+      guard generation == self.notificationGeneration else { return }
+      self.selectedTab = .wallet
+      self.presentSwap(prefill)
+    }
+  }
+
   // useIsCashEnabled.ts: remote `cash_enabled` or the CASH experimental override.
   var isCashEnabled: Bool { RemoteConfigStore.shared.bool("cash_enabled") || ExperimentalFlags.isOn(.cash) }
 

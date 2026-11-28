@@ -24,7 +24,7 @@ struct PerpsAddToPositionSheet: View {
     let totalSize = abs(oldSize) + addedNotional / marketPrice
     guard totalSize > 0 else { return nil }
     let weightedEntry = (abs(oldSize) * entry + addedNotional) / totalSize
-    return HyperliquidOrderBuilder.liquidationPrice(market: market, margin: margin + value, entry: weightedEntry,
+    return PerpsRules.liquidationPrice(market: market, margin: margin + value, entry: weightedEntry,
       leverage: position.leverage.value, isLong: oldSize > 0)
   }
 
@@ -53,11 +53,11 @@ struct PerpsAddToPositionSheet: View {
         ), enabled: balance > 0)
       }.padding(20).frame(height: 106).background(perpsGreen.opacity(0.08), in: RoundedRectangle(cornerRadius: 28))
       if let value, value > 0, let balance = store.availableBalance {
-        let maximum = min(balance, HyperliquidOrderBuilder.maxMargin(market: market, leverage: position.leverage.value) ?? balance)
+        let maximum = min(balance, PerpsRules.maxMargin(market: market, leverage: position.leverage.value) ?? balance)
         if value > maximum {
           RText("\(L.t("perps.inputs.maximum_amount_is")) \(perpsFormatUSD(maximum))", .sub15, weight: .bold, color: RColor.negative)
         } else if position.leverage.value > 0 {
-          let minimum = Decimal(string: "10.1")! / Decimal(position.leverage.value)
+          let minimum = PerpsRules.minimumNotional / Decimal(position.leverage.value)
           var raw = minimum, rounded = Decimal()
           let _ = NSDecimalRound(&rounded, &raw, 2, .up)
           if value < rounded {

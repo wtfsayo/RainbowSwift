@@ -1,7 +1,6 @@
 // Port of src/features/perps/utils/orders.ts
 // src/features/perps/utils/{orders.ts,formatOrderPrice.ts,calculateLiquidationPrice.ts,calculateMaxMarginForLeverage.ts}.
 import Foundation
-import Security
 
 enum HyperliquidOrderBuilder {
   enum Failure: Error { case invalidAmount }
@@ -45,7 +44,7 @@ enum HyperliquidOrderBuilder {
   }
 
   static func market(assetID: UInt64, isBuy: Bool, price: String, size: String, sizeDecimals: Int, reduceOnly: Bool, cloid: String? = nil) throws -> HyperliquidValue {
-    let multiplier = Decimal(string: "1.05")!
+    let multiplier = PerpsRules.marketPriceMultiplier
     let price = try decimal(price)
     let limit = try formatPrice(isBuy ? price * multiplier : price / multiplier, sizeDecimals: sizeDecimals, assetID: assetID)
     let roundedSize = rounded(try decimal(size), places: sizeDecimals)
@@ -55,19 +54,10 @@ enum HyperliquidOrderBuilder {
     return .map(fields)
   }
 
-  static func closeCloid(leverage: Int) throws -> String {
-    var random = [UInt8](repeating: 0, count: 12)
-    guard SecRandomCopyBytes(kSecRandomDefault, random.count, &random) == errSecSuccess else { throw Failure.invalidAmount }
-    let bps = max(100, min(0xffff, min(max(leverage, 1), 656) * 100))
-    return "0x7262" + String(format: "%04x", bps) + random.map { String(format: "%02x", $0) }.joined()
-  }
 
-  static func trigger(assetID: UInt64, positionIsLong: Bool, triggerPrice: String, size: String, sizeDecimals: Int, takeProfit: Bool) throws -> HyperliquidValue {
+  static func trigger(assetID: UInt64, positionIsLong: Bool, triggerPrice: String, sizeDecimals: Int, takeProfit: Bool) throws -> HyperliquidValue {
     let formatted = try formatPrice(decimal(triggerPrice), sizeDecimals: sizeDecimals, assetID: assetID)
-    let orderSize: String
-    if size == "0" { orderSize = "0" }
-    else { orderSize = AmountFormatting.plainString(rounded(try decimal(size), places: sizeDecimals)) }
-    return .map([("a", .uint(assetID)), ("b", .bool(!positionIsLong)), ("p", .string(formatted)), ("s", .string(orderSize)), ("r", .bool(true)), ("t", .map([("trigger", .map([("isMarket", .bool(true)), ("triggerPx", .string(formatted)), ("tpsl", .string(takeProfit ? "tp" : "sl"))]))]))])
+    return .map([("a", .uint(assetID)), ("b", .bool(!positionIsLong)), ("p", .string(formatted)), ("s", .string("0")), ("r", .bool(true)), ("t", .map([("trigger", .map([("isMarket", .bool(true)), ("triggerPx", .string(formatted)), ("tpsl", .string(takeProfit ? "tp" : "sl"))]))]))])
   }
 
   static func positionSize(margin: String, leverage: Int, price: String, sizeDecimals: Int, assetID: UInt64) throws -> String {
@@ -78,30 +68,4 @@ enum HyperliquidOrderBuilder {
     return AmountFormatting.plainString(size)
   }
 
-  static func maxMargin(market: PerpsMarket, leverage: Int) -> Decimal? {
-    guard leverage > 0 else { return nil }
-    let tiers = market.marginTiers.sorted { $0.maxLeverage > $1.maxLeverage }
-    guard let tier = tiers.first(where: { leverage <= $0.maxLeverage }),
-          let next = tiers.first(where: { $0.maxLeverage < tier.maxLeverage }),
-          let bound = Decimal(string: next.lowerBound) else { return nil }
-    return bound / Decimal(leverage)
-  }
-
-  static func liquidationPrice(market: PerpsMarket, margin: Decimal, entry: Decimal, leverage: Int, isLong: Bool) -> Decimal? {
-    guard margin > 0, entry > 0, leverage > 1 else { return nil }
-    let notional = margin * entry
-    let tier = market.marginTiers.first { tier in
-      guard let bound = Decimal(string: tier.lowerBound) else { return false }
-      return notional >= bound
-    }
-    let maxLeverage = tier?.maxLeverage ?? market.marginTiers.first?.maxLeverage ?? market.asset.maxLeverage
-    guard maxLeverage > 0 else { return nil }
-    let size = margin * Decimal(leverage) / entry
-    let side: Decimal = isLong ? 1 : -1
-    let maintenance = Decimal(maxLeverage) * 2
-    let correction = 1 - side / maintenance
-    guard size > 0, correction != 0 else { return nil }
-    let price = entry - (side * (margin - size * entry / maintenance) / size / correction)
-    return price > 0 && price <= Decimal(1_000_000_000_000_000 as Int64) ? price : 0
-  }
 }

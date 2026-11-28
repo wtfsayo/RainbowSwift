@@ -2,6 +2,20 @@
 // Port of src/features/delegation/{types/revokeReason.ts,utils/status.ts,utils/featureFlags.ts,utils/willDelegate.ts:227-240,
 // hooks/useShouldRevokeDelegation.ts} and the SDK pieces they read (@rainbow-me/sdk dist/index.js:42-67,6933-6954).
 import SwiftUI
+import UIKit
+
+extension Preference where Value == [String] {
+  static var delegationDisabledAddresses: Self { Self(key: "delegationStatus.disabledAddresses", defaultValue: []) }
+}
+
+enum DelegationProtocol {
+  static let implementation = "0x612373D7003d694220f7800EeaF8E3924c0951D3"
+  static let chains: Set<Int> = [1, 8453, 10, 42161, 137, 56, 747474, 57073, 130, 42220, 100, 80094, 143, 4663, 5042, 99901]
+  static let runtimeHash = "ff0357b543bbb94845b6791a8becac5e87d467814f86538a62649c877227d631"
+  static let namespace = "Uniswap.Calibur.1.0.0"
+  static let name = "Calibur"
+  static let version = "1.0.0"
+}
 
 // MARK: - RevokeReason (types/revokeReason.ts:1-21)
 
@@ -91,14 +105,13 @@ struct WalletDelegation: Identifiable, Hashable, Encodable {
 // MARK: - utils/status.ts
 
 enum DelegationStatusKind {
-  private static let rainbow = "DELEGATION_STATUS_RAINBOW_DELEGATED"
-  private static let thirdParty = "DELEGATION_STATUS_THIRD_PARTY_DELEGATED"
+  static let notDelegated = "DELEGATION_STATUS_NOT_DELEGATED"
+  static let rainbow = "DELEGATION_STATUS_RAINBOW_DELEGATED"
+  static let thirdParty = "DELEGATION_STATUS_THIRD_PARTY_DELEGATED"
 
   static func isRainbowDelegated(_ status: String?) -> Bool { status == rainbow }
   static func isThirdPartyDelegated(_ status: String?) -> Bool { status == thirdParty }
   static func hasActiveDelegation(_ status: String?) -> Bool { isRainbowDelegated(status) || isThirdPartyDelegated(status) }
-  /// getDelegationContractAddress: `revokeAddress ?? currentContract`.
-  static func contractAddress(_ delegation: WalletDelegation?) -> String? { delegation?.revokeAddress ?? delegation?.currentContract }
 }
 
 extension WalletDelegation {
@@ -130,11 +143,6 @@ struct RevokeDelegationRequest: Identifiable {
 
 /// Feature flags and wallet gates for delegation UI.
 enum DelegationGates {
-  /// utils/featureFlags.ts:12-24 (`isDelegationEnabled` / `useIsDelegationEnabled`): local experimental flag OR remote
-  /// `delegation_enabled`. Read `remoteConfig` from the `@Environment(RemoteConfigStore.self)` so views observe it.
-  static func isEnabled(remoteConfig: RemoteConfigStore) -> Bool {
-    DelegationStatusClient.enabled(remoteConfig: remoteConfig)
-  }
 
   /// utils/willDelegate.ts:238-240 `canUseDelegatedWallet`: the wallet must exist and be neither hardware (bluetooth)
   /// nor read-only.
@@ -193,7 +201,7 @@ private struct ShouldRevokeDelegationModifier: ViewModifier {
   }
 
   func body(content: Content) -> some View {
-    let key = Key(address: account?.address ?? "", enabled: DelegationGates.isEnabled(remoteConfig: remoteConfig),
+    let key = Key(address: account?.address ?? "", enabled: DelegationStatusClient.enabled(remoteConfig: remoteConfig),
                   readOnly: account?.isReadOnly ?? false, hardware: account?.ledgerDeviceID != nil)
     content.task(id: key) { @MainActor in
       // Hardware wallets are not supported for delegation (useShouldRevokeDelegation.ts:80-83).
@@ -228,5 +236,149 @@ enum DelegationAddressFormat {
     if AddressValidation.getNameService(text) != nil { return text }
     guard !text.isEmpty else { return "" }
     return String(text.prefix(10)) + "..." + String(text.suffix(4))
+  }
+}
+// MARK: - Statuses (RevokeDelegationPanel.tsx:32-39)
+
+enum RevokeStatus {
+  case notReady          // preparing the data necessary to revoke
+  case ready             // ready to revoke state
+  case revoking          // user has pressed the revoke button
+  case pending           // revoke has been submitted but we don't have a tx hash
+  case success           // revoke has been submitted and we have a tx hash
+  case recoverableError  // revoke or auth has failed, can try again
+  case unrecoverableError // revoke has failed, unrecoverable error
+}
+
+// MARK: - Service boundaries
+
+/// `delegation.revoke` for one chain: signs the zero-address EIP-7702 authorization, pays gas from the wallet, uses the next
+/// pending nonce, and retries with a 96_000 gas limit when only the intrinsic-gas estimate fails (RN `REVOKE_ESTIMATE_FALLBACK_GAS_LIMIT`,
+/// :52,208-239). Fees are decimal wei strings. Returns the transaction hash. Throws when the wallet is not a software signer.
+/// Wire with `DelegationExecutionRevokeService` (DelegationLiveServices.swift).
+protocol DelegationRevokeService {
+  @MainActor func revoke(account: Account, chainId: Int, maxFeePerGas: String, maxPriorityFeePerGas: String) async throws -> String
+}
+
+/// `selectedGasFee` of `useGas` for one chain.
+struct DelegationGasQuote: Equatable {
+  /// `selectedGasFee.gasFee.estimatedFee.native.value.amount` in the native currency; nil while it is not finite.
+  let estimatedFeeNative: Double?
+  /// `getRevokeTransactionGasOptions` (:121-131): present only for EIP-1559 fees, `maxFeePerGas = maxBaseFee + tip`, wei.
+  let eip1559: (maxFeePerGas: Decimal, maxPriorityFeePerGas: Decimal)?
+
+  static func == (lhs: DelegationGasQuote, rhs: DelegationGasQuote) -> Bool {
+    lhs.estimatedFeeNative == rhs.estimatedFeeNative && lhs.eip1559?.maxFeePerGas == rhs.eip1559?.maxFeePerGas
+      && lhs.eip1559?.maxPriorityFeePerGas == rhs.eip1559?.maxPriorityFeePerGas
+  }
+}
+
+/// `startPollingGasFees(chainId)` / `stopPollingGasFees()`: the stream polls while it is being iterated and stops when the
+/// consuming task is cancelled. Each element is the new `selectedGasFee`.
+protocol DelegationGasSource {
+  func quotes(chainId: Int) -> AsyncStream<DelegationGasQuote>
+}
+
+enum DelegationRevokeError: LocalizedError {
+  case gasOptionsTimeout
+  var errorDescription: String? { "Timed out waiting for revoke gas options" }
+}
+
+// MARK: - State holder (the component's refs and state)
+
+@MainActor @Observable
+final class RevokeDelegationModel {
+  nonisolated static let successDelay: Duration = .milliseconds(2000)        // REVOKE_SUCCESS_DELAY_MS
+  nonisolated static let gasWaitTimeout: Duration = .milliseconds(15_000)    // REVOKE_GAS_WAIT_TIMEOUT_MS
+
+  let request: RevokeDelegationRequest
+  private(set) var status: RevokeStatus = .ready
+  /// `pendingDelegationsRef`: shrinks to the failed ones after a partial failure so "Try Again" only retries those.
+  private(set) var pending: [DelegationToRevoke]
+  private(set) var latestGas: (chainId: Int, quote: DelegationGasQuote)?
+  @ObservationIgnored private let service: any DelegationRevokeService
+  @ObservationIgnored private let gas: any DelegationGasSource
+
+  init(request: RevokeDelegationRequest, service: any DelegationRevokeService, gas: any DelegationGasSource) {
+    self.request = request
+    self.service = service
+    self.gas = gas
+    pending = request.delegationsToRevoke
+  }
+
+  var chainId: Int? { pending.first?.chainId }
+
+  /// useEffect: start polling for the current chain, stop on change / unmount (:158-165). Call from `.task(id: chainId)`.
+  func observeGas(chainId: Int) async {
+    for await quote in gas.quotes(chainId: chainId) {
+      if Task.isCancelled { return }
+      latestGas = (chainId, quote)
+    }
+  }
+
+  /// waitForRevokeGasOptions (:133-178).
+  private func waitForGasOptions(chainId: Int) async throws -> (maxFeePerGas: Decimal, maxPriorityFeePerGas: Decimal) {
+    if let latestGas, latestGas.chainId == chainId, let options = latestGas.quote.eip1559 { return options }
+    let stream = gas.quotes(chainId: chainId)
+    return try await withThrowingTaskGroup(of: (maxFeePerGas: Decimal, maxPriorityFeePerGas: Decimal).self) { group in
+      group.addTask {
+        for await quote in stream {
+          if let options = quote.eip1559 { return options }
+        }
+        throw DelegationRevokeError.gasOptionsTimeout
+      }
+      group.addTask {
+        try await Task.sleep(for: Self.gasWaitTimeout)
+        throw DelegationRevokeError.gasOptionsTimeout
+      }
+      defer { group.cancelAll() }
+      guard let first = try await group.next() else { throw DelegationRevokeError.gasOptionsTimeout }
+      return first
+    }
+  }
+
+  private static func wei(_ value: Decimal) -> String {
+    AmountFormatting.plainString(AmountFormatting.round(value, places: 0))
+  }
+
+  /// handleRevoke (:196-258).
+  func revoke(goBack: @escaping () -> Void) async {
+    let snapshot = pending
+    if snapshot.isEmpty {
+      goBack()
+      return
+    }
+    status = .revoking
+
+    var failed: [DelegationToRevoke] = []
+    for item in snapshot {
+      do {
+        let options = try await waitForGasOptions(chainId: item.chainId)
+        let hash = try await service.revoke(
+          account: request.account, chainId: item.chainId,
+          maxFeePerGas: Self.wei(options.maxFeePerGas), maxPriorityFeePerGas: Self.wei(options.maxPriorityFeePerGas))
+        Log.info("Delegation removed successfully hash=\(hash) chainId=\(item.chainId)")
+      } catch {
+        failed.append(item)
+        Log.error("Failed to revoke delegation chainId=\(item.chainId) message=\(error.localizedDescription)")
+      }
+    }
+
+    if !failed.isEmpty {
+      pending = failed
+      UINotificationFeedbackGenerator().notificationOccurred(.error)
+      status = .recoverableError
+      return
+    }
+
+    UINotificationFeedbackGenerator().notificationOccurred(.success)
+    status = .success
+
+    let onSuccess = request.onSuccess
+    Task { @MainActor in
+      try? await Task.sleep(for: Self.successDelay)
+      onSuccess?()
+      goBack()
+    }
   }
 }

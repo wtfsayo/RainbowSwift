@@ -12,9 +12,7 @@ struct DelegationStatus: Decodable {
   let revoke: Revoke?
   let updates: Updates?
 
-  var isActive: Bool {
-    delegationStatus == "DELEGATION_STATUS_RAINBOW_DELEGATED" || delegationStatus == "DELEGATION_STATUS_THIRD_PARTY_DELEGATED"
-  }
+  var isActive: Bool { DelegationStatusKind.hasActiveDelegation(delegationStatus) }
   var contractAddress: String? { revoke?.current?.address ?? current?.contract?.address }
 }
 
@@ -31,7 +29,7 @@ struct DelegationStatusClient {
 
     func set(address: String, chainId: Int, contract: String?) {
       let address = address.lowercased()
-      let status = DelegationStatus(delegationStatus: contract == nil ? "DELEGATION_STATUS_NOT_DELEGATED" : "DELEGATION_STATUS_RAINBOW_DELEGATED",
+      let status = DelegationStatus(delegationStatus: contract == nil ? DelegationStatusKind.notDelegated : DelegationStatusKind.rainbow,
         current: contract.map { .init(contract: .init(address: $0, name: "Rainbow Calibur")) }, revoke: nil,
         updates: contract == nil ? .init(reason: "UPDATE_REASON_RAINBOW_ONBOARDING", latest: cached[address]?[chainId]?.updates?.latest) : nil)
       entries[address, default: [:]][chainId] = Entry(status: status, expiry: .now.advanced(by: .seconds(120)))

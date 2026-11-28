@@ -10,7 +10,8 @@ final class WalletService {
   nonisolated(unsafe) static var shared = WalletService()
 
   /// Rainbow's default EVM derivation path.
-  static let evmDerivationPath = "m/44'/60'/0'/0/0"
+  static let evmDerivationPath = evmDerivationPath(index: 0)
+  static func evmDerivationPath(index: Int) -> String { "m/44'/60'/0'/0/\(index)" }
 
   private enum Secret {
     case hd(HDWallet, Int)
@@ -78,25 +79,18 @@ final class WalletService {
     }
   }
 
-  func selectSecret(for id: UUID?, index: Int = 0, address: String? = nil,
-                    ledgerDeviceID: UUID? = nil, ledgerPath: String? = nil) {
+  func selectAccount(_ account: Account?) {
     secret = nil
-    selectedID = id
-    selectedIndex = index
-    selectedAddress = address
-    self.ledgerDeviceID = ledgerDeviceID
-    self.ledgerPath = ledgerPath
+    selectedID = account?.isReadOnly == false ? account?.id : nil
+    selectedIndex = account?.derivationIndex ?? 0
+    selectedAddress = account?.address
+    ledgerDeviceID = account?.ledgerDeviceID
+    ledgerPath = account?.ledgerDerivationPath
   }
 
-  // ViewWalletDelegations.tsx can revoke a nonselected wallet; isolate its authenticated keychain session.
-  func delegationWallet(for account: Account) -> WalletService {
-    if selectedID == account.id && selectedIndex == (account.derivationIndex ?? 0)
-        && selectedAddress?.caseInsensitiveCompare(account.address) == .orderedSame {
-      return self
-    }
+  func accountWallet(for account: Account) -> WalletService {
     let wallet = WalletService(keychainService: keychainService, authenticate: authenticate)
-    wallet.selectSecret(for: account.isReadOnly ? nil : account.id, index: account.derivationIndex ?? 0,
-                        address: account.address, ledgerDeviceID: account.ledgerDeviceID, ledgerPath: account.ledgerDerivationPath)
+    wallet.selectAccount(account)
     return wallet
   }
 
@@ -173,7 +167,6 @@ final class WalletService {
 
   // MARK: Lifecycle
 
-  /// Generates a fresh 12-word BIP39 wallet (128 bits of entropy).
   func createWallet() throws {
     guard let wallet = HDWallet(strength: 128, passphrase: "") else { throw WalletError.invalidMnemonic }
     selectedID = nil
@@ -197,7 +190,6 @@ final class WalletService {
     secret = .hd(wallet, 0)
   }
 
-  /// Restores from a raw secp256k1 private key (hex, with or without 0x).
   func importPrivateKey(hex: String) throws {
     let trimmed = hex.trimmingCharacters(in: .whitespacesAndNewlines)
     let body = trimmed.hasPrefix("0x") ? String(trimmed.dropFirst(2)) : trimmed
@@ -268,7 +260,12 @@ final class WalletService {
     return false
   }
 
-  func authenticatedMnemonic() async throws -> String {
+  enum AuthenticatedSecret {
+    case mnemonic(String)
+    case privateKey(PrivateKey)
+  }
+
+  func authenticatedSecret() async throws -> AuthenticatedSecret {
     let id = selectedID
     let index = selectedIndex
     let context = try await authenticate()
@@ -276,8 +273,11 @@ final class WalletService {
     defer { if id != nil && selectedID == id && selectedIndex == index { secret = nil } }
     try await loadSelectedSecret(context: context)
     try validateSelectedAddress()
-    guard case .hd(let wallet, _) = secret else { return "" }
-    return wallet.mnemonic
+    switch secret {
+    case .hd(let wallet, _): return .mnemonic(wallet.mnemonic)
+    case .privateKey(let key): return .privateKey(key)
+    case nil: throw WalletError.noWallet
+    }
   }
 
   // MARK: Keys
@@ -302,7 +302,7 @@ final class WalletService {
 
   private func unprotectedSigningKey() throws -> PrivateKey {
     switch secret {
-    case .hd(let wallet, let index): wallet.getKey(coin: .ethereum, derivationPath: "m/44'/60'/0'/0/\(index)")
+    case .hd(let wallet, let index): wallet.getKey(coin: .ethereum, derivationPath: Self.evmDerivationPath(index: index))
     case .privateKey(let key): key
     case nil: throw WalletError.noWallet
     }
@@ -310,14 +310,15 @@ final class WalletService {
 
   func deriveAccount(groupID: UUID, index: Int) async throws -> String {
     guard index >= 0 else { throw WalletError.noWallet }
-    selectSecret(for: groupID, index: index)
+    selectAccount(nil)
+    selectedID = groupID
+    selectedIndex = index
     let context = try await authenticate()
     try await loadSelectedSecret(context: context)
     guard case .hd = secret else { throw WalletError.noWallet }
     return try ethereumAddress()
   }
 
-  /// EIP-55 address of the active key.
   func ethereumAddress() throws -> String {
     if let selectedAddress { return selectedAddress }
     return CoinType.ethereum.deriveAddress(privateKey: try unprotectedSigningKey())

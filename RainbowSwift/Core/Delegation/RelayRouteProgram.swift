@@ -7,9 +7,8 @@ extension DelegatedWalletProgram.Request {
   init(wire: [String: Any]) throws {
     let malformed = DelegatedWalletProgram.Failure.invalidInput
     func integer(_ value: Any?) throws -> Int {
-      guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue >= 0,
-            n.doubleValue <= 9_007_199_254_740_991, n.doubleValue.rounded() == n.doubleValue else { throw malformed }
-      return n.intValue
+      do { return try RelayPreparedDecoder.integer(value) }
+      catch { throw malformed }
     }
     switch wire["kind"] as? String {
     case "signAuthorization":

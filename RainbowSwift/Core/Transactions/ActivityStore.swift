@@ -4,6 +4,7 @@ import Observation
 struct PlatformActivityRowModel: Identifiable {
   let transaction: PlatformTransaction
   let network: BackendNetwork?
+  var purchaseDescription: String? = nil
   var id: String { "\(transaction.chainId.value)-\(transaction.hash)" }
   var type: String {
     let value = transaction.meta?.type ?? ""
@@ -28,6 +29,7 @@ struct PlatformActivityRowModel: Identifiable {
     return changes.first?.asset ?? (type == "approve" ? transaction.meta?.asset : nil)
   }
   var description: String {
+    if type == "purchase", let purchaseDescription { return purchaseDescription }
     if type == "delegate" || type == "revoke_delegation" { return L.t("transactions.\(type)_description") }
     if type == "contract_interaction", let to = transaction.addressTo {
       return transaction.meta?.contractName ?? AccountProfile.abbreviateAddress(to, truncationLength: 6, firstSectionLength: 4)
@@ -244,7 +246,7 @@ struct ActivitySection: Identifiable {
   private func restore(address: String) {
     currency = NativeCurrency.selected.code
     self.address = address
-    networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
+    networks = BackendNetworksStore.currentNetworks
     let cached = WalletDataCache.load(CachedActivity.self, name: "activity", address: address, currency: NativeCurrency.selected.code, version: 2, maxAge: 4 * 7 * 24 * 60 * 60)
     guard let cached, cached.chainIDs == networks.map(\.id) else {
       rows = []
@@ -400,17 +402,15 @@ struct ActivitySection: Identifiable {
       let purchase = cash[cashPendingIndex % cash.count]
       cashPendingIndex = (cashPendingIndex + 1) % cash.count
       let requestGeneration = generation
-      do {
-        guard let status = try await transactionStatus(hash: purchase.hash, chainID: purchase.chainID, address: address),
-              status.status == "confirmed" || status.status == "failed",
-              !Task.isCancelled, generation == requestGeneration,
-              var current = PendingCashPurchaseStore.find(id: purchase.id), current.resolution == nil else { return false }
-        current.resolution = status.status
-        current.resolvedAt = status.minedDate
-        PendingCashPurchaseStore.save(current)
-        mergePending(platform: platformTransactions)
-        return true
-      } catch { throw error }
+      guard let status = try await transactionStatus(hash: purchase.hash, chainID: purchase.chainID, address: address),
+            status.status == "confirmed" || status.status == "failed",
+            !Task.isCancelled, generation == requestGeneration,
+            var current = PendingCashPurchaseStore.find(id: purchase.id), current.resolution == nil else { return false }
+      current.resolution = status.status
+      current.resolvedAt = status.minedDate
+      PendingCashPurchaseStore.save(current)
+      mergePending(platform: platformTransactions)
+      return true
     }
     pollCashNext = !cash.isEmpty
     guard !pending.isEmpty else { pendingIndex = 0; return false }
@@ -418,48 +418,42 @@ struct ActivitySection: Identifiable {
     pendingIndex = (pendingIndex + 1) % pending.count
     if let executionID = item.relayExecutionID {
       let requestGeneration = generation
-      do {
-        let status = try await DelegationExecutionService(remoteConfig: .shared).status(executionId: executionID)
+      let status = try await DelegationExecutionService(remoteConfig: .shared).status(executionId: executionID)
+      guard !Task.isCancelled, generation == requestGeneration,
+            var current = PendingSendStore.find(hash: item.hash, chainID: item.chainID), current.resolution == nil else { return false }
+      let oldHash = current.hash
+      let oldDestinationHashes = current.relayDestinationTxHashes
+      if let origin = status.originHash { current.hash = origin }
+      if !status.destinationHashes.isEmpty { current.relayDestinationTxHashes = status.destinationHashes }
+      if status.status == "CONFIRMED" { current.resolution = "confirmed" }
+      if status.status == "FAILED" || status.status == "REVERTED" { current.resolution = "failed" }
+      if current.resolution == nil, current.hash != executionID,
+         let status = try await transactionStatus(hash: current.hash, chainID: current.chainID, address: address),
+         status.status == "confirmed" || status.status == "failed" {
         guard !Task.isCancelled, generation == requestGeneration,
-              var current = PendingSendStore.find(hash: item.hash, chainID: item.chainID), current.resolution == nil else { return false }
-        let oldHash = current.hash
-        let oldDestinationHashes = current.relayDestinationTxHashes
-        if let origin = status.originHash { current.hash = origin }
-        if !status.destinationHashes.isEmpty { current.relayDestinationTxHashes = status.destinationHashes }
-        if status.status == "CONFIRMED" { current.resolution = "confirmed" }
-        if status.status == "FAILED" || status.status == "REVERTED" { current.resolution = "failed" }
-        if current.resolution == nil, current.hash != executionID,
-           let status = try await transactionStatus(hash: current.hash, chainID: current.chainID, address: address),
-           status.status == "confirmed" || status.status == "failed" {
-          guard !Task.isCancelled, generation == requestGeneration,
-                PendingSendStore.find(hash: oldHash, chainID: item.chainID)?.resolution == nil else { return false }
-          current.resolution = status.status
-          current.resolvedAt = status.minedDate
-        }
-        if current.resolution != nil || current.hash != oldHash || current.relayDestinationTxHashes != oldDestinationHashes {
-          PendingSendStore.save(current)
-          if current.resolution != nil { minedPendingIDs.insert(current.id) }
-          mergePending(platform: platformTransactions)
-        }
-        return current.resolution != nil
-      } catch { throw error }
+              PendingSendStore.find(hash: oldHash, chainID: item.chainID)?.resolution == nil else { return false }
+        current.resolution = status.status
+        current.resolvedAt = status.minedDate
+      }
+      if current.resolution != nil || current.hash != oldHash || current.relayDestinationTxHashes != oldDestinationHashes {
+        PendingSendStore.save(current)
+        if current.resolution != nil { minedPendingIDs.insert(current.id) }
+        mergePending(platform: platformTransactions)
+      }
+      return current.resolution != nil
     }
     let requestGeneration = generation
-    do {
-      guard let status = try await transactionStatus(hash: item.hash, chainID: item.chainID, address: address),
-            status.status == "confirmed" || status.status == "failed",
-            !Task.isCancelled, generation == requestGeneration,
-            var current = PendingSendStore.find(hash: item.hash, chainID: item.chainID),
-            current.resolution == nil else { return false }
-      current.resolution = status.status
-      current.resolvedAt = status.minedDate
-      PendingSendStore.save(current)
-      minedPendingIDs.insert(item.id)
-      mergePending(platform: platformTransactions)
-      return true
-    } catch {
-      throw error
-    }
+    guard let status = try await transactionStatus(hash: item.hash, chainID: item.chainID, address: address),
+          status.status == "confirmed" || status.status == "failed",
+          !Task.isCancelled, generation == requestGeneration,
+          var current = PendingSendStore.find(hash: item.hash, chainID: item.chainID),
+          current.resolution == nil else { return false }
+    current.resolution = status.status
+    current.resolvedAt = status.minedDate
+    PendingSendStore.save(current)
+    minedPendingIDs.insert(item.id)
+    mergePending(platform: platformTransactions)
+    return true
   }
 
   private func mergePending(platform: [PlatformTransaction], receiptIDs: Set<String> = []) {
@@ -481,6 +475,7 @@ struct ActivitySection: Identifiable {
     }
     pendingTransactions = PendingSendStore.forAddress(address).filter { $0.resolution == nil }
     var cashIDs = Set<String>()
+    var purchaseDescriptions: [String: String] = [:]
     let purchases = PendingCashPurchaseStore.forAddress(address).compactMap { purchase -> PlatformTransaction? in
       if let indexed = visiblePlatform.first(where: {
         ($0.status == "confirmed" || $0.status == "failed") && $0.chainId.value == purchase.chainID && $0.hash.caseInsensitiveCompare(purchase.hash) == .orderedSame
@@ -495,14 +490,18 @@ struct ActivitySection: Identifiable {
         return nil
       }
       cashIDs.insert(purchase.id)
+      purchaseDescriptions[purchase.id] = purchase.description
       return purchase.platformTransaction
     }
     hasPendingCashPurchases = PendingCashPurchaseStore.forAddress(address).contains { $0.resolution == nil }
     let history = visiblePlatform.filter { !cashIDs.contains("\($0.chainId.value)-\($0.hash.lowercased())") }
-    rows = (unresolved + resolved).sorted { $0.createdAt > $1.createdAt }.map { ActivityRowModel(source: .pending($0)) } + makeRows(purchases + history)
+    rows = (unresolved + resolved).sorted { $0.createdAt > $1.createdAt }.map { ActivityRowModel(source: .pending($0)) } + makeRows(purchases + history, purchaseDescriptions: purchaseDescriptions)
   }
-  private func makeRows(_ transactions: [PlatformTransaction]) -> [ActivityRowModel] {
+  private func makeRows(_ transactions: [PlatformTransaction], purchaseDescriptions: [String: String]) -> [ActivityRowModel] {
     let byID = Dictionary(networks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-    return transactions.map { ActivityRowModel(source: .platform(PlatformActivityRowModel(transaction: $0, network: byID[$0.chainId.value]))) }
+    return transactions.map {
+      let id = "\($0.chainId.value)-\($0.hash)"
+      return ActivityRowModel(source: .platform(PlatformActivityRowModel(transaction: $0, network: byID[$0.chainId.value], purchaseDescription: purchaseDescriptions[id])))
+    }
   }
 }

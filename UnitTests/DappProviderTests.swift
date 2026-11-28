@@ -41,13 +41,6 @@ final class DappProviderTests: XCTestCase {
     XCTAssertEqual(recovered.compressed.data, key.getPublicKeySecp256k1(compressed: true).data)
   }
 
-  func testPersonalHexRejectsMalformedInput() {
-    let key = PrivateKey()
-    XCTAssertThrowsError(try DappMessageSigner.personalHex("1234", key: key))
-    XCTAssertThrowsError(try DappMessageSigner.personalHex("0x1", key: key))
-    XCTAssertThrowsError(try DappMessageSigner.personalHex("0xzz", key: key))
-  }
-
   func testTypedDataRejectsMalformedJSON() {
     let key = PrivateKey()
     XCTAssertThrowsError(try DappMessageSigner.typedData("not json", key: key))

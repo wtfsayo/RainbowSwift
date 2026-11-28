@@ -33,6 +33,23 @@ enum RainbowTab: Int, CaseIterable, Identifiable {
   case wallet, discover, browser, activity, sports, rnbw
 
   var id: Int { rawValue }
+  // RN features/sports/ui/useShowSportsTab.ts hides Sports in tests.
+  static var showsSports: Bool {
+    !AppEnvironment.isTest &&
+      (RemoteConfigStore.shared.bool("polymarket_enabled") || ExperimentalFlags.isOn(.polymarket))
+  }
+
+  // RN navigation/SwipeNavigator.tsx enables Membership during tests.
+  static var showsMembership: Bool {
+    AppEnvironment.isTest || ExperimentalFlags.isOn(.rnbwMembership) ||
+      RemoteConfigStore.shared.bool("rnbw_membership_enabled")
+  }
+
+  static var showsRnbw: Bool {
+    showsMembership || ExperimentalFlags.isOn(.rnbwRewards) ||
+      RemoteConfigStore.shared.bool("rnbw_rewards_enabled")
+  }
+
 
   /// TAB_BAR_ICONS asset base name.
   var icon: String {
@@ -42,7 +59,7 @@ enum RainbowTab: Int, CaseIterable, Identifiable {
     case .browser: "TabDappBrowser"
     case .activity: "TabActivity"
     case .sports: "TabSports"
-    case .rnbw: ExperimentalFlags.isOn(.rnbwMembership) || RemoteConfigStore.shared.bool("rnbw_membership_enabled") || AppEnvironment.isTest ? "TabMembership" : "TabPoints"
+    case .rnbw: Self.showsMembership ? "TabMembership" : "TabPoints"
     }
   }
 
@@ -122,8 +139,8 @@ struct SwipeNavigatorTabBar: View {
   @State private var lastPress: Date?
 
   private var tabs: [RainbowTab] {
-    let showRnbw = rewards || membership || remoteConfig.bool("rnbw_rewards_enabled") || remoteConfig.bool("rnbw_membership_enabled") || AppEnvironment.isTest
-    let showSports = (remoteConfig.bool("polymarket_enabled") || ExperimentalFlags.isOn(.polymarket)) && !AppEnvironment.isTest
+    let showRnbw = RainbowTab.showsRnbw
+    let showSports = RainbowTab.showsSports
     var routes: [RainbowTab] = [.wallet]
     if remoteConfig.bool("discover_enabled") { routes.append(.discover) }
     if dappBrowser || remoteConfig.bool("dapp_browser") { routes.append(.browser) }
@@ -149,13 +166,11 @@ struct SwipeNavigatorTabBar: View {
     let expandedWidth = barWidth + (showBrowserControls ? TabBarMetrics.pillHeight * 2 - tabWidth : 0)
 
     ZStack(alignment: .bottom) {
-      // Background fade
       (focused == .browser || (focused == .rnbw && focused.icon == "TabPoints") ? Color.clear : focused.backgroundColor(isDark: isDark))
         .frame(height: totalHeight)
         .mask(EasingGradient(startOpacity: 0, endOpacity: 0.92))
         .allowsHitTesting(false)
 
-      // Bar
       ZStack(alignment: .topLeading) {
         RainbowBlurView(style: .regular, intensity: 16, saturation: 1.5,
                         variable: .init(start: UnitPoint(x: 0.5, y: 1.2), end: UnitPoint(x: 0.5, y: 0), feather: 8))
@@ -272,7 +287,6 @@ private struct BaseTabIcon: View {
       .onLongPressGesture(perform: onLongPress)
       .accessibilityLabel(tab.accessibilityName)
       .accessibilityIdentifier("tab-bar-icon-\(tab.routeName)")
-      .accessibilityValue(AppEnvironment.isTest ? tab.icon : "")
       .accessibilityAddTraits(isFocused ? .isSelected : [])
       Spacer(minLength: 0)
     }

@@ -15,6 +15,24 @@ struct ENSCommitment: Codable, Identifiable {
   var registerTransactionHash: String? = nil
   var registerTransactionNonce: Int? = nil
   var commitConfirmedAt: Date? = nil
+
+  var reverseRecord: Bool {
+    get { Preference<Bool>.ensReverse(id).value }
+    nonmutating set { Preference<Bool>.ensReverse(id).set(newValue) }
+  }
+  var recordsApplied: Bool {
+    get { Preference<Bool>.ensRecordsApplied(id).value }
+    nonmutating set { Preference<Bool>.ensRecordsApplied(id).set(newValue) }
+  }
+  func clearFlowState() {
+    Preference<Bool>.ensReverse(id).remove()
+    Preference<Bool>.ensRecordsApplied(id).remove()
+  }
+}
+
+extension Preference where Value == Bool {
+  static func ensReverse(_ id: UUID) -> Self { Self(key: "ens.reverse.\(id.uuidString)", defaultValue: false) }
+  static func ensRecordsApplied(_ id: UUID) -> Self { Self(key: "ens.records.applied.\(id.uuidString)", defaultValue: false) }
 }
 
 enum ENSRegistrationError: LocalizedError {
@@ -107,6 +125,18 @@ struct ENSRegistration {
     return (Date(timeIntervalSince1970: TimeInterval(timestamp)), now >= timestamp && now - timestamp >= minAge)
   }
 
+  func waitForCommitment(_ commitment: ENSCommitment, requireConfirmed: Bool = false,
+                         onStatus: ((Date?, Bool) throws -> Void)? = nil) async throws {
+    while true {
+      try Task.checkCancellation()
+      let status = try await commitmentStatus(commitment)
+      if requireConfirmed && status.confirmedAt == nil { throw ENSRegistrationError.missingCommitment }
+      try onStatus?(status.confirmedAt, status.ready)
+      if status.ready { return }
+      try await Task.sleep(for: .seconds(1))
+    }
+  }
+
   func rememberConfirmation(_ commitment: ENSCommitment, at date: Date) throws -> ENSCommitment {
     var updated = commitment
     updated.commitConfirmedAt = date
@@ -119,16 +149,7 @@ struct ENSRegistration {
     let secret = try loadSecret(commitment)
     guard try WalletService.shared.ethereumAddress().lowercased() == commitment.owner.lowercased() else { throw ENSRegistrationError.invalidOwner }
     let label = try Self.label(commitment.name)
-    let age = try await read("minCommitmentAge()", [])
-    guard let minAge = Self.int(age) else { throw ENSRegistrationError.invalidResponse }
-    let hash = try Self.hex32(commitment.commitmentHash)
-    while true {
-      let value = try await read("commitments(bytes32)", [.word(hash)])
-      guard let committedAt = Self.int(value), committedAt > 0 else { throw ENSRegistrationError.missingCommitment }
-      let now = try await blockTimestamp()
-      if now >= committedAt && now - committedAt >= minAge { break }
-      try await Task.sleep(for: .seconds(1))
-    }
+    try await waitForCommitment(commitment, requireConfirmed: true)
     let owner = try Self.address(commitment.owner)
     let data = Self.encode("registerWithConfig(string,address,uint256,bytes32,address,address)", [
       .dynamic(Data(label.utf8)), .word(owner), .word(Self.uint(commitment.duration)), .word(secret),
@@ -193,21 +214,6 @@ struct ENSRegistration {
                           waitForConfirmation: waitForReceipts, nonce: nonce, action: "ens_set_name")
   }
 
-  func estimatePrimaryNameFee(name: String, owner: String) async throws -> (fee: Decimal, sufficient: Bool) {
-    let input = name.contains(".") ? name : name + ".eth"
-    guard let normalized = AddressValidation.normalizedASCIIName(input), !normalized.isEmpty else { throw ENSRegistrationError.invalidName }
-    try await checkNetwork()
-    let data = Self.encode("setName(string)", [.dynamic(Data(normalized.utf8))])
-    async let gas = network.rpc.estimateGas(from: owner, to: Self.reverseRegistrar, value: 0, data: data)
-    async let suggestions = GasSuggestions.fetch(network: network)
-    async let balance = network.rpc.balance(address: owner)
-    let (estimatedGas, fees) = try await (gas, suggestions)
-    guard fees.isEIP1559 else { throw ENSRegistrationError.invalidResponse }
-    let limit = NSDecimalNumber(decimal: estimatedGas).intValue
-    guard limit > 0, limit <= Int.max / 12 else { throw ENSRegistrationError.invalidResponse }
-    let fee = Decimal(max(limit, limit * 12 / 10)) * fees.maxFee(for: .normal)
-    return (fee, try await balance >= fee)
-  }
 
   func estimatedNetworkFee(name: String, owner: String, records: [String: String], setReverseRecord: Bool) async throws -> Decimal {
     try await checkNetwork()
@@ -243,22 +249,8 @@ struct ENSRegistration {
   }
 
   private func estimateCommitRecordsGas(_ data: Data) async throws -> Decimal {
-    struct Response: Decodable {
-      struct NodeError: Decodable { let message: String }
-      let result: String?
-      let error: NodeError?
-    }
-    var request = URLRequest(url: network.rpc.endpoint)
-    request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONSerialization.data(withJSONObject: [
-      "jsonrpc": "2.0", "id": 1, "method": "eth_estimateGas",
-      "params": [["to": Self.resolver, "data": "0x" + data.hexString]],
-    ])
-    let (data, _) = try await URLSession.shared.data(for: request)
-    let response = try JSONDecoder().decode(Response.self, from: data)
-    if let error = response.error { throw RPCError.node(error.message) }
-    guard let result = response.result, let gas = Decimal(hexQuantity: result) else { throw RPCError.badResponse }
+    let result: String = try await network.rpc.call("eth_estimateGas", [["to": Self.resolver, "data": "0x" + data.hexString]])
+    guard let gas = Decimal(hexQuantity: result) else { throw RPCError.badResponse }
     return gas
   }
 
@@ -307,11 +299,9 @@ struct ENSRegistration {
       ])
       guard hash.count == 32 else { throw ENSRegistrationError.invalidResponse }
       let current = try await limit(Self.controller, Self.encode("commit(bytes32)", [.word(hash)]))
-      let recordGas = try? await recordsLimit(senderless: true)
-      let reverseGas: Int?
-      if reverse { reverseGas = try? await reverseLimit() } else { reverseGas = 0 }
-      let total = recordGas.flatMap { records in reverseGas.map { current + 280_000 + records + $0 } }
-      return (current, total, 0)
+      let recordGas = try await recordsLimit(senderless: true)
+      let reverseGas = reverse ? try await reverseLimit() : 0
+      return (current, current + 280_000 + recordGas + reverseGas, 0)
     case .register:
       guard let commitment else { throw ENSRegistrationError.missingCommitment }
       let label = try Self.label(commitment.name)
@@ -355,13 +345,12 @@ struct ENSRegistration {
     let node = try Self.hex32(nodeHex)
     let calls = try records.keys.sorted().map { key -> Data in
       let value = records[key]!
-      if ["ETH", "BTC", "LTC", "DOGE"].contains(key) {
-        let types = ["BTC": 0, "LTC": 2, "DOGE": 3, "ETH": 60]
-        let bytes = try Self.coinRecord(key: key, value: value)
-        return Self.encode("setAddr(bytes32,uint256,bytes)", [.word(node), .word(Self.uint(types[key]!)), .dynamic(bytes)])
+      if let type = ENSCoinRecord.types[key] {
+        let bytes = try ENSCoinRecord.encode(key: key, value: value)
+        return Self.encode("setAddr(bytes32,uint256,bytes)", [.word(node), .word(Self.uint(type)), .dynamic(bytes)])
       }
       if key == "contenthash" {
-        return Self.encode("setContenthash(bytes32,bytes)", [.word(node), .dynamic(try Self.contenthash(value))])
+        return Self.encode("setContenthash(bytes32,bytes)", [.word(node), .dynamic(try ENSContenthash.contenthash(value))])
       }
       return Self.encode("setText(bytes32,string,string)", [.word(node), .dynamic(Data(key.utf8)), .dynamic(Data(value.utf8))])
     }
@@ -394,8 +383,7 @@ struct ENSRegistration {
       if receipt.status {
         if originalReceipt == nil {
           guard let node = EnsResolver.namehash(commitment.name) else { throw ENSRegistrationError.invalidName }
-          let registry = "0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e"
-          let result = try await network.rpc.ethCall(to: registry, data: "0x02571be3" + node.dropFirst(2))
+          let result = try await network.rpc.ethCall(to: ENSRecordsService.registry, data: "0x02571be3" + node.dropFirst(2))
           guard result.hasPrefix("0x"), result.count == 66 else { throw ENSRegistrationError.invalidResponse }
           if ("0x" + result.suffix(40)).lowercased() != commitment.owner.lowercased() {
             try resetRegistration(commitment)
@@ -418,16 +406,12 @@ struct ENSRegistration {
     try update(updated, secret: loadSecret(commitment))
   }
 
-  private func clearPreferences(_ commitment: ENSCommitment) {
-    Preference<Bool>.ensReverse(commitment.id).remove()
-    Preference<Bool>.ensRecordsApplied(commitment.id).remove()
-  }
 
 
   func discard(_ commitment: ENSCommitment) throws {
     let status = SecItemDelete(keychainQuery(commitment.id) as CFDictionary)
     guard status == errSecSuccess || status == errSecItemNotFound else { throw ENSRegistrationError.keychain }
-    clearPreferences(commitment)
+    commitment.clearFlowState()
   }
 
   private struct StoredCommitment: Codable { let commitment: ENSCommitment; let secret: Data }
@@ -506,7 +490,7 @@ struct ENSRegistration {
       fee: .eip1559(maxFee: AmountFormatting.plainString(maximum),
                     priorityFee: AmountFormatting.plainString(priority)), gasLimit: paddedLimit,
       nonce: transactionNonce, chainId: network.chainID)
-    let hash = try await rpc.sendRawTransaction(signedHex: TransferSigner.sign(input))
+    let hash = try await rpc.sendRawTransaction(signedHex: WalletService.shared.sign(input))
     if !waitForConfirmation {
       PendingSendStore.save(PendingSend(hash: hash, from: owner, to: to, contract: nil, amountUnits: AmountFormatting.plainString(value),
         gasLimit: paddedLimit, nonce: transactionNonce, chainID: network.chainID, symbol: "ETH", assetName: "Ethereum",
@@ -521,14 +505,9 @@ struct ENSRegistration {
 
   private func blockTimestamp() async throws -> Int {
     try await checkNetwork()
-    var request = URLRequest(url: network.rpc.endpoint)
-    request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "method": "eth_getBlockByNumber", "params": ["latest", false]])
-    let (data, _) = try await URLSession.shared.data(for: request)
-    struct Response: Decodable { struct Block: Decodable { let timestamp: String }; let result: Block? }
-    guard let timestamp = try JSONDecoder().decode(Response.self, from: data).result?.timestamp,
-          timestamp.hasPrefix("0x"), let value = Int(timestamp.dropFirst(2), radix: 16) else { throw ENSRegistrationError.invalidResponse }
+    struct Block: Decodable { let timestamp: String }
+    let block: Block = try await network.rpc.call("eth_getBlockByNumber", ["latest", false])
+    guard block.timestamp.hasPrefix("0x"), let value = Int(block.timestamp.dropFirst(2), radix: 16) else { throw ENSRegistrationError.invalidResponse }
     return value
   }
 
@@ -542,112 +521,12 @@ struct ENSRegistration {
   private static func validateRecords(_ records: [String: String]) throws {
     for (key, value) in records {
       guard !key.isEmpty else { throw ENSRegistrationError.unsupportedRecord(key) }
-      if ["ETH", "BTC", "LTC", "DOGE"].contains(key) { _ = try coinRecord(key: key, value: value) }
-      if key == "contenthash" { _ = try contenthash(value) }
+      if ENSCoinRecord.types[key] != nil { _ = try ENSCoinRecord.encode(key: key, value: value) }
+      if key == "contenthash" { _ = try ENSContenthash.contenthash(value) }
     }
   }
 
-  static func coinRecord(key: String, value: String) throws -> Data {
-    try ENSCoinRecord.encode(key: key, value: value)
-  }
 
-  static func contenthash(_ value: String) throws -> Data {
-    if value.isEmpty { return Data() }
-    let protocolName: String
-    let identifier: String
-    if let range = value.range(of: "://") {
-      protocolName = String(value[..<range.lowerBound])
-      identifier = String(value[range.upperBound...])
-    } else if value.hasPrefix("/ipfs/") || value.hasPrefix("/ipns/") {
-      let parts = value.split(separator: "/", omittingEmptySubsequences: true)
-      guard parts.count == 2 else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
-      protocolName = String(parts[0])
-      identifier = String(parts[1])
-    } else {
-      throw ENSRegistrationError.unsupportedRecord("contenthash")
-    }
-    guard identifier.count <= 256 else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
-    if protocolName == "bzz" {
-      guard identifier.count == 64, let digest = Data(hexString: identifier), digest.count == 32 else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
-      return Data([0xe4, 0x01, 0x01, 0x70, 0x1b, 0x20]) + digest
-    }
-    guard protocolName == "ipfs" || protocolName == "ipns" else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
-    let raw: Data
-    if identifier.hasPrefix("Qm") {
-      guard let decoded = Base58.decodeNoCheck(string: identifier), decoded.count == 34, decoded[0] == 0x12, decoded[1] == 0x20 else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
-      raw = Data([1, 0x70]) + decoded
-    } else if identifier.first == "b" || identifier.first == "B" {
-      raw = try decodeBase32(String(identifier.dropFirst()))
-    } else if identifier.first == "k" || identifier.first == "K" {
-      raw = try decodeBase36(String(identifier.dropFirst()))
-    } else {
-      throw ENSRegistrationError.unsupportedRecord("contenthash")
-    }
-    var offset = 0
-    guard try readVarint(raw, offset: &offset) == 1 else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
-    _ = try readVarint(raw, offset: &offset)
-    let multihash = raw.dropFirst(offset)
-    let algorithm = try readVarint(raw, offset: &offset)
-    let length = try readVarint(raw, offset: &offset)
-    guard length > 0, length == raw.count - offset else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
-    if protocolName == "ipns" {
-      guard algorithm != 0 || length >= 36 else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
-      return Data([0xe5, 0x01, 0x01, 0x72]) + multihash
-    }
-    return Data([0xe3, 0x01]) + raw
-  }
-
-  private static func readVarint(_ data: Data, offset: inout Int) throws -> Int {
-    var value = 0
-    var shift = 0
-    while offset < data.count && shift <= 56 {
-      let byte = data[offset]
-      offset += 1
-      let part = Int(byte & 0x7f)
-      guard part <= (Int.max >> shift) else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
-      value |= part << shift
-      if byte & 0x80 == 0 { return value }
-      shift += 7
-    }
-    throw ENSRegistrationError.unsupportedRecord("contenthash")
-  }
-
-  private static func decodeBase32(_ value: String) throws -> Data {
-    let alphabet = Array("abcdefghijklmnopqrstuvwxyz234567")
-    var accumulator = 0, bits = 0
-    var result = Data()
-    for char in value.lowercased() {
-      guard let digit = alphabet.firstIndex(of: char) else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
-      accumulator = (accumulator << 5) | digit
-      bits += 5
-      if bits >= 8 {
-        bits -= 8
-        result.append(UInt8((accumulator >> bits) & 0xff))
-        accumulator &= (1 << bits) - 1
-      }
-    }
-    guard accumulator == 0 else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
-    return result
-  }
-
-  private static func decodeBase36(_ value: String) throws -> Data {
-    let alphabet = Array("0123456789abcdefghijklmnopqrstuvwxyz")
-    var bytes: [UInt8] = [0]
-    for char in value.lowercased() {
-      guard let digit = alphabet.firstIndex(of: char) else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
-      var carry = digit
-      for index in bytes.indices.reversed() {
-        carry += Int(bytes[index]) * 36
-        bytes[index] = UInt8(carry & 0xff)
-        carry >>= 8
-      }
-      while carry > 0 {
-        bytes.insert(UInt8(carry & 0xff), at: 0)
-        carry >>= 8
-      }
-    }
-    return Data(bytes)
-  }
 
   enum ABIValue { case word(Data), dynamic(Data) }
   static func uint(_ value: Int) -> Data {
@@ -683,11 +562,6 @@ struct ENSRegistration {
     return Hash.keccak256(data: Data(signature.utf8)).prefix(4) + head + tail
   }
   private static func multicall(_ calls: [Data]) -> Data {
-    var offsets = Data(), values = Data()
-    for call in calls {
-      offsets += uint(calls.count * 32 + values.count)
-      values += padded(call)
-    }
-    return Hash.keccak256(data: Data("multicall(bytes[])".utf8)).prefix(4) + uint(32) + uint(calls.count) + offsets + values
+    ENSCallTransport.multicall(calls)
   }
 }

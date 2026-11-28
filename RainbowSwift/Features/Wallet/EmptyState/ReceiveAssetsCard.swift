@@ -23,7 +23,7 @@ struct ReceiveAssetsCard: View {
   @State private var clearTask: Task<Void, Never>?
 
   var body: some View {
-    GenericCard(type: .stretch) {
+    GenericCard {
       VStack(alignment: .leading, spacing: 36) {
         HStack(alignment: .top) {
           VStack(alignment: .leading, spacing: 16) {

@@ -6,11 +6,6 @@
 // becomes .cloud only after the file is written.
 import SwiftUI
 
-private let cloudBackupPasswordMinLength = 8
-
-func isCloudBackupPasswordValid(_ password: String) -> Bool {
-  password.utf16.count >= cloudBackupPasswordMinLength
-}
 
 struct CloudBackupCreateSheet: View {
   var onSuccess: (() -> Void)?
@@ -94,7 +89,7 @@ struct CloudBackupCreateSheet: View {
 
         BackupRainbowButton(
           label: isBackingUp ? L.t("back_up.cloud.backing_up") : L.t("back_up.cloud.back_up_to_platform", ["cloudPlatformName": "iCloud"]),
-          systemImage: "icloud.and.arrow.up", enabled: validPassword && !isBackingUp, isLoading: isBackingUp,
+          enabled: validPassword && !isBackingUp, isLoading: isBackingUp,
           testID: "backup-button", action: backUp
         ).padding(.top, 16)
       }
@@ -131,7 +126,7 @@ struct CloudBackupCreateSheet: View {
         return
       }
       do {
-        try await Self.createBackup(app: app, account: account, password: password, addToCurrentBackup: addToCurrentBackup)
+        try await CloudBackupService.createBackup(app: app, account: account, password: password, addToCurrentBackup: addToCurrentBackup)
         onSuccess?()
         dismiss()
       } catch {
@@ -140,31 +135,6 @@ struct CloudBackupCreateSheet: View {
     }
   }
 
-  @MainActor
-  static func createBackup(app: AppModel, account: Account?, password: String, addToCurrentBackup: Bool = true) async throws {
-    let date = Date()
-    let accounts = app.wallets.filter {
-      !$0.isReadOnly && $0.ledgerDeviceID == nil &&
-      (account == nil || $0.id == account?.id || (account?.groupID != nil && $0.groupID == account?.groupID))
-    }
-    let data = try await CloudBackupPayload.make(app: app, account: account, now: date)
-    let existing = account != nil && addToCurrentBackup
-      ? try await Task.detached { try CloudBackupService.list().first }.value : nil
-    let file: String
-    let backupDate: Date
-    if account != nil, addToCurrentBackup, let existing {
-      try await Task.detached { try CloudBackupService.addWallet(data, password: password, to: existing) }.value
-      file = existing.name
-      backupDate = existing.date
-    } else {
-      try await Task.detached { try CloudBackupService.save(data, password: password) }.value
-      file = "backup_\(Int64((date.timeIntervalSince1970 * 1000).rounded())).json"
-      backupDate = date
-    }
-    try LocalBackupPassword.save(password)
-    app.markBackedUp(Set(accounts.map(\.id)), type: .cloud, date: backupDate, file: file)
-    BackupsStore.backupProvider = .cloud
-  }
 }
 
 // MARK: - Shared controls (PasswordField.tsx, RainbowButton backup type)
@@ -218,7 +188,6 @@ struct BackupPasswordField: View {
 /// disabled is a hairline-bordered capsule with 50% blueGreyDark label.
 struct BackupRainbowButton: View {
   let label: String
-  let systemImage: String
   var enabled: Bool
   var isLoading = false
   var testID: String?

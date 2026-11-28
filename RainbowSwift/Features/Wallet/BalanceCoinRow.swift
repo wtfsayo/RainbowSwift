@@ -1,23 +1,4 @@
 // Port of src/components/asset-list/RecyclerAssetList2/FastComponents/FastBalanceCoinRow.tsx
-// Port of BalanceCoinRow / MemoizedBalanceCoinRow, non-edit mode
-// (src/components/asset-list/RecyclerAssetList2/FastComponents/FastBalanceCoinRow.tsx).
-//
-// rootContainer (row) ─ nonEditMode paddingLeft 10
-// └── ButtonPressAnimation scaleTo 0.96
-//     └── container (row, alignItems center, paddingLeft 9, marginRight 19)
-//         ├── iconContainer (height 59, paddingTop 9) → RainbowCoinIcon size 40
-//         └── innerContainer (flex 1, marginLeft 10, marginBottom 1)
-//             ├── row (space-between)
-//             │   ├── textWrapper (flex 1, paddingRight 19)
-//             │   │   └── Text name — 16px/22px semibold, primary (sky), 1 line
-//             │   └── LiveTokenText native balance — 16px/22px bold, colors.dark, right
-//             └── row bottom (marginTop 10)
-//                 ├── textWrapper (flex 1, paddingRight 19)
-//                 │   └── Text token amount — 14px/19px bold, blueGreyDark50, 1 line
-//                 └── LiveTokenText 24h change — 14px/19px bold, right
-//                     positive → colors.green, negative/neutral → blueGreyDark50
-//
-// Row height = CoinRowHeight 59 (icon 40 + 9 + 10).
 import SwiftUI
 
 struct BalanceCoinRow: View {

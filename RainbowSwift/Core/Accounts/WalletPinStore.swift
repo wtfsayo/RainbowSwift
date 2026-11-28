@@ -1,6 +1,17 @@
 import Foundation
 import Observation
 
+func walletNameWithoutEmoji(_ name: String) -> String {
+  guard let first = name.first, first.unicodeScalars.contains(where: {
+    ($0.properties.isEmoji && $0.value > 0x7F) || $0.value == 0xFE0F
+  }) else { return name }
+  return String(name.dropFirst(2))
+}
+
+extension Preference where Value == Data? {
+  static var pinnedWallets: Self { Self(key: "pinnedWallets", defaultValue: nil) }
+}
+
 @MainActor @Observable final class WalletPinStore {
   static let shared = WalletPinStore()
   private struct Saved: Codable {
@@ -12,7 +23,7 @@ import Observation
   private(set) var pinnedAddresses: [String]
   private(set) var unpinnedAddresses: [String]
   private(set) var hasAutoPinnedAddresses: Bool
-  private var hasShownEditHintTooltip: Bool
+  private(set) var hasShownEditHintTooltip: Bool
   private var loading = false
 
   private init() {
@@ -21,6 +32,11 @@ import Observation
     unpinnedAddresses = saved.unpinnedAddresses
     hasAutoPinnedAddresses = saved.hasAutoPinnedAddresses
     hasShownEditHintTooltip = saved.hasShownEditHintTooltip
+  }
+
+  func markEditHintShown() {
+    hasShownEditHintTooltip = true
+    persist()
   }
 
   func pin(_ address: String) {
@@ -47,10 +63,11 @@ import Observation
     persist()
   }
 
-  func autoPin(wallets: [Account]) async {
+  func autoPin(wallets: [Account]) async throws {
     guard !loading, !hasAutoPinnedAddresses, pinnedAddresses.isEmpty else { return }
     let eligible = wallets.filter { !$0.isReadOnly }
-    guard !eligible.isEmpty, let url = URL(string: Env.addysBaseURL + "/summary") else { return }
+    guard !eligible.isEmpty else { return }
+    guard let url = URL(string: Env.addysBaseURL + "/summary") else { throw URLError(.badURL) }
     loading = true
     defer { loading = false }
     var request = URLRequest(url: url, timeoutInterval: 30)
@@ -58,14 +75,18 @@ import Observation
     request.setValue("Bearer \(Env.addysAPIKey)", forHTTPHeaderField: "Authorization")
     request.setValue("application/json", forHTTPHeaderField: "Accept")
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try? JSONSerialization.data(withJSONObject: [
+    request.httpBody = try JSONSerialization.data(withJSONObject: [
       "currency": NativeCurrency.selected.code, "addresses": wallets.map(\.address), "enableThirdParty": true
     ])
-    guard let (data, response) = try? await URLSession.shared.data(for: request),
-          let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-          let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let payload = root["data"] as? [String: Any], let entries = payload["addresses"] as? [String: Any],
-          !hasAutoPinnedAddresses, pinnedAddresses.isEmpty else { return }
+    let (data, response) = try await URLSession.shared.data(for: request)
+    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+      throw URLError(.badServerResponse)
+    }
+    guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let payload = root["data"] as? [String: Any], let entries = payload["addresses"] as? [String: Any] else {
+      throw URLError(.cannotParseResponse)
+    }
+    guard !hasAutoPinnedAddresses, pinnedAddresses.isEmpty else { return }
     func count(_ account: Account) -> Int {
       let entry = entries[account.address.lowercased()] as? [String: Any]
       let meta = entry?["meta"] as? [String: Any]

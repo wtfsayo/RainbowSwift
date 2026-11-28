@@ -5,6 +5,15 @@ import UserNotifications
 import FirebaseCore
 import FirebaseMessaging
 
+extension Preference where Value == [String: Bool] {
+  static var globalNotificationSettings: Self { Self(key: "globalNotificationSettings", defaultValue: [:]) }
+}
+
+extension Preference where Value == Bool {
+  static var ownerNotifications: Self { Self(key: "notificationGroup.owner", defaultValue: true) }
+  static var watcherNotifications: Self { Self(key: "notificationGroup.watcher", defaultValue: false) }
+}
+
 final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingDelegate, UNUserNotificationCenterDelegate {
   func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
     UNUserNotificationCenter.current().delegate = self
@@ -36,6 +45,7 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
     let type = notification.request.content.userInfo["type"] as? String
+    // RN useRainbowToastEnabled.ts forces toast delivery in tests.
     let toastsEnabled = AppEnvironment.isTest || ExperimentalFlags.isOn(.rainbowToasts)
       || RemoteConfigStore.shared.bool("rainbow_toasts_enabled")
     if type == "wc" || (type == "transaction" && toastsEnabled) {
@@ -102,23 +112,39 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
             ]
           )
           // NotificationsHandler.tsx:137-150: the details open when the lookup completes, over whatever is current.
-          guard let transaction = response.result else { return }
-          let network = (try? BackendNetworksClient.bundledNetworks())?.first { $0.id == chainID }
+          guard let transaction = response.result else {
+            Log.warn("[notifications] Transaction lookup returned no result")
+            return
+          }
+          let network = BackendNetworksStore.currentNetworks.first { $0.id == chainID }
           // The completion is the latest navigation action: it supersedes routes still queued behind the overlay.
           router.notificationNavigationBegan()
           router.notificationTransaction = ActivityRowModel(source: .platform(PlatformActivityRowModel(transaction: transaction, network: network)))
         } catch PlatformAPIError.http(404, _) {
-          return
+          Log.warn("[notifications] Transaction was not found")
         } catch {
           Log.error("[notifications] Failed to fetch transaction: \(error.localizedDescription)")
         }
       }
     case "marketing":
       Log.debug("[NotificationsHandler]: handling marketing notification")
-      guard let route = payload["route"] as? String, !route.isEmpty else { return }
+      guard let route = payload["route"] as? String, !route.isEmpty else {
+        Log.warn("[notifications] Marketing notification is missing a route")
+        return
+      }
       let propsString = payload["routeProps"] as? String ?? "{}"
-      guard let propsData = propsString.data(using: .utf8),
-            let props = try? JSONSerialization.jsonObject(with: propsData) as? [String: Any] else { return }
+      let props: [String: Any]
+      do {
+        guard let data = propsString.data(using: .utf8),
+              let decoded = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+          Log.warn("[notifications] Invalid marketing route properties")
+          return
+        }
+        props = decoded
+      } catch {
+        Log.error("[notifications] Invalid marketing route properties: \(error.localizedDescription)")
+        return
+      }
       guard Self.marketingRoutes.contains(route) else { return }
       router.notificationNavigationBegan()
       if route == "PROFILE_SCREEN" {
@@ -289,8 +315,7 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
     let generation = router.notificationNavigationBegan()
     // Activity is the newer action: earlier notification transaction details must not stay above it.
     router.notificationTransaction = nil
-    let showSports = !AppEnvironment.isTest &&
-      (RemoteConfigStore.shared.bool("polymarket_enabled") || ExperimentalFlags.isOn(.polymarket))
+    let showSports = RainbowTab.showsSports
     if showSports {
       router.notificationActivityPresented = true
     } else {
@@ -326,23 +351,30 @@ struct NotificationSubscriptionWallet: Encodable {
 }
 
 @MainActor enum NotificationSubscriptions {
-  static func republish(wallets: [Account]) async throws {
-    guard !wallets.isEmpty else { return }
-    let topics = ["sent", "received", "purchased", "sold", "minted", "swapped", "approvals", "other"]
-    let defaults = UserDefaults.standard
-    let payload = wallets.compactMap { wallet -> NotificationSubscriptionWallet? in
-      let prefix = "notifications.\(wallet.address.lowercased())."
-      func enabled(_ key: String) -> Bool {
-        defaults.object(forKey: prefix + key) as? Bool ?? !wallet.isReadOnly
-      }
-      guard enabled("enabled") else { return nil }
+  static let topics = ["sent", "received", "purchased", "sold", "minted", "swapped", "approvals", "other"]
+
+  static func key(_ wallet: Account, _ setting: String) -> String {
+    "notifications.\(wallet.address.lowercased()).\(setting)"
+  }
+
+  static func value(_ wallet: Account, _ setting: String, overrides: [String: Bool] = [:]) -> Bool {
+    let key = key(wallet, setting)
+    return overrides[key] ?? (UserDefaults.standard.object(forKey: key) as? Bool ?? !wallet.isReadOnly)
+  }
+
+  static func payload(wallets: [Account], overrides: [String: Bool] = [:]) -> [NotificationSubscriptionWallet] {
+    wallets.compactMap { wallet in
+      guard value(wallet, "enabled", overrides: overrides) else { return nil }
       return NotificationSubscriptionWallet(
         type: wallet.isReadOnly ? "watcher" : "owner",
         address: wallet.address.lowercased(),
-        transaction_action_types: topics.filter { enabled($0) }
+        transaction_action_types: topics.filter { value(wallet, $0, overrides: overrides) }
       )
     }
-    try await publish(wallets: payload)
+  }
+
+  static func republish(wallets: [Account]) async throws {
+    try await publish(wallets: payload(wallets: wallets))
   }
 
   static func publish(wallets: [NotificationSubscriptionWallet]) async throws {
@@ -364,6 +396,7 @@ struct NotificationSubscriptionWallet: Encodable {
     } else {
       token = try await refreshToken()
     }
+    // RN notifications/settings/constants.ts currently defines no global topics.
     let globalSettings = Preference<[String: Bool]>.globalNotificationSettings.value
     let marketingTopics = globalSettings.filter { $0.value }.map(\.key).sorted()
     struct Body: Encodable {
@@ -377,6 +410,7 @@ struct NotificationSubscriptionWallet: Encodable {
     request.setValue("Bearer \(Env.notificationsAPIKey)", forHTTPHeaderField: "Authorization")
     request.httpBody = try JSONEncoder().encode(Body(firebase_token: token, marketing_topics: marketingTopics, wallets: wallets))
     var (data, response) = try await URLSession.shared.data(for: request)
+    // RN notifications/settings/firebase.ts retries this exact backend error.
     if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode),
        String(data: data, encoding: .utf8)?.contains("failed to validate FCM token: invalid or expired FCM token") == true {
       token = try await refreshToken()

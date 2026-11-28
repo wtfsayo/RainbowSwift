@@ -134,9 +134,7 @@ struct ActivityScreen: View {
       if let address = app.account?.address { Task { await store.refresh(address: address) } }
       if let generation = retrySwapGeneration {
         retrySwapGeneration = nil
-        guard generation == router.notificationGeneration else { return }
-        if router.sheet != nil { router.presentAfterDismiss(.swap) }
-        else { router.selectedTab = .wallet; router.presentSwap(nil) }
+        router.retrySwap(after: generation)
       }
     }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7, background: RColor.surfacePrimaryElevated, handleStyle: .slackBlur) { row in
       TransactionDetailsSheet(row: store.rows.first(where: { $0.id == row.id }) ?? row) {

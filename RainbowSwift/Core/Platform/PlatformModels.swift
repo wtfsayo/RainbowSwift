@@ -43,9 +43,8 @@ struct GetAssetsResponse: Decodable {
       var decoded: [String: UserAsset] = [:]
       decoded.reserveCapacity(assets.allKeys.count)
       for key in assets.allKeys {
-        if let asset = try? assets.decode(UserAsset.self, forKey: key) {
-          decoded[key.stringValue] = asset
-        }
+        do { decoded[key.stringValue] = try assets.decode(UserAsset.self, forKey: key) }
+        catch { Log.error("[assets]: Failed to decode asset \(key.stringValue): \(error)") }
       }
       result = decoded
     } else {

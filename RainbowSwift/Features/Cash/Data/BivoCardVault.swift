@@ -57,9 +57,9 @@ struct BivoCardVault {
   }
   var session: URLSession = .shared
 
-  @MainActor
-  func submit(token: String, card: Card) async throws -> String {
+  static func validate(_ card: Card) throws -> (number: String, month: Int, year: Int) {
     let number = card.number.filter { !$0.isWhitespace }
+    guard number.filter(\.isNumber).hasPrefix("4") else { throw VaultError.invalidCard }
     guard number.filter(\.isNumber).count >= 12 else { throw VaultError.invalidCard }
     let parts = card.expiry.split(separator: "/", omittingEmptySubsequences: false)
     guard parts.count == 2, parts[0].count == 2, parts[1].count == 2,
@@ -69,6 +69,12 @@ struct BivoCardVault {
     guard year > (today.year ?? year) || (year == today.year && month >= (today.month ?? month)) else { throw VaultError.invalidExpiry }
     guard card.cvc.range(of: #"^\d{3,4}$"#, options: .regularExpression) != nil else { throw VaultError.invalidCVC }
     guard !card.zip.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw VaultError.invalidZIP }
+    return (number, month, year)
+  }
+
+  @MainActor
+  func submit(token: String, card: Card) async throws -> String {
+    let (number, month, year) = try Self.validate(card)
     let device = UIDevice.current
     let body = Request(token: token, pan: number, expiry_month: month, expiry_year: year, cvv: card.cvc,
                        address: Address(postal_code: card.zip.filter { !$0.isWhitespace }),

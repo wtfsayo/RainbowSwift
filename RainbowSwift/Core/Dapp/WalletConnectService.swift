@@ -109,8 +109,7 @@ final class WalletConnectService {
     let chains = BackendNetworksStore.shared.networks.compactMap { WalletConnectUtils.Blockchain("eip155:\($0.id)") }
     let accounts = chains.compactMap { WalletConnectUtils.Account(blockchain: $0, address: address) }
     guard !accounts.isEmpty else { throw ServiceError.invalidAccount }
-    let methods = ["eth_sign", "personal_sign", "eth_signTypedData", "eth_signTypedData_v1", "eth_signTypedData_v3", "eth_signTypedData_v4", "eth_sendTransaction", "wallet_switchEthereumChain"]
-    let namespacesResult = Result { try AutoNamespaces.build(sessionProposal: proposal.value, chains: chains, methods: methods, events: ["chainChanged", "accountsChanged"], accounts: accounts) }
+    let namespacesResult = Result { try AutoNamespaces.build(sessionProposal: proposal.value, chains: chains, methods: DappProvider.walletConnectMethods, events: ["chainChanged", "accountsChanged"], accounts: accounts) }
     if case .failure(let error) = namespacesResult {
       try await WalletKit.instance.rejectSession(proposalId: proposal.id, reason: .userRejected)
       throw ServiceError.invalidNamespaces(error.localizedDescription)
@@ -138,8 +137,9 @@ final class WalletConnectService {
         let response: RPCResult
         var notice: Notice?
         let method = pending.value.method
-        let isSigning = ["personal_sign", "eth_signTypedData", "eth_signTypedData_v1", "eth_signTypedData_v3", "eth_signTypedData_v4"].contains(method)
-        let isTransaction = method == "eth_sendTransaction"
+        let route = DappProvider.route(method)
+        let isSigning = route == .personalSign || route == .typedData
+        let isTransaction = route == .sendTransaction
         do {
           let request = pending.value
           guard let session = WalletKit.instance.getSessions().first(where: { $0.topic == request.topic }),
@@ -152,7 +152,7 @@ final class WalletConnectService {
             notice = .error("eth_sign")
             throw JSONRPCError(code: 4200, message: "Unsupported method.")
           }
-          guard isSigning || isTransaction || request.method == "wallet_switchEthereumChain" else {
+          guard DappProvider.walletConnectMethods.contains(request.method) else {
             notice = .error("request_unsupported_methods")
             throw JSONRPCError(code: 4200, message: "Unsupported method.")
           }

@@ -73,7 +73,6 @@ struct PolymarketBuyOrderValidation: Equatable {
 ///   let feeInfo = try await PolymarketFeeInfoStore.shared.feeInfo(conditionID: conditionID)
 enum PolymarketBuyOrderQuote {
   /// RN `calculateBuyOrderExecution`. Returns `.empty` until both the order book and the fee info exist.
-  /// If a level/amount produces a non-numeric value (which makes RN's safeMath throw), `.empty` is returned.
   static func calculate(feeInfo: PolymarketFeeInfo?, orderBook: PolymarketOrderBook?, buyAmountUsd: String) -> PolymarketBuyOrderExecution {
     guard let orderBook, let feeInfo else { return .empty }
     do {

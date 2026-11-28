@@ -70,7 +70,7 @@ struct SwapAmountSlider: View {
         .overlay(alignment: .trailing) {
           if let quoteUpdatedAt, !dragging {
             TimelineView(.periodic(from: quoteUpdatedAt, by: 0.1)) { context in
-              let progress = max(0, min(1, 1 - context.date.timeIntervalSince(quoteUpdatedAt) / 12))
+              let progress = max(0, min(1, 1 - context.date.timeIntervalSince(quoteUpdatedAt) / SwapRefreshPolicy.interval))
               Capsule().fill(assetColor.opacity(0.55))
                 .frame(width: max(0, usable * CGFloat(progress)), height: 2)
             }

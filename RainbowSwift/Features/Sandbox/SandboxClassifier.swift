@@ -11,7 +11,7 @@ enum SandboxCaseID: String, CaseIterable, Identifiable {
 enum SandboxHosts {
   static let allowed = URL(string: "https://rainbow.me/")!
   static let blocked = URL(string: "https://example.com/")!
-  static let blockedHost = "example.com"
+  static let blockedHost = blocked.host!
 }
 
 struct SandboxResult: Equatable {

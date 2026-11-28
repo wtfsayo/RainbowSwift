@@ -7,11 +7,12 @@ import Foundation
 @MainActor
 @Observable
 final class UserAssetsStore {
-  private var networks: [BackendNetwork]? = try? BackendNetworksClient.bundledNetworks()
+  private var networks: [BackendNetwork]? = BackendNetworksStore.currentNetworks
   private var networksTask: Task<[BackendNetwork], Error>?
   private var requestID = 0
   private var cacheKey: String?
   private(set) var error: String?
+  private(set) var networkRefreshError: String?
 
   nonisolated init() {}
   static func chainsWithBalance(assets: [WalletAsset], positions: DisplayPositions?) -> [Int] {
@@ -39,6 +40,8 @@ final class UserAssetsStore {
     if app.userAssets == nil { app.userAssetsLoading = true }
     defer { if requestID == currentRequest { app.userAssetsLoading = false } }
     error = nil
+    networkRefreshError = nil
+    // RN resources/assets/anvilAssets.ts:22-24 loads Anvil assets separately.
     if TransferNetwork.connectedToAnvil {
       do {
         let assets = try await anvilAssets(address: address)
@@ -81,10 +84,18 @@ final class UserAssetsStore {
         app.userAssets = []
         WalletDataCache.save([WalletAsset](), name: "assets", address: address, currency: currency, version: 2)
       }
-      if let refreshedNetworks = try? await task.value {
+      let refreshedNetworks: [BackendNetwork]?
+      do {
+        refreshedNetworks = try await task.value
+      } catch {
         guard !Task.isCancelled, requestID == currentRequest, app.account?.address == address, NativeCurrency.selected.code == currency, !TransferNetwork.connectedToAnvil else { return }
+        networkRefreshError = error.localizedDescription
+        refreshedNetworks = nil
+      }
+      guard !Task.isCancelled, requestID == currentRequest, app.account?.address == address, NativeCurrency.selected.code == currency, !TransferNetwork.connectedToAnvil else { return }
+      networksTask = nil
+      if let refreshedNetworks {
         networks = refreshedNetworks
-        networksTask = nil
         if availableNetworks.map(\.id) != refreshedNetworks.map(\.id),
            let updatedAssets = try await PlatformClient().fetchUserAssets(
              address: address, currency: currency, chainIds: refreshedNetworks.map(\.id)
@@ -94,9 +105,6 @@ final class UserAssetsStore {
           app.userAssets = updatedAssets.map { WalletAsset($0, networks: networksByID) }
           WalletDataCache.save(app.userAssets!, name: "assets", address: address, currency: currency, version: 2)
         }
-      } else {
-        guard !Task.isCancelled, requestID == currentRequest, app.account?.address == address, NativeCurrency.selected.code == currency, !TransferNetwork.connectedToAnvil else { return }
-        networksTask = nil
       }
     } catch {
       guard !Task.isCancelled, requestID == currentRequest, app.account?.address == address, NativeCurrency.selected.code == currency, !TransferNetwork.connectedToAnvil else { return }
@@ -113,7 +121,7 @@ final class UserAssetsStore {
   private func anvilAssets(address: String) async throws -> [WalletAsset] {
     let rpc = TransferNetwork.mainnet.rpc
     let entries: [(String, String, String, String, String, Double, Double)] = [
-      ("eth", "Ethereum", "ETH", "https://rainbowme-res.cloudinary.com/image/upload/v1668565116/assets/ethereum/eth.png", "#808088", 2590.2, -4.586615622469276),
+      (EthereumAssetMetadata.address, EthereumAssetMetadata.name, EthereumAssetMetadata.symbol, EthereumAssetMetadata.iconURL, "#808088", 2590.2, -4.586615622469276),
       ("0x6b175474e89094c44da98b954eedeac495271d0f", "Dai", "DAI", "https://rainbowme-res.cloudinary.com/image/upload/v1668633496/assets/ethereum/0x6b175474e89094c44da98b954eedeac495271d0f.png", "#F0B340", 1, 0),
       ("0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", "Wrapped Ether", "WETH", "https://rainbowme-res.cloudinary.com/image/upload/v1668633499/assets/ethereum/0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2.png", "#808088", 2590.2, -4.586615622469276),
     ]

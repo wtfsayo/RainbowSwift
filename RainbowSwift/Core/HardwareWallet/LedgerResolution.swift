@@ -36,9 +36,8 @@ struct LedgerResolution {
     }
   }
   static func resolve(_ transaction: LedgerTransaction) async throws -> LedgerResolution {
-    let fields = transaction.fields
-    let address = fields[transaction.typed ? 5 : 3]
-    let call = fields[transaction.typed ? 7 : 5]
+    let address = transaction.contractAddress
+    let call = transaction.callData
     guard address.count == 20, call.count >= 4 else { return LedgerResolution() }
     let contract = "0x" + address.hexString.lowercased()
     let selector = "0x" + call.prefix(4).hexString

@@ -126,11 +126,8 @@ struct RnbwAirdropScreen: View {
     }
     .task(id: model.account?.address) {
       guard let address = model.account?.address else { return }
-      let response: RnbwAirdropResponse? = try? await PlatformClient().get("/rewards/GetAirdropBalance", query: [
-        URLQueryItem(name: "walletAddress", value: address),
-        URLQueryItem(name: "currency", value: NativeCurrency.selected.code),
-      ])
-      if let response { balance = response.result }
+      if let response = try? await RnbwClient().airdrop(address: address, currency: NativeCurrency.selected.code),
+         model.account?.address == address { balance = response }
     }
   }
 
@@ -141,18 +138,10 @@ struct RnbwAirdropScreen: View {
     var warning: Task<Void, Never>?
     defer { warning?.cancel(); claiming = false }
     do {
-      let prepareMessage = {
+      let signature = try await RnbwAirdropClaim.sign(address: address, message: {
         preparing = true
-        guard let message = balance?.message, !message.isEmpty else { throw URLError(.badServerResponse) }
-        guard try WalletService.shared.ethereumAddress().lowercased() == address.lowercased() else { throw WalletError.invalidAddress }
-        return Data(message.utf8)
-      }
-      let signature: String
-      if model.account?.ledgerDeviceID != nil {
-        signature = try await WalletService.shared.signPersonalMessageAfterLedgerConnection(prepareMessage)
-      } else {
-        signature = try await WalletService.shared.signPersonalMessage(prepareMessage())
-      }
+        return balance?.message ?? ""
+      }, ledger: model.account?.ledgerDeviceID != nil)
       guard model.account?.address.lowercased() == address.lowercased() else { throw WalletError.invalidAddress }
       preparing = false
       claiming = true
@@ -166,11 +155,8 @@ struct RnbwAirdropScreen: View {
         if !Task.isCancelled { longerThanUsual = true }
       }
       try await RnbwAirdropClaim.submit(address: address, signature: signature, currency: NativeCurrency.selected.code)
-      let response: RnbwAirdropResponse = try await PlatformClient().get("/rewards/GetAirdropBalance", query: [
-        URLQueryItem(name: "walletAddress", value: address),
-        URLQueryItem(name: "currency", value: NativeCurrency.selected.code),
-      ])
-      balance = response.result
+      // claimAirdrop.ts:87-90 awaits the balance refresh before reporting success.
+      balance = try await RnbwClient().airdrop(address: address, currency: NativeCurrency.selected.code)
       if let claimStarted { await finishClaimAnimation(started: claimStarted) }
       withAnimation(.timingCurve(0.2, 0.9, 0.2, 1, duration: 1)) { claimed = true }
       await model.refreshUserAssets()
@@ -199,10 +185,7 @@ struct RnbwAirdropScreen: View {
   private func tokenAmount(_ value: String) -> String {
     guard let amount = Decimal(string: value) else { return value }
     if value == "0" { return "0" }
-    var input = amount
-    var truncated = Decimal()
-    NSDecimalRound(&truncated, &input, 1, .down)
-    if truncated < Decimal(string: "0.01")! { return "< 0.01" }
-    return AmountFormatting.grouped(truncated, fractionDigits: AmountFormatting.decimalPlaces(truncated))
+    if amount == 0 { return "< 0.01" }
+    return RnbwFormatting.amount(amount)
   }
 }

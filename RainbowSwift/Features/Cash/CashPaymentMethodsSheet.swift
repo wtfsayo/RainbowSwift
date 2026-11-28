@@ -1,5 +1,4 @@
 // Port of src/features/cash/screens/payment-methods-sheet/PaymentMethodsSheet.tsx
-// Payment methods panel: heading, linked card menu, remove confirmation and error.
 import SwiftUI
 
 struct CashPaymentMethodsSheet: View {
@@ -33,7 +32,7 @@ struct CashPaymentMethodsSheet: View {
       .accessibilityIdentifier("cash-payment-methods-sheet")
       .fullScreenCover(isPresented: $confirming) {
         CashStatusOverlay(
-          icon: "􀇾", iconColor: .red,
+          icon: "􀇾", iconSize: 46, iconColor: .red,
           title: L.t("cash.payment_methods.remove_title"),
           description: L.t("cash.payment_methods.remove_description", ["card": accounts.selectedCard?.brand ?? ""]),
           primaryLabel: L.t("cash.payment_methods.keep_card"), primaryID: "cash-remove-card-keep",

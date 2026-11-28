@@ -278,6 +278,25 @@ enum PolymarketTeamsAPI {
   }
 }
 
+enum PolymarketWalletCache {
+  private static let name = "polymarket-wallet"
+  private static let version = 1
+  private static let maxAge: TimeInterval = 7 * 24 * 60 * 60
+
+  static func load(owner: String) -> String? {
+    WalletDataCache.load(String.self, name: name, address: owner, version: version, maxAge: maxAge)
+  }
+
+  static func save(_ wallet: String, owner: String) {
+    WalletDataCache.save(wallet, name: name, address: owner, version: version)
+  }
+
+  static func removeWallet(owner: String) throws {
+    guard let proxy = WalletDataCache.load(String.self, name: name, address: owner, version: version) else { return }
+    try WalletDataCache.removeWallet(address: proxy)
+  }
+}
+
 @MainActor @Observable final class PolymarketStore {
   static let sharedWallet = PolymarketStore()
 
@@ -316,7 +335,7 @@ enum PolymarketTeamsAPI {
     guard walletOwner?.caseInsensitiveCompare(owner) != .orderedSame else { return }
     walletRequestID = UUID()
     walletOwner = owner
-    walletAddress = WalletDataCache.load(String.self, name: "polymarket-wallet", address: owner, version: 1, maxAge: 7 * 24 * 60 * 60)
+    walletAddress = PolymarketWalletCache.load(owner: owner)
     fetchedCollateralBalance = walletAddress.flatMap { WalletDataCache.load(Decimal.self, name: "polymarket-balance", address: $0, version: 1) }
   }
 
@@ -382,7 +401,7 @@ enum PolymarketTeamsAPI {
         walletAddress = address
         fetchedCollateralBalance = WalletDataCache.load(Decimal.self, name: "polymarket-balance", address: address, version: 1)
       }
-      WalletDataCache.save(address, name: "polymarket-wallet", address: owner, version: 1)
+      PolymarketWalletCache.save(address, owner: owner)
       let settledOperations = PolymarketPositionUpdates.shared.settledBalanceOperations(proxy: address)
       let revision = balanceRevision[address.lowercased()]
       let balance = try await PolymarketWithdrawalBalance.available(of: address)
@@ -412,17 +431,18 @@ enum PolymarketTeamsAPI {
     }
   }
 
+
   private static func resolveWallet(owner: String) async throws -> String {
     guard AddressValidation.looksLikeAddress(owner), let ownerData = Data(hexString: String(owner.dropFirst(2))), ownerData.count == 20 else { throw URLError(.badURL) }
-    let safeFactory = Data(hexString: "aacfeea03eb1561c4e67d661e40682bd20e3541b")!
-    let depositFactory = Data(hexString: "00000000000fb5c9adea0298d729a0cb3823cc07")!
+    let safeFactory = Data(hexString: String(PolymarketConfig.safeFactory.dropFirst(2)))!
+    let depositFactory = Data(hexString: String(PolymarketConfig.depositWalletFactory.dropFirst(2)))!
     let paddedOwner = Data(repeating: 0, count: 12) + ownerData
     let safeSalt = Hash.keccak256(data: paddedOwner)
     let safe = create2(factory: safeFactory, salt: safeSalt, codeHash: Data(hexString: "2bce2127ff07fb632d16c8347c4ebf501f4841168bed00d9e6ef715ddb6fcecf")!)
     if try await deployed(safe) { return safe }
     let args = Data(repeating: 0, count: 12) + depositFactory + paddedOwner
     let salt = Hash.keccak256(data: args)
-    let implementation = Data(hexString: "58ca52ebe0dadfdf531cde7062e76746de4db1eb")!
+    let implementation = Data(hexString: String(PolymarketConfig.depositWalletImplementation.dropFirst(2)))!
     let uupsCode = Data(hexString: "61007d3d8160233d3973")! + implementation + Data(hexString: "6009")!
       + Data(hexString: "5155f3363d3d373d3d363d7f360894a13ba1a3210667c828492db98dca3e2076")!
       + Data(hexString: "cc3735a920a3ca505d382bbc545af43d6000803e6038573d6000fd5b3d6000f3")! + args

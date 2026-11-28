@@ -97,7 +97,7 @@ enum SwapSigner {
           : .legacy(maxFee)
         let nonce = try await network.rpc.nonce(address: owner)
         let signingInput = try input(call, fee: fee, gasLimit: gasLimit, nonce: nonce, chainId: network.chainID)
-        let signed = try await TransferSigner.sign(signingInput)
+        let signed = try await WalletService.shared.sign(signingInput)
         guard try await network.rpc.chainID() == network.chainID,
               try WalletService.shared.ethereumAddress().lowercased() == owner.lowercased(),
               let bytes = Data(hexString: signed.hasPrefix("0x") ? String(signed.dropFirst(2)) : signed) else {
@@ -209,7 +209,7 @@ enum SwapSigner {
                                          gasLimit: gasLimit, nonce: nonce, chainId: chainId)
   }
 
-  static func execute(_ quote: SwapQuote, owner: String, network: TransferNetwork = .mainnet, fee: TransferSigner.Fee? = nil, outputAsset: WalletAsset? = nil, networks: [BackendNetwork] = [], gasLimitOverride: UInt64? = nil) async throws -> Broadcast {
+  static func execute(_ quote: SwapQuote, owner: String, network: TransferNetwork = .mainnet, fee: TransferSigner.Fee? = nil, networks: [BackendNetwork] = [], gasLimitOverride: UInt64? = nil) async throws -> Broadcast {
     guard network.chainID == quote.chainId,
           try await network.rpc.chainID() == network.chainID,
           owner.lowercased() == quote.from.lowercased(),
@@ -236,11 +236,7 @@ enum SwapSigner {
         try await waitForReceipt(approvalResult.hash, rpc: network.rpc)
       }
     }
-    let result = try await send(swap, owner: owner, network: network, fee: fee, quote: quote, networks: networks, gasLimitOverride: gasLimitOverride)
-    if let outputAsset {
-      await MainActor.run { RecentSwapsStore.shared.record(outputAsset) }
-    }
-    return result
+    return try await send(swap, owner: owner, network: network, fee: fee, quote: quote, networks: networks, gasLimitOverride: gasLimitOverride)
   }
 
   static func waitForReceipt(_ hash: String, rpc: EthereumRPC) async throws {

@@ -1,5 +1,4 @@
 // Port of src/screens/WalletConnectApprovalSheet.tsx
-// Sheet: vendor logo and name, connection prompt and URL, cancel/connect actions, wallet and networks.
 import SwiftUI
 import ReownWalletKit
 
@@ -18,6 +17,7 @@ struct WalletConnectApprovalSheet: View {
   @State private var showingNetworks = false
   private let networkStore = BackendNetworksStore.shared
   @State private var dappStatus: String?
+  @State private var metadataFailed = false
   private var networks: [BackendNetwork] { networkStore.networks }
   private var dappURL: String { proposal?.value.proposer.url ?? request?.origin.absoluteString ?? "" }
   private var displayName: String {
@@ -178,12 +178,11 @@ struct WalletConnectApprovalSheet: View {
       if let request, let queue {
         if approved {
           if case .connect = request.kind, let account = approvalAccount {
-            _ = try await DappProvider.shared.approveConnection(request: request, account: account, chainID: request.chainID)
+            try await queue.approve(request, with: .connection(account: account, chainID: request.chainID))
           } else {
-            _ = try await request.approve(nil)
+            try await queue.approve(request, with: .standard)
           }
-        } else { request.reject() }
-        queue.finishCurrent()
+        } else { queue.reject(request) }
       } else if let proposal {
         if approved {
           guard let account = approvalAccount else { throw WalletConnectService.ServiceError.invalidAccount }
@@ -200,7 +199,6 @@ struct WalletConnectApprovalSheet: View {
         errorTitle = L.t("walletconnect.connection_failed")
         self.error = error.localizedDescription
       }
-      if let queue, request != nil { queue.finishCurrent() }
     }
   }
 
@@ -212,7 +210,7 @@ struct WalletConnectApprovalSheet: View {
       }
       let data: Payload?
     }
-    guard let endpoint = URL(string: Env.metadataGraphQLURL) else { return }
+    guard let endpoint = URL(string: Env.metadataGraphQLURL) else { metadataFailed = true; return }
     let url = proposal?.verifiedOrigin ?? dappURL
     var query = URLRequest(url: endpoint)
     query.httpMethod = "POST"
@@ -222,9 +220,12 @@ struct WalletConnectApprovalSheet: View {
       "query": "query getdApp($shortName: String!, $url: String!, $status: Boolean!) { dApp(shortName: $shortName, url: $url) { status @include(if: $status) } }",
       "variables": ["shortName": "", "url": url, "status": true]
     ])
-    guard let (data, _) = try? await URLSession.shared.data(for: query),
-          let dapp = try? JSONDecoder().decode(Envelope.self, from: data).data?.dApp else { return }
-    dappStatus = dapp.status
+    do {
+      let (data, response) = try await URLSession.shared.data(for: query)
+      guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else { throw RPCError.badResponse }
+      dappStatus = try JSONDecoder().decode(Envelope.self, from: data).data?.dApp?.status
+      metadataFailed = false
+    } catch { metadataFailed = true }
   }
 }
 

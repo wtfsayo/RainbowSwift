@@ -38,6 +38,8 @@ struct QRScannerScreen: View {
           if cameraAvailable {
             ScannerCamera(active: scenePhase == .active && scanning, torch: torch, onCode: handleCode, onFailure: {
               cameraAvailable = false
+            }, onTorchFailure: {
+              torch = false
             })
             .ignoresSafeArea()
             scannerMask(width: geometry.size.width)
@@ -254,8 +256,9 @@ private struct ScannerCamera: UIViewRepresentable {
   var torch: Bool
   var onCode: (String) -> Void
   var onFailure: () -> Void
+  var onTorchFailure: () -> Void
 
-  func makeCoordinator() -> Coordinator { Coordinator(onCode: onCode, onFailure: onFailure) }
+  func makeCoordinator() -> Coordinator { Coordinator(onCode: onCode, onFailure: onFailure, onTorchFailure: onTorchFailure) }
   func makeUIView(context: Context) -> PreviewView {
     let view = PreviewView()
     view.preview.session = context.coordinator.session
@@ -266,6 +269,7 @@ private struct ScannerCamera: UIViewRepresentable {
   func updateUIView(_ view: PreviewView, context: Context) {
     context.coordinator.onCode = onCode
     context.coordinator.onFailure = onFailure
+    context.coordinator.onTorchFailure = onTorchFailure
     context.coordinator.update(active: active, torch: torch)
   }
   static func dismantleUIView(_ view: PreviewView, coordinator: Coordinator) {
@@ -283,10 +287,12 @@ private struct ScannerCamera: UIViewRepresentable {
     private var device: AVCaptureDevice?
     var onCode: (String) -> Void
     var onFailure: () -> Void
+    var onTorchFailure: () -> Void
 
-    init(onCode: @escaping (String) -> Void, onFailure: @escaping () -> Void) {
+    init(onCode: @escaping (String) -> Void, onFailure: @escaping () -> Void, onTorchFailure: @escaping () -> Void) {
       self.onCode = onCode
       self.onFailure = onFailure
+      self.onTorchFailure = onTorchFailure
     }
 
     func configure() {
@@ -318,8 +324,11 @@ private struct ScannerCamera: UIViewRepresentable {
             try device.lockForConfiguration()
             device.torchMode = active && torch ? .on : .off
             device.unlockForConfiguration()
-          } catch { }
+          } catch {
+            if torch { DispatchQueue.main.async { self.onTorchFailure() } }
+          }
         }
+        else if torch { DispatchQueue.main.async { self.onTorchFailure() } }
         if active && !self.session.isRunning { self.session.startRunning() }
         else if !active && self.session.isRunning { self.session.stopRunning() }
       }

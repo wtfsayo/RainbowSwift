@@ -24,7 +24,7 @@ struct SmartWalletActivationCallout: View {
   }
 
   var body: some View {
-    let enabled = DelegationGates.isEnabled(remoteConfig: remoteConfig)
+    let enabled = DelegationStatusClient.enabled(remoteConfig: remoteConfig)
     let visible = DelegationGates.willExecuteDelegation(delegationEnabled: enabled, wallet: wallet, sdkWillDelegate: sdkWillDelegate)
     Group {
       if visible {

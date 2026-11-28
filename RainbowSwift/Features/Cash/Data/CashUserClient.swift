@@ -171,6 +171,7 @@ struct CashUserClient {
   }
   private func resendDate(_ value: String?) -> Date { Date().addingTimeInterval(duration(value) ?? 0) }
 
+  // RN features/cash/services/userClient.ts:239-392 defines the test signup and authentication fixtures.
   func createUser(nationalNumber: String) async throws -> Registration {
     if CashTestMode.enabled {
       if nationalNumber == "5550001303" { return .registeredWithPasskey }

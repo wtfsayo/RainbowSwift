@@ -1,6 +1,4 @@
 // Port of src/features/dapp-browser/components/BrowserTab.tsx
-// BrowserTab -> WKWebView (one instance per tab; dark background)
-//            -> navigation state, progress, title, recents, error
 import SwiftUI
 import WebKit
 
@@ -132,20 +130,7 @@ struct BrowserWebView: UIViewRepresentable {
       tab.url = webView.url
       tab.title = webView.title ?? ""
       guard let url = webView.url else { return }
-      webView.evaluateJavaScript("""
-        (() => {
-          const icons = [...document.querySelectorAll("link[rel='apple-touch-icon'], link[rel='shortcut icon'], link[rel='icon']")];
-          let best = null, bestSize = -1;
-          for (const icon of icons) {
-            const size = icon.type === 'image/svg+xml' ? 1000 :
-              icon.sizes.length ? Math.max(...[...icon.sizes].map(s => parseInt(s, 10) || 0)) :
-              icon.rel === 'apple-touch-icon' ? 180 : 0;
-            if (size > bestSize) { best = icon.href; bestSize = size; }
-            if (size >= 180) break;
-          }
-          return best;
-        })()
-        """) { [weak self, weak webView] result, _ in
+      webView.evaluateJavaScript(DappProvider.pageIconScript) { [weak self, weak webView] result, _ in
         guard let self, let webView, webView.url == url else { return }
         let image = result as? String
         self.tab.favicon = image
@@ -175,8 +160,7 @@ struct BrowserWebView: UIViewRepresentable {
         decisionHandler(.allow)
         return
       }
-      if let onWalletConnectRedirect,
-         url.absoluteString.hasPrefix("rainbow://wc") || url.absoluteString.hasPrefix("https://rnbwappdotcom.app.link/") {
+      if let onWalletConnectRedirect, Self.isWalletConnectRedirect(url) {
         decisionHandler(.cancel)
         onWalletConnectRedirect()
         webView.reload()
@@ -211,8 +195,7 @@ struct BrowserWebView: UIViewRepresentable {
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
       if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
-        if let onWalletConnectRedirect,
-           url.absoluteString.hasPrefix("rainbow://wc") || url.absoluteString.hasPrefix("https://rnbwappdotcom.app.link/") {
+        if let onWalletConnectRedirect, Self.isWalletConnectRedirect(url) {
           onWalletConnectRedirect()
           webView.reload()
           return nil
@@ -225,6 +208,10 @@ struct BrowserWebView: UIViewRepresentable {
         }
       }
       return nil
+    }
+
+    private static func isWalletConnectRedirect(_ url: URL) -> Bool {
+      url.absoluteString.hasPrefix("rainbow://wc") || url.absoluteString.hasPrefix("https://rnbwappdotcom.app.link/")
     }
   }
 }

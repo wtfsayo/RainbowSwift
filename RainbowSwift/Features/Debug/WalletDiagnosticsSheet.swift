@@ -219,13 +219,11 @@ struct WalletDiagnosticsSheet: View {
       defer { authenticating = nil }
       do {
         let service = WalletService()
-        service.selectSecret(for: wallet.id, index: wallet.derivationIndex ?? 0, address: wallet.address)
-        let mnemonic = try await service.authenticatedMnemonic()
+        service.selectAccount(wallet)
         let secret: String
-        if mnemonic.isEmpty {
-          secret = try await service.signingKey().data.hexString
-        } else {
-          secret = mnemonic
+        switch try await service.authenticatedSecret() {
+        case .mnemonic(let phrase): secret = phrase
+        case .privateKey(let key): secret = key.data.hexString
         }
         guard scenePhase == .active else { return }
         secrets[wallet.id] = secret

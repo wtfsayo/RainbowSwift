@@ -3,7 +3,6 @@
 import Foundation
 
 enum PolymarketRedeemExecutor {
-  static let positionsChanged = Notification.Name("PolymarketRedeemPositionsChanged")
   private static let ctfAdapter = "0xAdA100Db00Ca00073811820692005400218FcE1f"
   private static let negRiskAdapter = "0xadA2005600Dec949baf300f4C6120000bDB6eAab"
   private static let router = "0x12121212006e4CD160D18e3f00711DA5c3372600"
@@ -30,7 +29,7 @@ enum PolymarketRedeemExecutor {
     let response = try await PolymarketRelayer.submit(wallet: wallet, calls: calls, description: description, signer: signer)
     let updateID = await MainActor.run {
       let id = PolymarketPositionUpdates.shared.beginRedemption(position: position)
-      NotificationCenter.default.post(name: positionsChanged, object: proxy)
+      PolymarketPositionRefresh.post(proxy: proxy)
       return id
     }
     Task {
@@ -44,7 +43,7 @@ enum PolymarketRedeemExecutor {
       }
       await MainActor.run {
         PolymarketPositionUpdates.shared.finishRedemption(updateID, succeeded: succeeded)
-        NotificationCenter.default.post(name: positionsChanged, object: proxy)
+        PolymarketPositionRefresh.post(proxy: proxy)
       }
     }
   }

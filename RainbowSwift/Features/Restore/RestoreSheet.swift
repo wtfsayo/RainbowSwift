@@ -136,15 +136,7 @@ struct RestoreSheet: View {
     }.value
     switch result {
     case .success(let files):
-      var sorted = files.sorted { $0.date > $1.date }
-      if let latest = sorted.indices.dropFirst().reduce(sorted.indices.first, { best, index in
-        guard let best else { return index }
-        return (sorted[index].lastModified ?? .distantPast) > (sorted[best].lastModified ?? .distantPast) ? index : best
-      }) {
-        let file = sorted.remove(at: latest)
-        sorted.insert(file, at: 0)
-      }
-      phase = .loaded(sorted)
+      phase = .loaded(files)
     case .failure(let error): phase = .failed(error.localizedDescription)
     }
   }
@@ -180,6 +172,7 @@ struct RestorePasswordStep: View {
   @FocusState private var focused: Bool
 
   private var trimmed: String { password.trimmingCharacters(in: .whitespacesAndNewlines) }
+
   private var validPassword: Bool { isCloudBackupPasswordValid(password) }
 
   var body: some View {
@@ -211,7 +204,7 @@ struct RestorePasswordStep: View {
         BackupRainbowButton(
           label: isRestoring ? L.t("back_up.cloud.restoration_in_progress")
             : L.t("back_up.cloud.restore_from_platform", ["cloudPlatformName": "iCloud"]),
-          systemImage: "icloud.and.arrow.down", enabled: validPassword && !isRestoring, isLoading: isRestoring,
+          enabled: validPassword && !isRestoring, isLoading: isRestoring,
           action: restore
         ).padding(.top, 16)
       }
@@ -254,7 +247,7 @@ struct RestorePasswordStep: View {
         let previousManual = Set(app.wallets.filter { $0.backedUp == true && $0.backupType == BackupProvider.manual.rawValue }.map(\.id))
         let hadWallets = !previousIDs.isEmpty
         _ = try await CloudBackupPayload.restore(parsed, into: app)
-        try LocalBackupPassword.save(trimmed)
+        try LocalBackupPassword.save(password)
         let restoredIDs = Set(app.wallets.map(\.id)).subtracting(previousIDs)
         app.markBackedUp(restoredIDs, type: .cloud, date: file.date, file: file.name)
         app.markBackedUp(previousCloud, type: .cloud, date: file.date, file: file.name)

@@ -1,5 +1,9 @@
 import Foundation
 
+extension Preference where Value == Bool {
+  static var isTest: Self { Self(key: "IS_TEST", defaultValue: false) }
+}
+
 enum AppEnvironment {
   static let isTest = Preference<Bool>.isTest.value
 

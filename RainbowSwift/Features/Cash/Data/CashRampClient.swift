@@ -10,27 +10,12 @@ struct CashRampClient {
   struct Wallet: Decodable { let id: String; let address: String }
   struct LinkSession: Decodable { let linkUrl: String; let token: String }
   struct WalletSignature: Encodable { let hexSignature: String; let method = "WALLET_SIGNATURE_METHOD_ETH_PERSONAL_SIGN"; let timestamp: String }
-  struct Asset: Encodable { let asset = "CRYPTO_ASSET_USDC"; let network: String }
-  struct Order: Encodable {
-    let id: String
-    let cardId: String
-    let depositAmount: String
-    let expireTime: String
-    let walletAddress: String
-    let cryptoAsset: Asset
-  }
-  struct OrderStatus: Decodable {
-    let status: String
-    let failureReason: String?
-    let transactionHash: String?
-  }
   enum RampError: Error { case invalidURL, unauthorized, accessBlocked, http(Int), invalidResponse }
   private struct Empty: Codable {}
   private struct CardList: Decodable { let cards: [Card]? }
   private struct WalletList: Decodable { let wallets: [Wallet]? }
   private struct LinkedWallet: Decodable { struct Value: Decodable { let id: String }; let wallet: Value }
   private struct LinkedCard: Decodable { let card: Card }
-  private struct OrderResponse: Decodable { let order: OrderStatus }
   private struct CompleteCard: Encodable { let brand: String; let providerCardId: String }
   private struct LinkWallet: Encodable { let address: String; let signature: WalletSignature }
 
@@ -67,6 +52,7 @@ struct CashRampClient {
     let result: LinkedCard = try await request("/ramp/payment-methods/link-card-session/complete", method: "POST", body: CompleteCard(brand: brand, providerCardId: providerCardID), token: token)
     return result.card
   }
+  // RN features/cash/services/rampClient.ts:329,339 uses the local card store in tests.
   @MainActor
   func cards(token: String) async throws -> [Card] {
     if CashTestMode.enabled { return CashAccountStore.shared.cards ?? [] }
@@ -84,12 +70,5 @@ struct CashRampClient {
   func linkWallet(token: String, address: String, signature: WalletSignature) async throws -> Wallet {
     let result: LinkedWallet = try await request("/ramp/wallets/link", method: "POST", body: LinkWallet(address: address, signature: signature), token: token)
     return Wallet(id: result.wallet.id, address: address)
-  }
-  func createOrder(token: String, order: Order) async throws {
-    let _: Empty = try await request("/ramp/orders/buy", method: "POST", body: order, token: token)
-  }
-  func order(token: String, id: String) async throws -> OrderStatus {
-    let result: OrderResponse = try await request("/ramp/orders/\(pathComponent(id))", method: "GET", body: Empty(), token: token)
-    return result.order
   }
 }

@@ -274,6 +274,7 @@ struct ImportOrWatchWalletSheet: View {
         case .address: isSecret = false
         case .mnemonic, .privateKey: isSecret = true
         }
+        // hooks/useImportingWallet.ts:342 skips the backup prompt in RN test mode.
         let result: ImportCompletion = !wasOnboarding && isSecret && !AppEnvironment.isTest && BackupsStore.backupProvider == .cloud
           ? .backupCloud : .imported
         completion = result

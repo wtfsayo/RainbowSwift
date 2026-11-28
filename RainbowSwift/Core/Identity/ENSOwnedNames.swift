@@ -1,6 +1,4 @@
 // Port of src/features/ens/hooks/useAccountENSDomains.ts
-// getDomainsByAddress
-// +-- account.domains + registrations owned by address; deduplicate names
 import Foundation
 
 struct ENSOwnedNames {

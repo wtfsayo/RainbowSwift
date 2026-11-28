@@ -250,14 +250,14 @@ final class NFTStore {
       let existing = try await RainbowPreferences.shared.ids(.hidden, address: requestedAddress)
       guard accountGeneration == generation else { return }
       let updatedHidden = hiddenTokens
-      let saved = try await RainbowPreferences.shared.set(existing.isEmpty ? .`init` : .update, .hidden, address: requestedAddress, ids: updatedHidden)
+      let saved = (try? await RainbowPreferences.shared.set(existing.isEmpty ? .`init` : .update, .hidden, address: requestedAddress, ids: updatedHidden)) ?? false
       guard saved else { throw NFTStoreError.invalidResponse }
       guard accountGeneration == generation else { return }
       if hiding, showcaseTokens.contains(id) {
         let updated = showcaseTokens.filter { $0 != id }
         do {
           let existingShowcase = try await RainbowPreferences.shared.ids(.showcase, address: requestedAddress)
-          let savedShowcase = try await RainbowPreferences.shared.set(existingShowcase.isEmpty ? .`init` : .update, .showcase, address: requestedAddress, ids: updated)
+          let savedShowcase = (try? await RainbowPreferences.shared.set(existingShowcase.isEmpty ? .`init` : .update, .showcase, address: requestedAddress, ids: updated)) ?? false
           guard accountGeneration == generation else { return }
           if savedShowcase { showcaseTokens = updated }
         } catch {
@@ -286,7 +286,7 @@ final class NFTStore {
     do {
       let existing = try await RainbowPreferences.shared.ids(.showcase, address: requestedAddress)
       guard accountGeneration == generation else { return }
-      let saved = try await RainbowPreferences.shared.set(existing.isEmpty ? .`init` : .update, .showcase, address: requestedAddress, ids: showcaseTokens)
+      let saved = (try? await RainbowPreferences.shared.set(existing.isEmpty ? .`init` : .update, .showcase, address: requestedAddress, ids: showcaseTokens)) ?? false
       guard saved else { throw NFTStoreError.invalidResponse }
       guard accountGeneration == generation else { return }
       if adding, hiddenTokens.contains(where: { $0.lowercased() == id }) {
@@ -348,6 +348,7 @@ final class NFTStore {
         do {
           page = try await client.collections(address: requestedAddress, pageKey: pageKey)
         } catch {
+          // RN state/nfts/createNftsStore.ts:313-315 retries the first page on any failure.
           guard !Task.isCancelled else { return }
           page = try await client.collections(address: requestedAddress, pageKey: nil)
           replacesCollections = true

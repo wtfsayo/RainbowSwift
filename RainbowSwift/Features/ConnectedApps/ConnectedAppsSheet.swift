@@ -1,12 +1,11 @@
 // Port of src/features/wallet-connect/screens/ConnectedDappsSheet.js
-// Sheet: fixed handle, title, divider, connected app list or 60pt empty state.
 import SwiftUI
 import ReownWalletKit
 
 struct ConnectedAppsSheet: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(AppModel.self) private var app
-  @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
+  @State private var networks = BackendNetworksStore.currentNetworks
   @State private var walletConnect = WalletConnectService.shared
   @State private var error: String?
   @State private var changingTopic: String?
@@ -121,10 +120,12 @@ struct ConnectedAppsSheet: View {
     .task {
       if let updated = try? await BackendNetworksClient().fetchNetworks() { networks = updated }
     }
+    // RN features/wallet-connect/screens/ConnectedDappsSheet.js:37-40 delays focus.
     .task {
       try? await Task.sleep(for: .seconds(2))
       guard !Task.isCancelled else { return }
       hasFocusDelayElapsed = true
+      if walletConnect.sessions.isEmpty { dismiss() }
     }
     .onChange(of: walletConnect.sessions.count) { _, count in
       if count == 0 && hasFocusDelayElapsed { dismiss() }

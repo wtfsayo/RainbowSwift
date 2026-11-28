@@ -2,6 +2,13 @@
 import Foundation
 import Observation
 
+extension Preference where Value == Bool {
+  static var dismissedRnbwFeatureCard: Self { Self(key: "dismissed-rnbw-feature-card", defaultValue: false) }
+  static func rewardsAirdropFlow(_ address: String) -> Self {
+    Self(key: "rnbwRewardsAirdropFlow." + address.lowercased(), defaultValue: false)
+  }
+}
+
 struct RewardsResponse<Value: Decodable>: Decodable {
   let result: Value
 }
@@ -17,11 +24,7 @@ struct RewardsBalance: Codable {
     let amount = AmountFormatting.decimalAmount(raw: claimableRnbw, decimals: decimals)
     if amount == 0 { return "0" }
     if amount < Decimal(string: "0.01")! { return "<0.01" }
-    var value = amount
-    var truncated = Decimal()
-    NSDecimalRound(&truncated, &value, 1, .down)
-    if truncated < Decimal(string: "0.01")! { return "< 0.01" }
-    return AmountFormatting.grouped(truncated, fractionDigits: AmountFormatting.decimalPlaces(truncated))
+    return RnbwFormatting.amount(amount)
   }
 }
 
@@ -94,15 +97,10 @@ final class RewardsStore {
     error = nil
     isLoading = balance == nil
     do {
-      let response: RewardsResponse<RewardsBalance> = try await client.get(
-        "/rewards/GetRewardsBalance", query: [
-          URLQueryItem(name: "walletAddress", value: address),
-          URLQueryItem(name: "chainId", value: "8453"),
-          URLQueryItem(name: "currency", value: currency),
-        ])
+      let response = try await RnbwClient(platform: client).rewards(address: address, currency: currency)
       guard current == generation else { return }
-      Self.sharedBalances.balances[key] = response.result
-      WalletDataCache.save(response.result, name: "rewards", address: address, currency: currency, version: 1)
+      Self.sharedBalances.balances[key] = response
+      WalletDataCache.save(response, name: "rewards", address: address, currency: currency, version: 1)
     } catch {
       guard current == generation else { return }
       self.error = error
@@ -126,17 +124,6 @@ final class RewardsStore {
   }
 
   func estimate(_ payload: RewardsEstimatePayload) async throws -> RewardsEstimate {
-    guard !client.apiKey.isEmpty else { throw PlatformAPIError.missingKey }
-    guard let url = URL(string: client.baseURL + "/v1/rewards/EstimateReward") else { throw PlatformAPIError.badURL }
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("Bearer \(client.apiKey)", forHTTPHeaderField: "Authorization")
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONEncoder().encode(payload)
-    let (data, response) = try await client.session.data(for: request)
-    if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-      throw PlatformAPIError.http(http.statusCode, String(decoding: data.prefix(200), as: UTF8.self))
-    }
-    return try JSONDecoder().decode(RewardsResponse<RewardsEstimate>.self, from: data).result
+    try await RnbwClient(platform: client).estimate(payload)
   }
 }

@@ -47,7 +47,11 @@ struct Account: Identifiable, Hashable, Codable {
 enum AccountStorage {
   nonisolated static func accounts(defaults: UserDefaults = .standard) -> [Account] {
     guard let data = Preference<Data?>.wallets.value(in: defaults) else { return [] }
-    return (try? JSONDecoder().decode([Account].self, from: data)) ?? []
+    do { return try JSONDecoder().decode([Account].self, from: data) }
+    catch {
+      Log.error("[accounts] Failed to decode saved wallets: \(error.localizedDescription)")
+      return []
+    }
   }
 
   nonisolated static func selectedAccount(defaults: UserDefaults = .standard) -> Account? {
@@ -103,10 +107,9 @@ final class AppModel {
 
   // imgix.ts:61-80,125-134: sign the external URL at 40 layout points, or use it unchanged without configuration.
   private static func dominantColorImageURL(_ url: URL) -> URL {
-    let environment = ProcessInfo.processInfo.environment
-    guard let domain = environment["IMGIX_DOMAIN"], !domain.isEmpty,
-          let token = environment["IMGIX_TOKEN"], !token.isEmpty,
-          url.host != nil else { return url }
+    let domain = Env.imgixDomain
+    let token = Env.imgixToken
+    guard !domain.isEmpty, !token.isEmpty, url.host != nil else { return url }
     let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
     guard let encoded = url.absoluteString.addingPercentEncoding(withAllowedCharacters: allowed) else { return url }
     let width = Int((40 * UIScreen.main.scale).rounded())
@@ -136,7 +139,7 @@ final class AppModel {
     account = selected
     userAssets = selected.flatMap { WalletDataCache.load([WalletAsset].self, name: "assets", address: $0.address, currency: NativeCurrency.selected.code, version: 2) }
     userAssetsLoading = userAssets == nil
-    walletService.selectSecret(for: selected?.isReadOnly == false ? selected?.id : nil, index: selected?.derivationIndex ?? 0, address: selected?.address, ledgerDeviceID: selected?.ledgerDeviceID, ledgerPath: selected?.ledgerDerivationPath)
+    walletService.selectAccount(selected)
     onboardingComplete = selected != nil
     walletService.onSecretLoaded = { [weak self] id, isHD in
       guard isHD, let self,
@@ -149,14 +152,18 @@ final class AppModel {
   }
 
   private func persist() {
-    if let data = try? JSONEncoder().encode(wallets) { Preference<Data?>.wallets.set(data, in: defaults) }
+    do { Preference<Data?>.wallets.set(try JSONEncoder().encode(wallets), in: defaults) }
+    catch {
+      Log.error("[accounts] Failed to encode wallets: \(error.localizedDescription)")
+      return
+    }
     Preference<String?>.selectedAccountID.set(selectedAccountID?.uuidString, in: defaults)
   }
 
   func select(_ wallet: Account) {
     guard let stored = wallets.first(where: { $0.id == wallet.id }) else { return }
     selectedAccountID = stored.id
-    walletService.selectSecret(for: stored.isReadOnly ? nil : stored.id, index: stored.derivationIndex ?? 0, address: stored.address, ledgerDeviceID: stored.ledgerDeviceID, ledgerPath: stored.ledgerDerivationPath)
+    walletService.selectAccount(stored)
     account = stored
     persist()
   }
@@ -172,9 +179,6 @@ final class AppModel {
       }
     }
     wallets.removeAll { $0.id == wallet.id }
-    if !wallets.contains(where: { $0.address.caseInsensitiveCompare(wallet.address) == .orderedSame }) {
-      WalletDataCache.removeWallet(address: wallet.address)
-    }
     if selectedAccountID == wallet.id {
       if let next = wallets.first {
         select(next)
@@ -186,6 +190,13 @@ final class AppModel {
       }
     }
     persist()
+    if !wallets.contains(where: { $0.address.caseInsensitiveCompare(wallet.address) == .orderedSame }) {
+      // RN removes wallet state before best-effort storage cleanup: ChangeWalletSheet.tsx:215-231.
+      do { try PolymarketWalletCache.removeWallet(owner: wallet.address) }
+      catch { Log.error("[accounts] Failed to remove Polymarket cache: \(error.localizedDescription)") }
+      do { try WalletDataCache.removeWallet(address: wallet.address) }
+      catch { Log.error("[accounts] Failed to remove wallet cache: \(error.localizedDescription)") }
+    }
   }
 
   func rename(_ wallet: Account, label: String) {
@@ -246,7 +257,6 @@ final class AppModel {
     }
   }
 
-  var hasWallet: Bool { account != nil }
 
   // MARK: Wallet lifecycle (real BIP39 via WalletCore)
 
@@ -276,7 +286,7 @@ final class AppModel {
         appendAndSelect(wallet)
       }
     } catch {
-      walletService.selectSecret(for: account?.isReadOnly == false ? account?.id : nil, index: account?.derivationIndex ?? 0, address: account?.address, ledgerDeviceID: account?.ledgerDeviceID, ledgerPath: account?.ledgerDerivationPath)
+      walletService.selectAccount(account)
       throw error
     }
   }
@@ -332,7 +342,7 @@ final class AppModel {
     do {
       try walletService.saveSelectedSecret(for: wallet.id)
     } catch {
-      walletService.selectSecret(for: account?.isReadOnly == false ? account?.id : nil, index: account?.derivationIndex ?? 0, address: account?.address, ledgerDeviceID: account?.ledgerDeviceID, ledgerPath: account?.ledgerDerivationPath)
+      walletService.selectAccount(account)
       throw error
     }
     if let index = wallets.firstIndex(where: { $0.id == wallet.id }) {
@@ -372,9 +382,13 @@ final class AppModel {
         guard let name = try await resolver.name(forAddress: original.address) else { continue }
         var image = original.avatarURL
         if original.ens != name || image == nil {
-          if let record = try? await resolver.text(forName: name, key: "avatar"),
-             let resolved = try? await resolver.imageURL(record: record) {
-            image = resolved
+          do {
+            if let record = try await resolver.text(forName: name, key: "avatar"),
+               let resolved = try await resolver.imageURL(record: record) {
+              image = resolved
+            }
+          } catch {
+            Log.error("[accounts] Failed to resolve ENS avatar: \(error.localizedDescription)")
           }
         }
         guard !Task.isCancelled else { return }
@@ -391,7 +405,9 @@ final class AppModel {
           wallets[index] = updated
           persist()
         }
-      } catch {}
+      } catch {
+        Log.error("[accounts] Failed to resolve ENS name: \(error.localizedDescription)")
+      }
     }
   }
 }

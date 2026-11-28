@@ -1,15 +1,16 @@
 // Port of src/features/network/screens/NetworkSelector.tsx
-// Sheet: horizontal inset 8, radius 42; header 66; inner padding 18
-// |- Network / Edit; All Networks: height 48, radius 24
-// |- pinned networks: two columns, 48 high, gap 12
-// `- More Networks / unpinned, search when expanded
 import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 
-struct NetworkSelectorAction {
-  let perform: () -> Void
+extension Preference where Value == [Int] {
+  static var networkSelectorPinned: Self { Self(key: "networkSelectorPinned", defaultValue: [8453, 1, 10, 42161, 137]) }
 }
+
+extension Preference where Value == Double {
+  static var customizeNetworksBannerDismissedAt: Self { Self(key: "customizeNetworksBannerDismissedAt", defaultValue: 0) }
+}
+
 
 struct NetworkSelector: View {
   @Binding var selected: Int?
@@ -22,7 +23,7 @@ struct NetworkSelector: View {
   var canSelectAllNetworks: Bool? = nil
   var readOnly = false
   var selectorTitle: String? = nil
-  var mastheadAction: NetworkSelectorAction? = nil
+  var mastheadAction: AnyView? = nil
   @Environment(\.colorScheme) private var colorScheme
   private var networks: [BackendNetwork] { BackendNetworksStore.shared.networks }
   @State private var pinned: [Int] = Preference<[Int]>.networkSelectorPinned.value
@@ -43,8 +44,10 @@ struct NetworkSelector: View {
   private var unpinnedNetworks: [BackendNetwork] { sorted.filter { !pinned.contains($0.id) } }
   private var searchResults: [BackendNetwork] {
     guard !search.isEmpty else { return pinnedNetworks + unpinnedNetworks }
-    let query = search.lowercased()
-    return sorted.filter { $0.label.lowercased().contains(query) }.sorted {
+    return rankedResults(in: sorted, query: search.lowercased())
+  }
+  private func rankedResults(in networks: [BackendNetwork], query: String) -> [BackendNetwork] {
+    networks.filter { $0.label.lowercased().contains(query) }.sorted {
       let firstPrefix = $0.label.lowercased().hasPrefix(query)
       let secondPrefix = $1.label.lowercased().hasPrefix(query)
       return firstPrefix == secondPrefix
@@ -112,18 +115,7 @@ struct NetworkSelector: View {
                 allNetworksButton.padding(.bottom, 28)
               }
               if let mastheadAction {
-                Button(action: mastheadAction.perform) {
-                  RText(L.t("claimables.panel.reset"), .body17, weight: .bold)
-                    .frame(maxWidth: .infinity).frame(height: 48)
-                    .overlay(alignment: .leading) {
-                      RText("􀅉", RainbowType(size: 23, lineHeight: 28, tracking: 0, weight: .bold), token: .labelTertiary)
-                        .padding(.leading, 20)
-                    }
-                    .background(RColor.fill.opacity(0.1), in: Capsule())
-                    .overlay(Capsule().stroke(RColor.labelSecondary.opacity(0.02), lineWidth: 4.0 / 3.0))
-                }
-                .buttonStyle(.pressAnimation(scaleTo: 0.94))
-                .padding(.bottom, 28)
+                mastheadAction.padding(.bottom, 28)
               }
               grid(initial, showMoreChip: !expanded && !excess.isEmpty && initial.count % 2 != 0, moreCount: excess.count)
               if !excess.isEmpty {
@@ -241,7 +233,8 @@ struct NetworkSelector: View {
     }
     .task { await load() }
     .task {
-      try? await Task.sleep(for: .milliseconds(600))
+      // RN NetworkSelector.tsx:194 delays the banner entrance by 600ms.
+      do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
       withAnimation(.easeOut(duration: 0.3)) { bannerVisible = true }
     }
     .onDisappear { save() }
@@ -284,13 +277,7 @@ struct NetworkSelector: View {
     let query = search.lowercased()
     let results = query.isEmpty
       ? favorites + supported.filter { !pinned.contains($0.id) }
-      : supported.filter { $0.label.lowercased().contains(query) }.sorted {
-        let firstPrefix = $0.label.lowercased().hasPrefix(query)
-        let secondPrefix = $1.label.lowercased().hasPrefix(query)
-        return firstPrefix == secondPrefix
-          ? $0.label.localizedStandardCompare($1.label) == .orderedAscending
-          : firstPrefix
-      }
+      : rankedResults(in: supported, query: query)
     return VStack(spacing: 0) {
       RText(L.t("expanded_state.swap_details_v2.preferred_network"), .title20, weight: .heavy)
         .frame(maxWidth: .infinity).frame(height: 66)
@@ -311,7 +298,7 @@ struct NetworkSelector: View {
       ScrollView {
         VStack(spacing: 0) {
           if isSearching {
-            preferredGrid(results)
+            grid(results)
           } else {
           Button { choose(nil) } label: {
             RText(L.t("expanded_state.swap_details_v2.automatic"), .body17, weight: .bold)
@@ -324,10 +311,10 @@ struct NetworkSelector: View {
               .overlay(Capsule().stroke(RColor.labelSecondary.opacity(selected == nil ? 0.16 : 0.02), lineWidth: 4.0 / 3.0))
           }.buttonStyle(.pressAnimation(scaleTo: 0.94)).disabled(readOnly)
           .padding(.top, 14).padding(.bottom, 28)
-          preferredGrid(Array(visible.prefix(firstCount)))
+          grid(Array(visible.prefix(firstCount)))
           if visible.count > firstCount {
             Color.clear.frame(height: 72)
-            preferredGrid(Array(visible.dropFirst(firstCount)))
+            grid(Array(visible.dropFirst(firstCount)))
           }
           if ordered.count > visibleCount {
             Button {
@@ -372,9 +359,6 @@ struct NetworkSelector: View {
     .clipShape(RoundedRectangle(cornerRadius: 42, style: .continuous))
   }
 
-  private func preferredGrid(_ items: [BackendNetwork]) -> some View {
-    grid(items)
-  }
 
   private func grid(_ items: [BackendNetwork], showMoreChip: Bool = false, moreCount: Int? = nil) -> some View {
     LazyVGrid(columns: columns, spacing: 12) {

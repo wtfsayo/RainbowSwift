@@ -4,6 +4,7 @@ import SwiftUI
 struct CashStatusOverlay: View {
   @Environment(\.colorScheme) private var colorScheme
   let icon: String
+  var iconSize: CGFloat = 54
   let iconColor: RForeground
   let title: String
   let description: String
@@ -23,7 +24,7 @@ struct CashStatusOverlay: View {
     ZStack(alignment: .bottom) {
       Color.black.opacity(0.44).ignoresSafeArea()
       VStack(alignment: .leading, spacing: 0) {
-        RText(icon, RainbowType(size: icon == "􀇾" || icon == "􀁠" ? 46 : 54, lineHeight: 64, tracking: 0, weight: .heavy), token: iconColor)
+        RText(icon, RainbowType(size: iconSize, lineHeight: 64, tracking: 0, weight: .heavy), token: iconColor)
           .frame(height: 64)
         VStack(alignment: .leading, spacing: 24) {
           RText(title, .heading26, weight: .heavy)

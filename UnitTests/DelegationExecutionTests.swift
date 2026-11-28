@@ -54,7 +54,7 @@ final class DelegationExecutionTests: XCTestCase {
   }
 
   func testExecutionDecisionResolvesBackendAndOnchainConflict() {
-    let target = DelegationExecutionService.implementation
+    let target = DelegationProtocol.implementation
     func status(_ kind: String, hint: String? = nil, reason: String? = "UPDATE_REASON_RAINBOW_ONBOARDING") -> DelegationStatus {
       .init(delegationStatus: "DELEGATION_STATUS_" + kind, current: nil, revoke: nil,
         updates: .init(reason: reason, latest: hint.map { .init(address: $0, name: nil) }))

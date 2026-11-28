@@ -2,8 +2,20 @@
 import Foundation
 import WalletCore
 
-enum ENSRecordKey: Hashable {
-  case text(String), coin(Int)
+
+enum ProfileNickname {
+  static func firstEmoji(_ value: String) -> String? {
+    guard let first = value.first, first.unicodeScalars.contains(where: {
+      $0.properties.isEmojiPresentation || ($0.properties.isEmoji && $0.value > 0x7f) || $0.value == 0x20e3
+    }) else { return nil }
+    return String(first)
+  }
+
+  static func removingFirstEmoji(_ value: String) -> String {
+    guard firstEmoji(value) != nil else { return value }
+    let remainder = value.dropFirst()
+    return String(remainder.first == " " ? remainder.dropFirst() : remainder)
+  }
 }
 
 struct ENSRecords {
@@ -13,9 +25,33 @@ struct ENSRecords {
 }
 
 enum ENSRecordsService {
-  private static let registry = "0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e"
+  static let registry = "0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e"
   private static let profileTexts = ["name", "me.rainbow.displayName", "header", "content", "url", "email", "website", "avatar", "description", "notice", "keywords", "com.discord", "com.github", "com.reddit", "com.instagram", "com.snapchat", "com.twitter", "org.telegram", "eth.ens.delegate"]
   private static let profileCoins = [60, 0, 2, 3]
+
+  static func profileRecords(name: String, textKeys: [String], resolver: EnsResolver) async throws -> [String: String] {
+    try await withThrowingTaskGroup(of: (String, String?).self) { group in
+      for key in textKeys { group.addTask { (key, try await resolver.text(forName: name, key: key)) } }
+      for key in ["BTC", "LTC", "DOGE"] {
+        group.addTask { (key, try await resolver.coinAddress(forName: name, key: key)) }
+      }
+      group.addTask { ("contenthash", try await resolver.contenthash(forName: name)) }
+      var records: [String: String] = [:]
+      for try await (key, value) in group { records[key] = value }
+      return records
+    }
+  }
+
+  static func migratedEditRecords(_ fetched: [String: String]) -> [String: String] {
+    var records = fetched
+    for (oldKey, key) in [("me.rainbow.displayName", "name"), ("content", "contenthash")] {
+      if let value = records[oldKey], !value.isEmpty {
+        if records[key] == nil { records[key] = value }
+        records[oldKey] = ""
+      }
+    }
+    return records
+  }
 
   private static func node(_ name: String) throws -> Data {
     guard let hash = EnsResolver.namehash(name), let data = Data(hexString: String(hash.dropFirst(2))) else { throw ENSRegistrationError.invalidName }
@@ -115,7 +151,7 @@ enum ENSRecordsService {
   }
 
   private static func coinKey(_ coin: Int) -> String? {
-    switch coin { case 0: return "BTC"; case 2: return "LTC"; case 3: return "DOGE"; case 60: return "ETH"; default: return nil }
+    ENSCoinRecord.types.first { $0.value == coin }?.key
   }
 
   static func decodeCoin(_ coin: Int, _ data: Data) -> String {

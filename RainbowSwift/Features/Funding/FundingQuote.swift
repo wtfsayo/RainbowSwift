@@ -1,6 +1,20 @@
 // Port of src/systems/funding/utils/quotes.ts
 import Foundation
 
+struct FundingQuoteClient {
+  func quote(_ request: SwapQuoteRequest, recipient: String) async throws -> SwapQuote {
+    let quote = try await SwapQuoteClient().quote(request)
+    guard quote.chainId == request.chainId,
+          quote.from.caseInsensitiveCompare(request.fromAddress) == .orderedSame,
+          quote.sellTokenAddress.caseInsensitiveCompare(request.sellTokenAddress) == .orderedSame,
+          quote.buyTokenAddress.caseInsensitiveCompare(request.buyTokenAddress) == .orderedSame,
+          request.sellAmount.map({ quote.sellAmount == $0 }) ?? true,
+          (request.chainId == request.toChainId || quote.swapType == "cross-chain"),
+          quote.targets(recipient) else { throw SwapExecutionError.invalidQuote }
+    return quote
+  }
+}
+
 enum FundingQuoteResponse {
   static func payload(_ data: Data, defaultMessage: String) throws -> [String: Any]? {
     guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
@@ -33,7 +47,6 @@ struct FundingRoutes: Decodable {
     let userTxs: [UserTx]?
   }
 
-  /// A JSON string or number, read as its decimal text.
   struct FlexibleString: Decodable {
     let value: String
     init(from decoder: Decoder) throws {

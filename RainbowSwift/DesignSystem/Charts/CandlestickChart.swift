@@ -13,8 +13,6 @@ struct CandlestickChart: View {
   let candles: [ChartCandle]
   var loading: Bool
   var failed: Bool
-  var historyFailed: Bool
-  var refreshFailed: Bool
   var onRetry: () -> Void
   var onLoadHistory: () -> Void
   private let symbol: String
@@ -25,22 +23,18 @@ struct CandlestickChart: View {
   @Binding var displayedPrice: Double?
   @Binding var displayedChange: Double?
   @Binding var isInspecting: Bool
-  @Binding var timeframeLabel: String
 
   init(candles: [ChartCandle], symbol: String, accent: Color, background: Color,
-       loading: Bool = false, failed: Bool = false, historyFailed: Bool = false,
-       refreshFailed: Bool = false, onRetry: @escaping () -> Void = {},
+       loading: Bool = false, failed: Bool = false, onRetry: @escaping () -> Void = {},
        onLoadHistory: @escaping () -> Void = {},
        displayedPrice: Binding<Double?> = .constant(nil),
        displayedChange: Binding<Double?> = .constant(nil),
        isInspecting: Binding<Bool> = .constant(false),
-       timeframeLabel: Binding<String> = .constant("1H"), currency: NativeCurrency? = nil,
+       currency: NativeCurrency? = nil,
        indicators: [ChartPriceIndicator] = []) {
     self.candles = candles
     self.loading = loading
     self.failed = failed
-    self.historyFailed = historyFailed
-    self.refreshFailed = refreshFailed
     self.onRetry = onRetry
     self.onLoadHistory = onLoadHistory
     self.symbol = symbol
@@ -51,7 +45,6 @@ struct CandlestickChart: View {
     self._displayedPrice = displayedPrice
     self._displayedChange = displayedChange
     self._isInspecting = isInspecting
-    self._timeframeLabel = timeframeLabel
   }
 
   @State private var width: CGFloat = 9
@@ -174,9 +167,7 @@ struct CandlestickChart: View {
         let priceY = y(indicator.price)
         guard priceY >= 0, priceY <= candleHeight else { continue }
         let bubbleY = positions.last.map { max(priceY, $0.bubbleY + 24) } ?? priceY
-        let text = indicator.price >= 100_000
-          ? "$" + indicator.price.formatted(.number.grouping(.automatic).precision(.fractionLength(0)))
-          : price(indicator.price)
+        let text = price(indicator.price)
         let labelWidth = (indicator.label as NSString).size(withAttributes: textAttributes).width
         let bubbleWidth = labelWidth + 3 + (text as NSString).size(withAttributes: textAttributes).width + 12
         positions.append((indicator, text, labelWidth, bubbleWidth, priceY, bubbleY))

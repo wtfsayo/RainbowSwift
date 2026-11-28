@@ -98,8 +98,7 @@ struct SendNFTFlow: View {
   }
 
   private var network: BackendNetwork? {
-    let resolvedNetwork = token.network
-    return BackendNetworksStore.shared.networks.first { String($0.id) == resolvedNetwork || $0.name.caseInsensitiveCompare(resolvedNetwork ?? "") == .orderedSame || ($0.id == 1 && ["mainnet", "ethereum"].contains(resolvedNetwork?.lowercased() ?? "")) }
+    BackendNetworksStore.resolve(token.network)
   }
   private var title: String { token.name ?? "\(token.collectionName ?? "NFT") #\(token.tokenId)" }
   private var ensName: String? { token.name?.split(whereSeparator: \.isWhitespace).first.map(String.init) }
@@ -211,7 +210,7 @@ struct SendNFTFlow: View {
                    background: RColor.surfacePrimary, handleStyle: .sheet) { quote in
       SendConfirmation(nft: token, chainId: quote.network.chainID, badgeURL: network?.icons?.badgeURL.flatMap(URL.init(string:)),
                        recipient: recipientLabel.isEmpty ? quote.recipient : recipientLabel, recipientAddress: quote.recipient,
-                       from: app.account?.displayName ?? "", fromAddress: quote.owner,
+                       fromAddress: quote.owner,
                        isOwnWallet: app.wallets.contains { $0.address.caseInsensitiveCompare(quote.recipient) == .orderedSame && !$0.isReadOnly },
                        fee: AmountFormatting.plainString((maxFee(quote) * Decimal(quote.gasLimit + ensCalls.reduce(0) { $0 + $1.gasLimit }) + quote.l1Fee) / pow(10, 18)),
                        insufficientGas: gasBalance.map { $0 < maxFee(quote) * Decimal(quote.gasLimit + ensCalls.reduce(0) { $0 + $1.gasLimit }) + quote.l1Fee } ?? false,
@@ -370,7 +369,7 @@ struct SendNFTFlow: View {
         let input = try TransferSigner.contractCallInput(to: call.to, valueWei: "0", data: call.data,
           fee: fee,
           gasLimit: call.gasLimit, nonce: nextNonce, chainId: c)
-        let signed = try await TransferSigner.sign(input)
+        let signed = try await WalletService.shared.sign(input)
         guard app.account?.address == quote.owner, recipient == quote.recipient,
               try await rpc.chainID() == c else { throw WalletError.noWallet }
         let hash = try await rpc.sendRawTransaction(signedHex: signed)
@@ -385,7 +384,7 @@ struct SendNFTFlow: View {
       let input = try TransferSigner.contractCallInput(to: contract, valueWei: "0", data: quote.data,
         fee: fee,
         gasLimit: quote.gasLimit, nonce: nextNonce, chainId: c)
-      let signed = try await TransferSigner.sign(input)
+      let signed = try await WalletService.shared.sign(input)
       guard app.account?.address == quote.owner, recipient == quote.recipient,
             TransferNetwork.broadcasting(chainId: c) != nil,
             try await rpc.chainID() == c else { throw WalletError.noWallet }
@@ -425,6 +424,7 @@ enum SendNFTCalldata {
     guard id.count <= 32 else { throw TransferError.invalidAmount }
     let tokenID = Data(repeating: 0, count: 32 - id.count) + id
     let mainnet = ["mainnet", "ethereum", "1"].contains(token.network?.lowercased() ?? "")
+    // web3.ts:570 handles the mainnet CryptoPunks transfer method separately.
     let contract = token.contractAddress?.lowercased()
     if mainnet && contract == "0x06012c8cf97bead5deae237070f9587f8e7a266d" {
       return Data([0xa9, 0x05, 0x9c, 0xbb]) + (try address(to)) + tokenID

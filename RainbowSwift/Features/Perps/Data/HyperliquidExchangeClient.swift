@@ -63,7 +63,7 @@ actor HyperliquidExchangeClient {
     return object
   }
 
-  func executeL1(_ action: HyperliquidValue, address: String) async throws -> [String: Any] {
+  private func executeL1(_ action: HyperliquidValue, address: String) async throws -> [String: Any] {
     await acquire()
     defer { release() }
     try Task.checkCancellation()
@@ -89,23 +89,25 @@ actor HyperliquidExchangeClient {
           let value = Decimal(string: amount, locale: Locale(identifier: "en_US_POSIX")), value > 0, !value.isNaN else { throw HyperliquidOrderBuilder.Failure.invalidAmount }
     _ = try await executeUser(type: "withdraw3", primaryType: "HyperliquidTransaction:Withdraw", fields: [("destination", "string"), ("amount", "string")], values: [("destination", .string(address.lowercased())), ("amount", .string(AmountFormatting.plainString(value)))], nonceField: "time", address: address)
   }
-  func approveBuilderFee(address: String) async throws {
-    _ = try await executeUser(type: "approveBuilderFee", primaryType: "HyperliquidTransaction:ApproveBuilderFee", fields: [("maxFeeRate", "string"), ("builder", "address")], values: [("maxFeeRate", .string("0.005%")), ("builder", .string("0x60dc8e3dad2e4e0738e813b9cb09b9c00b5e0fc9"))], address: address)
+  private func approveBuilderFee(address: String) async throws {
+    _ = try await executeUser(type: "approveBuilderFee", primaryType: "HyperliquidTransaction:ApproveBuilderFee", fields: [("maxFeeRate", "string"), ("builder", "address")], values: [("maxFeeRate", .string(PerpsRules.builderFeeRate)), ("builder", .string(PerpsRules.builderAddress))], address: address)
   }
 
-  func setUnifiedAccount(address: String) async throws {
+  private func setUnifiedAccount(address: String) async throws {
     _ = try await executeUser(type: "userSetAbstraction", primaryType: "HyperliquidTransaction:UserSetAbstraction", fields: [("user", "address"), ("abstraction", "string")], values: [("user", .string(address.lowercased())), ("abstraction", .string("unifiedAccount"))], address: address)
   }
 
-  func setReferrer(address: String) async throws {
+  private func setReferrer(address: String) async throws {
     _ = try await executeL1(.map([("type", .string("setReferrer")), ("code", .string("RNBW"))]), address: address)
   }
-  func updateLeverage(asset: UInt64, leverage: UInt64, address: String) async throws {
+  private func updateLeverage(asset: UInt64, leverage: UInt64, address: String) async throws {
     _ = try await executeL1(.map([("type", .string("updateLeverage")), ("asset", .uint(asset)), ("isCross", .bool(false)), ("leverage", .uint(leverage))]), address: address)
   }
 
-  func order(_ orders: [HyperliquidValue], address: String) async throws -> [String: Any] {
-    try await executeL1(.map([("type", .string("order")), ("orders", .array(orders)), ("grouping", .string("na")), ("builder", .map([("b", .string("0x60dc8e3dad2e4e0738e813b9cb09b9c00b5e0fc9")), ("f", .uint(50))]))]), address: address)
+  private func order(_ orders: [HyperliquidValue], address: String, leverage: (asset: UInt64, value: UInt64)? = nil) async throws -> [String: Any] {
+    try await prepareTrading(address: address)
+    if let leverage { try await updateLeverage(asset: leverage.asset, leverage: leverage.value, address: address) }
+    return try await executeL1(.map([("type", .string("order")), ("orders", .array(orders)), ("grouping", .string("na")), ("builder", .map([("b", .string(PerpsRules.builderAddress)), ("f", .uint(PerpsRules.builderFee))]))]), address: address)
   }
 
   func cancel(asset: UInt64, orderID: UInt64, address: String) async throws {
@@ -117,16 +119,13 @@ actor HyperliquidExchangeClient {
     let asset = try await assetID(symbol: market.symbol, dex: market.dex)
     let size = try HyperliquidOrderBuilder.positionSize(margin: margin, leverage: leverage, price: market.price, sizeDecimals: market.asset.szDecimals, assetID: asset)
     let entry = try HyperliquidOrderBuilder.market(assetID: asset, isBuy: isLong, price: market.price, size: size, sizeDecimals: market.asset.szDecimals, reduceOnly: false)
-    let triggerOrders = try triggers.map { try HyperliquidOrderBuilder.trigger(assetID: asset, positionIsLong: isLong, triggerPrice: $0.price, size: "0", sizeDecimals: market.asset.szDecimals, takeProfit: $0.takeProfit) }
-    try await prepareTrading(address: address)
-    try await updateLeverage(asset: asset, leverage: UInt64(leverage), address: address)
-    _ = try await order([entry] + triggerOrders, address: address)
+    let triggerOrders = try triggers.map { try HyperliquidOrderBuilder.trigger(assetID: asset, positionIsLong: isLong, triggerPrice: $0.price, sizeDecimals: market.asset.szDecimals, takeProfit: $0.takeProfit) }
+    _ = try await order([entry] + triggerOrders, address: address, leverage: (asset, UInt64(leverage)))
   }
 
   func closePosition(market: PerpsMarket, positionIsLong: Bool, size: String, leverage: Int, address: String) async throws -> Int64? {
     let asset = try await assetID(symbol: market.symbol, dex: market.dex)
-    let close = try HyperliquidOrderBuilder.market(assetID: asset, isBuy: !positionIsLong, price: market.price, size: size, sizeDecimals: market.asset.szDecimals, reduceOnly: true, cloid: HyperliquidOrderBuilder.closeCloid(leverage: leverage))
-    try await prepareTrading(address: address)
+    let close = try HyperliquidOrderBuilder.market(assetID: asset, isBuy: !positionIsLong, price: market.price, size: size, sizeDecimals: market.asset.szDecimals, reduceOnly: true, cloid: PerpsRules.closeCloid(leverage: leverage))
     let response = try await order([close], address: address)
     guard let body = response["response"] as? [String: Any],
           let data = body["data"] as? [String: Any],
@@ -139,8 +138,7 @@ actor HyperliquidExchangeClient {
   func createTrigger(market: PerpsMarket, positionIsLong: Bool, triggerPrice: String, takeProfit: Bool, address: String) async throws {
     let asset = try await assetID(symbol: market.symbol, dex: market.dex)
     let trigger = try HyperliquidOrderBuilder.trigger(assetID: asset, positionIsLong: positionIsLong, triggerPrice: triggerPrice,
-      size: "0", sizeDecimals: market.asset.szDecimals, takeProfit: takeProfit)
-    try await prepareTrading(address: address)
+      sizeDecimals: market.asset.szDecimals, takeProfit: takeProfit)
     _ = try await order([trigger], address: address)
   }
 
@@ -149,12 +147,12 @@ actor HyperliquidExchangeClient {
     let referredBy: Referrer?
   }
 
-  func prepareTrading(address: String) async throws {
+  private func prepareTrading(address: String) async throws {
     let info = HyperliquidInfoClient()
     let mode: String = try await info.request(["type": "userAbstraction", "user": address])
     if mode != "unifiedAccount" { try await setUnifiedAccount(address: address) }
-    let fee: Int = try await info.request(["type": "maxBuilderFee", "user": address, "builder": "0x60dc8e3dad2e4e0738e813b9cb09b9c00b5e0fc9"])
-    if fee < 50 { try await approveBuilderFee(address: address) }
+    let fee: Int = try await info.request(["type": "maxBuilderFee", "user": address, "builder": PerpsRules.builderAddress])
+    if fee < Int(PerpsRules.builderFee) { try await approveBuilderFee(address: address) }
     let referral: Referral = try await info.request(["type": "referral", "user": address])
     if referral.referredBy == nil { try await setReferrer(address: address) }
   }

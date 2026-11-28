@@ -2,6 +2,15 @@
 import Foundation
 import Observation
 
+extension Preference where Value == String? {
+  static var cashUserID: Self { Self(key: "cash.account.userID", defaultValue: nil) }
+  static var cashLastUsedCardID: Self { Self(key: "cash.account.lastUsedCardID", defaultValue: nil) }
+}
+
+extension Preference where Value == Data? {
+  static var cashPendingOrder: Self { Self(key: "cash.buyOrder.pending", defaultValue: nil) }
+}
+
 // Port of src/features/cash/stores/{cashAccountStore,cashAuthTokenStore,cashPaymentMethodStore}.ts.
 @MainActor
 @Observable final class CashAccountStore {

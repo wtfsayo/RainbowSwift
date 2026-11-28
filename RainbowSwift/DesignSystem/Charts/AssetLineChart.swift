@@ -22,236 +22,6 @@ private struct ChartExtremeLabel: View {
   }
 }
 
-struct AssetChart: View {
-  @Environment(\.colorScheme) private var colorScheme
-  @Environment(\.colorMode) private var colorMode
-  @Environment(\.scenePhase) private var scenePhase
-  @Environment(RemoteConfigStore.self) private var remoteConfig
-  @AppStorage(.nativeCurrency) private var currencyCode: String
-  @State private var liveTokens = LiveTokenStore()
-  let asset: WalletAsset
-  let accent: Color
-  var candleChart: (Binding<Double?>, Binding<Double?>, Binding<Bool>, Binding<String>) -> AnyView
-  var background: Color { colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white }
-  @State private var period: AssetChartPeriod = .day
-  @State private var points: [AssetChartPoint] = []
-  @State private var chartFailed = false
-  @State private var chartLoading = true
-  @State private var selectedPoint: AssetChartPoint?
-  @AppStorage(.showCandles) private var storedShowCandles: Bool
-  @AppStorage(.experimental(.candlestickCharts)) private var experimentalCandles: Bool
-  private var showCandles: Bool {
-    (experimentalCandles || remoteConfig.bool("candlestick_charts_enabled")) && storedShowCandles
-  }
-  @State private var candlePrice: Double?
-  @State private var candleChange: Double?
-  @State private var candleInspecting = false
-  @State private var candleTimeframe = "1H"
-
-  private var fallbackPrice: Double? {
-    asset.nativePrice.map { NSDecimalNumber(decimal: $0).doubleValue } ?? asset.priceUSD
-  }
-
-  var body: some View {
-    chart
-    .task(id: "\(asset.id)-\(period.rawValue)-\(currencyCode)") {
-      selectedPoint = nil
-      chartLoading = points.isEmpty
-      while !Task.isCancelled {
-        do {
-          let result = try await AssetChartAPI.chart(asset: asset, period: period)
-          guard !Task.isCancelled else { return }
-          if !result.isEmpty { points = result }
-          chartFailed = false
-        } catch {
-          guard !Task.isCancelled else { return }
-          chartFailed = points.isEmpty
-        }
-        chartLoading = false
-        try? await Task.sleep(for: .seconds(30))
-      }
-    }
-    .task(id: "\(asset.id)-\(scenePhase)-\(currencyCode)") {
-      guard scenePhase == .active else { return }
-      while !Task.isCancelled {
-        try? await liveTokens.refresh(address: asset.address, chainId: asset.chainId, currency: currencyCode)
-        do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
-      }
-    }
-  }
-
-  private var chart: some View {
-    VStack(alignment: .leading, spacing: 28) {
-      VStack(alignment: .leading, spacing: 20) {
-        if let price = showCandles ? (candlePrice ?? liveTokens.quote?.value ?? fallbackPrice) : (selectedPoint?.price ?? liveTokens.quote?.value ?? fallbackPrice), price != 0 {
-          AnimatedNumber(value: priceDisplay(price), type: .heading34, disabled: !showCandles && selectedPoint != nil,
-                         easingMaskColor: background)
-        } else {
-          RText(L.t("expanded_state.chart.no_price_data"), .heading34, weight: .heavy)
-        }
-        HStack(spacing: 8) {
-          HStack(spacing: 2) {
-            let color: Color = (change ?? 0) > 0 ? RColor.Legacy.green : (change ?? 0) < 0 ? RColor.Legacy.red : RForeground.labelSecondary.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light))
-            RText("↑", .title20, weight: .heavy, color: color)
-              .rotationEffect(.degrees((change ?? 0) > 0 ? 0 : 180))
-              .opacity(change == nil ? 0 : 1)
-              .animation(.easeInOut(duration: 0.3), value: (change ?? 0) > 0)
-            AnimatedNumber(value: change.map { String(format: "%.2f%%", abs($0)) } ?? " ", type: .title20,
-                           color: color, disabled: !showCandles && selectedPoint != nil, tabularNumbers: true,
-                           easingMaskColor: background)
-          }
-          if showCandles {
-            RText(candleTimeframe, .sub15, weight: .bold, token: .labelQuaternary, numberOfLines: 1)
-              .padding(.horizontal, 7)
-              .frame(height: 24)
-              .background(colorScheme == .dark ? Color.white.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 10))
-              .overlay(RoundedRectangle(cornerRadius: 10).stroke(accent.opacity(0.12), lineWidth: 2))
-              .padding(.vertical, -6)
-          } else {
-            RText(selectedPoint.map { chartTimestamp($0.timestamp) } ?? period.description,
-                  .title20, weight: .bold, token: .labelQuaternary, numberOfLines: 1)
-          }
-        }
-      }
-      .accessibilityIdentifier("expanded-state-header")
-      .opacity(showCandles && candleInspecting ? 0 : 1)
-      .scaleEffect(showCandles && candleInspecting ? 0.98 : 1)
-      .animation(.easeInOut(duration: 0.16), value: candleInspecting)
-      if showCandles {
-        candleChart($candlePrice, $candleChange, $candleInspecting, $candleTimeframe)
-          .padding(.horizontal, -24)
-          .padding(.top, 5)
-          .overlay(alignment: .bottomTrailing) { chartTypeToggle.padding(.trailing, 6).offset(y: -2) }
-      } else {
-      VStack(spacing: 20) {
-        AssetLineChart(points: points, color: accent, background: background,
-                       valueFormatter: priceDisplay, selectedPoint: $selectedPoint,
-                       loading: chartLoading)
-        .frame(height: 234)
-        .padding(.top, 20)
-        .padding(.bottom, 32)
-        .padding(.horizontal, -24)
-        HStack(spacing: 12) {
-          GeometryReader { geometry in
-            let width = (geometry.size.width - 12) / 5
-            ZStack(alignment: .leading) {
-              Capsule().fill(accent.opacity(0.06))
-                .overlay(Capsule().stroke(accent.opacity(0.06), lineWidth: 1))
-                .frame(width: width, height: 34)
-                .offset(x: CGFloat(AssetChartPeriod.allCases.firstIndex(of: period) ?? 0) * (width + 3))
-                .animation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70), value: period)
-              HStack(spacing: 3) {
-                ForEach(AssetChartPeriod.allCases) { item in
-                  Button {
-                    UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-                    period = item
-                  } label: {
-                    RText(item.label, .sub15, weight: item == period ? .heavy : .bold,
-                          resolvedColor: { [self] mode, contextAccent in item == period ? accent : RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) })
-                      .frame(width: width, height: 34)
-                  }
-                  .buttonStyle(.plain)
-                }
-              }
-            }
-          }
-          .frame(height: 34)
-          chartTypeToggle
-        }
-      }
-      }
-    }
-  }
-
-  private var chartTypeToggle: some View {
-    Button {
-      UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-      storedShowCandles.toggle()
-    } label: {
-      HStack(spacing: 2) {
-        candleIcon(color: RColor.negative, height: 8)
-        candleIcon(color: RColor.positive, height: 10)
-      }
-      .frame(width: 34, height: 34)
-      .background(accent.opacity(showCandles ? 0.08 : 0.04), in: Circle())
-      .overlay(Circle().stroke(accent.opacity(colorScheme == .dark ? 0.08 : 0.04), lineWidth: 2))
-    }
-    .buttonStyle(.plain)
-  }
-
-  private func candleIcon(color: Color, height: CGFloat) -> some View {
-    ZStack {
-      Capsule().fill(color).frame(width: 1, height: height + 6)
-      RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 5, height: height)
-    }
-  }
-
-  private func chartTimestamp(_ timestamp: Double) -> String {
-    let date = Date(timeIntervalSince1970: timestamp)
-    let calendar = Calendar.current
-    let is12Hour = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") == true
-    let hour = calendar.component(.hour, from: date)
-    let minute = calendar.component(.minute, from: date)
-    let displayHour = is12Hour ? (hour % 12 == 0 ? 12 : hour % 12) : hour
-    let time = String(format: "%02d:%02d", displayHour, minute) + (is12Hour ? (hour < 12 ? " AM" : " PM") : "")
-    let day: String
-    if calendar.isDateInToday(date) {
-      day = L.t("time.today_caps")
-    } else if calendar.isDateInYesterday(date) {
-      day = L.t("time.yesterday_caps")
-    } else {
-      let month = L.t("expanded_state.chart.date.months.month_\(String(format: "%02d", calendar.component(.month, from: date) - 1))")
-      let dateNumber = String(format: "%02d", calendar.component(.day, from: date))
-      let year = calendar.component(.year, from: date)
-      day = "\(month) \(dateNumber)" + (year == calendar.component(.year, from: Date()) ? "" : ", \(year)")
-    }
-    return "\(time) \(day)"
-  }
-
-  private func priceDisplay(_ price: Double) -> String {
-    let symbol = NativeCurrency.selected.symbol
-    let magnitude = abs(price)
-    let sign = price < 0 ? "-" : ""
-    if magnitude >= 1_000_000 {
-      let exponent = Int(floor(log10(magnitude)))
-      let superscripts = Array("⁰¹²³⁴⁵⁶⁷⁸⁹")
-      let digits = String(exponent).compactMap(\.wholeNumberValue).map { String(superscripts[$0]) }.joined()
-      return "\(symbol)\(sign)\(String(format: "%.2f", magnitude / pow(10, Double(exponent))))×10\(digits)"
-    }
-    if magnitude >= 10 { return symbol + sign + AmountFormatting.grouped(AmountFormatting.round(Decimal(magnitude), places: 2), fractionDigits: 2) }
-    if magnitude >= 1 {
-      return "\(symbol)\(sign)" + AmountFormatting.grouped(AmountFormatting.round(Decimal(magnitude), places: 4), fractionDigits: 4)
-    }
-    if magnitude == 0 { return "\(symbol)0.00" }
-    if magnitude >= 0.0001 {
-      let places = max(4, Int(ceil(-log10(magnitude))) + 3)
-      return "\(symbol)\(sign)" + String(format: "%.*f", places, magnitude)
-    }
-    let parts = String(magnitude).lowercased().split(separator: "e")
-    let mantissa = String(parts[0])
-    let significant: Substring
-    let zeros: Int
-    if parts.count == 2, let exponent = Int(parts[1]) {
-      zeros = -exponent - 1
-      significant = mantissa.replacingOccurrences(of: ".", with: "").prefix(4)
-    } else {
-      let fraction = mantissa.dropFirst(2)
-      zeros = fraction.prefix { $0 == "0" }.count
-      significant = fraction.dropFirst(zeros).prefix(4)
-    }
-    let subscriptDigits = Array("₀₁₂₃₄₅₆₇₈₉")
-    let zeroCount = String(zeros).compactMap(\.wholeNumberValue).map { String(subscriptDigits[$0]) }.joined()
-    return "\(symbol)\(sign)0.0\(zeroCount)\(significant)"
-  }
-
-  private var change: Double? {
-    if showCandles { return candleChange ?? liveTokens.quote?.dayChange ?? asset.relativeChange24h }
-    if selectedPoint == nil && period == .day { return liveTokens.quote?.dayChange ?? asset.relativeChange24h }
-    if selectedPoint == nil && period == .hour { return liveTokens.quote?.hourChange ?? asset.relativeChange24h }
-    guard let first = points.first?.price, first != 0, let last = selectedPoint?.price ?? points.last?.price else { return nil }
-    return (last - first) / first * 100
-  }
-}
 
 struct ChartPoint: Equatable {
   let timestamp: Double
@@ -262,11 +32,6 @@ struct ChartPoint: Equatable {
     self.value = value
   }
 
-  init(timestamp: Double, price: Double) {
-    self.init(timestamp: timestamp, value: price)
-  }
-
-  var price: Double { value }
 }
 
 struct AssetLineChart: View {
@@ -274,6 +39,8 @@ struct AssetLineChart: View {
   let color: Color
   let background: Color
   let valueFormatter: (Double) -> String
+  let emptyText: String
+  let spinnerImage: String
   @Binding var selectedPoint: ChartPoint?
   var loading = false
   var showExtremes = true
@@ -287,7 +54,8 @@ struct AssetLineChart: View {
   @State private var spinnerRotating = false
 
   init(points: [ChartPoint], color: Color, background: Color,
-       valueFormatter: @escaping (Double) -> String, selectedPoint: Binding<ChartPoint?>,
+       valueFormatter: @escaping (Double) -> String, emptyText: String, spinnerImage: String,
+       selectedPoint: Binding<ChartPoint?>,
        loading: Bool = false, showExtremes: Bool = true, showEndpoint: Bool = true,
        valueDomain: ClosedRange<Double>? = nil, timeDomain: ClosedRange<Double>? = nil,
        excludeZero: Bool = true, lineWidth: CGFloat = 3.5) {
@@ -295,6 +63,8 @@ struct AssetLineChart: View {
     self.color = color
     self.background = background
     self.valueFormatter = valueFormatter
+    self.emptyText = emptyText
+    self.spinnerImage = spinnerImage
     self._selectedPoint = selectedPoint
     self.loading = loading
     self.showExtremes = showExtremes
@@ -321,6 +91,7 @@ struct AssetLineChart: View {
             .animation(.easeInOut(duration: 0.08), value: selectedPoint == nil)
             .animation(.easeInOut(duration: 0.3), value: points)
           if showEndpoint, let end = positions.last {
+            // react-native-animated-charts/src/charts/linear/ChartDot.tsx:182 suppresses the test pulse.
             if !AppEnvironment.isTest && selectedPoint == nil {
               TimelineView(.animation) { context in
                 let phase = context.date.timeIntervalSince(pulseStart).truncatingRemainder(dividingBy: 2)
@@ -378,13 +149,13 @@ struct AssetLineChart: View {
       } else if loading {
         Color.clear
       } else {
-        RText("􀋪  " + L.t("expanded_state.chart.no_chart_data"), .body17, weight: .heavy, token: .labelQuaternary)
+        RText(emptyText, .body17, weight: .heavy, token: .labelQuaternary)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }
     .overlay {
       if loading && showLoadingSpinner {
-        Image("DiscoverSearchSpinner")
+        Image(spinnerImage)
           .resizable()
           .renderingMode(.template)
           .foregroundStyle(color)
@@ -467,17 +238,15 @@ struct MultiSeriesLineChart: View {
   @Environment(\.colorMode) private var colorMode
   @Environment(\.colorScheme) private var colorScheme
   let series: [ChartSeries]
+  let domain: ClosedRange<Double>
+  let valueFormatter: (Double) -> String
   @State private var selectedX: CGFloat?
   @State private var selectedTime: Double?
 
   var body: some View {
     let all = series.flatMap(\.points)
     if let first = all.map(\.timestamp).min(), let last = all.map(\.timestamp).max(),
-       let minimum = all.map(\.value).min(), let maximum = all.map(\.value).max(), first < last {
-      let padding = max((maximum - minimum) * 0.1, 0.02)
-      let lower = max(0, minimum - padding)
-      let upper = min(1, maximum + padding)
-      let domain = lower < upper ? lower...upper : 0.0...1.0
+       first < last {
       VStack(alignment: .leading, spacing: 6) {
         if series.contains(where: { $0.label != nil }) {
           HStack(spacing: 16) {
@@ -488,7 +257,7 @@ struct MultiSeriesLineChart: View {
                   RText(label, .caption13, weight: .bold, token: .labelSecondary, numberOfLines: 1)
                   if let selectedTime,
                      let point = item.points.min(by: { abs($0.timestamp - selectedTime) < abs($1.timestamp - selectedTime) }) {
-                    RText("\(Int((point.value * 100).rounded()))%", .caption13, weight: .heavy, color: item.color)
+                    RText(valueFormatter(point.value), .caption13, weight: .heavy, color: item.color)
                   }
                 }
               }
@@ -508,7 +277,7 @@ struct MultiSeriesLineChart: View {
                 grid.addLine(to: CGPoint(x: rect.width, y: y))
                 context.stroke(grid, with: .color(RForeground.separatorSecondary.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light))), lineWidth: 1)
                 let value = domain.upperBound - (domain.upperBound - domain.lowerBound) * Double(i) / 4
-                context.draw(Text("\(Int((value * 100).rounded()))%")
+                context.draw(Text(valueFormatter(value))
                   .font(.system(size: 10, weight: .medium)).foregroundColor(RForeground.labelTertiary.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light))),
                   at: CGPoint(x: rect.width + 12, y: y), anchor: .leading)
               }
@@ -578,14 +347,14 @@ private struct ChartScrubGesture: UIViewRepresentable {
   }
 }
 
-private struct AssetChartLine {
-  let points: [AssetChartPoint]
+struct AssetChartLine {
+  let points: [ChartPoint]
   var valueDomain: ClosedRange<Double>? = nil
   var timeDomain: ClosedRange<Double>? = nil
   var excludeZero = true
 
-  private var interpolated: [AssetChartPoint] {
-    let data = points.filter { !excludeZero || $0.price != 0 }
+  var interpolated: [ChartPoint] {
+    let data = points.filter { !excludeZero || $0.value != 0 }
     guard data.count > 1, let first = data.first, let last = data.last,
           last.timestamp > first.timestamp else { return data }
     let n = data.count
@@ -594,7 +363,7 @@ private struct AssetChartLine {
     for i in 0..<(n - 1) {
       let dx = data[i + 1].timestamp - data[i].timestamp
       guard dx > 0 else { return data }
-      slopes[i] = (data[i + 1].price - data[i].price) / dx
+      slopes[i] = (data[i + 1].value - data[i].value) / dx
       if i > 0 { tangents[i] = (slopes[i - 1] + slopes[i]) / 2 }
     }
     tangents[0] = slopes[0]
@@ -613,7 +382,7 @@ private struct AssetChartLine {
       tangents[i] = tau * a * slopes[i]
       tangents[i + 1] = tau * b * slopes[i]
     }
-    var result: [AssetChartPoint] = []
+    var result: [ChartPoint] = []
     var index = 0
     for j in 0..<100 {
       let x = first.timestamp + (last.timestamp - first.timestamp) * Double(j) / 99
@@ -621,15 +390,15 @@ private struct AssetChartLine {
       let h = data[index + 1].timestamp - data[index].timestamp
       let t = (x - data[index].timestamp) / h
       let t2 = t * t, t3 = t2 * t
-      let y = (2 * t3 - 3 * t2 + 1) * data[index].price
+      let y = (2 * t3 - 3 * t2 + 1) * data[index].value
         + (t3 - 2 * t2 + t) * h * tangents[index]
-        + (-2 * t3 + 3 * t2) * data[index + 1].price
+        + (-2 * t3 + 3 * t2) * data[index + 1].value
         + (t3 - t2) * h * tangents[index + 1]
-      result.append(AssetChartPoint(timestamp: x, price: y))
+      result.append(ChartPoint(timestamp: x, value: y))
     }
-    let extremes = [data.max { $0.price < $1.price }!, data.min { $0.price < $1.price }!]
+    let extremes = [data.max { $0.value < $1.value }!, data.min { $0.value < $1.value }!]
       .sorted { $0.timestamp > $1.timestamp }
-    var output: [AssetChartPoint] = []
+    var output: [ChartPoint] = []
     var added = [false, false]
     for (i, point) in result.enumerated() {
       var justAdded = [false, false]
@@ -652,9 +421,9 @@ private struct AssetChartLine {
 
   func positions(in rect: CGRect) -> [CGPoint] {
     let data = interpolated
-    guard let low = data.map(\.price).min(), let high = data.map(\.price).max(),
+    guard let low = data.map(\.value).min(), let high = data.map(\.value).max(),
           let first = data.first, let last = data.last, last.timestamp > first.timestamp else { return [] }
-    let stable = Double(data.filter { abs($0.price - 1) < 0.01 }.count) / Double(data.count) > 0.95
+    let stable = Double(data.filter { abs($0.value - 1) < 0.01 }.count) / Double(data.count) > 0.95
     let padding = max((high - low) * 0.005, low * 0.005)
     let lower = valueDomain?.lowerBound ?? (stable ? low.rounded() : low - padding)
     let upper = valueDomain?.upperBound ?? (stable ? high.rounded() : high + padding)
@@ -662,7 +431,7 @@ private struct AssetChartLine {
     let end = timeDomain?.upperBound ?? last.timestamp
     return data.map { point in
       let x = rect.minX + rect.width * CGFloat((point.timestamp - start) / (end - start))
-      let y = upper == lower ? rect.midY : rect.maxY - rect.height * CGFloat((point.price - lower) / (upper - lower))
+      let y = upper == lower ? rect.midY : rect.maxY - rect.height * CGFloat((point.value - lower) / (upper - lower))
       return CGPoint(x: x, y: y)
     }
   }
@@ -728,53 +497,5 @@ private struct AssetChartLine {
   }
 }
 
-private enum AssetChartPeriod: String, CaseIterable, Identifiable {
-  case hour, day, week, month, year
-  var id: String { rawValue }
-  var label: String {
-    switch self { case .hour: return "1H"; case .day: return "1D"; case .week: return "1W"; case .month: return "1M"; case .year: return "1Y" }
-  }
-  var description: String {
-    switch self {
-    case .hour: return L.t("expanded_state.chart.past_timespan", ["formattedTimespan": "Hour"])
-    case .day: return L.t("expanded_state.chart.today")
-    case .week: return L.t("expanded_state.chart.past_timespan", ["formattedTimespan": "Week"])
-    case .month: return L.t("expanded_state.chart.past_timespan", ["formattedTimespan": "Month"])
-    case .year: return L.t("expanded_state.chart.past_timespan", ["formattedTimespan": "Year"])
-    }
-  }
-}
 
-private typealias AssetChartPoint = ChartPoint
 
-private enum AssetChartAPI {
-  private struct Envelope<T: Decodable>: Decodable { let data: Payload<T>?; struct Payload<U: Decodable>: Decodable { let token: U? } }
-  private struct ChartToken: Decodable { let priceCharts: [String: ChartSeries?]? }
-  private struct ChartSeries: Decodable { let points: [[Double]]? }
-
-  static func chart(asset: WalletAsset, period: AssetChartPeriod) async throws -> [AssetChartPoint] {
-    let query = "query priceChart($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { priceCharts { \(period.rawValue) { points } } } }"
-    let response: Envelope<ChartToken> = try await request(query: query, operation: "priceChart", address: asset.address, chainId: asset.chainId)
-    var series = response.data?.token?.priceCharts?[period.rawValue] ?? nil
-    if series?.points == nil, let mainnetAddress = asset.mainnetAddress {
-      let fallback: Envelope<ChartToken> = try await request(query: query, operation: "priceChart", address: mainnetAddress, chainId: 1)
-      series = fallback.data?.token?.priceCharts?[period.rawValue] ?? nil
-    }
-    return (series?.points ?? []).compactMap { pair in
-      guard pair.count >= 2, pair[0].isFinite, pair[1].isFinite else { return nil }
-      return AssetChartPoint(timestamp: pair[0], price: pair[1])
-    }
-  }
-  private static func request<T: Decodable>(query: String, operation: String, address: String, chainId: Int) async throws -> T {
-    guard let url = URL(string: Env.metadataGraphQLURL) else { throw URLError(.badURL) }
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONSerialization.data(withJSONObject: [
-      "query": query, "operationName": operation,
-      "variables": ["address": address, "chainId": chainId, "currency": NativeCurrency.selected.code]
-    ])
-    return try await decodeSuccessfulResponse(request)
-  }
-}

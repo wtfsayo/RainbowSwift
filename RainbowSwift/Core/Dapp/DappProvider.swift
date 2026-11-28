@@ -1,17 +1,34 @@
 import Foundation
 import WebKit
 
+extension Preference where Value == [String: Any] {
+  static var dappOriginChains: Self { Self(key: "dappOriginChains", defaultValue: [:]) }
+}
+
 final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
   static let shared = DappProvider()
   let queue = DappRequestQueue()
-  var account: Account?
+  var account: Account? { AccountStorage.selectedAccount() }
+  private var lastNotifiedAccount: Account?
   private let defaults = UserDefaults.standard
   private let connectionsKey = "dappOriginConnections"
+  static let pageIconScript = """
+    (() => {
+      const icons = [...document.querySelectorAll("link[rel='apple-touch-icon'], link[rel='shortcut icon'], link[rel='icon']")];
+      let best = null, bestSize = -1;
+      for (const icon of icons) {
+        const size = icon.type === 'image/svg+xml' ? 1000 : icon.sizes.length ? Math.max(...[...icon.sizes].map(s => parseInt(s, 10) || 0)) : icon.rel === 'apple-touch-icon' ? 180 : 0;
+        if (size > bestSize) { best = icon.href; bestSize = size; }
+        if (size >= 180) break;
+      }
+      return best;
+    })()
+    """
   private var chainByOrigin: [String: Int] = [:]
 
   func updateAccount(_ selected: Account?) {
-    guard account != selected else { return }
-    account = selected
+    guard lastNotifiedAccount != selected else { return }
+    lastNotifiedAccount = selected
     for view in views.allObjects {
       guard let origin = view.url else { continue }
       let address = connectedAddress(for: origin)
@@ -25,6 +42,12 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     case connect, accounts, chainID, networkVersion, switchChain, personalSign, typedData, sendTransaction, read, unsupported
   }
 
+
+  static let walletConnectMethods = [
+    "eth_sign", "personal_sign", "eth_signTypedData", "eth_signTypedData_v1",
+    "eth_signTypedData_v3", "eth_signTypedData_v4", "eth_sendTransaction",
+    "wallet_switchEthereumChain"
+  ]
   static func route(_ method: String) -> Route {
     switch method {
     case "eth_requestAccounts": return .connect
@@ -68,10 +91,10 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     return chainByOrigin[sessionKey] ?? (Preference<[String: Any]>.dappOriginChains.value(in: defaults)[sessionKey] as? Int) ?? 1
   }
 
-  func setPanelChainID(_ chainID: Int, origin: URL, tab: BrowserTab) {
-    guard let key = originKey(origin), tab.url.flatMap(originKey) == key else { return }
+  func setPanelChainID(_ chainID: Int, origin: URL, pageURL: URL?, webView: WKWebView) {
+    guard let key = originKey(origin), pageURL.flatMap(originKey) == key else { return }
     saveChainID(chainID, key: chainKey(key, address: connectedAddress(for: origin)))
-    tab.webView.callAsyncJavaScript("""
+    webView.callAsyncJavaScript("""
       if (window.location.origin === origin && window.ethereum) window.ethereum.emit('chainChanged', chainId);
       """, arguments: ["origin": key, "chainId": "0x" + String(chainID, radix: 16)], in: nil, in: .page, completionHandler: nil)
   }
@@ -87,18 +110,12 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     Preference<[String: Any]>.dappOriginChains.set(chains, in: defaults)
   }
 
-  func approveConnection(request: DappRequest, account: Account, chainID: Int) async throws -> Any {
-    guard let selection = request.connectionSelection else { throw error(4100, "No connection request available.") }
-    selection.account = account
-    selection.chainID = chainID
-    return try await request.approve(nil)
-  }
 
   // ControlPanel.tsx:214–225,238–265 sends panel events to the active tab,
   // not through the request messenger or to every tab at the origin.
-  func setPanelConnection(_ address: String?, origin: URL, tab: BrowserTab) -> Bool {
-    guard let key = originKey(origin), tab.url.flatMap(originKey) == key,
-          tab.webView.url.map({ originKey($0) == key }) ?? true else { return false }
+  func setPanelConnection(_ address: String?, origin: URL, pageURL: URL?, webView: WKWebView) -> Bool {
+    guard let key = originKey(origin), pageURL.flatMap(originKey) == key,
+          webView.url.map({ originKey($0) == key }) ?? true else { return false }
     let previous = connectedAddress(for: origin)
     let chainID = panelChainID(for: origin)
     persistConnection(address, key: key)
@@ -107,7 +124,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
       "origin": key, "accounts": address.map { [$0] } ?? [],
       "wasConnected": previous != nil, "chainId": "0x" + String(chainID, radix: 16)
     ]
-    tab.webView.callAsyncJavaScript("""
+    webView.callAsyncJavaScript("""
       if (window.location.origin !== origin || !window.ethereum) return;
       window.ethereum.emit('accountsChanged', accounts);
       if (!accounts.length) window.ethereum.emit('disconnect', []);
@@ -169,18 +186,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     let params = body["params"] ?? []
     Task {
       do {
-        let metadata = try? await message.webView?.evaluateJavaScript("""
-          (() => {
-            const icons = [...document.querySelectorAll("link[rel='apple-touch-icon'], link[rel='shortcut icon'], link[rel='icon']")];
-            let best = null, bestSize = -1;
-            for (const icon of icons) {
-              const size = icon.type === 'image/svg+xml' ? 1000 : icon.sizes.length ? Math.max(...[...icon.sizes].map(s => parseInt(s, 10) || 0)) : icon.rel === 'apple-touch-icon' ? 180 : 0;
-              if (size > bestSize) { best = icon.href; bestSize = size; }
-              if (size >= 180) break;
-            }
-            return { title: document.title, icon: best };
-          })()
-          """) as? [String: Any]
+        let metadata = try? await message.webView?.evaluateJavaScript("({ title: document.title, icon: \(Self.pageIconScript) })") as? [String: Any]
         guard message.webView?.url.flatMap(originKey) == originKey(url) else { throw error(4100, "The requesting page has changed.") }
         let result = try await handle(method: method, params: params, origin: url, dappName: metadata?["title"] as? String, dappImageURL: (metadata?["icon"] as? String).flatMap(URL.init(string:)))
         replyHandler(["result": result], nil)
@@ -205,9 +211,9 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     return connected
   }
 
-  private func requestApproval(origin: URL, kind: DappRequest.Kind, queue: DappRequestQueue? = nil, chainID: Int = 1, dappName: String? = nil, dappImageURL: URL? = nil, proposedAddress: String? = nil, connectionSelection: DappConnectionSelection? = nil, action: @escaping (TransferSigner.Fee?) async throws -> Any) async throws -> Any {
+  private func requestApproval(origin: URL, kind: DappRequest.Kind, queue: DappRequestQueue? = nil, chainID: Int = 1, dappName: String? = nil, dappImageURL: URL? = nil, proposedAddress: String? = nil, action: @escaping (DappRequest.Approval) async throws -> Any) async throws -> Any {
     try await withCheckedThrowingContinuation { continuation in
-      (queue ?? self.queue).enqueue(DappRequest(origin: origin, kind: kind, chainID: chainID, isBrowser: queue == nil, dappName: dappName, dappImageURL: dappImageURL, proposedAddress: proposedAddress, connectionSelection: connectionSelection, approve: { fee in
+      (queue ?? self.queue).enqueue(DappRequest(origin: origin, kind: kind, chainID: chainID, isBrowser: queue == nil, dappName: dappName, dappImageURL: dappImageURL, proposedAddress: proposedAddress, approve: { fee in
         do {
           let result = try await action(fee)
           continuation.resume(returning: result)
@@ -243,9 +249,8 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
       } else {
         proposedChain = (proposed as? NSNumber)?.intValue
       }
-      let selection = DappConnectionSelection()
-      return try await requestApproval(origin: origin, kind: .connect, chainID: proposedChain ?? network.chainID, dappName: dappName, dappImageURL: dappImageURL, proposedAddress: connectedAddress(for: origin), connectionSelection: selection) { _ in
-        guard let selected = selection.account, let chainID = selection.chainID,
+      return try await requestApproval(origin: origin, kind: .connect, chainID: proposedChain ?? network.chainID, dappName: dappName, dappImageURL: dappImageURL, proposedAddress: connectedAddress(for: origin)) { approval in
+        guard case let .connection(selected, chainID) = approval,
               let key = self.originKey(origin) else { throw self.error(4100, "No account available.") }
         self.saveChainID(chainID, key: self.chainKey(key, address: selected.address))
         self.connect(origin, address: selected.address)
@@ -284,7 +289,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
         guard authorize() else { throw self.error(4100, "The requested account is not authorized.") }
         _ = try self.requireAccount(origin, requested: authorized, sessionAddress: sessionAddress)
         guard let account = self.walletAccount(authorized) else { throw self.error(4100, "The requested account is not authorized.") }
-        return try await WalletService.shared.delegationWallet(for: account).signPersonalMessage(bytes)
+        return try await WalletService.shared.accountWallet(for: account).signPersonalMessage(bytes)
       }
     case .typedData:
       guard args.count >= 2 else { throw error(-32602, "Invalid typed data parameters.") }
@@ -300,15 +305,16 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
         guard authorize() else { throw self.error(4100, "The requested account is not authorized.") }
         _ = try self.requireAccount(origin, requested: authorized, sessionAddress: sessionAddress)
         guard let account = self.walletAccount(authorized) else { throw self.error(4100, "The requested account is not authorized.") }
-        return try await WalletService.shared.delegationWallet(for: account).signTypedData(json)
+        return try await WalletService.shared.accountWallet(for: account).signTypedData(json)
       }
     case .sendTransaction:
       guard let tx = args.first as? [String: Any], let from = tx["from"] as? String else { throw error(-32602, "Invalid transaction.") }
       _ = try requireAccount(origin, requested: from, sessionAddress: sessionAddress)
       let transaction = DappTransaction(from: from, to: tx["to"] as? String, value: tx["value"] as? String, data: tx["data"] as? String, gas: tx["gas"] as? String)
-      return try await requestApproval(origin: origin, kind: .sendTransaction(transaction), queue: requestQueue, chainID: network.chainID, dappName: dappName, dappImageURL: dappImageURL) { fee in
+      return try await requestApproval(origin: origin, kind: .sendTransaction(transaction), queue: requestQueue, chainID: network.chainID, dappName: dappName, dappImageURL: dappImageURL) { approval in
         guard authorize() else { throw self.error(4100, "The requested account is not authorized.") }
         _ = try self.requireAccount(origin, requested: from, sessionAddress: sessionAddress)
+        guard case let .transaction(fee) = approval else { throw self.error(-32602, "Invalid transaction approval.") }
         return try await self.send(transaction, origin: origin, selectedFee: fee, sessionAddress: sessionAddress, network: network, authorize: authorize)
       }
     case .read: return try await rpc(method: method, params: params, network: network)
@@ -364,7 +370,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     let fee = selectedFee ?? TransferSigner.Fee.eip1559(maxFee: AmountFormatting.plainString(feeHistory.baseFee * 2 + priority), priorityFee: AmountFormatting.plainString(priority))
     let input = try TransferSigner.contractCallInput(to: to, valueWei: AmountFormatting.plainString(value), data: data, fee: fee, gasLimit: NSDecimalNumber(decimal: gas).intValue, nonce: transactionNonce, chainId: network.chainID)
     guard let account = walletAccount(transaction.from) else { throw error(4100, "The requested account is not authorized.") }
-    let signed = try await WalletService.shared.delegationWallet(for: account).sign(input)
+    let signed = try await WalletService.shared.accountWallet(for: account).sign(input)
     guard authorize() else { throw error(4100, "The requested account is not authorized.") }
     guard try await network.rpc.chainID() == network.chainID else { throw error(4901, "RPC chain mismatch.") }
     return try await network.rpc.sendRawTransaction(signedHex: signed)

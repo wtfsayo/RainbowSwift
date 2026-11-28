@@ -12,7 +12,7 @@ final class TransferSigningTests: XCTestCase {
 
   func testNativeLegacyTransaction() async throws {
     let input = try TransferSigner.nativeInput(to: recipient, amountUnits: "1000000000000000000", gasPriceWei: "20000000000", gasLimit: 21000, nonce: 7, chainId: 11155111)
-    let fields = try await decode(TransferSigner.sign(input))
+    let fields = try await decode(WalletService.shared.sign(input))
     XCTAssertEqual(fields.count, 9)
     XCTAssertEqual(fields[0], Data.bigEndianInt(7))
     XCTAssertEqual(fields[1], Data.bigEndianDecimal("20000000000"))
@@ -28,7 +28,7 @@ final class TransferSigningTests: XCTestCase {
     let vector = "a9059cbb" + String(repeating: "0", count: 24) + String(repeating: "1", count: 40) + String(repeating: "0", count: 62) + "2a"
     XCTAssertEqual(try TransferSigner.erc20TransferData(to: recipient, amountUnits: "42").hexString, vector)
     let input = try TransferSigner.tokenInput(contract: contract, to: recipient, amountUnits: "42", gasPriceWei: "3000000000", gasLimit: 65000, nonce: 2, chainId: 11155111)
-    let fields = try await decode(TransferSigner.sign(input))
+    let fields = try await decode(WalletService.shared.sign(input))
     XCTAssertEqual(fields.count, 9)
     XCTAssertEqual(fields[0], Data.bigEndianInt(2))
     XCTAssertEqual(fields[1], Data.bigEndianDecimal("3000000000"))
@@ -43,7 +43,7 @@ final class TransferSigningTests: XCTestCase {
   func testNativeEIP1559Transaction() async throws {
     let input = try TransferSigner.nativeInput(to: recipient, amountUnits: "1000000000000000000",
       fee: .eip1559(maxFee: "20000000000", priorityFee: "2000000000"), gasLimit: 21000, nonce: 7, chainId: 11155111)
-    let signed = try await TransferSigner.sign(input)
+    let signed = try await WalletService.shared.sign(input)
     XCTAssertTrue(signed.hasPrefix("02"))
     let fields = try decode(String(signed.dropFirst(2)))
     XCTAssertEqual(fields.count, 12)
@@ -61,7 +61,7 @@ final class TransferSigningTests: XCTestCase {
   func testERC20EIP1559Transaction() async throws {
     let input = try TransferSigner.tokenInput(contract: contract, to: recipient, amountUnits: "42",
       fee: .eip1559(maxFee: "3000000000", priorityFee: "1000000000"), gasLimit: 65000, nonce: 2, chainId: 11155111)
-    let signed = try await TransferSigner.sign(input)
+    let signed = try await WalletService.shared.sign(input)
     XCTAssertTrue(signed.hasPrefix("02"))
     let fields = try decode(String(signed.dropFirst(2)))
     XCTAssertEqual(fields.count, 12)

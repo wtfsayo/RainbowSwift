@@ -23,7 +23,8 @@ struct AvatarBuilder: View {
   private static let emojis: [String: [String]] = {
     guard let url = Bundle.main.url(forResource: "emojisByCategory", withExtension: "json"),
           let data = try? Data(contentsOf: url),
-          let categories = try? JSONDecoder().decode([String: [String]].self, from: data)
+          let categories = try? JSONDecoder().decode([String: [String]].self, from: data),
+          (0..<8).allSatisfy({ categories[String($0)] != nil })
     else { return [:] }
     return categories
   }()

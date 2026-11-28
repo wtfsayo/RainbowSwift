@@ -1,0 +1,253 @@
+// Port of src/features/charts/stores/tokenLineChartsStore.ts
+import SwiftUI
+import UIKit
+struct AssetChart: View {
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.colorMode) private var colorMode
+  @Environment(\.scenePhase) private var scenePhase
+  @Environment(RemoteConfigStore.self) private var remoteConfig
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  @State private var liveTokens = LiveTokenStore()
+  let asset: WalletAsset
+  let accent: Color
+  var candleChart: (Binding<Double?>, Binding<Double?>, Binding<Bool>, Binding<String>) -> AnyView
+  var background: Color { colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white }
+  @State private var period: AssetChartPeriod = .day
+  @State private var points: [ChartPoint] = []
+  @State private var chartLoading = true
+  @State private var selectedPoint: ChartPoint?
+  @AppStorage(.showCandles) private var storedShowCandles: Bool
+  @AppStorage(.experimental(.candlestickCharts)) private var experimentalCandles: Bool
+  private var showCandles: Bool {
+    (experimentalCandles || remoteConfig.bool("candlestick_charts_enabled")) && storedShowCandles
+  }
+  @State private var candlePrice: Double?
+  @State private var candleChange: Double?
+  @State private var candleInspecting = false
+  @State private var candleTimeframe = "1H"
+
+  private var fallbackPrice: Double? {
+    asset.nativePrice.map { NSDecimalNumber(decimal: $0).doubleValue } ?? asset.priceUSD
+  }
+
+  var body: some View {
+    chart
+    .task(id: "\(asset.id)-\(period.rawValue)-\(currencyCode)") {
+      selectedPoint = nil
+      chartLoading = true
+      while !Task.isCancelled {
+        do {
+          let result = try await AssetChartAPI.chart(asset: asset, period: period, currency: currencyCode)
+          guard !Task.isCancelled else { return }
+          points = result
+        } catch {
+          guard !Task.isCancelled else { return }
+          NSLog("Asset chart refresh failed: %@", String(describing: error))
+        }
+        chartLoading = false
+        do { try await Task.sleep(for: .seconds(30)) } catch { return }
+      }
+    }
+    .task(id: "\(asset.id)-\(scenePhase)-\(currencyCode)") {
+      guard scenePhase == .active else { return }
+      while !Task.isCancelled {
+        do {
+          try await liveTokens.refresh(address: asset.address, chainId: asset.chainId, currency: currencyCode)
+        } catch {
+          guard !Task.isCancelled else { return }
+          NSLog("Live token refresh failed: %@", String(describing: error))
+        }
+        do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
+      }
+    }
+  }
+
+  private var chart: some View {
+    VStack(alignment: .leading, spacing: 28) {
+      VStack(alignment: .leading, spacing: 20) {
+        if let price = showCandles ? (candlePrice ?? liveTokens.quote?.value ?? fallbackPrice) : (selectedPoint?.value ?? liveTokens.quote?.value ?? fallbackPrice), price != 0 {
+          AnimatedNumber(value: priceDisplay(price), type: .heading34, disabled: !showCandles && selectedPoint != nil,
+                         easingMaskColor: background)
+        } else {
+          RText(L.t("expanded_state.chart.no_price_data"), .heading34, weight: .heavy)
+        }
+        HStack(spacing: 8) {
+          HStack(spacing: 2) {
+            let color: Color = (change ?? 0) > 0 ? RColor.Legacy.green : (change ?? 0) < 0 ? RColor.Legacy.red : RForeground.labelSecondary.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light))
+            RText("↑", .title20, weight: .heavy, color: color)
+              .rotationEffect(.degrees((change ?? 0) > 0 ? 0 : 180))
+              .opacity(change == nil ? 0 : 1)
+              .animation(.easeInOut(duration: 0.3), value: (change ?? 0) > 0)
+            AnimatedNumber(value: change.map { String(format: "%.2f%%", abs($0)) } ?? " ", type: .title20,
+                           color: color, disabled: !showCandles && selectedPoint != nil, tabularNumbers: true,
+                           easingMaskColor: background)
+          }
+          if showCandles {
+            RText(candleTimeframe, .sub15, weight: .bold, token: .labelQuaternary, numberOfLines: 1)
+              .padding(.horizontal, 7)
+              .frame(height: 24)
+              .background(colorScheme == .dark ? Color.white.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 10))
+              .overlay(RoundedRectangle(cornerRadius: 10).stroke(accent.opacity(0.12), lineWidth: 2))
+              .padding(.vertical, -6)
+          } else {
+            RText(selectedPoint.map { chartTimestamp($0.timestamp) } ?? period.description,
+                  .title20, weight: .bold, token: .labelQuaternary, numberOfLines: 1)
+          }
+        }
+      }
+      .accessibilityIdentifier("expanded-state-header")
+      .opacity(showCandles && candleInspecting ? 0 : 1)
+      .scaleEffect(showCandles && candleInspecting ? 0.98 : 1)
+      .animation(.easeInOut(duration: 0.16), value: candleInspecting)
+      if showCandles {
+        candleChart($candlePrice, $candleChange, $candleInspecting, $candleTimeframe)
+          .padding(.horizontal, -24)
+          .padding(.top, 5)
+          .overlay(alignment: .bottomTrailing) { chartTypeToggle.padding(.trailing, 6).offset(y: -2) }
+      } else {
+      VStack(spacing: 20) {
+        AssetLineChart(points: points, color: accent, background: background,
+                       valueFormatter: priceDisplay, emptyText: "􀋪  " + L.t("expanded_state.chart.no_chart_data"),
+                       spinnerImage: "DiscoverSearchSpinner", selectedPoint: $selectedPoint,
+                       loading: chartLoading && points.isEmpty)
+        .frame(height: 234)
+        .padding(.top, 20)
+        .padding(.bottom, 32)
+        .padding(.horizontal, -24)
+        HStack(spacing: 12) {
+          GeometryReader { geometry in
+            let width = (geometry.size.width - 12) / 5
+            ZStack(alignment: .leading) {
+              Capsule().fill(accent.opacity(0.06))
+                .overlay(Capsule().stroke(accent.opacity(0.06), lineWidth: 1))
+                .frame(width: width, height: 34)
+                .offset(x: CGFloat(AssetChartPeriod.allCases.firstIndex(of: period) ?? 0) * (width + 3))
+                .animation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70), value: period)
+              HStack(spacing: 3) {
+                ForEach(AssetChartPeriod.allCases) { item in
+                  Button {
+                    UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+                    period = item
+                  } label: {
+                    RText(item.label, .sub15, weight: item == period ? .heavy : .bold,
+                          resolvedColor: { [self] mode, contextAccent in item == period ? accent : RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) })
+                      .frame(width: width, height: 34)
+                  }
+                  .buttonStyle(.plain)
+                }
+              }
+            }
+          }
+          .frame(height: 34)
+          chartTypeToggle
+        }
+      }
+      }
+    }
+  }
+
+  private var chartTypeToggle: some View {
+    Button {
+      UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+      storedShowCandles.toggle()
+    } label: {
+      HStack(spacing: 2) {
+        candleIcon(color: RColor.negative, height: 8)
+        candleIcon(color: RColor.positive, height: 10)
+      }
+      .frame(width: 34, height: 34)
+      .background(accent.opacity(showCandles ? 0.08 : 0.04), in: Circle())
+      .overlay(Circle().stroke(accent.opacity(colorScheme == .dark ? 0.08 : 0.04), lineWidth: 2))
+    }
+    .buttonStyle(.plain)
+  }
+
+  private func candleIcon(color: Color, height: CGFloat) -> some View {
+    ZStack {
+      Capsule().fill(color).frame(width: 1, height: height + 6)
+      RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 5, height: height)
+    }
+  }
+
+  private func chartTimestamp(_ timestamp: Double) -> String {
+    let date = Date(timeIntervalSince1970: timestamp)
+    let calendar = Calendar.current
+    let is12Hour = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") == true
+    let hour = calendar.component(.hour, from: date)
+    let minute = calendar.component(.minute, from: date)
+    let displayHour = is12Hour ? (hour % 12 == 0 ? 12 : hour % 12) : hour
+    let time = String(format: "%02d:%02d", displayHour, minute) + (is12Hour ? (hour < 12 ? " AM" : " PM") : "")
+    let day: String
+    if calendar.isDateInToday(date) {
+      day = L.t("time.today_caps")
+    } else if calendar.isDateInYesterday(date) {
+      day = L.t("time.yesterday_caps")
+    } else {
+      let month = L.t("expanded_state.chart.date.months.month_\(String(format: "%02d", calendar.component(.month, from: date) - 1))")
+      let dateNumber = String(format: "%02d", calendar.component(.day, from: date))
+      let year = calendar.component(.year, from: date)
+      day = "\(month) \(dateNumber)" + (year == calendar.component(.year, from: Date()) ? "" : ", \(year)")
+    }
+    return "\(time) \(day)"
+  }
+
+
+  private func priceDisplay(_ price: Double) -> String {
+    AmountFormatting.chartPrice(price, currency: NativeCurrency.all.first { $0.code == currencyCode } ?? .usd)
+  }
+
+  private var change: Double? {
+    if showCandles { return candleChange ?? liveTokens.quote?.dayChange ?? asset.relativeChange24h }
+    if selectedPoint == nil && period == .day { return liveTokens.quote?.dayChange ?? asset.relativeChange24h }
+    if selectedPoint == nil && period == .hour { return liveTokens.quote?.hourChange ?? asset.relativeChange24h }
+    guard let first = points.first?.value, first != 0, let last = selectedPoint?.value ?? points.last?.value else { return nil }
+    return (last - first) / first * 100
+  }
+}
+private enum AssetChartPeriod: String, CaseIterable, Identifiable {
+  case hour, day, week, month, year
+  var id: String { rawValue }
+  var label: String {
+    switch self { case .hour: return "1H"; case .day: return "1D"; case .week: return "1W"; case .month: return "1M"; case .year: return "1Y" }
+  }
+  var description: String {
+    switch self {
+    case .hour: return L.t("expanded_state.chart.past_timespan", ["formattedTimespan": "Hour"])
+    case .day: return L.t("expanded_state.chart.today")
+    case .week: return L.t("expanded_state.chart.past_timespan", ["formattedTimespan": "Week"])
+    case .month: return L.t("expanded_state.chart.past_timespan", ["formattedTimespan": "Month"])
+    case .year: return L.t("expanded_state.chart.past_timespan", ["formattedTimespan": "Year"])
+    }
+  }
+}
+private enum AssetChartAPI {
+  private struct Envelope<T: Decodable>: Decodable { let data: Payload<T>?; struct Payload<U: Decodable>: Decodable { let token: U? } }
+  private struct ChartToken: Decodable { let priceCharts: [String: ChartSeries?]? }
+  private struct ChartSeries: Decodable { let points: [[Double]]? }
+
+  static func chart(asset: WalletAsset, period: AssetChartPeriod, currency: String) async throws -> [ChartPoint] {
+    let query = "query priceChart($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { priceCharts { \(period.rawValue) { points } } } }"
+    let response: Envelope<ChartToken> = try await request(query: query, operation: "priceChart", address: asset.address, chainId: asset.chainId, currency: currency)
+    var series = response.data?.token?.priceCharts?[period.rawValue] ?? nil
+    if series?.points == nil, let mainnetAddress = asset.mainnetAddress {
+      let fallback: Envelope<ChartToken> = try await request(query: query, operation: "priceChart", address: mainnetAddress, chainId: 1, currency: currency)
+      series = fallback.data?.token?.priceCharts?[period.rawValue] ?? nil
+    }
+    return (series?.points ?? []).compactMap { pair in
+      guard pair.count >= 2, pair[0].isFinite, pair[1].isFinite else { return nil }
+      return ChartPoint(timestamp: pair[0], value: pair[1])
+    }
+  }
+  private static func request<T: Decodable>(query: String, operation: String, address: String, chainId: Int, currency: String) async throws -> T {
+    guard let url = URL(string: Env.metadataGraphQLURL) else { throw URLError(.badURL) }
+    var request = URLRequest(url: url)
+    request.httpMethod = "POST"
+    request.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try JSONSerialization.data(withJSONObject: [
+      "query": query, "operationName": operation,
+      "variables": ["address": address, "chainId": chainId, "currency": currency]
+    ])
+    return try await decodeSuccessfulResponse(request)
+  }
+}

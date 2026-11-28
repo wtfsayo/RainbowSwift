@@ -2,6 +2,12 @@
 import Foundation
 import Observation
 
+extension Preference where Value == Double {
+  static func airdropClaimed(_ address: String, _ id: String) -> Self {
+    Self(key: "airdrop-claimed-\(address.lowercased())-\(id)", defaultValue: 0)
+  }
+}
+
 // src/state/claimables/airdropsStore.ts
 struct Airdrop: Decodable, Identifiable {
   let claimable: AddysClaimable
@@ -33,20 +39,6 @@ struct AirdropsResponse: Decodable {
   let metadata: Metadata
 }
 
-struct RnbwAirdropResponse: Decodable {
-  struct Balance: Decodable {
-    let amountInDecimal: String
-    let amountInWei: String
-    let value: String
-  }
-  struct Result: Decodable {
-    let airdropped: Balance
-    let available: Balance
-    let rnbwPrice: String
-    let message: String?
-  }
-  let result: Result
-}
 
 @MainActor @Observable
 final class AirdropsStore {
@@ -117,9 +109,8 @@ final class AirdropsStore {
       let result = try JSONDecoder().decode(AirdropsResponse.self, from: data)
       guard result.metadata.status == "ok" else { throw URLError(.badServerResponse) }
       guard generation == requestGeneration else { return }
-      let accepted = Set(["transaction", "multi_transaction", "sponsored"])
       let values = result.payload.claimables.filter { item in
-        guard let type = item.claimable.actionType, accepted.contains(type), item.claimable.actions?.isEmpty == false else { return false }
+        guard ClaimableEligibility.supports(actionType: item.claimable.actionType, hasActions: item.claimable.actions?.isEmpty == false) else { return false }
         let timestamp = Preference<Double>.airdropClaimed(address, item.id).value
         return timestamp == 0 || Date().timeIntervalSince1970 - timestamp >= 300
       }

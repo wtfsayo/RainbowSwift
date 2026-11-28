@@ -176,17 +176,7 @@ struct BrowserHomepage: View {
     } else if formatted.hasSuffix("/") {
       formatted.removeLast()
     }
-    let parts = formatted.components(separatedBy: ".")
-    let index: Int
-    if parts.count > 2 && parts[parts.count - 2].count <= 2 {
-      index = parts.count - 3
-    } else if parts.count >= 2 {
-      index = parts.count - 2
-    } else {
-      return url
-    }
-    let name = parts[index]
-    return name.prefix(1).uppercased() + name.dropFirst()
+    return BrowserIdentity.favoriteName(formatted, fallback: url)
   }
 
   private func siteIcon(_ site: BrowserSite, size: CGFloat) -> some View {

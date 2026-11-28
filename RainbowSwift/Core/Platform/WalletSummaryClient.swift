@@ -8,12 +8,12 @@ struct WalletSummaryClient {
   }
 
   static func cachedBalance(address: String, addresses: [String], currency: String) -> Decimal? {
-    let cached = WalletDataCache.load(CachedBalance.self, name: "summary", address: address, currency: currency, version: 1)
+    let cached = WalletDataCache.load(CachedBalance.self, name: WalletDataCache.summaryName, address: address, currency: currency, version: WalletDataCache.summaryVersion)
     return cached?.addresses == addresses.map({ $0.lowercased() }) ? cached?.balance : nil
   }
 
   static func saveBalance(_ balance: Decimal, address: String, addresses: [String], currency: String) {
-    WalletDataCache.save(CachedBalance(addresses: addresses.map { $0.lowercased() }, balance: balance), name: "summary", address: address, currency: currency, version: 1)
+    WalletDataCache.save(CachedBalance(addresses: addresses.map { $0.lowercased() }, balance: balance), name: WalletDataCache.summaryName, address: address, currency: currency, version: WalletDataCache.summaryVersion)
   }
   private struct Response: Decodable {
     struct Data: Decodable {
@@ -30,38 +30,10 @@ struct WalletSummaryClient {
     let data: Data
   }
 
-  private struct NetworkResponse: Decodable {
-    struct Data: Decodable {
-      struct Network: Decodable {
-        struct Services: Decodable {
-          struct Addys: Decodable { let positions: Bool }
-          let addys: Addys
-        }
-        let id: LossyInt
-        let enabledServices: Services
-      }
-      let networks: [Network]
-    }
-    let data: Data
-  }
 
   func supportedChains() async throws -> (all: [Int], positions: [Int]) {
-    guard let url = URL(string: Env.metadataBaseURL + "/v1/graph") else { throw URLError(.badURL) }
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONSerialization.data(withJSONObject: [
-      "query": "query getNetworks($device: Device!, $includeTestnets: Boolean!) { networks(device: $device, includeTestnets: $includeTestnets) { id enabledServices { addys { positions } } } }",
-      "variables": ["device": "APP", "includeTestnets": true]
-    ])
-    let (data, response) = try await URLSession.shared.data(for: request)
-    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-      throw URLError(.badServerResponse)
-    }
-    let networks = try JSONDecoder().decode(NetworkResponse.self, from: data).data.networks
-    let localChains = AppEnvironment.isTest ? [1337, 1338] : []
-    return (networks.map(\.id.value) + localChains,
-            networks.filter(\.enabledServices.addys.positions).map(\.id.value))
+    let networks = try await BackendNetworksClient().fetchNetworks()
+    return (networks.map(\.id), networks.filter { $0.enabledServices?.addys?.positions == true }.map(\.id))
   }
 
   func balance(address: String, addresses: [String], currency: String) async throws -> Decimal? {

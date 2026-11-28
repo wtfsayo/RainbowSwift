@@ -54,7 +54,6 @@ private struct ShimmerFill: View {
   }
 }
 
-/// FakeText: height 10 default, radius height/2.
 struct FakeText: View {
   let width: CGFloat
   var height: CGFloat = 10
@@ -63,7 +62,6 @@ struct FakeText: View {
   }
 }
 
-/// FakeAvatar: 40×40, radius 20.
 struct FakeAvatar: View {
   var body: some View { Circle().frame(width: 40, height: 40) }
 }

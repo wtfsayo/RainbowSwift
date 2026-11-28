@@ -404,11 +404,7 @@ struct RewardsScreen: View {
   }
 
   private func formattedTokenAmount(_ raw: String) -> String {
-    guard var value = Decimal(string: raw), value != 0 else { return "0" }
-    var truncated = Decimal()
-    NSDecimalRound(&truncated, &value, 1, .down)
-    guard truncated >= Decimal(string: "0.01")! else { return "< 0.01" }
-    return AmountFormatting.grouped(truncated, fractionDigits: AmountFormatting.decimalPlaces(truncated))
+    RnbwFormatting.amount(Decimal(string: raw) ?? 0)
   }
 
   private var continueButton: some View {
@@ -424,17 +420,15 @@ struct RewardsScreen: View {
     scene = .loading
     airdrop = nil
     do {
-      let response: RnbwAirdropResponse = try await PlatformClient().get("/rewards/GetAirdropBalance", query: [
-        URLQueryItem(name: "walletAddress", value: address),
-        URLQueryItem(name: "currency", value: NativeCurrency.selected.code),
-      ])
+      let response = try await RnbwClient().airdrop(address: address, currency: NativeCurrency.selected.code)
       guard app.account?.address == address else { return }
-      airdrop = response.result
-      let claimed = response.result.available.amountInDecimal != response.result.airdropped.amountInDecimal
+      airdrop = response
+      let claimed = response.available.amountInDecimal != response.airdropped.amountInDecimal
       if Preference<Bool>.rewardsAirdropFlow(address).value || claimed { showOverview() } else { scene = .intro }
       await load()
     } catch {
       guard app.account?.address == address else { return }
+      // RnbwRewardsFlowContext.tsx:59-65 selects the persisted intro or overview without waiting for airdrop data.
       if Preference<Bool>.rewardsAirdropFlow(address).value {
         scene = .overview
         await load()
@@ -456,13 +450,10 @@ struct RewardsScreen: View {
     scene = .eligibility
     let started = Date()
     do {
-      let response: RnbwAirdropResponse = try await PlatformClient().get("/rewards/GetAirdropBalance", query: [
-        URLQueryItem(name: "walletAddress", value: address),
-        URLQueryItem(name: "currency", value: NativeCurrency.selected.code),
-      ])
+      let response = try await RnbwClient().airdrop(address: address, currency: NativeCurrency.selected.code)
       await finishStatus(started: started, labelCount: 3)
       guard app.account?.address == address else { return }
-      airdrop = response.result
+      airdrop = response
       scene = hasClaimableAirdrop ? .airdropPrompt : .unavailable
     } catch {
       await finishStatus(started: started, labelCount: 3)
@@ -478,16 +469,8 @@ struct RewardsScreen: View {
     defer { preparing = false }
     var statusStarted: Date?
     do {
-      let signature: String
-      let prepareMessage = {
-        guard !message.isEmpty, try WalletService.shared.ethereumAddress().lowercased() == address.lowercased() else { throw WalletError.invalidAddress }
-        return Data(message.utf8)
-      }
-      if app.account?.ledgerDeviceID != nil {
-        signature = try await WalletService.shared.signPersonalMessageAfterLedgerConnection(prepareMessage)
-      } else {
-        signature = try await WalletService.shared.signPersonalMessage(prepareMessage())
-      }
+      let signature = try await RnbwAirdropClaim.sign(address: address, message: { message },
+        ledger: app.account?.ledgerDeviceID != nil)
       guard app.account?.address == address else { return }
       claimedAmount = formattedTokenAmount(airdrop?.airdropped.amountInDecimal ?? "0")
       scene = .airdropClaiming
@@ -498,11 +481,8 @@ struct RewardsScreen: View {
       guard app.account?.address == address else { return }
       scene = .airdropClaimed
       await app.refreshUserAssets()
-      let response: RnbwAirdropResponse? = try? await PlatformClient().get("/rewards/GetAirdropBalance", query: [
-        URLQueryItem(name: "walletAddress", value: address),
-        URLQueryItem(name: "currency", value: NativeCurrency.selected.code),
-      ])
-      if app.account?.address == address, let response { airdrop = response.result }
+      if let response = try? await RnbwClient().airdrop(address: address, currency: NativeCurrency.selected.code),
+         app.account?.address == address { airdrop = response }
     } catch {
       if let statusStarted { await finishStatus(started: statusStarted, labelCount: 2) }
       guard app.account?.address == address else { return }

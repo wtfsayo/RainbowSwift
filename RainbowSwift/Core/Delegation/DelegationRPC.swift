@@ -3,6 +3,11 @@ import Foundation
 import WalletCore
 
 struct DelegationRPC {
+  enum Failure: LocalizedError {
+    case chainMismatch
+
+    var errorDescription: String? { "This swap network is not supported." }
+  }
   let network: TransferNetwork
   private let nonceSequenceSlot = "3b86514c5c56b21f08d8e56ab090292e07c2483b3e667a2a45849dcb71368604"
 
@@ -50,7 +55,7 @@ struct DelegationRPC {
     }
     let code = try await call("eth_getCode", [contract, "latest"])
     guard code.hasPrefix("0x"), let bytes = Data(hexString: String(code.dropFirst(2))),
-          Hash.keccak256(data: bytes).hexString == "ff0357b543bbb94845b6791a8becac5e87d467814f86538a62649c877227d631" else {
+          Hash.keccak256(data: bytes).hexString == DelegationProtocol.runtimeHash else {
       throw DelegationExecutionService.Failure.runtimeMismatch
     }
     for prefix in ["0100", "0101"] {
@@ -62,8 +67,8 @@ struct DelegationRPC {
     let namespace = try dynamicBytes(await read("namespaceAndVersion()"))
     let domain = try dynamicBytes(await read("domainBytes()"))
     let chain = Data.bigEndianInt(network.chainID)
-    guard namespace == Data("Uniswap.Calibur.1.0.0".utf8), domain.count >= 160,
-          domain.prefix(32) == keccak("Calibur"), domain[32..<64] == keccak("1.0.0"),
+    guard namespace == Data(DelegationProtocol.namespace.utf8), domain.count >= 160,
+          domain.prefix(32) == keccak(DelegationProtocol.name), domain[32..<64] == keccak(DelegationProtocol.version),
           domain[64..<96] == Data(repeating: 0, count: 32 - chain.count) + chain,
           domain[96..<108].allSatisfy({ $0 == 0 }),
           domain[108..<128].hexString == contract.dropFirst(2).lowercased() else {
@@ -77,7 +82,7 @@ struct DelegationRPC {
   }
 
   func rpcResult(_ method: String, _ params: [Any]) async throws -> Any {
-    guard try await network.rpc.chainID() == network.chainID else { throw SwapExecutionError.unsupported }
+    guard try await network.rpc.chainID() == network.chainID else { throw Failure.chainMismatch }
     var request = URLRequest(url: network.rpc.endpoint)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")

@@ -8,12 +8,14 @@ struct ManagedExecutionStatus {
   let originHash: String?
   let destinationHashes: [String]
   let failureMessage: String?
+  let errorCode: String?
   init(pending executionId: String) {
     self.executionId = executionId
     status = "PENDING"
     originHash = nil
     destinationHashes = []
     failureMessage = nil
+    errorCode = nil
   }
 
   init(executionId: String, update: [String: Any]) throws {
@@ -44,6 +46,7 @@ struct ManagedExecutionStatus {
       destinationHashes = []
     }
     let message = try optionalString("errorMessage"), code = try optionalString("errorCode")
+    errorCode = code
     if state == "REVERTED" || state == "FAILED" {
       let base = state == "REVERTED" ? "Managed relay execution reverted" : "Managed relay execution failed"
       failureMessage = (message ?? code).map { base + ": " + $0 } ?? base

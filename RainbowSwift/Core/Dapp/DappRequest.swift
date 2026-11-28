@@ -1,14 +1,16 @@
 import Foundation
 import Observation
 
-final class DappConnectionSelection {
-  var account: Account?
-  var chainID: Int?
-}
 
 /// A wallet request raised by a dapp page that needs the user's decision (RN: dapp-browser handlers → Routes.CONFIRM_REQUEST /
 /// connect approval). The provider bridge creates it; the request UI resolves it with `approve()` or `reject()`.
 struct DappRequest: Identifiable {
+  enum Approval {
+    case standard
+    case transaction(TransferSigner.Fee?)
+    case connection(account: Account, chainID: Int)
+  }
+
   enum Kind {
     case connect
     case switchNetwork(address: String)
@@ -25,10 +27,8 @@ struct DappRequest: Identifiable {
   var dappName: String? = nil
   var dappImageURL: URL? = nil
   var proposedAddress: String? = nil
-  var connectionSelection: DappConnectionSelection? = nil
-  /// Performs the approved action (sign / broadcast / connect) and returns the JSON-RPC result value sent back to the page.
-  /// For `.sendTransaction`, `fee` is the gas the user chose in the sheet (nil = provider's own estimate); ignored otherwise.
-  let approve: (_ fee: TransferSigner.Fee?) async throws -> Any
+  /// Performs the approved action and returns its JSON-RPC result.
+  let approve: (Approval) async throws -> Any
   /// Rejects with EIP-1193 error 4001 (user rejected).
   let reject: () -> Void
 }
@@ -46,14 +46,124 @@ struct DappTransaction {
 @Observable
 final class DappRequestQueue {
   private(set) var current: DappRequest?
+  private var resolving = false
   private var waiting: [DappRequest] = []
 
   func enqueue(_ request: DappRequest) {
     if current == nil { current = request } else { waiting.append(request) }
   }
 
-  /// Call after the current request was approved or rejected.
-  func finishCurrent() {
-    current = waiting.isEmpty ? nil : waiting.removeFirst()
+  func approve(_ request: DappRequest, with approval: DappRequest.Approval) async throws {
+    guard current?.id == request.id, !resolving else { return }
+    resolving = true
+    defer { advance() }
+    _ = try await request.approve(approval)
   }
+
+  func reject(_ request: DappRequest) {
+    guard current?.id == request.id, !resolving else { return }
+    resolving = true
+    request.reject()
+    advance()
+  }
+
+  private func advance() {
+    current = waiting.isEmpty ? nil : waiting.removeFirst()
+    resolving = false
+  }
+}
+
+enum DappMetadataClient {
+  static func graph(_ query: String, variables: [String: Any]) async throws -> [String: Any] {
+    guard let url = URL(string: Env.metadataGraphQLURL) else { throw RPCError.badResponse }
+    var request = URLRequest(url: url)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
+    request.httpBody = try JSONSerialization.data(withJSONObject: ["query": query, "variables": variables])
+    let (data, response) = try await URLSession.shared.data(for: request)
+    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+          let envelope = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let result = envelope["data"] as? [String: Any] else { throw RPCError.badResponse }
+    return result
+  }
+}
+
+struct DappSimulationEnvelope: Decodable {
+  struct Payload: Decodable {
+    let simulateTransactions: [DappSimulationResult?]?
+    let simulateMessage: DappSimulationResult?
+  }
+  let data: Payload?
+}
+struct DappSimulationAsset: Decodable {
+  let assetCode: String?
+  let network: String?
+  let type: String?
+  let decimals: Int?
+  let iconURL: String?
+  let name: String?
+  let symbol: String?
+}
+
+struct DappSimulationResult: Decodable {
+  struct Failure: Decodable { let type: String? }
+  struct Scan: Decodable { let result: String? }
+  struct Target: Decodable {
+    let address: String?
+    let name: String?
+    let function: String?
+    let created: String?
+    let sourceCodeStatus: String?
+  }
+  struct Change: Decodable {
+    let asset: DappSimulationAsset?
+    let quantity: String?
+    let price: Double?
+  }
+  struct Approval: Decodable {
+    let asset: DappSimulationAsset?
+    let quantityAllowed: String?
+  }
+  struct Changes: Decodable {
+    struct Meta: Decodable { let to: Target?; let transferTo: Target? }
+    let inbound: [Change]?
+    let out: [Change]?
+    let approvals: [Approval]?
+    let meta: Meta?
+    enum CodingKeys: String, CodingKey { case inbound = "in", out, approvals, meta }
+  }
+  let error: Failure?
+  let scanning: Scan?
+  var simulation: Changes?
+
+  static let query = """
+    query simulateTransactions($chainId: Int!, $transactions: [Transaction!], $domain: String, $currency: String) {
+      simulateTransactions(chainID: $chainId, transactions: $transactions, domain: $domain, currency: $currency) {
+        error { type }
+        scanning { result description }
+        simulation {
+          in { asset { assetCode decimals iconURL name network symbol type } quantity price }
+          out { asset { assetCode decimals iconURL name network symbol type } quantity price }
+          approvals { asset { assetCode decimals iconURL name network symbol type } quantityAllowed }
+          meta { to { address name function created sourceCodeStatus } transferTo { address } }
+        }
+      }
+    }
+    """
+
+  static let messageQuery = """
+    query simulateMessage($address: String!, $chainId: Int!, $message: Message!, $domain: String!) {
+      simulateMessage(address: $address, chainID: $chainId, message: $message, domain: $domain) {
+        error { type }
+        scanning { result description }
+        simulation {
+          in { asset { assetCode decimals iconURL name network symbol type } quantity price }
+          out { asset { assetCode decimals iconURL name network symbol type } quantity price }
+          approvals { asset { assetCode decimals iconURL name network symbol type } quantityAllowed }
+          meta { to { address name function created sourceCodeStatus } }
+        }
+      }
+    }
+    """
 }

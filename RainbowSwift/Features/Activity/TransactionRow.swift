@@ -59,7 +59,7 @@ struct TransactionRow: View {
       }
       .frame(width: 40, height: 40)
       .overlay(alignment: .bottomLeading) {
-        chainBadge(badge, x: -9)
+        TransactionChainBadge(url: badge, x: -9)
       }
     } else if pending.assetType == "nft" {
       Group {
@@ -77,24 +77,12 @@ struct TransactionRow: View {
         ShadowLayer(x: 0, y: 2, blur: 3, color: .black, opacity: 0.02),
         ShadowLayer(x: 0, y: 6, blur: 9, color: .black, opacity: 0.24),
       ])
-      .overlay(alignment: .bottomLeading) { chainBadge(badge) }
+      .overlay(alignment: .bottomLeading) { TransactionChainBadge(url: badge) }
     } else {
       RainbowCoinIcon(icon: pending.iconURL, symbol: pending.symbol, size: 40, chainBadge: badge)
     }
   }
 
-  @ViewBuilder private func chainBadge(_ url: URL?, x: CGFloat = -10) -> some View {
-    if let url {
-      let image = AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
-        .frame(width: 32, height: 32)
-        .offset(x: -6, y: -4)
-        .frame(width: 20, height: 20, alignment: .topLeading)
-      Group {
-        if colorScheme == .dark { image.clipShape(Circle()) } else { image }
-      }
-      .offset(x: x)
-    }
-  }
 }
 
 private struct PlatformTransactionRow: View {
@@ -123,7 +111,7 @@ private struct PlatformTransactionRow: View {
         GeometryReader { geometry in
           HStack(alignment: .bottom, spacing: 6) {
             HStack(spacing: 6) {
-              RText(description, .deprecated16, weight: .regular, token: .label, numberOfLines: 1)
+              RText(row.description, .deprecated16, weight: .regular, token: .label, numberOfLines: 1)
               if let tag = row.tag, !tag.isEmpty {
                 RText(tag, .caption13, weight: .regular, token: .labelTertiary, numberOfLines: 1)
                   .fixedSize()
@@ -149,10 +137,6 @@ private struct PlatformTransactionRow: View {
     .accessibilityElement(children: .combine)
   }
 
-  private var description: String {
-    guard row.type == "purchase" else { return row.description }
-    return PendingCashPurchaseStore.find(id: row.id)?.description ?? row.description
-  }
 
   @ViewBuilder private var activityIcon: some View {
     let asset = row.asset
@@ -163,7 +147,7 @@ private struct PlatformTransactionRow: View {
     if row.type == "delegate" || row.type == "revoke_delegation" {
       Image(row.type == "delegate" ? "smartWalletIcon" : "smartWalletRevoke")
         .resizable().scaledToFit().frame(width: 40, height: 40)
-        .overlay(alignment: .bottomLeading) { chainBadge(badge) }
+        .overlay(alignment: .bottomLeading) { TransactionChainBadge(url: badge) }
         .padding(.top, 9)
     } else if ["swap", "wrap", "unwrap"].contains(row.type),
        let incoming = row.changes.first(where: { $0.direction == "in" })?.asset,
@@ -178,7 +162,7 @@ private struct PlatformTransactionRow: View {
       }
       .frame(width: 40, height: 40)
       .overlay(alignment: .bottomLeading) {
-        chainBadge(row.transaction.chainId.value == 1 ? nil : badgeURL(for: incoming.chainId?.value), x: -9)
+        TransactionChainBadge(url: row.transaction.chainId.value == 1 ? nil : badgeURL(for: incoming.chainId?.value), x: -9)
       }
       .padding(.top, 9)
     } else if let contractIcon, let url = URL(string: contractIcon) {
@@ -206,7 +190,7 @@ private struct PlatformTransactionRow: View {
         ShadowLayer(x: 0, y: 2, blur: 3, color: .black, opacity: 0.02),
         ShadowLayer(x: 0, y: 6, blur: 9, color: asset?.color.flatMap { UInt32($0.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) }.map { Color(hex: $0) } ?? .black, opacity: 0.24),
       ])
-      .overlay(alignment: .bottomLeading) { chainBadge(badge) }
+      .overlay(alignment: .bottomLeading) { TransactionChainBadge(url: badge) }
       .padding(.top, 9)
     } else {
       RainbowCoinIcon(icon: icon.flatMap(URL.init(string:)), symbol: asset?.symbol ?? "", color: assetColor, size: 40, chainBadge: badge)
@@ -220,22 +204,6 @@ private struct PlatformTransactionRow: View {
     return network?.icons?.badgeURL.flatMap(URL.init(string:))
   }
 
-  @ViewBuilder private func chainBadge(_ url: URL?, x: CGFloat = -10) -> some View {
-    if let url {
-      let image = AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
-        .frame(width: 32, height: 32)
-        .offset(x: -6, y: -4)
-        .frame(width: 20, height: 20, alignment: .topLeading)
-      Group {
-        if colorScheme == .dark {
-          image.clipShape(Circle())
-        } else {
-          image
-        }
-      }
-      .offset(x: x)
-    }
-  }
   private var assetColor: Color? {
     guard let hex = row.asset?.colors?.primary ?? row.asset?.colors?.fallback,
           let value = UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) else { return nil }
@@ -265,6 +233,25 @@ private struct PlatformTransactionRow: View {
     case "revoke", "revoke_delegation": return "􀁎"
     case "speed_up", "launch": return "􀓎"
     default: return ""
+    }
+  }
+}
+
+private struct TransactionChainBadge: View {
+  let url: URL?
+  var x: CGFloat = -10
+  @Environment(\.colorScheme) private var colorScheme
+
+  var body: some View {
+    if let url {
+      let image = AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+        .frame(width: 32, height: 32)
+        .offset(x: -6, y: -4)
+        .frame(width: 20, height: 20, alignment: .topLeading)
+      Group {
+        if colorScheme == .dark { image.clipShape(Circle()) } else { image }
+      }
+      .offset(x: x)
     }
   }
 }

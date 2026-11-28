@@ -6,6 +6,8 @@ struct LedgerTransaction {
   let fields: [Data]
   let chainID: UInt64
   let typed: Bool
+  let contractAddress: Data
+  let callData: Data
 
   init(_ input: EthereumSigningInput) throws {
     guard input.chainID.count <= 8, !input.chainID.isEmpty else { throw LedgerError.invalidData }
@@ -24,6 +26,8 @@ struct LedgerTransaction {
     case .contractGeneric(let call): value = call.amount; data = call.data
     default: throw LedgerError.invalidData
     }
+    contractAddress = to
+    callData = data
     typed = input.txMode == .enveloped
     if typed {
       fields = [input.chainID, input.nonce, input.maxInclusionFeePerGas, input.maxFeePerGas, input.gasLimit, to, value, data]

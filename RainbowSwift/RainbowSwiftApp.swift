@@ -13,15 +13,16 @@ struct RainbowSwiftApp: App {
   @Environment(\.scenePhase) private var scenePhase
 
   init() {
-    KeyboardFrameTracker.shared.start()
+    _ = KeyboardFrameTracker.shared
     let model = AppModel()
     // UI tests: `-UITestFreshInstall YES` starts from a clean install (RN e2e reinstalls the app per test);
     // `-UITestWatchAddress 0x…` then lands in the wallet watching that address.
     let defaults = UserDefaults.standard
     if defaults.bool(forKey: "UITestFreshInstall") {
-      for wallet in model.wallets { try? model.remove(wallet) }
-      // A reinstall also drops every persisted preference (language, theme, pinned coins…); launch arguments live in
-      // the argument domain and survive this.
+      for wallet in model.wallets {
+        do { try model.remove(wallet) }
+        catch { Log.error("[test launch] Failed to remove wallet: \(error.localizedDescription)") }
+      }
       if let domain = Bundle.main.bundleIdentifier { defaults.removePersistentDomain(forName: domain) }
       if let address = defaults.string(forKey: "UITestWatchAddress") {
         model.watch(address: address)
@@ -63,9 +64,9 @@ struct RainbowSwiftApp: App {
           DappProvider.shared.updateAccount(app.account)
           do { try walletConnect.configure() } catch { walletConnect.errorMessage = error.localizedDescription }
         }
-        .task { try? await CloudBackupsState.shared.refresh() }
+        .task { await refreshCloudBackups() }
         .onChange(of: scenePhase) { _, phase in
-          if phase == .active { Task { try? await CloudBackupsState.shared.refresh() } }
+          if phase == .active { Task { await refreshCloudBackups() } }
         }
         .onChange(of: app.account) { _, account in
           DappProvider.shared.updateAccount(account)
@@ -95,6 +96,11 @@ struct RainbowSwiftApp: App {
         .preferredColorScheme(theme == "dark" ? .dark : theme == "light" ? .light : nil)
         .tint(Color.blue50)
     }
+  }
+
+  private func refreshCloudBackups() async {
+    do { try await CloudBackupsState.shared.refresh() }
+    catch { Log.error("[backups] Failed to refresh: \(error.localizedDescription)") }
   }
 }
 
@@ -167,50 +173,17 @@ private final class NotificationActivityWindow: UIWindow {
 
 private struct NotificationActivityWindowContent: View {
   @Environment(AppRouter.self) private var router
-  @State private var dragOffset: CGFloat = 0
   @State private var retrySwapGeneration: Int?
 
   var body: some View {
-    GeometryReader { geometry in
-      let topOffset = geometry.safeAreaInsets.top + 15
-      let sheetHeight = geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom - topOffset
-      ZStack(alignment: .top) {
-        if router.notificationActivityPresented {
-          Color.black.opacity(0.8)
-            .ignoresSafeArea()
-            .onTapGesture { router.notificationActivityPresented = false }
-            .transition(.opacity)
-          ActivityScreen(
-            onSheetDragChanged: { dragOffset = $0 },
-            onSheetDragEnded: { offset, velocity in
-              if (abs(velocity) > 300 && velocity > 0) || (abs(velocity) <= 300 && offset >= sheetHeight / 2) {
-                router.notificationActivityPresented = false
-              } else {
-                withAnimation(.spring(response: 0.3, dampingFraction: 1)) { dragOffset = 0 }
-              }
-            }
-          )
-          .accessibilityIdentifier(AppRouter.Sheet.activity.accessibilityIdentifier)
-          .accessibilityAction(.escape) { router.notificationActivityPresented = false }
-          .frame(height: sheetHeight)
-          .clipShape(RoundedRectangle(cornerRadius: 39, style: .continuous))
-          .offset(y: topOffset + dragOffset)
-          .transition(.move(edge: .bottom))
-        }
-      }
-      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-      .ignoresSafeArea()
-    }
-    .animation(.spring(response: 0.3, dampingFraction: 1), value: router.notificationActivityPresented)
-    .onChange(of: router.notificationActivityPresented) { _, presented in
-      if presented { dragOffset = 0 }
-    }
+    ActivityOverlay(isPresented: Binding(
+      get: { router.notificationActivityPresented },
+      set: { router.notificationActivityPresented = $0 }
+    ))
     .panModalSheet(item: Binding(get: { router.notificationTransaction }, set: { router.notificationTransaction = $0 }), onDismiss: {
       if let generation = retrySwapGeneration {
         retrySwapGeneration = nil
-        guard generation == router.notificationGeneration else { return }
-        router.selectedTab = .wallet
-        router.presentSwap(nil)
+        router.retrySwap(after: generation)
       }
     }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7,
        background: RColor.surfacePrimaryElevated, handleStyle: .slackBlur) { row in
@@ -223,13 +196,55 @@ private struct NotificationActivityWindowContent: View {
   }
 }
 
+private struct ActivityOverlay: View {
+  @Binding var isPresented: Bool
+  @State private var dragOffset: CGFloat = 0
+
+  var body: some View {
+    GeometryReader { geometry in
+      let topOffset = geometry.safeAreaInsets.top + 15
+      let sheetHeight = geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom - topOffset
+      ZStack(alignment: .top) {
+        if isPresented {
+          Color.black.opacity(0.8)
+            .ignoresSafeArea()
+            .onTapGesture { isPresented = false }
+            .transition(.opacity)
+          ActivityScreen(
+            onSheetDragChanged: { dragOffset = $0 },
+            onSheetDragEnded: { offset, velocity in
+              if (abs(velocity) > 300 && velocity > 0) || (abs(velocity) <= 300 && offset >= sheetHeight / 2) {
+                isPresented = false
+              } else {
+                withAnimation(.spring(response: 0.3, dampingFraction: 1)) { dragOffset = 0 }
+              }
+            }
+          )
+          .accessibilityIdentifier(AppRouter.Sheet.activity.accessibilityIdentifier)
+          .accessibilityAction(.escape) { isPresented = false }
+          .frame(height: sheetHeight)
+          .clipShape(RoundedRectangle(cornerRadius: 39, style: .continuous))
+          .offset(y: topOffset + dragOffset)
+          .transition(.move(edge: .bottom))
+        }
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+      .ignoresSafeArea()
+    }
+    .animation(.spring(response: 0.3, dampingFraction: 1), value: isPresented)
+    .onChange(of: isPresented) { _, presented in
+      if presented { dragOffset = 0 }
+    }
+  }
+}
+
 struct RootView: View {
   @Environment(ActivityStore.self) private var activity
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @State private var revokeRequest: RevokeDelegationRequest?
-  @State private var delegationNetworks = Dictionary(uniqueKeysWithValues: ((try? BackendNetworksClient.bundledNetworks()) ?? []).map { ($0.id, $0) })
+  @State private var delegationNetworks = Dictionary(uniqueKeysWithValues: BackendNetworksStore.currentNetworks.map { ($0.id, $0) })
   @AppStorage(.connectedToAnvil) private var connectedToAnvil: Bool
   @AppStorage(.notificationPending) private var notificationPending: Bool
 
@@ -259,6 +274,7 @@ struct RootView: View {
       }
     }
     .overlay {
+      // RN helpers/RainbowContext.tsx exposes the Anvil connection in tests.
       if AppEnvironment.isTest {
         DevButton {
           connectedToAnvil.toggle()
@@ -276,8 +292,11 @@ struct RootView: View {
         gas: DelegationMeteorologyGasSource())
         .presentationBackground(.clear)
         .task {
-          if let loaded = try? await BackendNetworksClient().fetchNetworks() {
+          do {
+            let loaded = try await BackendNetworksClient().fetchNetworks()
             delegationNetworks = Dictionary(uniqueKeysWithValues: loaded.map { ($0.id, $0) })
+          } catch {
+            Log.error("[networks] Failed to refresh delegation networks: \(error.localizedDescription)")
           }
         }
     }
@@ -320,7 +339,6 @@ struct MainTabView: View {
   @Environment(\.colorScheme) private var colorScheme
   @AppStorage(.experimental(.rnbwMembership)) private var membership: Bool
   @AppStorage(.experimental(.rnbwRewards)) private var rewards: Bool
-  @State private var activityDragOffset: CGFloat = 0
 
   var body: some View {
     ZStack(alignment: .bottom) {
@@ -340,7 +358,7 @@ struct MainTabView: View {
         case .sports:
           SportsScreen()
         case .rnbw:
-          if membership || remoteConfig.bool("rnbw_membership_enabled") || AppEnvironment.isTest {
+          if RainbowTab.showsMembership {
             MembershipScreen().accessibilityIdentifier("rnbw-membership-screen")
           } else {
             RewardsScreen().accessibilityIdentifier("rnbw-rewards-screen")
@@ -351,47 +369,19 @@ struct MainTabView: View {
 
       SwipeNavigatorTabBar(accent: app.accentColor)
       .onChange(of: membership || rewards || remoteConfig.bool("rnbw_membership_enabled") || remoteConfig.bool("rnbw_rewards_enabled")) { _, enabled in
-        if !enabled && !AppEnvironment.isTest && router.selectedTab == .rnbw { router.selectedTab = .wallet }
+        if !RainbowTab.showsRnbw && router.selectedTab == .rnbw { router.selectedTab = .wallet }
       }
     }
     .ignoresSafeArea(.keyboard)
     // config.tsx:63-91,564-573: shadowBlack at 0.8, 39pt corners, safe-area top + 15,
     // 0.3s damping 1; tap and downward pan dismiss.
     .overlay {
-      GeometryReader { geometry in
-        let topOffset = geometry.safeAreaInsets.top + 15
-        let sheetHeight = geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom - topOffset
-        ZStack(alignment: .top) {
-          if router.sheet == .activity {
-            Color.black.opacity(0.8)
-              .ignoresSafeArea()
-              .onTapGesture { router.sheet = nil }
-              .transition(.opacity)
-            ActivityScreen(
-              onSheetDragChanged: { activityDragOffset = $0 },
-              onSheetDragEnded: { offset, velocity in
-                if (abs(velocity) > 300 && velocity > 0) || (abs(velocity) <= 300 && offset >= sheetHeight / 2) {
-                  router.sheet = nil
-                } else {
-                  withAnimation(.spring(response: 0.3, dampingFraction: 1)) { activityDragOffset = 0 }
-                }
-              }
-            )
-            .accessibilityIdentifier(AppRouter.Sheet.activity.accessibilityIdentifier)
-            .accessibilityAction(.escape) { router.sheet = nil }
-            .frame(height: sheetHeight)
-            .clipShape(RoundedRectangle(cornerRadius: 39, style: .continuous))
-            .offset(y: topOffset + activityDragOffset)
-            .transition(.move(edge: .bottom))
-          }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .ignoresSafeArea()
-      }
-      .animation(.spring(response: 0.3, dampingFraction: 1), value: router.sheet == .activity)
+      ActivityOverlay(isPresented: Binding(
+        get: { router.sheet == .activity },
+        set: { if !$0 && router.sheet == .activity { router.sheet = nil } }
+      ))
     }
     .onChange(of: router.sheet) { old, sheet in
-      if sheet == .activity { activityDragOffset = 0 }
       // The activity overlay and the swap pan modal aren't `.sheet`s, so their dismissal runs the handoff here.
       if sheet == nil, old == .activity || old == .swap { router.sheetDidDismiss() }
     }

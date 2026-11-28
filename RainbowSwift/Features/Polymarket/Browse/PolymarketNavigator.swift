@@ -141,11 +141,8 @@ struct PolymarketNavigator: View {
         PolymarketSellPositionSheet(position: position)
       }
     }
-    .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PolymarketSellPositionsChanged"))) { notification in
-      refreshPositionChange(notification)
-    }
-    .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PolymarketRedeemPositionsChanged"))) { notification in
-      refreshPositionChange(notification)
+    .onReceive(PolymarketPositionRefresh.publisher) { proxy in
+      refreshPositionChange(proxy)
     }
     .task(id: searchText) {
       guard page == .search else { return }
@@ -332,14 +329,9 @@ struct PolymarketNavigator: View {
                           onAction: { selectedPosition = position })
   }
 
-  private func refreshPositionChange(_ notification: Notification) {
-    guard let proxy = notification.object as? String,
-          wallet.walletAddress?.caseInsensitiveCompare(proxy) == .orderedSame else { return }
-    Task {
-      async let refreshedPositions: Void = positions.loadPositions(address: proxy)
-      async let balance: Void = wallet.refreshWithdrawalBalance(proxyAddress: proxy)
-      _ = await (refreshedPositions, balance)
-    }
+  private func refreshPositionChange(_ proxy: String) {
+    guard wallet.walletAddress?.caseInsensitiveCompare(proxy) == .orderedSame else { return }
+    Task { await PolymarketRefresh.positionsAndBalance(proxy: proxy, wallet: wallet, positions: positions) }
   }
 
   // PolymarketAccountBalanceCard.tsx:20–115.

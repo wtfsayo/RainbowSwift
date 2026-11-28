@@ -5,17 +5,12 @@ import UIKit
 //
 // ButtonPressAnimation scaleTo 0.96 (only when onPress)
 // └── Box (LinearGradient; background accent if color else surfacePrimaryElevated)
-//     width: square → SQUARE_CARD_SIZE ((deviceWidth - 60) / 2), stretch → full
-//     height: square → SQUARE_CARD_SIZE, stretch → content
 //     borderRadius 24, padding 20 (default), shadow "18px" / "18px accent" unless ignoreShadow,
 //     borderWidth 1 when borderColor.
 struct GenericCard<Content: View>: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.colorMode) private var colorMode
   @Environment(\.rainbowAccentColor) private var inheritedAccent
-  enum CardType { case square, stretch }
-
-  let type: CardType
   var color: Color?
   var gradient: LinearGradient?
   var borderColor: Color?
@@ -24,7 +19,6 @@ struct GenericCard<Content: View>: View {
   var onPress: (() -> Void)?
   @ViewBuilder let content: () -> Content
 
-  static var squareCardSize: CGFloat { (UIScreen.main.bounds.width - 60) / 2 }
 
   var body: some View {
     if let onPress {
@@ -38,12 +32,7 @@ struct GenericCard<Content: View>: View {
   private var card: some View {
     content()
       .padding(padding)
-      .frame(
-        width: type == .square ? Self.squareCardSize : nil,
-        height: type == .square ? Self.squareCardSize : nil,
-        alignment: .topLeading
-      )
-      .frame(maxWidth: type == .stretch ? .infinity : nil, alignment: .topLeading)
+      .frame(maxWidth: .infinity, alignment: .topLeading)
       .environment(\.colorMode, color.map { RAccentColor($0).mode } ?? ((colorMode?.isDark ?? (colorScheme == .dark)) ? .dark : .light))
       .environment(\.rainbowAccentColor, color.map { RAccentColor($0) } ?? inheritedAccent)
       .background {
@@ -123,7 +112,6 @@ struct TintButton: View {
 }
 
 // MARK: - CardRowWrapper (RecyclerAssetList2/cards/CardRowWrapper.tsx)
-// Inset horizontal 20, children centered.
 struct CardRowWrapper<Content: View>: View {
   @ViewBuilder let content: () -> Content
 

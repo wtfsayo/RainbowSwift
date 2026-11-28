@@ -22,18 +22,17 @@ struct DelegationExecutionService {
   let remoteConfig: RemoteConfigStore
 
   enum Failure: LocalizedError {
-    case unavailable, runtimeMismatch, execution(String)
+    case unavailable, runtimeMismatch, execution(String), terminalExecution(status: String, code: String?, message: String)
     var errorDescription: String? {
       switch self {
       case .unavailable: return "Delegated execution is not available for this account and network."
       case .runtimeMismatch: return "The delegation contract does not match the supported Calibur runtime."
       case .execution(let message): return message
+      case .terminalExecution(_, _, let message): return message
       }
     }
   }
 
-  static let implementation = "0x612373D7003d694220f7800EeaF8E3924c0951D3"
-  private static let chains: Set<Int> = [1, 8453, 10, 42161, 137, 56, 747474, 57073, 130, 42220, 100, 80094, 143, 4663, 5042, 99901]
 
   static func isEnabled(address: String) -> Bool {
     !Preference<[String]>.delegationDisabledAddresses.value.contains(address.lowercased())
@@ -61,21 +60,21 @@ struct DelegationExecutionService {
   // resolveExecutionDelegationDecision: a stale NOT_DELEGATED status may race a mined authorization.
   static func authority(status: DelegationStatus?, chainId: Int, onchain: String?) -> (code: UInt8, address: String)? {
     guard let status else { return nil }
-    let canonical = implementation.lowercased()
-    if status.delegationStatus == "DELEGATION_STATUS_RAINBOW_DELEGATED" {
+    let canonical = DelegationProtocol.implementation.lowercased()
+    if DelegationStatusKind.isRainbowDelegated(status.delegationStatus) {
       guard let onchain, onchain.lowercased() == canonical else { return nil }
       return (1, onchain)
     }
-    let notDelegated = status.delegationStatus == "DELEGATION_STATUS_NOT_DELEGATED"
-    guard chains.contains(chainId), notDelegated || status.delegationStatus == "DELEGATION_STATUS_THIRD_PARTY_DELEGATED",
+    let notDelegated = status.delegationStatus == DelegationStatusKind.notDelegated
+    guard DelegationProtocol.chains.contains(chainId), notDelegated || DelegationStatusKind.isThirdPartyDelegated(status.delegationStatus),
           let reason = status.updates?.reason, ["UPDATE_REASON_RAINBOW_ONBOARDING", "UPDATE_REASON_UPGRADE_AVAILABLE"].contains(reason),
           status.updates?.latest.map({ $0.address.lowercased() == canonical }) ?? true else { return nil }
     if notDelegated, let onchain, onchain.lowercased() == canonical { return (1, onchain) }
-    return (2, implementation)
+    return (2, DelegationProtocol.implementation)
   }
 
   func prepareSponsoredCalls(account: Account, chainId: Int, calls: [RelayCall]) async throws -> SponsoredCallsReview? {
-    guard let network = try BackendNetworksClient.bundledNetworks().first(where: { $0.id == chainId }) else { return nil }
+    guard let network = BackendNetworksStore.currentNetworks.first(where: { $0.id == chainId }) else { return nil }
     return try await prepareSponsoredCalls(account: account, network: network, calls: calls)
   }
 
@@ -94,7 +93,8 @@ struct DelegationExecutionService {
     if let failure = status.failureMessage {
       let refreshed = try? await review.client.request(.status(review.executionId))
       let detail = refreshed.flatMap { try? ManagedExecutionStatus(executionId: review.executionId, update: $0) }
-      throw Failure.execution(detail?.failureMessage ?? failure)
+      let terminal = detail?.failureMessage == nil ? status : detail!
+      throw Failure.terminalExecution(status: terminal.status, code: terminal.errorCode, message: detail?.failureMessage ?? failure)
     }
     if ["SUBMITTING", "PENDING", "CONFIRMED"].contains(status.status) {
       for request in expected.walletProgram {
@@ -127,7 +127,9 @@ struct DelegationExecutionService {
       lastStatus = update.status
       lastError = nil
       if update.status == "CONFIRMED" { return }
-      if let failure = update.failureMessage { throw Failure.execution(failure) }
+      if let failure = update.failureMessage {
+        throw Failure.terminalExecution(status: update.status, code: update.errorCode, message: failure)
+      }
       try await Task.sleep(for: .seconds(2))
     }
     let detail = lastError.map { ", last error: \($0)" } ?? ""

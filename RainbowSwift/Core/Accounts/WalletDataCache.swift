@@ -2,6 +2,8 @@ import Foundation
 
 // Store versions follow the corresponding RN stores; React Query uses buster 2.
 enum WalletDataCache {
+  static let summaryName = "summary"
+  static let summaryVersion = 1
   private struct Entry<Value: Codable>: Codable {
     let version: Int
     let savedAt: Date
@@ -72,26 +74,20 @@ enum WalletDataCache {
     }
   }
 
-  static func removeWallet(address: String) {
-    let proxy = load(String.self, name: "polymarket-wallet", address: address, version: 1)
-    let addresses = Set([address.lowercased(), proxy?.lowercased()].compactMap { $0 })
-    let prefixes = ["assets-", "positions-", "nfts-", "activity-", "claimables-", "rewards-", "perps-", "summary-", "featured-results-", "polymarket-wallet-", "polymarket-balance-", "polymarket-positions-", "token-interactions-"]
-    guard let directory else { return }
-    writes.sync {
-      let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-      for file in files {
-        let name = file.deletingPathExtension().lastPathComponent
-        guard prefixes.contains(where: { name.hasPrefix($0) }),
-              !addresses.isDisjoint(with: Set(name.split(separator: "-").map(String.init))) else { continue }
-        pending.removeValue(forKey: file.path)?.cancel()
-        try? FileManager.default.removeItem(at: file)
+  static func removeWallet(address: String) throws {
+    guard let directory else { throw CocoaError(.fileNoSuchFile) }
+    let address = address.lowercased()
+    func belongsToWallet(_ url: URL) -> Bool {
+      url.deletingPathExtension().lastPathComponent.split(separator: "-").contains(Substring(address))
+    }
+    try writes.sync {
+      for key in Array(pending.keys) where belongsToWallet(URL(fileURLWithPath: key)) {
+        pending.removeValue(forKey: key)?.cancel()
       }
-      for key in Array(pending.keys) {
-        let name = URL(fileURLWithPath: key).deletingPathExtension().lastPathComponent
-        if prefixes.contains(where: { name.hasPrefix($0) }),
-           !addresses.isDisjoint(with: Set(name.split(separator: "-").map(String.init))) {
-          pending.removeValue(forKey: key)?.cancel()
-        }
+      guard FileManager.default.fileExists(atPath: directory.path) else { return }
+      let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+      for file in files where belongsToWallet(file) {
+        try FileManager.default.removeItem(at: file)
       }
     }
   }

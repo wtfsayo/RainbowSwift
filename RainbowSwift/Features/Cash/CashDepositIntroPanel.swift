@@ -1,5 +1,4 @@
 // Port of src/features/cash/screens/cash-deposit-intro-panel/CashDepositIntroPanel.tsx
-// Intro panel: sign in, dollar hero, feature rows, setup action, other methods; paused signup status panel.
 import SwiftUI
 
 struct CashDepositIntroPanel: View {

@@ -126,7 +126,7 @@ struct PairHardwareWalletSheet: View {
         do {
           try await Task.sleep(for: .seconds(3))
           try await ledger.connect(deviceID: id)
-          _ = try await LedgerEthereum(path: "m/44'/60'/0'/0/0").address()
+          _ = try await LedgerEthereum(path: WalletService.evmDerivationPath).address()
           deviceError = nil
           errorDeviceID = nil
           return
@@ -204,7 +204,7 @@ struct PairHardwareWalletSheet: View {
     Task {
       defer { busy = false }
       do {
-        let path = "m/44'/60'/0'/0/0"
+        let path = WalletService.evmDerivationPath
         try await ledger.connect(deviceID: deviceID)
         let address = try await LedgerEthereum(path: path).address()
         let name = (try? await EnsResolver().name(forAddress: address)) ?? ""

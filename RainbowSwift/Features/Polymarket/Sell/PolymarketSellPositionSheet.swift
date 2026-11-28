@@ -241,8 +241,15 @@ struct PolymarketSellPositionSheet: View {
 
   @MainActor private func pollBook() async {
     while !Task.isCancelled {
-      if let latest = try? await PolymarketMarketAPI.book(tokenID: position.tokenId) { book = latest }
-      try? await Task.sleep(for: .seconds(1))
+      do {
+        let latest = try await PolymarketMarketAPI.book(tokenID: position.tokenId)
+        guard !Task.isCancelled else { return }
+        book = latest
+      } catch {
+        guard !Task.isCancelled else { return }
+        Log.warn("[polymarket] Order book refresh failed: \(error.localizedDescription)")
+      }
+      do { try await Task.sleep(for: .seconds(1)) } catch { return }
     }
   }
 
@@ -265,12 +272,11 @@ struct PolymarketSellPositionSheet: View {
         version: version, negRisk: negativeRisk, secondsDelay: Int(delay), minTickSize: tick,
         bookTickSize: book?.tick_size.flatMap(Double.init), size: position.currentSize, quote: orderQuote)
       let submission = try await PolymarketSellExecution.submit(order)
-      let name = Notification.Name("PolymarketSellPositionsChanged")
       let acceptedGross = submission.response.status?.lowercased() == "matched"
         ? PolymarketNumber.decimal(submission.response.takingAmount) : nil
       let saleID = submission.isDelayed ? nil : PolymarketPositionUpdates.shared.beginSale(
         position: position, credit: (acceptedGross ?? quote.gross) - quote.fee)
-      NotificationCenter.default.post(name: name, object: submission.wallet.address)
+      PolymarketPositionRefresh.post(proxy: submission.wallet.address)
       Task {
         let settlement = await submission.settlement.value
         if let saleID {
@@ -278,7 +284,7 @@ struct PolymarketSellPositionSheet: View {
           if case .matched = settlement { matched = true } else { matched = false }
           PolymarketPositionUpdates.shared.finishSale(saleID, succeeded: matched)
         }
-        NotificationCenter.default.post(name: name, object: submission.wallet.address)
+        PolymarketPositionRefresh.post(proxy: submission.wallet.address)
       }
       if submission.isDelayed { showError("predictions.errors.order.unconfirmed.title", "predictions.errors.order.unconfirmed.message") }
       else { dismiss() }

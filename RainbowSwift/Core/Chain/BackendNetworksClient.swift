@@ -4,10 +4,22 @@ import Observation
 @MainActor @Observable
 final class BackendNetworksStore {
   static let shared = BackendNetworksStore()
-  private(set) var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
+  private(set) var networks = BackendNetworksStore.catalogue.networks
+  nonisolated private static let catalogue = NetworkCatalogue()
+  nonisolated static var currentNetworks: [BackendNetwork] { catalogue.networks }
+  nonisolated static func resolve(_ value: String?) -> BackendNetwork? {
+    guard let value, !value.isEmpty else { return nil }
+    let identifier = value.lowercased()
+    let id = identifier == "mainnet" || identifier == "ethereum" ? 1 : Int(identifier)
+    return currentNetworks.first { network in
+      if let id { return network.id == id }
+      return network.name.lowercased() == identifier
+    }
+  }
   private var sponsorshipDisabled: Set<Int> = []
 
   func update(_ networks: [BackendNetwork]) {
+    Self.catalogue.networks = networks
     self.networks = networks
     sponsorshipDisabled.removeAll()
   }
@@ -21,10 +33,24 @@ final class BackendNetworksStore {
   }
 }
 
+private final class NetworkCatalogue: @unchecked Sendable {
+  private let lock = NSLock()
+  private var stored: [BackendNetwork]
+
+  init() {
+    do { stored = try BackendNetworksClient.bundledNetworks() }
+    catch { fatalError("Failed to load bundled network catalogue: \(error)") }
+  }
+
+  var networks: [BackendNetwork] {
+    get { lock.lock(); defer { lock.unlock() }; return stored }
+    set { lock.lock(); defer { lock.unlock() }; stored = newValue }
+  }
+}
+
 // Networks from Rainbow's metadata graph, as fetched by src/features/network/api/fetchBackendNetworks.ts:
 //   POST `${METADATA_BASE_URL}/v1/graph`, no auth header, variables { device: "APP", includeTestnets: true }.
 // The app sends every returned network id as `chainIds` to the platform API (getSupportedChainIds).
-// This query requests only the fields this app reads.
 // backendNetworksStore.ts:138-170 appends the two local test chains to supported/default selectors;
 // backendNetworks.ts:114-141 defines their IDs, display names, and testnet status.
 // backendNetworksStore.ts:12-16,118-136 starts with the bundled snapshot and refreshes it.
@@ -65,7 +91,9 @@ struct BackendNetwork: Decodable, Hashable {
     struct Sponsorship: Decodable, Hashable { let enabled: Bool }
     struct TokenSearch: Decodable, Hashable { let enabled: Bool }
     struct Simulation: Decodable, Hashable { let enabled: Bool; let bulk: Bool }
+    struct Addys: Decodable, Hashable { let positions: Bool }
     struct Swap: Decodable, Hashable {
+      let enabled: Bool?
       let swapExactOutput: Bool
       let bridgeExactOutput: Bool
     }
@@ -73,6 +101,7 @@ struct BackendNetwork: Decodable, Hashable {
     let tokenSearch: TokenSearch?
     let swap: Swap?
     let simulation: Simulation?
+    let addys: Addys?
   }
 
   let id: Int
@@ -145,18 +174,18 @@ struct BackendNetworksClient {
       nativeAsset { address name symbol decimals iconURL }
       defaultRPC { url }
       gasUnits { basic { approval swap swapPermit eoaTransfer tokenTransfer } wrapped { wrap unwrap } }
-      enabledServices { sponsorship { enabled } tokenSearch { enabled } swap { swapExactOutput bridgeExactOutput } simulation { enabled bulk } }
+      enabledServices { sponsorship { enabled } tokenSearch { enabled } swap { enabled swapExactOutput bridgeExactOutput } simulation { enabled bulk } addys { positions } }
     }
   }
   """
 
-  static func bundledNetworks() throws -> [BackendNetwork] {
+  fileprivate static func bundledNetworks() throws -> [BackendNetwork] {
     struct Snapshot: Decodable { let networks: [BackendNetwork] }
     guard let url = Bundle.main.url(forResource: "BackendNetworksSnapshot", withExtension: "json") else {
       throw URLError(.fileDoesNotExist)
     }
     let networks = try JSONDecoder().decode(Snapshot.self, from: Data(contentsOf: url)).networks.filter { !$0.isInternal }
-    return AppEnvironment.isTest ? networks + [.anvil, .anvilOptimism] : networks
+    return withTestNetworks(networks)
   }
 
   func fetchNetworks() async throws -> [BackendNetwork] {
@@ -170,9 +199,14 @@ struct BackendNetworksClient {
     ])
     let (data, _) = try await session.data(for: request)
     let networks = try Self.decode(data)
-    let supported = AppEnvironment.isTest ? networks + [.anvil, .anvilOptimism] : networks
+    let supported = Self.withTestNetworks(networks)
     await MainActor.run { BackendNetworksStore.shared.update(supported) }
     return supported
+  }
+
+  private static func withTestNetworks(_ networks: [BackendNetwork]) -> [BackendNetwork] {
+    // RN: src/features/network/stores/backendNetworksStore.ts:139-169.
+    AppEnvironment.isTest ? networks + [.anvil, .anvilOptimism] : networks
   }
 
   static func decode(_ data: Data) throws -> [BackendNetwork] {

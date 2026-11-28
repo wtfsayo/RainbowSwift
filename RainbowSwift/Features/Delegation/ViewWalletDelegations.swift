@@ -299,7 +299,6 @@ struct ViewWalletDelegations: View {
       return
     }
 
-    // Disabling smart wallet - revoke all active Rainbow delegations.
     let toRevoke = rainbowDelegations.map { DelegationToRevoke(chainId: $0.chainId) }
     if toRevoke.isEmpty {
       setEnabled(false, address)

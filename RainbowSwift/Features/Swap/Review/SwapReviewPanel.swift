@@ -128,32 +128,8 @@ struct SwapSlippageRow: View {
   }
 }
 
-// Source: useSwapWarning.ts; high loss >= 5%, severe loss >= 10%.
-struct SwapPriceImpactWarning: View {
-  let inputValue: Decimal
-  let outputValue: Decimal
-
-  private var loss: Decimal { inputValue - outputValue }
-  private var impact: Decimal { inputValue > 0 ? loss / inputValue : 0 }
-
-  var body: some View {
-    if impact >= Decimal(string: "0.05")! {
-      HStack(alignment: .top, spacing: 8) {
-        RText("􀇿", RainbowType(size: 13, lineHeight: 13, tracking: 0, weight: .heavy),
-              token: impact >= Decimal(string: "0.1")! ? .red : .orange)
-        VStack(alignment: .leading, spacing: 4) {
-          RText("\(L.t("exchange.price_impact.you_are_losing_prefix")) \(AmountFormatting.nativeDisplay(loss))", .sub15, weight: .bold,
-                token: impact >= Decimal(string: "0.1")! ? .red : .orange)
-          RText(L.t("exchange.price_impact.small_market_try_smaller_amount"), .caption13, weight: .medium, token: .labelTertiary)
-        }
-      }
-      .rainbowForeground(impact >= Decimal(string: "0.1")! ? .red : .orange)
-    }
-  }
-}
 
 // Port of src/__swaps__/screens/Swap/components/GasPanel.tsx
-// Title 20pt heavy, gap 28; fee rows gap 24; bottom inset 30.
 // EIP-1559: current base fee, max base fee and optional miner tip; legacy: gas price.
 struct SwapGasPanel: View {
   let suggestions: GasSuggestions

@@ -46,6 +46,7 @@ struct WelcomeScreen: View {
         RainbowsBackground(started: started, screenHeight: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom)
           .offset(y: (geo.safeAreaInsets.bottom - geo.safeAreaInsets.top) / 2)
 
+        // screens/WelcomeScreen/WelcomeScreen.tsx:91 suppresses animation in test mode.
         TimelineView(.animation(paused: AppEnvironment.isTest)) { timeline in
           let color = AppEnvironment.isTest ? Self.animationColors[0] : cycleColor(at: timeline.date)
           VStack(spacing: 0) {

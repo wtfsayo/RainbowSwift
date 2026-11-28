@@ -31,6 +31,13 @@ enum CloudBackupPayloadError: LocalizedError {
 }
 
 enum CloudBackupPayload {
+  static func eligibleAccounts(_ wallets: [Account], account: Account?) -> [Account] {
+    wallets.filter {
+      !$0.isReadOnly && $0.ledgerDeviceID == nil &&
+      (account == nil || $0.id == account?.id || (account?.groupID != nil && $0.groupID == account?.groupID))
+    }
+  }
+
   static let seedPhraseKey = "rainbowSeedPhrase"
   static let privateKeyKey = "rainbowPrivateKey"
   private static let secretVersion = 1
@@ -52,23 +59,19 @@ enum CloudBackupPayload {
     var groupPhrase: [UUID: String] = [:]
     var importedKeys: [UUID: PrivateKey] = [:]
 
-    let accounts = app.wallets.filter {
-      !$0.isReadOnly && $0.ledgerDeviceID == nil &&
-      (account == nil || $0.id == account?.id || (account?.groupID != nil && $0.groupID == account?.groupID))
-    }
+    let accounts = eligibleAccounts(app.wallets, account: account)
     for account in accounts {
       let index = account.derivationIndex ?? 0
       if let groupID = account.groupID, let phraseKey = groupPhrase[groupID] {
         entries[phraseKey]?.indices.insert(index)
         continue
       }
-      let wallet = app.walletService.delegationWallet(for: account)
-      let phrase = try await wallet.authenticatedMnemonic()
-      if phrase.isEmpty {
+      let wallet = app.walletService.accountWallet(for: account)
+      switch try await wallet.authenticatedSecret() {
+      case .privateKey(let key):
         guard account.groupID == nil else { throw WalletError.keychain }
-        let key = try await wallet.signingKey()
         importedKeys[account.id] = key
-      } else {
+      case .mnemonic(let phrase):
         let phraseKey = normalizedKey(phrase)
         if entries[phraseKey] == nil {
           order.append(phraseKey)
@@ -86,7 +89,7 @@ enum CloudBackupPayload {
       let id = "wallet_\(entry.id.uuidString)"
       secrets["\(id)_\(seedPhraseKey)"] = try json(["id": id, "seedphrase": entry.phrase, "version": secretVersion])
       for index in entry.indices.sorted() {
-        let key = hd.getKey(coin: .ethereum, derivationPath: "m/44'/60'/0'/0/\(index)")
+        let key = hd.getKey(coin: .ethereum, derivationPath: WalletService.evmDerivationPath(index: index))
         try addPrivateKey(key, to: &secrets)
       }
     }
@@ -141,7 +144,7 @@ enum CloudBackupPayload {
     var keys: [String: (hex: String, address: String)] = [:]
 
     func decoded(_ value: String) throws -> [String: Any] {
-      // backup.ts:446: PIN-encrypted Android entries are `cipher` blobs.
+      // backup.ts:452 classifies PIN-encrypted Android entries by the serialized `cipher` substring.
       if value.contains("cipher") { throw CloudBackupPayloadError.unsupported }
       guard let object = (try? JSONSerialization.jsonObject(with: Data(value.utf8))) as? [String: Any] else {
         throw CloudBackupPayloadError.malformed
@@ -199,7 +202,7 @@ enum CloudBackupPayload {
         var index = 1
         var lookup = 0
         while lookup < 2 {
-          let key = hd.getKey(coin: .ethereum, derivationPath: "m/44'/60'/0'/0/\(index)")
+          let key = hd.getKey(coin: .ethereum, derivationPath: WalletService.evmDerivationPath(index: index))
           let address = CoinType.ethereum.deriveAddress(privateKey: key)
           if await hasPreviousTransactions(address) {
             try await app.createAccount(inGroup: groupID, index: index)

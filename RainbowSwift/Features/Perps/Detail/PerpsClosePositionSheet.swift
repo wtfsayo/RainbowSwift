@@ -17,16 +17,16 @@ struct PerpsClosePositionSheet: View {
   private var value: Decimal { Decimal(string: position.positionValue) ?? 0 }
   private var pnl: Decimal { Decimal(string: position.unrealizedPnl) ?? 0 }
   private var margin: Decimal { Decimal(string: position.marginUsed) ?? 0 }
-  private var equity: Decimal { position.leverage.type == "isolated" ? margin : margin + pnl }
+  private var equity: Decimal { PerpsRules.equity(position) }
   private var size: Decimal { abs(Decimal(string: position.szi) ?? 0) }
-  private var valid: Bool { app.account?.isReadOnly == false && !processing && market != nil && fraction > 0 && value * Decimal(fraction) >= Decimal(string: "10.1")! }
+  private var valid: Bool { app.account?.isReadOnly == false && !processing && market != nil && fraction > 0 && value * Decimal(fraction) >= PerpsRules.minimumNotional }
 
   var body: some View {
     VStack(spacing: 0) {
     VStack(spacing: 24) {
       RText(L.t("perps.actions.close_position") + " · " + position.coin, .title20, weight: .heavy)
-      if fraction > 0 && value * Decimal(fraction) < Decimal(string: "10.1")! && value > 0 {
-        RText("\(L.t("perps.close_position.minimum_amount_is")) \(NSDecimalNumber(decimal: 1010 / value).doubleValue.rounded(.up).formatted(.number.precision(.fractionLength(0))))%", .sub15, weight: .bold, color: RColor.negative)
+      if fraction > 0 && value * Decimal(fraction) < PerpsRules.minimumNotional && value > 0 {
+        RText("\(L.t("perps.close_position.minimum_amount_is")) \(NSDecimalNumber(decimal: PerpsRules.minimumNotional * 100 / value).doubleValue.rounded(.up).formatted(.number.precision(.fractionLength(0))))%", .sub15, weight: .bold, color: RColor.negative)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
       VStack(spacing: 20) {
@@ -74,14 +74,15 @@ struct PerpsClosePositionSheet: View {
       let orderID = try await HyperliquidExchangeClient.shared.closePosition(market: market, positionIsLong: (Decimal(string: position.szi) ?? 0) > 0,
         size: AmountFormatting.plainString(size * Decimal(fraction)), leverage: position.leverage.value, address: account.address)
       if let orderID {
+        // src/features/perps/utils/waitForTradeByOrderId.ts uses a five-second deadline and 500ms polling.
         let deadline = Date().addingTimeInterval(5)
         while Date() < deadline {
-          try? await store.refreshHistory(address: account.address)
+          try await store.refreshHistory(address: account.address)
           if let trade = perpsTrades(store).first(where: { $0.fill.oid == orderID && $0.fill.coin == position.coin }) {
             selectedTrade = trade
             return
           }
-          try? await Task.sleep(for: .milliseconds(500))
+          try await Task.sleep(for: .milliseconds(500))
         }
       }
       await store.refresh(address: account.address)

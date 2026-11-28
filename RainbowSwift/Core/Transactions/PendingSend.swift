@@ -1,5 +1,10 @@
 import Foundation
 import Observation
+
+extension Preference where Value == Data? {
+  static var pendingSends: Self { Self(key: "rainbow.pendingSends", defaultValue: nil) }
+}
+
 struct PendingSend: Codable, Identifiable {
   struct Call: Codable {
     let to: String
@@ -63,17 +68,21 @@ struct PendingSend: Codable, Identifiable {
 
 @Observable final class PendingSendStore {
   static let shared = PendingSendStore()
-  private static let key = "rainbow.pendingSends"
   private(set) var records: [PendingSend]
+  private(set) var persistenceError: Error?
   @ObservationIgnored private var subscribers: [UUID: AsyncStream<PendingSend>.Continuation] = [:]
   @ObservationIgnored private let subscriberLock = NSLock()
 
   private init() {
-    if let data = UserDefaults.standard.data(forKey: Self.key),
-       let decoded = try? JSONDecoder().decode([PendingSend].self, from: data) {
-      records = decoded
-    } else {
+    guard let data = Preference<Data?>.pendingSends.value else {
       records = []
+      return
+    }
+    do {
+      records = try JSONDecoder().decode([PendingSend].self, from: data)
+    } catch {
+      records = []
+      persistenceError = error
     }
   }
 
@@ -99,9 +108,15 @@ struct PendingSend: Codable, Identifiable {
     for continuation in continuations { continuation.yield(transaction) }
   }
 
-  private func persist() {
-    if let data = try? JSONEncoder().encode(records) {
-      UserDefaults.standard.set(data, forKey: Self.key)
+  private func persist(_ records: [PendingSend]) -> Bool {
+    do {
+      let data = try JSONEncoder().encode(records)
+      Preference<Data?>.pendingSends.set(data)
+      persistenceError = nil
+      return true
+    } catch {
+      persistenceError = error
+      return false
     }
   }
 
@@ -119,8 +134,9 @@ struct PendingSend: Codable, Identifiable {
   }
 
   static func remove(_ transaction: PendingSend) {
-    shared.records.removeAll { $0.id == transaction.id }
-    shared.persist()
+    let records = shared.records.filter { $0.id != transaction.id }
+    guard shared.persist(records) else { return }
+    shared.records = records
   }
 
 
@@ -136,8 +152,8 @@ struct PendingSend: Codable, Identifiable {
       return archived
     }
     all.append(transaction)
+    guard shared.persist(all) else { return }
     shared.records = all
-    shared.persist()
     if !wasPending || transaction.resolution != nil || transaction.relayExecutionID == nil {
       shared.publish(transaction)
     }

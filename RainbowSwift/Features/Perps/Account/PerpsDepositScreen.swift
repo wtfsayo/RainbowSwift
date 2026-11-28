@@ -29,7 +29,7 @@ struct PerpsDepositScreen: View {
   @State private var review: PerpsDepositExecution.Review?
   @State private var lastInteractionWasSlider = true
 
-  private var assets: [WalletAsset] { (app.userAssets ?? []).filter { $0.amount > 0 && $0.chainId != 1337 } }
+  private var assets: [WalletAsset] { (app.userAssets ?? []).filter { $0.amount > 0 && $0.chainId != PerpsDepositExecution.hypercoreChainID } }
   private var maxSwappable: Decimal {
     guard let selected else { return 0 }
     guard selected.isNativeAsset, let gasSuggestions, let gasLimit else { return selected.amount }
@@ -246,7 +246,7 @@ struct PerpsDepositScreen: View {
         Log.warn("[perps] deposit gas unavailable: \(error.localizedDescription)")
       }
       if nativePrice == nil { nativePrice = await GasNativePrice.fetch(chainID: chainID) }
-      try? await Task.sleep(for: .seconds(12))
+      do { try await Task.sleep(for: .seconds(12)) } catch { return }
     }
   }
 
@@ -265,8 +265,9 @@ struct PerpsDepositScreen: View {
           sellToken: selected.isNativeAsset ? PerpsDepositExecution.hypercoreUSDC : selected.address,
           sellAmount: rawAmount, currency: NativeCurrency.selected.code)
         guard !Task.isCancelled, quoteKey == requestedKey else { return }
-        let limit = await PerpsDepositExecution().gasLimit(result, asset: selected)
+        let limit = await PerpsDepositExecution().gasLimit(result)
         guard !Task.isCancelled, quoteKey == requestedKey else { return }
+        // src/systems/funding/hooks/useDepositHandler.ts:482-490 falls back when sponsored calls are unavailable.
         let prepared = try? await PerpsDepositExecution().prepare(result, account: account, remoteConfig: remoteConfig,
           sponsor: remoteConfig.bool("sponsored_perps_deposits_enabled"))
         guard !Task.isCancelled, quoteKey == requestedKey else { return }
@@ -315,6 +316,7 @@ struct PerpsDepositScreen: View {
           case .sponsored(let status):
             try await DelegationExecutionService(remoteConfig: config).waitForConfirmation(executionId: status.executionId)
           }
+          // src/features/perps/depositConfig.ts:40-42 schedules refreshes at 1, 3 and 6 seconds.
           for delay in [1, 2, 3] {
             try await Task.sleep(for: .seconds(delay))
             await store.refresh(address: account.address)

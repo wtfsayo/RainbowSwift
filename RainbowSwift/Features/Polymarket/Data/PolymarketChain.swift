@@ -6,6 +6,15 @@ import Foundation
 /// backend-network Polygon RPC (`TransferNetwork.broadcasting`).
 enum PolymarketChain {
   private static let fallbackEndpoint = URL(string: "https://polygon-bor-rpc.publicnode.com")!
+  private final class ConfirmedBlock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var block = 0
+    var value: Int { lock.withLock { block } }
+    func record(_ newBlock: Int) { lock.withLock { block = Swift.max(block, newBlock) } }
+  }
+  private static let confirmed = ConfirmedBlock()
+  static var latestConfirmedBlock: Int { confirmed.value }
+
 
   static var rpc: EthereumRPC {
     TransferNetwork.broadcasting(chainId: PolymarketConfig.chainID)?.rpc ?? EthereumRPC(endpoint: fallbackEndpoint)
@@ -80,9 +89,9 @@ enum PolymarketChain {
   static func awaitConfirmation(hash: String) async throws {
     let deadline = Date().addingTimeInterval(PolymarketConfig.confirmationTimeout)
     while true {
-      if let receipt = try? await rpc.transactionReceipt(hash: hash) {
+      if let receipt = try await rpc.transactionReceipt(hash: hash) {
         guard receipt.status else { throw PolymarketError.transactionFailed("[polymarket]: Transaction reverted") }
-        PolymarketWithdrawalBalance.recordConfirmedBlock(receipt.blockNumber)
+        confirmed.record(receipt.blockNumber)
         return
       }
       guard Date() < deadline else { throw PolymarketError.failure("[polymarket] timeout exceeded waiting for transaction \(hash)") }

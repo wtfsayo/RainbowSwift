@@ -73,7 +73,7 @@ private struct PositionCard: View {
     return assets.filter { seen.insert($0.symbol).inserted }.prefix(5).map { $0 }
   }
   var body: some View {
-    GenericCard(type: .stretch, color: color.opacity(0.04), borderColor: color.opacity(0.02), padding: 16, onPress: onPress) {
+    GenericCard(color: color.opacity(0.04), borderColor: color.opacity(0.02), padding: 16, onPress: onPress) {
       VStack(alignment: .leading, spacing: 16) {
         HStack {
           AsyncImage(url: position.dapp?.iconUrl.flatMap(URL.init(string:))) { image in

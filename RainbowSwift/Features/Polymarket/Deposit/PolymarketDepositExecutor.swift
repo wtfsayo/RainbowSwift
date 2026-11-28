@@ -25,30 +25,6 @@ enum PolymarketDepositExecutor {
 
   // MARK: Approvals
 
-  /// resolveApprovalRequirement (raps/approval.ts:36-52): native sells and wrap/unwrap never need approval.
-  static func allowanceTarget(for quote: SwapQuote) -> String? {
-    guard quote.sellTokenAddress.lowercased() != SwapSigner.native, quote.swapType != "wrap", quote.swapType != "unwrap",
-          let target = quote.allowanceTarget, AddressValidation.looksLikeAddress(target) else { return nil }
-    return target
-  }
-
-  /// needsTokenApproval (raps/actions/unlock.ts:81-108): any read failure counts as "needs approval".
-  static func needsApproval(quote: SwapQuote, owner: String, spender: String, rpc: EthereumRPC) async throws -> Bool {
-    try await needsApproval(token: quote.sellTokenAddress, owner: owner, spender: spender, amount: quote.sellAmount, rpc: rpc)
-  }
-
-  static func needsApproval(token: String, owner: String, spender: String, amount: String, rpc: EthereumRPC) async throws -> Bool {
-    guard let required = Decimal(string: amount, locale: Locale(identifier: "en_US_POSIX")),
-          let ownerWord = word(owner), let spenderWord = word(spender) else { return true }
-    guard let result = try? await rpc.ethCall(to: token, data: "0xdd62ed3e" + ownerWord + spenderWord),
-          let allowance = Decimal(hexQuantity: result) else { return true }
-    return allowance < required
-  }
-
-
-  private static func word(_ address: String) -> String? {
-    AddressValidation.looksLikeAddress(address) ? String(repeating: "0", count: 24) + address.dropFirst(2).lowercased() : nil
-  }
 
   // prepareSponsoredDepositExecution.ts:62-103; atomicSwapPreparation.ts:46-80.
   static func sponsoredCalls(plan: FundingDepositPlan, owner: String, recipient: String,
@@ -72,7 +48,7 @@ enum PolymarketDepositExecutor {
     guard let network = TransferNetwork.broadcasting(chainId: asset.chainId),
           try await network.rpc.chainID() == network.chainID else { throw PolymarketDepositError.unsupportedNetwork }
     guard signer.address.lowercased() == owner.lowercased() else { throw PolymarketDepositError.noWallet }
-    let defaultGasLimit = PolymarketDepositGasLimit.defaultLimit(chainID: asset.chainId) * 3 / 2
+    let defaultGasLimit = FundingDepositGasLimit.defaultLimit(chainID: asset.chainId) * 3 / 2
     switch plan {
     case .transfer(let amount):
       // executeDirectTransfer: ERC-20 transfer(recipient, amount), gas limit estimated with 1.2 padding.
@@ -85,7 +61,7 @@ enum PolymarketDepositExecutor {
       // unlockAndSwap + swap action: approve (when needed) then fillQuote through the Rainbow router.
       let call = try SwapSigner.prepare(quote)
       if quote.sellTokenAddress.lowercased() != SwapSigner.native {
-        guard let spender = allowanceTarget(for: quote), spender.lowercased() == call.to.lowercased() else {
+        guard let spender = FundingDepositApproval.allowanceTarget(for: quote), spender.lowercased() == call.to.lowercased() else {
           throw PolymarketDepositError.invalidQuote
         }
         try await approveIfNeeded(quote: quote, owner: owner, spender: spender, network: network, fee: fee, signer: signer)
@@ -98,7 +74,7 @@ enum PolymarketDepositExecutor {
     case .bridge(let quote, let routes):
       // unlockAndCrosschainSwap + crosschainSwap action.
       if quote.sellTokenAddress.lowercased() != SwapSigner.native {
-        guard let spender = allowanceTarget(for: quote) else { throw PolymarketDepositError.invalidQuote }
+        guard let spender = FundingDepositApproval.allowanceTarget(for: quote) else { throw PolymarketDepositError.invalidQuote }
         try await approveIfNeeded(quote: quote, owner: owner, spender: spender, network: network, fee: fee, signer: signer)
       }
       guard let target = quote.to, let hex = quote.data, let value = quote.value,
@@ -115,7 +91,7 @@ enum PolymarketDepositExecutor {
   /// unlock action: unlimited approval (MaxUint256) when the allowance is short; confirmed before the fill is sent.
   private static func approveIfNeeded(quote: SwapQuote, owner: String, spender: String, network: TransferNetwork,
                                       fee: TransferSigner.Fee, signer: PolymarketSigner) async throws {
-    guard try await needsApproval(quote: quote, owner: owner, spender: spender, rpc: network.rpc),
+    guard try await FundingDepositApproval.needsApproval(quote: quote, owner: owner, spender: spender, rpc: network.rpc),
           let approval = GasPolicy.approveData(spender: spender) else { return }
     let hash = try await send(to: quote.sellTokenAddress, value: "0", data: approval, owner: owner, network: network, fee: fee,
                               padding: 1, signer: signer, fallbackGasLimit: GasPolicy.basicApproval)
@@ -222,8 +198,12 @@ enum PolymarketDepositFinalizer {
     guard let hash = submission.hash, let rpc = TransferNetwork.broadcasting(chainId: submission.confirmationChainID)?.rpc else { return false }
     let deadline = ContinuousClock.now + timeout
     while ContinuousClock.now < deadline {
-      if let receipt = try? await rpc.transactionReceipt(hash: hash) { return receipt.status }
-      try? await Task.sleep(for: .seconds(2))
+      do {
+        if let receipt = try await rpc.transactionReceipt(hash: hash) { return receipt.status }
+      } catch {
+        Log.warn("[polymarket] Deposit receipt read failed: \(error.localizedDescription)")
+      }
+      do { try await Task.sleep(for: .seconds(2)) } catch { return false }
     }
     Log.warn("[polymarket] Deposit confirmation wait timed out before wrapping: \(submission.hash)")
     return false
@@ -233,7 +213,12 @@ enum PolymarketDepositFinalizer {
   private static func waitForBalanceIncrease(of address: String, above baseline: Decimal) async throws -> Decimal {
     let deadline = ContinuousClock.now + pollTimeout
     while ContinuousClock.now < deadline {
-      if let balance = try? await usdcBalance(of: address), balance > baseline { return balance }
+      do {
+        let balance = try await usdcBalance(of: address)
+        if balance > baseline { return balance }
+      } catch {
+        Log.warn("[polymarket] Deposit balance read failed: \(error.localizedDescription)")
+      }
       try await Task.sleep(for: balancePollInterval)
     }
     throw PolymarketDepositError.timedOut
@@ -256,7 +241,7 @@ enum PolymarketDepositFinalizer {
     guard bytes.count <= 32 else { throw PolymarketDepositError.invalidQuote }
 
     var calls: [PolymarketCall] = []
-    if try await PolymarketDepositExecutor.needsApproval(token: PolymarketDepositConfig.usdcAddress, owner: wallet.address,
+    if try await FundingDepositApproval.needsApproval(token: PolymarketDepositConfig.usdcAddress, owner: wallet.address,
                                                          spender: PolymarketDepositConfig.collateralOnramp, amount: units, rpc: rpc),
        let approval = GasPolicy.approveData(spender: PolymarketDepositConfig.collateralOnramp) {
       calls.append(PolymarketCall(to: PolymarketDepositConfig.usdcAddress, data: "0x" + approval.hexString, value: "0"))

@@ -5,7 +5,6 @@
 import Foundation
 
 enum PolymarketWithdrawalExecutor {
-  /// A batch the relayer accepted; `confirm()` is RN's `waitForConfirmation`.
   struct Submission: Sendable {
     let response: PolymarketRelayer.Response
     let description: String

@@ -2,19 +2,28 @@
 import Foundation
 import Observation
 
+enum MembershipTierLevel: String {
+  case basic = "STAKING_TIER_LEVEL_BASIC"
+  case silver = "STAKING_TIER_LEVEL_SILVER"
+  case gold = "STAKING_TIER_LEVEL_GOLD"
+  case diamond = "STAKING_TIER_LEVEL_DIAMOND"
+  case black = "STAKING_TIER_LEVEL_BLACK"
+}
+
 struct MembershipTier: Decodable, Identifiable {
   let level: String
   let name: String
   let minStakeAmount: String
   let cashbackBps: Int
   var id: String { level }
+  var appearance: MembershipTierLevel { MembershipTierLevel(rawValue: level) ?? .basic }
 
   static let fallback: [MembershipTier] = [
-    .init(level: "STAKING_TIER_LEVEL_BASIC", name: "Basic", minStakeAmount: "0", cashbackBps: 1000),
-    .init(level: "STAKING_TIER_LEVEL_SILVER", name: "Silver", minStakeAmount: "5000000000000000000000", cashbackBps: 2500),
-    .init(level: "STAKING_TIER_LEVEL_GOLD", name: "Gold", minStakeAmount: "10000000000000000000000", cashbackBps: 5000),
-    .init(level: "STAKING_TIER_LEVEL_DIAMOND", name: "Diamond", minStakeAmount: "15000000000000000000000", cashbackBps: 7500),
-    .init(level: "STAKING_TIER_LEVEL_BLACK", name: "Black", minStakeAmount: "20000000000000000000000", cashbackBps: 10000),
+    .init(level: MembershipTierLevel.basic.rawValue, name: "Basic", minStakeAmount: "0", cashbackBps: 1000),
+    .init(level: MembershipTierLevel.silver.rawValue, name: "Silver", minStakeAmount: "5000000000000000000000", cashbackBps: 2500),
+    .init(level: MembershipTierLevel.gold.rawValue, name: "Gold", minStakeAmount: "10000000000000000000000", cashbackBps: 5000),
+    .init(level: MembershipTierLevel.diamond.rawValue, name: "Diamond", minStakeAmount: "15000000000000000000000", cashbackBps: 7500),
+    .init(level: MembershipTierLevel.black.rawValue, name: "Black", minStakeAmount: "20000000000000000000000", cashbackBps: 10000),
   ]
 }
 
@@ -28,23 +37,11 @@ struct MembershipPosition: Decodable {
   let hasPosition: Bool
   let pnl: Pnl
   let stakedRnbw: String
+  let poolShares: String?
   let stakedValueInCurrency: String
   let tier: MembershipTier
 }
 
-struct MembershipAirdrop: Decodable {
-  struct Amount: Decodable {
-    let amountInDecimal: String
-    let amountInWei: String
-    let value: String
-  }
-  let airdropped: Amount
-  let available: Amount
-  let rnbwPrice: String
-  let message: String?
-}
-
-private struct MembershipResponse<T: Decodable>: Decodable { let result: T }
 
 // useRnbwStakingBalance.ts:18-20, useRnbwStakingEarnings.ts:18-20, and
 // useMembershipTierInfo.ts:23-25 derive defaults without replacing missing position data.
@@ -52,7 +49,7 @@ private struct MembershipResponse<T: Decodable>: Decodable { let result: T }
 final class MembershipStore {
   private(set) var position: MembershipPosition?
   var rewards: RewardsBalance? { rewardsStore.balance }
-  private(set) var airdrop: MembershipAirdrop?
+  private(set) var airdrop: RnbwAirdropResponse.Result?
   private(set) var error: Error?
   private(set) var isLoading = false
   private var generation = 0
@@ -92,12 +89,10 @@ final class MembershipStore {
     let requestGeneration = generation
     isLoading = true
     error = nil
-    let common = [URLQueryItem(name: "walletAddress", value: address), URLQueryItem(name: "currency", value: currency)]
-    let base = common + [URLQueryItem(name: "chainId", value: "8453")]
     do {
-      let response: MembershipResponse<MembershipPosition> = try await client.get("/staking/GetStakingPosition", query: base + [URLQueryItem(name: "includeTiers", value: "true")])
+      let response: MembershipPosition = try await RnbwClient(platform: client).position(address: address, currency: currency)
       guard generation == requestGeneration else { return }
-      position = response.result
+      position = response
     } catch {
       guard generation == requestGeneration else { return }
       self.error = error
@@ -107,9 +102,9 @@ final class MembershipStore {
     guard generation == requestGeneration else { return }
     if let error = rewardsStore.error { self.error = error }
     do {
-      let response: MembershipResponse<MembershipAirdrop> = try await client.get("/rewards/GetAirdropBalance", query: common)
+      let response = try await RnbwClient(platform: client).airdrop(address: address, currency: currency)
       guard generation == requestGeneration else { return }
-      airdrop = response.result
+      airdrop = response
     } catch {
       guard generation == requestGeneration else { return }
       self.error = error

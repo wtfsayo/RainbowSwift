@@ -9,6 +9,7 @@
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+import OSLog
 
 struct ENSRecordField: Identifiable {
   let key: String
@@ -37,13 +38,43 @@ struct ENSRecordField: Identifiable {
     .init(key: "contenthash", label: L.t("profiles.create.content"), placeholder: L.t("profiles.create.content_placeholder"), limit: 256)
   ] }
 
+  static var editorTextKeys: [String] {
+    all.map(\.key).filter { ENSCoinRecord.types[$0] == nil && $0 != "contenthash" }
+      + ["avatar", "header", "me.rainbow.displayName", "content"]
+  }
+
+  static var profileTextKeys: [String] {
+    all.map(\.key).filter { ENSCoinRecord.types[$0] == nil && $0 != "contenthash" }
+      + ["avatar", "header", "me.rainbow.displayName"]
+  }
+
+  static var profileTags: [String] {
+    all.map(\.key).filter { $0 != "description" && $0 != "contenthash" }
+      .flatMap { $0 == "name" ? [$0, "me.rainbow.displayName"] : [$0] }
+  }
+
+  static let profileLinks = [
+    "com.twitter": "https://x.com/", "com.github": "https://github.com/",
+    "com.instagram": "https://instagram.com/", "com.reddit": "https://reddit.com/",
+    "org.telegram": "https://t.me/"
+  ]
+  static let profileLabels = [
+    "url": "website", "com.twitter": "twitter", "com.github": "github",
+    "com.instagram": "instagram", "com.reddit": "reddit", "org.telegram": "telegram"
+  ]
+  static let profileIcons = [
+    "com.twitter": "X", "com.github": "GitHub", "com.instagram": "Instagram",
+    "com.snapchat": "Snapchat", "com.discord": "Discord", "com.reddit": "Reddit",
+    "org.telegram": "Telegram", "BTC": "BTC", "LTC": "LTC", "DOGE": "DOGE"
+  ]
+
   func validationError(_ value: String) -> String? {
     guard !value.isEmpty else { return nil }
     switch key {
     case "BTC", "LTC", "DOGE":
-      return (try? ENSRegistration.coinRecord(key: key, value: value)) == nil ? L.t("profiles.create.invalid_asset", ["coin": key]) : nil
+      return (try? ENSCoinRecord.encode(key: key, value: value)) == nil ? L.t("profiles.create.invalid_asset", ["coin": key]) : nil
     case "contenthash":
-      return (try? ENSRegistration.contenthash(value)) == nil ? L.t("profiles.create.invalid_content_hash") : nil
+      return (try? ENSContenthash.contenthash(value)) == nil ? L.t("profiles.create.invalid_content_hash") : nil
     case "email":
       return value.range(of: #"^\S+@\S+\.\S+$"#, options: .regularExpression) == nil ? L.t("profiles.create.invalid_email") : nil
     case "url":
@@ -191,7 +222,14 @@ struct ENSIntroMarquee: View {
       )
     }
     .frame(height: small ? 90 : 100)
-    .task { if let fetched = try? await ENSMarqueeAccount.fetch(), !fetched.isEmpty { accounts = fetched } }
+    .task {
+      do {
+        let fetched = try await ENSMarqueeAccount.fetch()
+        if !fetched.isEmpty { accounts = fetched }
+      } catch {
+        Logger(subsystem: Bundle.main.bundleIdentifier ?? "RainbowSwift", category: "ENS").error("Marquee fetch failed: \(error.localizedDescription, privacy: .public)")
+      }
+    }
     .accessibilityIdentifier("ens-names-marquee")
   }
 }
@@ -532,6 +570,7 @@ struct ENSSearchInput: View {
           .frame(width: 42, height: height)
           .mask(alignment: .topLeading) {
             if isLoading {
+              // Spinner.tsx:37 suppresses the spinner in test mode.
               if !AppEnvironment.isTest {
                 ENSSearchSpinner().frame(width: 28, height: 28).padding(.leading, -8).padding(.top, 22 - 4)
               }

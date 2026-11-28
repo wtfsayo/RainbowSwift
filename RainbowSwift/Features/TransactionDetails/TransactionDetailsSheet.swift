@@ -219,7 +219,7 @@ private struct PlatformTransactionDetailsSheet: View {
 
   private var delegationTile: some View {
     let contract = delegation?.contractAddress ?? transaction.addressTo
-    let isRainbow = delegation?.delegationStatus == "DELEGATION_STATUS_RAINBOW_DELEGATED"
+    let isRainbow = DelegationStatusKind.isRainbowDelegated(delegation?.delegationStatus)
     let title = isRainbow ? L.t("transaction_details.smart_account") : (delegation?.current?.contract?.name ?? L.t("transaction_details.smart_account"))
     return VStack(spacing: 10) {
       Image(isRainbow ? "transactionRainbowIcon" : "smartWalletIcon")
@@ -358,11 +358,7 @@ private struct TransactionIdentityTile: View {
     let short = address.map { AccountProfile.abbreviateAddress($0, truncationLength: 4, firstSectionLength: 6) } ?? ""
     let isYou = address?.caseInsensitiveCompare(app.account?.address ?? "") == .orderedSame
     let label: String? = account?.label.flatMap { value -> String? in
-      var stripped = value
-      if let first = value.first,
-         first.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation || ($0.properties.isEmoji && $0.value > 0x7f) || $0.value == 0x20e3 }) {
-        stripped = String(value.dropFirst()).trimmingCharacters(in: .whitespaces)
-      }
+      let stripped = ProfileNickname.firstEmoji(value) == nil ? value : ProfileNickname.removingFirstEmoji(value).trimmingCharacters(in: .whitespaces)
       return stripped.isEmpty ? nil : stripped
     }
     let name = isYou && asset == nil && title == nil ? L.t("transaction_details.you") : (label ?? ensName ?? account?.ens ?? contact?.nickname ?? contact?.ens ?? short)
@@ -604,9 +600,7 @@ struct ReplacementSheet: View {
             pending.chainID == network.chainID, app.account?.address.lowercased() == pending.from.lowercased(),
             try WalletService.shared.ethereumAddress().lowercased() == pending.from.lowercased(),
             try await network.rpc.chainID() == network.chainID else { throw WalletError.noWallet }
-      let bundledNetworks = try BackendNetworksClient.bundledNetworks()
-      let native = (BackendNetworksStore.shared.networks.first { $0.id == pending.chainID }
-        ?? bundledNetworks.first { $0.id == pending.chainID })?.nativeAsset
+      let native = BackendNetworksStore.currentNetworks.first { $0.id == pending.chainID }?.nativeAsset
       if kind == .cancel && native == nil { throw RPCError.badResponse }
       let proposedTip = speed == .custom ? (customFee?.priority ?? 0) : suggestions.priority(for: speed)
       let proposedMax = speed == .custom ? ((customFee?.base ?? 0) + proposedTip) : suggestions.maxFee(for: speed)
@@ -642,7 +636,7 @@ struct ReplacementSheet: View {
       }
       let input = try TransferSigner.contractCallInput(to: call.to, valueWei: call.value, data: call.data,
         fee: fee, gasLimit: kind == .cancel ? 21000 : gasLimit, nonce: nonce, chainId: network.chainID)
-      let signed = try await TransferSigner.sign(input)
+      let signed = try await WalletService.shared.sign(input)
       guard app.account?.address.lowercased() == pending.from.lowercased(),
             TransferNetwork.broadcasting(chainId: pending.chainID) != nil,
             try await network.rpc.chainID() == pending.chainID else { throw WalletError.noWallet }

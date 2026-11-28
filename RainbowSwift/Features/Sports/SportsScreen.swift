@@ -79,11 +79,8 @@ struct SportsScreen: View {
     .onChange(of: router.sheet) { previous, current in
       if previous == .polymarket && current != .polymarket { refreshPredictions() }
     }
-    .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PolymarketSellPositionsChanged"))) { notification in
-      refreshPredictions(notification)
-    }
-    .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PolymarketRedeemPositionsChanged"))) { notification in
-      refreshPredictions(notification)
+    .onReceive(PolymarketPositionRefresh.publisher) { proxy in
+      refreshPredictions(proxy)
     }
     .task {
       await store.load(initialScope)
@@ -425,19 +422,14 @@ struct SportsScreen: View {
     return currency.symbol + whole + "." + formattedFraction
   }
 
-  private func refreshPredictions(_ notification: Notification) {
-    guard let proxy = notification.object as? String,
-          predictionsWallet.walletAddress?.caseInsensitiveCompare(proxy) == .orderedSame else { return }
+  private func refreshPredictions(_ proxy: String) {
+    guard predictionsWallet.walletAddress?.caseInsensitiveCompare(proxy) == .orderedSame else { return }
     refreshPredictions()
   }
 
   private func refreshPredictions() {
     guard !predictionsHost, let proxy = predictionsWallet.walletAddress else { return }
-    Task {
-      async let positions: Void = predictionsPositions.loadPositions(address: proxy)
-      async let balance: Void = predictionsWallet.refreshWithdrawalBalance(proxyAddress: proxy)
-      _ = await (positions, balance)
-    }
+    Task { await PolymarketRefresh.positionsAndBalance(proxy: proxy, wallet: predictionsWallet, positions: predictionsPositions) }
   }
 
   private var categories: some View {

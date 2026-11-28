@@ -3,10 +3,6 @@
 import Foundation
 import WalletCore
 
-struct StakingPositionResponse: Decodable {
-  let result: StakingPosition
-}
-
 struct StakingPosition: Decodable {
   struct Pnl: Decodable {
     let exchangeRateGain: String
@@ -50,18 +46,13 @@ final class StakingStore {
     exitFeeBps = nil
     defer { loading = false }
     do {
-      async let positionResponse: StakingPositionResponse = PlatformClient().get("/staking/GetStakingPosition", query: [
-        URLQueryItem(name: "walletAddress", value: address),
-        URLQueryItem(name: "chainId", value: String(Self.chainID)),
-        URLQueryItem(name: "currency", value: NativeCurrency.selected.code),
-        URLQueryItem(name: "includeTiers", value: "true"),
-      ])
+      async let positionResponse: StakingPosition = RnbwClient().position(address: address, currency: NativeCurrency.selected.code)
       let rpc = TransferNetwork.broadcasting(chainId: Self.chainID)?.rpc ?? EthereumRPC(endpoint: URL(string: "https://base-rpc.publicnode.com")!)
       let selector = "0x" + Data(Hash.keccak256(data: Data("exitFeeBps()".utf8)).prefix(4)).hexString
       async let rawFee = rpc.ethCall(to: Self.contract, data: selector)
       let (response, fee) = try await (positionResponse, rawFee)
       guard let bps = Decimal(hexQuantity: fee), bps >= 0, bps <= 10_000 else { throw RPCError.badResponse }
-      position = response.result
+      position = response
       exitFeeBps = bps
     } catch {
       self.error = error.localizedDescription
@@ -88,6 +79,7 @@ final class StakingStore {
     guard let allowance = Decimal(hexQuantity: allowanceHex),
           let requested = Decimal(string: Units.baseUnits(amount, decimals: 18)) else { throw RPCError.badResponse }
     let stakeData = try Self.callData("stake(uint256)", words: [units])
+    // RN estimateStakeGasLimit.ts:25-32 falls back when the RPC estimate fails.
     var gas = (try? await network.rpc.estimateGas(from: address, to: Self.contract, value: 0, data: stakeData)) ?? 200_000
     if allowance < requested {
       let approval = try Self.callData("approve(address,uint256)", words: [spender, units])
@@ -235,7 +227,7 @@ final class StakingStore {
     let input = try TransferSigner.contractCallInput(to: to, valueWei: "0", data: data,
       fee: fee ?? .legacy(AmountFormatting.plainString(price)), gasLimit: NSDecimalNumber(decimal: gas).intValue,
       nonce: nonce, chainId: network.chainID)
-    let signed = try await TransferSigner.sign(input)
+    let signed = try await WalletService.shared.sign(input)
     guard try await network.rpc.chainID() == network.chainID,
           try WalletService.shared.ethereumAddress().lowercased() == address.lowercased() else { throw RPCError.badResponse }
     let hash = try await network.rpc.sendRawTransaction(signedHex: signed)

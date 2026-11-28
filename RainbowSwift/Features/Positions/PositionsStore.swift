@@ -244,6 +244,7 @@ enum PositionsTransform {
     let name = (item.name ?? "").replacingOccurrences(of: "POSITION_NAME_", with: "")
     if unsupportedNames.contains(name) { return true }
     if (item.detailTypes ?? []).contains(where: { $0 == "DETAIL_TYPE_UNSPECIFIED" || $0 == "UNRECOGNIZED" }) { return true }
+    // RN features/positions/stores/transform/filter.ts:42-44 excludes these derivatives.
     return ["stETH", "wstETH", "rETH"].contains(item.detail?.description ?? "")
   }
 
@@ -377,6 +378,7 @@ enum PositionsTransform {
     func sorted(_ values: [PositionItem]) -> [PositionItem] {
       values.sorted { (Double($0.value.amount) ?? 0) > (Double($1.value.amount) ?? 0) }
     }
+    // RN features/positions/stores/transform/filter.ts:12 excludes Hyperliquid.
     var positions: [DisplayPosition] = order.compactMap { key in
       guard var position = grouped[key], key.lowercased() != "hyperliquid",
             !threshold || (Double(position.totals.total.amount) ?? 0) >= 1,

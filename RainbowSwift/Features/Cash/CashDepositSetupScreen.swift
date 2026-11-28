@@ -1,5 +1,4 @@
 // Port of src/features/cash/screens/cash-deposit-setup/CashDepositSetupScreen.tsx
-// Setup: header and progress, phone, OTP, identity, SSN, review, passkey, card, outcome sheets.
 import SwiftUI
 import AuthenticationServices
 
@@ -363,27 +362,9 @@ struct CashDepositSetupScreen: View {
       onComplete()
     }
   }
-  private var validIdentity: Bool {
-    let pattern = #"^\p{L}+(?:[ '\-]\p{L}+)*$"#
-    let first = setup.firstName.trimmingCharacters(in: .whitespacesAndNewlines)
-    let last = setup.lastName.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard first.utf16.count <= 100, last.utf16.count <= 100,
-          first.range(of: pattern, options: .regularExpression) != nil,
-          last.range(of: pattern, options: .regularExpression) != nil,
-          let date = setup.birthDate else { return false }
-    return date < Calendar.current.startOfDay(for: Date())
-  }
+  private var validIdentity: Bool { setup.hasValidIdentityDetails }
   private var validCard: Bool {
-    let digits = cardNumber.filter(\.isNumber)
-    guard digits.hasPrefix("4"), digits.count >= 12 else { return false }
-    let parts = expiry.split(separator: "/", omittingEmptySubsequences: false)
-    guard parts.count == 2, parts[0].count == 2, parts[1].count == 2,
-          let month = Int(parts[0]), (1...12).contains(month), let year = Int(parts[1]) else { return false }
-    let now = Calendar.current.dateComponents([.year, .month], from: Date())
-    guard let currentYear = now.year, let currentMonth = now.month,
-          2000 + year > currentYear || (2000 + year == currentYear && month >= currentMonth) else { return false }
-    return cvc.range(of: #"^\d{3,4}$"#, options: .regularExpression) != nil &&
-      !zip.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    (try? BivoCardVault.validate(.init(number: cardNumber, expiry: expiry, cvc: cvc, zip: zip))) != nil
   }
   private var actionLabel: String {
     if editingReview && (setup.step == .identity || setup.step == .ssn) { return L.t("button.done") }

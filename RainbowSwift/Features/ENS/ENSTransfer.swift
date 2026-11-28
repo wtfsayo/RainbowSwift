@@ -38,7 +38,7 @@ enum ENSTransfer {
       if options.contains(.setAddress) {
         calls.append(try ENSRecordsService.setAddrCall(name: name, coinType: 60, address: recipient))
       }
-      if !calls.isEmpty { transactions.append((resolver, calls.count == 1 ? calls[0] : multicall(calls))) }
+      if !calls.isEmpty { transactions.append((resolver, calls.count == 1 ? calls[0] : ENSCallTransport.multicall(calls))) }
     }
     if options.contains(.transferControl) {
       guard let normalized = AddressValidation.normalizedASCIIName(name), normalized.hasSuffix(".eth"),
@@ -63,17 +63,4 @@ enum ENSTransfer {
     return result
   }
 
-  private static func word(_ value: Int) -> Data {
-    let bytes = Data.bigEndianInt(value)
-    return Data(repeating: 0, count: 32 - bytes.count) + bytes
-  }
-
-  private static func multicall(_ calls: [Data]) -> Data {
-    var offsets = Data(), values = Data()
-    for call in calls {
-      offsets += word(calls.count * 32 + values.count)
-      values += word(call.count) + call + Data(repeating: 0, count: (32 - call.count % 32) % 32)
-    }
-    return Hash.keccak256(data: Data("multicall(bytes[])".utf8)).prefix(4) + word(32) + word(calls.count) + offsets + values
-  }
 }

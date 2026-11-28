@@ -54,6 +54,7 @@ value_of() {
   ' "$ENV_FILE"
 }
 
+# RN's GoogleService-Info.plist is CI-injected; these IDs are absent from its .env.
 firebase_value() {
   case "$1" in
     FIREBASE_PROJECT_ID) printf '%s' 'rainbow-me' ;;
@@ -62,6 +63,7 @@ firebase_value() {
     *) value_of "$1" ;;
   esac
 }
+
 
 swift_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
 

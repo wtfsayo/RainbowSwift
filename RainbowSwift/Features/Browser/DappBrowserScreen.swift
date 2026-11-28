@@ -3,6 +3,7 @@
 // Search.tsx:50–71,148–167; SearchInput.tsx:308–331,411–480; SearchResults.tsx:167–249.
 // SearchInput.tsx:207-215,323-328,465-476; SearchResults.tsx:182-192,233-236; TabButton.tsx:88-127.
 import SwiftUI
+import OSLog
 
 private enum BrowserSession {
   static var restored = false
@@ -116,16 +117,14 @@ struct DappBrowserScreen: View {
       measuredKeyboardHeight = frame.height
     }
     .onAppear {
-      DappProvider.shared.updateAccount(app.account)
       restoreTabs()
       openRequestedURL()
     }
     .task {
-      try? await Task.sleep(for: .seconds(10))
-      guard !Task.isCancelled else { return }
+      // screenshots.ts:98-109 defers pruning until after startup.
+      do { try await Task.sleep(for: .seconds(10)) } catch { return }
       pruneScreenshots()
     }
-    .onChange(of: app.account) { _, account in DappProvider.shared.updateAccount(account) }
     .onChange(of: store.requestedURL) { _, _ in openRequestedURL() }
     .task {
       async let trending: Void = store.fetchTrending()
@@ -141,8 +140,9 @@ struct DappBrowserScreen: View {
     }
     .onChange(of: store.active.url) { _, _ in if !addressFocused { syncAddress() } }
     .onChange(of: savedSession) { _, session in
-      if BrowserSession.restored, let data = try? JSONEncoder().encode(session) {
-        Preference<Data?>.browserOpenTabs.set(data)
+      if BrowserSession.restored {
+        do { Preference<Data?>.browserOpenTabs.set(try JSONEncoder().encode(session)) }
+        catch { Logger(subsystem: "Rainbow", category: "Browser").error("Failed to save browser session: \(error.localizedDescription, privacy: .public)") }
       }
     }
     .onChange(of: scenePhase) { _, phase in
@@ -283,7 +283,7 @@ struct DappBrowserScreen: View {
       Button(L.t("dapp_browser.menus.close_tab"), systemImage: "xmark", role: .destructive) { closeTab(store.active) }
       if let url = store.active.url {
         ShareLink(item: url) { Label(L.t("dapp_browser.menus.share"), systemImage: "square.and.arrow.up") }
-        if !(url.host == "www.google.com" && url.path == "/search") {
+        if !BrowserSearch.isSearch(url) {
           let site = menuFavorite(url)
           let isFavorite = store.isFavorite(site.url)
           Button(L.t(isFavorite ? "dapp_browser.menus.undo_favorite" : "dapp_browser.menus.favorite"), systemImage: isFavorite ? "star.slash" : "star") {
@@ -310,17 +310,7 @@ struct DappBrowserScreen: View {
   private func menuFavorite(_ url: URL) -> BrowserSite {
     let host = url.host ?? url.absoluteString
     let formatted = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-    let parts = formatted.split(separator: ".", omittingEmptySubsequences: false)
-    let name: String
-    if parts.count > 2 && parts[parts.count - 2].count <= 2 {
-      let part = String(parts[parts.count - 3])
-      name = part.prefix(1).uppercased() + part.dropFirst()
-    } else if parts.count >= 2 {
-      let part = String(parts[parts.count - 2])
-      name = part.prefix(1).uppercased() + part.dropFirst()
-    } else {
-      name = formatted
-    }
+    let name = BrowserIdentity.favoriteName(formatted, fallback: formatted)
     return BrowserSite(name: name, url: formatted,
       image: store.active.favicon ?? "https://\(formatted)/apple-touch-icon.png")
   }
@@ -339,7 +329,8 @@ struct DappBrowserScreen: View {
 
   private var searchResults: some View {
     let query = address.trimmingCharacters(in: .whitespacesAndNewlines)
-    let results = store.search(query)
+    let ranked = store.search(query)
+    let results = UIScreen.main.bounds.height <= 852 ? Array(ranked.prefix(4)) : ranked
     return ZStack(alignment: .topTrailing) {
       browserBackground
       if query.isEmpty {
@@ -361,9 +352,7 @@ struct DappBrowserScreen: View {
               }.padding(.leading, 8).padding(.top, 20)
             }
             Button {
-              var components = URLComponents(string: "https://www.google.com/search")!
-              components.queryItems = [URLQueryItem(name: "q", value: query)]
-              if let url = components.url { store.open(url.absoluteString); addressFocused = false }
+              if let url = BrowserSearch.url(for: query) { store.open(url.absoluteString); addressFocused = false }
             } label: {
               searchRowContent(name: "\(L.t("dapp_browser.search.search")) \"\(query)\"", detail: "Google", image: nil, google: true)
             }
@@ -747,10 +736,9 @@ struct DappBrowserScreen: View {
   }
 
   private func animateCloseTab(_ tab: BrowserTab) {
-    withAnimation(.easeOut(duration: 0.8)) {
+    withAnimation(.easeOut(duration: 0.8), completionCriteria: .logicallyComplete) {
       tabDragOffsets[tab.id] = -UIScreen.main.bounds.width
-    }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+    } completion: {
       closeTab(tab)
       tabDragOffsets.removeValue(forKey: tab.id)
     }
@@ -781,19 +769,23 @@ struct DappBrowserScreen: View {
   private func pruneScreenshots() {
     for tab in store.tabs {
       guard let name = screenshotPaths[tab.id], screenshotURLs[tab.id] != tab.url?.absoluteString || tab.isHome else { continue }
-      try? FileManager.default.removeItem(at: Self.screenshotDirectory.appendingPathComponent(name))
+      do { try FileManager.default.removeItem(at: Self.screenshotDirectory.appendingPathComponent(name)) }
+      catch { Logger(subsystem: "Rainbow", category: "Browser").error("Failed to remove screenshot: \(error.localizedDescription, privacy: .public)"); continue }
       screenshotPaths.removeValue(forKey: tab.id)
       screenshotURLs.removeValue(forKey: tab.id)
       screenshotDates.removeValue(forKey: tab.id)
       tab.screenshot = nil
     }
     guard Date().timeIntervalSince1970 - Preference<Double>.browserScreenshotLastCleanup.value >= 86400,
-          let files = try? FileManager.default.contentsOfDirectory(at: Self.screenshotDirectory, includingPropertiesForKeys: nil) else { return }
-    let retained = Set(screenshotPaths.values)
-    for file in files where file.lastPathComponent.hasPrefix("screenshot-") && !retained.contains(file.lastPathComponent) {
-      try? FileManager.default.removeItem(at: file)
-    }
-    Preference<Double>.browserScreenshotLastCleanup.set(Date().timeIntervalSince1970)
+          FileManager.default.fileExists(atPath: Self.screenshotDirectory.path) else { return }
+    do {
+      let files = try FileManager.default.contentsOfDirectory(at: Self.screenshotDirectory, includingPropertiesForKeys: nil)
+      let retained = Set(screenshotPaths.values)
+      for file in files where file.lastPathComponent.hasPrefix("screenshot-") && !retained.contains(file.lastPathComponent) {
+        try FileManager.default.removeItem(at: file)
+      }
+      Preference<Double>.browserScreenshotLastCleanup.set(Date().timeIntervalSince1970)
+    } catch { Logger(subsystem: "Rainbow", category: "Browser").error("Screenshot cleanup failed: \(error.localizedDescription, privacy: .public)") }
   }
 
   private func closeTab(_ tab: BrowserTab) {
@@ -807,7 +799,7 @@ struct DappBrowserScreen: View {
 
   private func syncAddress() {
     guard !store.active.isHome, let url = store.active.url else { address = ""; return }
-    if url.host == "www.google.com", url.path == "/search" {
+    if BrowserSearch.isSearch(url) {
       address = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "q" })?.value ?? ""
     } else {
       address = url.host?.replacingOccurrences(of: "^www\\.", with: "", options: .regularExpression) ?? url.absoluteString

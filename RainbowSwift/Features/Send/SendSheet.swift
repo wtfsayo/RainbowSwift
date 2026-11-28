@@ -8,6 +8,25 @@ import SwiftUI
 import UIKit
 import WalletCore
 
+private enum SendRecipientPolicy {
+  private struct TokenList: Decodable {
+    struct Token: Decodable { let address: String }
+    let tokens: [Token]
+  }
+
+  private static let knownTokenContracts: Set<String>? = {
+    guard let url = Bundle.main.url(forResource: "rainbow-token-list", withExtension: "json"),
+          let data = try? Data(contentsOf: url),
+          let list = try? JSONDecoder().decode(TokenList.self, from: data) else { return nil }
+    return Set(list.tokens.map { $0.address.lowercased() })
+  }()
+
+  static func isContract(_ address: String, transferContract: String?) -> Bool? {
+    guard let knownTokenContracts else { return nil }
+    return address.caseInsensitiveCompare(transferContract ?? "") == .orderedSame || knownTokenContracts.contains(address.lowercased())
+  }
+}
+
 struct SendSheet: View {
   @Environment(AppModel.self) private var app
   @Environment(\.dismiss) private var dismiss
@@ -76,26 +95,10 @@ struct SendSheet: View {
   private let coinPreferences = CoinListPreferences.shared
 
   private var groupedSendAssets: (above: [WalletAsset], below: [WalletAsset]) {
-    let assets = (app.userAssets ?? []).filter { !coinPreferences.hidden.contains($0.id) }
-    let pinned = assets.filter { coinPreferences.pinned.contains($0.id) }
-    let threshold: Decimal
-    switch NativeCurrency.selected.code {
-    case "ETH": threshold = Decimal(string: "0.003")!
-    case "CNY": threshold = 5
-    case "KRW": threshold = 1000
-    case "RUB", "INR": threshold = 75
-    case "JPY": threshold = 100
-    case "TRY": threshold = 8
-    case "NZD": threshold = Decimal(string: "1.5")!
-    case "ZAR": threshold = 15
-    default: threshold = 1
-    }
-    let standard = assets.filter { !coinPreferences.pinned.contains($0.id) && $0.nativeValue > threshold }
-    let small = assets.filter { !coinPreferences.pinned.contains($0.id) && $0.nativeValue <= threshold }
-    let regular = pinned + standard
-    guard !regular.isEmpty else { return (Array(small.prefix(5)), Array(small.dropFirst(5))) }
-    let divider = max(pinned.count, 5)
-    return (Array(regular.prefix(divider)), Array(regular.dropFirst(divider)) + small)
+    WalletAssetGrouping.group(
+      (app.userAssets ?? []).filter { !coinPreferences.hidden.contains($0.id) },
+      pinned: coinPreferences.pinned, currency: NativeCurrency.selected.code
+    )
   }
 
   private var gasEstimateID: String {
@@ -134,7 +137,6 @@ struct SendSheet: View {
     let recipient: String
     let recipientAddress: String
     let owner: String
-    let ownerName: String
     let isOwnWallet: Bool
     let gasPrice: Decimal
     let gasLimit: Int
@@ -430,9 +432,7 @@ struct SendSheet: View {
     .task(id: recipient) {
       recipientAvatarURL = nil
       guard AddressValidation.getNameService(recipient) == .ens else { return }
-      let resolver = EnsResolver()
-      guard let record = try? await resolver.text(forName: recipient, key: "avatar"),
-            let url = try? await resolver.imageURL(record: record), !Task.isCancelled else { return }
+      guard let url = try? await EnsResolver().avatarURL(forName: recipient), !Task.isCancelled else { return }
       recipientAvatarURL = url
     }
     .task(id: "\(selected?.id ?? "")|\(colorScheme)") {
@@ -556,7 +556,7 @@ struct SendSheet: View {
     }, longFormHeight: .content, backdropOpacity: 0.7,
                    background: RColor.surfacePrimary, handleStyle: .sheet) { quote in
       SendConfirmation(asset: quote.asset, amount: quote.amount, recipient: quote.recipient, recipientAddress: quote.recipientAddress,
-                       from: quote.ownerName, fromAddress: quote.owner, isOwnWallet: quote.isOwnWallet,
+                       fromAddress: quote.owner, isOwnWallet: quote.isOwnWallet,
                        fee: AmountFormatting.plainString((currentGasPrice(quote) * Decimal(quote.gasLimit) + quote.l1Fee) / pow(10, 18)),
                        sending: sending, networkName: quote.asset.chainName ?? "Ethereum",
                        gasEstimating: confirmationGasChecking || confirmationFeeID != gasEstimateID) {
@@ -675,13 +675,7 @@ struct SendSheet: View {
 
   private var destinationChainId: Int {
     if let selected { return selected.chainId }
-    if let network = selectedNFT?.network {
-      if let id = Int(network) { return id }
-      if let match = (try? BackendNetworksClient.bundledNetworks())?.first(where: { $0.name.caseInsensitiveCompare(network) == .orderedSame }) {
-        return match.id
-      }
-    }
-    return 1
+    return selectedNFT?.network.flatMap(Int.init) ?? BackendNetworksStore.resolve(selectedNFT?.network)?.id ?? 1
   }
 
   private var reviewState: (enabled: Bool, label: String) {
@@ -856,7 +850,7 @@ struct SendSheet: View {
       recipientFocused = false
       confirmationFeeID = gasEstimateID
       confirmation = SendQuote(asset: asset, amount: amount, recipient: contacts.contact(for: to)?.nickname ?? app.wallets.first(where: { $0.address.caseInsensitiveCompare(to) == .orderedSame })?.displayName ?? recipient,
-                               recipientAddress: to, owner: account.address, ownerName: account.displayName,
+                               recipientAddress: to, owner: account.address,
                                isOwnWallet: app.wallets.contains { $0.address.caseInsensitiveCompare(to) == .orderedSame && !$0.isReadOnly },
                                gasPrice: 0, gasLimit: 0, priority: 0, l1Fee: 0, sponsored: review)
       return
@@ -882,30 +876,18 @@ struct SendSheet: View {
       gasSuggestions = suggestions; gasLimit = l; l1Fee = fee
       confirmationFeeID = ""
       confirmation = SendQuote(asset: asset, amount: amount, recipient: contacts.contact(for: to)?.nickname ?? app.wallets.first(where: { $0.address.caseInsensitiveCompare(to) == .orderedSame })?.displayName ?? recipient,
-                               recipientAddress: to, owner: account.address, ownerName: account.displayName,
+                               recipientAddress: to, owner: account.address,
                                isOwnWallet: app.wallets.contains { $0.address.caseInsensitiveCompare(to) == .orderedSame && !$0.isReadOnly },
                                gasPrice: p, gasLimit: l, priority: priority, l1Fee: fee)
     } catch { self.error = error.localizedDescription }
   }
 
-  private static let knownTokenContracts: Set<String>? = {
-    guard let url = Bundle.main.url(forResource: "rainbow-token-list", withExtension: "json"),
-          let data = try? Data(contentsOf: url),
-          let list = try? JSONDecoder().decode(TokenList.self, from: data) else { return nil }
-    return Set(list.tokens.map { $0.address.lowercased() })
-  }()
-
-  private struct TokenList: Decodable {
-    struct Token: Decodable { let address: String }
-    let tokens: [Token]
-  }
-
   private func validateRecipient(contract: String?) -> Bool {
-    guard let address = resolved, let knownContracts = Self.knownTokenContracts else {
+    guard let address = resolved, let isContract = SendRecipientPolicy.isContract(address, transferContract: contract) else {
       error = "Unable to validate recipient."
       return false
     }
-    if address.caseInsensitiveCompare(contract ?? "") == .orderedSame || knownContracts.contains(address.lowercased()) {
+    if isContract {
       explanation = .sendingToContract
       return false
     }
@@ -988,7 +970,7 @@ struct SendSheet: View {
       let input = try asset.isNativeAsset
         ? TransferSigner.nativeInput(to: to, amountUnits: units, fee: fee, gasLimit: limit, nonce: n, chainId: c)
         : TransferSigner.contractCallInput(to: call.to, valueWei: call.value, data: call.data, fee: fee, gasLimit: limit, nonce: n, chainId: c)
-      let signed = try await TransferSigner.sign(input)
+      let signed = try await WalletService.shared.sign(input)
       let hash = try await rpc.sendRawTransaction(signedHex: signed)
       PendingSendStore.save(PendingSend(hash: hash, from: account.address, to: to, contract: asset.isNativeAsset ? nil : asset.address,
                                         amountUnits: units, gasLimit: limit, nonce: n, chainID: c,
@@ -1000,14 +982,21 @@ struct SendSheet: View {
       confirmation = nil
       await app.refreshUserAssets()
     } catch {
-      let message = error.localizedDescription
-      if quote.sponsored != nil && (message.contains("INSUFFICIENT_SPONSOR_BALANCE") ||
-          message.contains("Managed relay execution failed") || message.contains("Managed relay execution reverted")) {
+      let sponsorshipFailure: Bool
+      switch error {
+      case RainbowRelayClient.Failure.http(_, let code, _):
+        sponsorshipFailure = code == "INSUFFICIENT_SPONSOR_BALANCE"
+      case DelegationExecutionService.Failure.terminalExecution:
+        sponsorshipFailure = true
+      default:
+        sponsorshipFailure = false
+      }
+      if quote.sponsored != nil && sponsorshipFailure {
         BackendNetworksStore.shared.disableSponsorshipUntilNextFetch(asset.chainId)
         sponsorshipUnavailable = true
         self.error = L.t("send.sponsorship_unavailable")
       } else {
-        self.error = message
+        self.error = error.localizedDescription
       }
       confirmation = nil
     }

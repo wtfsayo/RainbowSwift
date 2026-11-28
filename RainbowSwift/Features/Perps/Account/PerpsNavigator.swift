@@ -1,6 +1,10 @@
 // Port of src/features/perps/screens/PerpsNavigator.tsx
 // Pager and footer: PerpsNavigator.tsx:37-65, PerpsNavigatorFooter.tsx:69-181.
 import SwiftUI
+@MainActor @Observable final class PerpsPollingState {
+  var isNewPositionScreenActive = false
+}
+
 
 struct PerpsNavigator: View {
   @Environment(AppModel.self) private var app
@@ -14,6 +18,7 @@ struct PerpsNavigator: View {
   @State private var initialHistory = false
   @State private var initialExplain = false
   @State private var store = PerpsStore.shared
+  @State private var polling = PerpsPollingState()
 
   var body: some View {
     NavigationStack {
@@ -30,6 +35,7 @@ struct PerpsNavigator: View {
       }
     }
     .environment(store)
+    .environment(polling)
     .onAppear {
       switch router.perpsDestination {
       case .search:
@@ -50,11 +56,11 @@ struct PerpsNavigator: View {
     .task(id: app.account?.address) {
       if let address = app.account?.address { await store.refresh(address: address) }
     }
-    .task(id: scenePhase == .active ? (store.isNewPositionScreenActive ? 2 : 5) : 0) {
+    .task(id: scenePhase == .active ? (polling.isNewPositionScreenActive ? 2 : 5) : 0) {
       guard scenePhase == .active else { return }
       while !Task.isCancelled {
         await store.refreshMidPrices()
-        do { try await Task.sleep(for: store.isNewPositionScreenActive ? .seconds(2) : LiveTokenStore.refreshInterval) } catch { return }
+        do { try await Task.sleep(for: polling.isNewPositionScreenActive ? .seconds(2) : LiveTokenStore.refreshInterval) } catch { return }
       }
     }
   }
@@ -234,8 +240,7 @@ struct PerpsAccountScreen: View {
   }
 
   private func positionEquity(_ position: PerpsClearinghouse.PositionEntry.Position) -> Decimal {
-    let margin = Decimal(string: position.marginUsed) ?? 0
-    return margin + (position.leverage.type == "isolated" ? 0 : (Decimal(string: position.unrealizedPnl) ?? 0))
+    PerpsRules.equity(position)
   }
 
   private func positionCard(_ position: PerpsClearinghouse.PositionEntry.Position) -> some View {
@@ -335,7 +340,8 @@ private struct PerpsPositionMarkPrice: View {
     .task(id: "\(symbol)-\(scenePhase)") {
       guard scenePhase == .active else { return }
       while !Task.isCancelled {
-        try? await liveTokens.refresh(address: symbol, chainId: 1337, currency: "USD")
+        do { try await liveTokens.refresh(address: symbol, chainId: PerpsDepositExecution.hypercoreChainID, currency: "USD") }
+        catch { if !Task.isCancelled { Log.warn("[perps] mark price refresh failed: \(error.localizedDescription)") } }
         do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
       }
     }

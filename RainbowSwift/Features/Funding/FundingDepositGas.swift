@@ -9,7 +9,7 @@ import WalletCore
 
 // MARK: - Gas limit
 
-enum PolymarketDepositGasLimit {
+enum FundingDepositGasLimit {
   /// raps/utils.ts SWAP_GAS_PADDING
   private static let swapPadding = Decimal(string: "1.1")!
   /// getFallbackGasLimitForTrade: basic swap units * EXTRA_GAS_PADDING (1.5).
@@ -52,8 +52,8 @@ enum PolymarketDepositGasLimit {
 
   /// nil when no approval is needed; otherwise estimateApprove (falls back to basic_approval).
   private static func approvalGas(quote: SwapQuote, owner: String, rpc: EthereumRPC) async -> Int? {
-    guard let spender = PolymarketDepositExecutor.allowanceTarget(for: quote),
-          (try? await PolymarketDepositExecutor.needsApproval(quote: quote, owner: owner, spender: spender, rpc: rpc)) != false else { return nil }
+    guard let spender = FundingDepositApproval.allowanceTarget(for: quote),
+          (try? await FundingDepositApproval.needsApproval(quote: quote, owner: owner, spender: spender, rpc: rpc)) != false else { return nil }
     let data = GasPolicy.approveData(spender: spender)
     guard let data, let gas = try? await rpc.estimateGas(from: owner, to: quote.sellTokenAddress, value: nil, data: data) else { return GasPolicy.basicApproval }
     return NSDecimalNumber(decimal: gas).intValue
@@ -61,6 +61,33 @@ enum PolymarketDepositGasLimit {
 
   private static func padded(_ gas: Decimal, by padding: Decimal) -> Int {
     NSDecimalNumber(decimal: AmountFormatting.round(gas * padding, places: 0)).intValue
+  }
+}
+
+enum FundingDepositApproval {
+  /// resolveApprovalRequirement (raps/approval.ts:36-52): native sells and wrap/unwrap never need approval.
+  static func allowanceTarget(for quote: SwapQuote) -> String? {
+    guard quote.sellTokenAddress.lowercased() != SwapSigner.native, quote.swapType != "wrap", quote.swapType != "unwrap",
+          let target = quote.allowanceTarget, AddressValidation.looksLikeAddress(target) else { return nil }
+    return target
+  }
+
+  /// needsTokenApproval (raps/actions/unlock.ts:81-108): any read failure counts as "needs approval".
+  static func needsApproval(quote: SwapQuote, owner: String, spender: String, rpc: EthereumRPC) async throws -> Bool {
+    try await needsApproval(token: quote.sellTokenAddress, owner: owner, spender: spender, amount: quote.sellAmount, rpc: rpc)
+  }
+
+  static func needsApproval(token: String, owner: String, spender: String, amount: String, rpc: EthereumRPC) async throws -> Bool {
+    guard let required = Decimal(string: amount, locale: Locale(identifier: "en_US_POSIX")),
+          let ownerWord = word(owner), let spenderWord = word(spender) else { return true }
+    guard let result = try? await rpc.ethCall(to: token, data: "0xdd62ed3e" + ownerWord + spenderWord),
+          let allowance = Decimal(hexQuantity: result) else { return true }
+    return allowance < required
+  }
+
+
+  private static func word(_ address: String) -> String? {
+    AddressValidation.looksLikeAddress(address) ? String(repeating: "0", count: 24) + address.dropFirst(2).lowercased() : nil
   }
 }
 

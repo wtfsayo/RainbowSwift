@@ -1,5 +1,23 @@
 import Foundation
 
+extension Preference where Value == Int {
+  static var timesPromptedForBackup: Self { Self(key: "timesPromptedForBackup", defaultValue: 0) }
+}
+
+extension Preference where Value == Double {
+  static var lastBackupPromptAt: Self { Self(key: "lastBackupPromptAt", defaultValue: 0) }
+}
+
+extension Preference where Value == Bool {
+  static func manualBackup(_ id: UUID) -> Self { Self(key: "manualBackup.\(id.uuidString)", defaultValue: false) }
+}
+
+let cloudBackupPasswordMinLength = 8
+
+func isCloudBackupPasswordValid(_ password: String) -> Bool {
+  password.utf16.count >= cloudBackupPasswordMinLength
+}
+
 struct CloudBackupFile: Identifiable {
   let name: String
   let date: Date
@@ -23,6 +41,25 @@ enum CloudBackupError: LocalizedError {
 // rainbow/src/handlers/cloudBackup.ts and src/features/backup/{backup,backupFile}.ts.
 // Call off the main thread: coordinated reads of an evicted document wait for iCloud to download it.
 enum CloudBackupService {
+  @MainActor
+  static func createBackup(app: AppModel, account: Account?, password: String, addToCurrentBackup: Bool = true) async throws {
+    let date = Date()
+    let accounts = CloudBackupPayload.eligibleAccounts(app.wallets, account: account)
+    let data = try await CloudBackupPayload.make(app: app, account: account, now: date)
+    let existing = account != nil && addToCurrentBackup
+      ? try await Task.detached { try list().first }.value : nil
+    let file: CloudBackupFile
+    if account != nil, addToCurrentBackup, let existing {
+      try await Task.detached { try addWallet(data, password: password, to: existing) }.value
+      file = existing
+    } else {
+      file = try await Task.detached { try save(data, password: password) }.value
+    }
+    try LocalBackupPassword.save(password)
+    app.markBackedUp(Set(accounts.map(\.id)), type: .cloud, date: file.date, file: file.name)
+    BackupsStore.backupProvider = .cloud
+  }
+
   private static let containerID = "iCloud.me.rainbowswift.app"
 
   static var available: Bool {
@@ -51,14 +88,22 @@ enum CloudBackupService {
           guard let milliseconds = timestamp(in: name), values.isRegularFile == true else { continue }
           files[name] = CloudBackupFile(name: name, date: Date(timeIntervalSince1970: Double(milliseconds) / 1000), lastModified: values.contentModificationDate)
         }
-        return files.values.sorted { $0.date > $1.date }
+        var ordered = files.values.sorted { $0.date > $1.date }
+        if let latest = ordered.indices.max(by: {
+          (ordered[$0].lastModified ?? .distantPast) < (ordered[$1].lastModified ?? .distantPast)
+        }) {
+          let file = ordered.remove(at: latest)
+          ordered.insert(file, at: 0)
+        }
+        return ordered
       }
     } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
       return []
     }
   }
 
-  static func save(_ data: Data, password: String) throws {
+  @discardableResult
+  static func save(_ data: Data, password: String) throws -> CloudBackupFile {
     let directory = try Self.directory()
     let milliseconds = try payloadTimestamp(data)
     let encrypted = try RainbowBackupCipher.encrypt(data, password: password)
@@ -71,6 +116,8 @@ enum CloudBackupService {
       }
       try encrypted.write(to: url, options: .atomic)
     }
+    return CloudBackupFile(name: destination.lastPathComponent,
+                           date: Date(timeIntervalSince1970: Double(milliseconds) / 1000), lastModified: nil)
   }
 
   static func addWallet(_ data: Data, password: String, to file: CloudBackupFile) throws {

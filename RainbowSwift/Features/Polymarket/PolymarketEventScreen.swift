@@ -139,11 +139,8 @@ struct PolymarketEventScreen: View {
           PolymarketSellPositionSheet(position: position)
         }
       }
-      .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PolymarketSellPositionsChanged"))) { notification in
-        refreshPositionChange(notification)
-      }
-      .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PolymarketRedeemPositionsChanged"))) { notification in
-        refreshPositionChange(notification)
+      .onReceive(PolymarketPositionRefresh.publisher) { proxy in
+        refreshPositionChange(proxy)
       }
       .sheet(isPresented: $showRules) {
         if let description = store.event?.description { PolymarketMarketDescriptionSheet(description: description) }
@@ -154,14 +151,9 @@ struct PolymarketEventScreen: View {
     }
   }
 
-  private func refreshPositionChange(_ notification: Notification) {
-    guard let proxy = notification.object as? String,
-          store.walletAddress?.caseInsensitiveCompare(proxy) == .orderedSame else { return }
-    Task {
-      async let refreshedPositions: Void = positions.loadPositions(address: proxy)
-      async let balance: Void = store.refreshWithdrawalBalance(proxyAddress: proxy)
-      _ = await (refreshedPositions, balance)
-    }
+  private func refreshPositionChange(_ proxy: String) {
+    guard store.walletAddress?.caseInsensitiveCompare(proxy) == .orderedSame else { return }
+    Task { await PolymarketRefresh.positionsAndBalance(proxy: proxy, wallet: store, positions: positions) }
   }
 
   private func sportsOverview(_ game: SportsGame) -> some View {

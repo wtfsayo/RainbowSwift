@@ -9,6 +9,7 @@ private enum PerpsPage: Int, Hashable {
 struct PerpsPager: View {
   @Environment(AppModel.self) private var app
   @Environment(PerpsStore.self) private var store
+  @Environment(PerpsPollingState.self) private var polling
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.dismiss) private var dismiss
   @State private var page: PerpsPage = .account
@@ -92,8 +93,8 @@ struct PerpsPager: View {
       .ignoresSafeArea(.keyboard, edges: .bottom)
     }
     .sheet(isPresented: $showingHistory) { PerpsTradeHistoryScreen() }
-    .onAppear { store.isNewPositionScreenActive = page == .newPosition }
-    .onDisappear { store.isNewPositionScreenActive = false }
+    .onAppear { polling.isNewPositionScreenActive = page == .newPosition }
+    .onDisappear { polling.isNewPositionScreenActive = false }
   }
 
   private var backTarget: PerpsPage? {
@@ -159,7 +160,7 @@ struct PerpsPager: View {
       UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
     withAnimation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70, initialVelocity: 0)) { page = destination }
-    store.isNewPositionScreenActive = destination == .newPosition
+    polling.isNewPositionScreenActive = destination == .newPosition
   }
 
   private var title: String {

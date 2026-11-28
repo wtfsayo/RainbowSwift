@@ -41,7 +41,7 @@ struct ExpandedAssetSheet: View {
   @State private var marketStats: [AssetMarketSummary] = []
   @State private var selectedMarketTimeframe: String?
   @State private var detailsOpen = true
-  @State private var networkSupport: AssetNetworkSupport?
+  @State private var networks = BackendNetworksStore.shared
   @State private var showSendSheet = false
   @State private var swapPrefill: SwapPrefill?
   @State private var showSwapSheet = false
@@ -267,8 +267,7 @@ struct ExpandedAssetSheet: View {
       }
     }
     .task(id: asset.chainId) {
-      networkSupport = AssetSheetAPI.bundledNetworkSupport(chainId: asset.chainId)
-      if let updated = try? await AssetSheetAPI.networkSupport(chainId: asset.chainId) { networkSupport = updated }
+      _ = try? await BackendNetworksClient().fetchNetworks()
     }
     .task(id: "\(asset.id)|\(NativeCurrency.selected.code)") {
       while !Task.isCancelled {
@@ -472,12 +471,16 @@ struct ExpandedAssetSheet: View {
     colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white
   }
 
+  private var networkSupport: BackendNetwork? {
+    networks.networks.first { $0.id == asset.chainId }
+  }
+
   private var showBuySell: Bool {
-    remoteConfig.bool("swagg_enabled") && networkSupport?.swapEnabled == true && networkSupport?.testnet == false && isOwnedAsset
+    remoteConfig.bool("swagg_enabled") && networkSupport?.enabledServices?.swap?.enabled == true && networkSupport?.testnet == false && isOwnedAsset
   }
 
   private var showBuyAsset: Bool {
-    remoteConfig.bool("swagg_enabled") && networkSupport?.swapEnabled == true && !isOwnedAsset && !showBuyEth
+    remoteConfig.bool("swagg_enabled") && networkSupport?.enabledServices?.swap?.enabled == true && !isOwnedAsset && !showBuyEth
   }
 
   private var showBuyEth: Bool {
@@ -1254,43 +1257,10 @@ private struct FlexibleNumber: Codable {
   }
 }
 
-private struct AssetNetworkSupport: Decodable {
-  struct Services: Decodable {
-    struct Swap: Decodable { let enabled: Bool }
-    let swap: Swap
-  }
-  let id: LossyInt
-  let testnet: Bool
-  let enabledServices: Services
-  var swapEnabled: Bool { enabledServices.swap.enabled }
-}
 
 private enum AssetSheetAPI {
-  static func bundledNetworkSupport(chainId: Int) -> AssetNetworkSupport? {
-    struct Snapshot: Decodable { let networks: [AssetNetworkSupport] }
-    guard let url = Bundle.main.url(forResource: "BackendNetworksSnapshot", withExtension: "json"),
-          let data = try? Data(contentsOf: url),
-          let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) else { return nil }
-    return snapshot.networks.first { $0.id.value == chainId }
-  }
 
   private struct Envelope<T: Decodable>: Decodable { let data: Payload<T>?; struct Payload<U: Decodable>: Decodable { let token: U? } }
-  static func networkSupport(chainId: Int) async throws -> AssetNetworkSupport? {
-    struct Response: Decodable {
-      struct Payload: Decodable { let networks: [AssetNetworkSupport] }
-      let data: Payload?
-    }
-    guard let url = URL(string: Env.metadataBaseURL + "/v1/graph") else { throw URLError(.badURL) }
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONSerialization.data(withJSONObject: [
-      "query": "query getNetworks($device: Device!, $includeTestnets: Boolean!) { networks(device: $device, includeTestnets: $includeTestnets) { id testnet enabledServices { swap { enabled } } } }",
-      "variables": ["device": "APP", "includeTestnets": true]
-    ])
-    let response: Response = try await decodeSuccessfulResponse(request)
-    return response.data?.networks.first { $0.id.value == chainId }
-  }
 
 
   static func metadata(asset: WalletAsset) async throws -> AssetSheetMetadata? {
@@ -1431,11 +1401,10 @@ private struct AssetCandlestickChart: View {
     VStack(spacing: 0) {
       CandlestickChart(candles: candles, symbol: asset.symbol, accent: accent,
                        background: colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white,
-                       loading: loading, failed: failed, historyFailed: historyFailed,
-                       refreshFailed: refreshFailed, onRetry: { retry += 1 },
+                       loading: loading, failed: failed, onRetry: { retry += 1 },
                        onLoadHistory: { Task { await loadHistory() } },
                        displayedPrice: $displayedPrice, displayedChange: $displayedChange,
-                       isInspecting: $isInspecting, timeframeLabel: $timeframeLabel)
+                       isInspecting: $isInspecting)
         .id(resolution)
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 3) {

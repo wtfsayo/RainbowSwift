@@ -1,6 +1,4 @@
 // Port of src/features/sandbox/ui/components/SandboxDiagnosticsOverlay.tsx
-// Overlay -> card -> title, scrollable case rows, Run all / Close buttons
-//         -> non-interactive WebView probes while their cases are running
 import SwiftUI
 import WebKit
 
@@ -8,6 +6,7 @@ struct SandboxDiagnosticsOverlay: View {
   @State private var store = SandboxDiagnosticsStore.shared
 
   static var isAvailable: Bool {
+    // RN App.tsx:90 exposes diagnostics in test mode.
     if AppEnvironment.isTest { return true }
     #if targetEnvironment(simulator)
     return true
@@ -49,15 +48,6 @@ struct SandboxDiagnosticsOverlay: View {
           .fixedSize(horizontal: false, vertical: true)
           .rainbowBackground(.surfacePrimary, in: RoundedRectangle(cornerRadius: 16))
           .padding(.horizontal, 20)
-          HStack(spacing: 0) {
-            ForEach([SandboxCaseID.webviewAllowed, .webviewBlocked]) { id in
-              if let item = store.cases[id], item.status == .running {
-                SandboxWebViewProbe(id: id, run: item.run, store: store)
-                  .id(item.run)
-                  .frame(width: 1, height: 1)
-              }
-            }
-          }.clipped().opacity(0.01).allowsHitTesting(false).accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
       }.ignoresSafeArea()
@@ -96,60 +86,3 @@ private struct SandboxCaseRow: View {
   }
 }
 
-private struct SandboxWebViewProbe: UIViewRepresentable {
-  let id: SandboxCaseID
-  let run: UUID
-  let store: SandboxDiagnosticsStore
-
-  func makeCoordinator() -> Coordinator { Coordinator(id: id, run: run, store: store) }
-  func makeUIView(context: Context) -> WKWebView {
-    let webView = WKWebView()
-    webView.isOpaque = false
-    webView.backgroundColor = .clear
-    webView.scrollView.backgroundColor = .clear
-    webView.navigationDelegate = context.coordinator
-    webView.load(URLRequest(url: id == .webviewAllowed ? SandboxHosts.allowed : SandboxHosts.blocked))
-    context.coordinator.startTimeout()
-    return webView
-  }
-  func updateUIView(_ webView: WKWebView, context: Context) {}
-  static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
-    coordinator.timeout?.cancel()
-    coordinator.breach?.cancel()
-    webView.stopLoading()
-    webView.navigationDelegate = nil
-  }
-
-  final class Coordinator: NSObject, WKNavigationDelegate {
-    let id: SandboxCaseID
-    let run: UUID
-    let store: SandboxDiagnosticsStore
-    var timeout: Task<Void, Never>?
-    var breach: Task<Void, Never>?
-    init(id: SandboxCaseID, run: UUID, store: SandboxDiagnosticsStore) {
-      self.id = id; self.run = run; self.store = store
-    }
-    func startTimeout() {
-      timeout = Task { @MainActor in
-        do { try await Task.sleep(for: .seconds(id == .webviewAllowed ? 12 : 8)) } catch { return }
-        store.record(id, run: run, result: id == .webviewAllowed ? SandboxClassifier.webViewAllowed(false) : SandboxClassifier.webViewBlocked(false))
-      }
-    }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-      if id == .webviewAllowed {
-        store.record(id, run: run, result: SandboxClassifier.webViewAllowed(true))
-      } else if let url = webView.url?.absoluteString, url.contains(SandboxHosts.blockedHost) {
-        breach?.cancel()
-        breach = Task { @MainActor in
-          do { try await Task.sleep(for: .milliseconds(1500)) } catch { return }
-          store.record(id, run: run, result: SandboxClassifier.webViewBlocked(true, url: url))
-        }
-      }
-    }
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed() }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed() }
-    private func failed() {
-      store.record(id, run: run, result: id == .webviewAllowed ? SandboxClassifier.webViewAllowed(false) : SandboxClassifier.webViewBlocked(false))
-    }
-  }
-}

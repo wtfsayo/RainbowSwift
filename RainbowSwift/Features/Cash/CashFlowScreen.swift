@@ -1,9 +1,7 @@
 // Port of src/features/cash/navigation/getAddCashRoute.ts
-// Cash entry: intro or setup, sign in, add cash, payment methods, card setup.
 import SwiftUI
 import UIKit
 
-let screenCornerRadius = (UIScreen.main.value(forKey: "_displayCornerRadius") as? NSNumber).map { CGFloat(truncating: $0) } ?? 0
 
 struct CashFlowScreen: View {
   let walletAddress: String
@@ -31,9 +29,7 @@ struct CashFlowScreen: View {
     self.isHardwareWallet = isHardwareWallet
     self.reviewDelay = reviewDelay
     self.onClose = onClose
-    let account = CashAccountStore.shared
-    let setup = CashSetupSession.shared
-    _screen = State(initialValue: initialScreen ?? (account.userID != nil ? .addCash : (setup.phoneVerified ? .setup : .intro)))
+    _screen = State(initialValue: initialScreen ?? CashSetupSession.shared.initialScreen)
     _paymentMethodsPresented = State(initialValue: showPaymentMethods)
   }
   var body: some View {
@@ -119,13 +115,7 @@ struct CashFlowScreen: View {
       if case .setup = screen, setup.phoneVerified, setup.kycSubmitted { await setup.checkKYC() }
     }
   }
-  private var orderProcessing: Bool {
-    guard screen == .addCash else { return false }
-    switch orders.state {
-    case .submitting, .probing, .polling: return true
-    default: return false
-    }
-  }
+  private var orderProcessing: Bool { screen == .addCash && orders.isProcessing }
   private var isKeypadPanel: Bool {
     if case .addCash = screen { return keypadPresented }
     return false
@@ -156,15 +146,15 @@ struct CashFlowScreen: View {
         CashDepositIntroPanel(signupEnabled: signupEnabled, isHardwareWallet: isHardwareWallet,
                               onSetup: { screen = .setup }, onSignIn: { screen = .signIn }, onOtherMethods: { screen = .fiatOnRamp })
       case .signIn:
-        CashSignInScreen(onBack: { screen = .intro }, onSignedIn: { _, _ in screen = .addCash })
+        CashSignInScreen(onBack: { screen = .intro }, onSignedIn: { screen = .addCash })
       case .setup:
         CashDepositSetupScreen(reviewDelay: reviewDelay, onClose: onClose, onComplete: { screen = .addCash }, onOtherMethods: { screen = .fiatOnRamp })
       case .addCash:
         AddCashSheet(walletAddress: walletAddress, walletService: walletService, keypad: $keypad, processing: $cashProcessing, keypadPresented: $keypadPresented,
                      safeAreaInsets: safeAreaInsets,
                      addCashRate: membership.tier.level == "STAKING_TIER_LEVEL_BLACK" ? 1 : Decimal(string: "0.97")!,
-                     onAddCard: { CashSetupSession.shared.step = .cardDetails; screen = .setup },
-                     onRecover: { CashSetupSession.shared.reset(); CashSetupSession.shared.restoringAccess = true; screen = .setup },
+                     onAddCard: { CashSetupSession.shared.beginCardSetup(); screen = .setup },
+                     onRecover: { CashSetupSession.shared.beginRecovery(); screen = .setup },
                      onPaymentMethods: { paymentMethodsPresented = true }, onClose: onClose)
       case .fiatOnRamp:
         FiatOnRampSheet(walletAddress: walletAddress, onClose: onClose, safeAreaTop: safeAreaInsets.top)

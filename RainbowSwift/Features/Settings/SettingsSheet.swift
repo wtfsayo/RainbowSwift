@@ -20,6 +20,19 @@ import StoreKit
 import Network
 
 import UniformTypeIdentifiers
+
+extension Preference where Value == Bool {
+  static func unlockedAppIcon(_ id: String) -> Self { Self(key: "unlockableAppIcons.\(id)", defaultValue: false) }
+  static var doNotTrack: Self { Self(key: "doNotTrack", defaultValue: false) }
+  static var developerEnabled: Self {
+    #if DEBUG
+    Self(key: "dev_section_enabled", defaultValue: !AppEnvironment.isTest)
+    #else
+    Self(key: "dev_section_enabled", defaultValue: false)
+    #endif
+  }
+}
+
 enum SettingsRoute {
   case root
   case appIcon, backupSection, currency, language, notifications, privacy, support, supportCategories
@@ -117,7 +130,7 @@ struct SettingsSheet: View {
   @State private var versionLastTap: Date?
   @State private var backupRevision = 0
   @State private var experimentalRevision = 0
-  @State private var delegationNetworks = Dictionary(uniqueKeysWithValues: ((try? BackendNetworksClient.bundledNetworks()) ?? []).map { ($0.id, $0) })
+  @State private var delegationNetworks = Dictionary(uniqueKeysWithValues: BackendNetworksStore.currentNetworks.map { ($0.id, $0) })
   @AppStorage(.experimental(.delegation)) private var delegationExperimental: Bool
   @AppStorage(.experimental(.languageSettings)) private var languageSettings: Bool
   @AppStorage(.doNotTrack) private var doNotTrack: Bool
@@ -191,7 +204,7 @@ struct SettingsSheet: View {
           case .notificationWallet(let account): walletNotifications(account).navigationTitle(account.displayName)
           case .walletDelegations(let account):
             ViewWalletDelegations(account: account, networks: delegationNetworks,
-              revokeService: DelegationExecutionRevokeService(service: DelegationExecutionService(remoteConfig: remoteConfig), wallet: app.walletService.delegationWallet(for: account)),
+              revokeService: DelegationExecutionRevokeService(service: DelegationExecutionService(remoteConfig: remoteConfig), wallet: app.walletService.accountWallet(for: account)),
               gas: DelegationMeteorologyGasSource(), refreshChainData: { address, chainId in
                 let status = try await DelegationStatusClient().network(address: address, chainId: chainId)
                 let delegation = status.map { WalletDelegation(chainId: chainId, status: $0) }
@@ -524,24 +537,26 @@ struct SettingsSheet: View {
     }.frame(height: 60).background(RColor.surfaceSecondary)
   }
 
-  private let notificationTopics: [(key: String, symbol: String, color: Color)] = [
-    ("sent", "􀈟", RColor.Legacy.appleBlue),
-    ("received", "􀅀", .green),
-    ("purchased", "􀑉", .pink),
-    ("sold", "􀋡", .orange),
-    ("minted", "􀆿", RColor.Legacy.yellowOrange),
-    ("swapped", "􀖅", .swapPurple),
-    ("approvals", "􀁢", .green),
-    ("other", "􀍡", RColor.secondary60)
-  ]
-
-  private func notificationKey(_ account: Account, _ setting: String) -> String {
-    "notifications.\(account.address.lowercased()).\(setting)"
+  private var notificationTopics: [(key: String, symbol: String, color: Color)] {
+    let presentation: [String: (String, Color)] = [
+      "sent": ("􀈟", RColor.Legacy.appleBlue),
+      "received": ("􀅀", .green),
+      "purchased": ("􀑉", .pink),
+      "sold": ("􀋡", .orange),
+      "minted": ("􀆿", RColor.Legacy.yellowOrange),
+      "swapped": ("􀖅", .swapPurple),
+      "approvals": ("􀁢", .green),
+      "other": ("􀍡", RColor.secondary60)
+    ]
+    return NotificationSubscriptions.topics.map { key in
+      guard let (symbol, color) = presentation[key] else { preconditionFailure("Missing notification topic presentation: \(key)") }
+      return (key, symbol, color)
+    }
   }
 
   private func notificationValue(_ account: Account, _ setting: String) -> Bool {
     _ = notificationRevision
-    return notificationPending[notificationKey(account, setting)] ?? (UserDefaults.standard.object(forKey: notificationKey(account, setting)) as? Bool ?? !account.isReadOnly)
+    return NotificationSubscriptions.value(account, setting, overrides: notificationPending)
   }
 
   private func updateNotifications(_ updates: [String: Bool], group: (readOnly: Bool, enabled: Bool)? = nil, loadingKey: String) {
@@ -555,14 +570,7 @@ struct SettingsSheet: View {
     notificationPendingGroup = group
     notificationLoadingKey = loadingKey
     let wallets = app.wallets
-    let payload = wallets.compactMap { wallet -> NotificationSubscriptionWallet? in
-      let enabled = updates[notificationKey(wallet, "enabled")] ?? notificationValue(wallet, "enabled")
-      guard enabled else { return nil }
-      let topics = notificationTopics.compactMap { topic in
-        (updates[notificationKey(wallet, topic.key)] ?? notificationValue(wallet, topic.key)) ? topic.key : nil
-      }
-      return NotificationSubscriptionWallet(type: wallet.isReadOnly ? "watcher" : "owner", address: wallet.address.lowercased(), transaction_action_types: topics)
-    }
+    let payload = NotificationSubscriptions.payload(wallets: wallets, overrides: updates)
     Task {
       defer {
         notificationPending = [:]
@@ -576,7 +584,7 @@ struct SettingsSheet: View {
         notificationRevision += 1
         if let group {
           if group.readOnly { watcherNotifications = group.enabled } else { ownerNotifications = group.enabled }
-        } else if let changed = wallets.first(where: { updates[notificationKey($0, "enabled")] != nil }) {
+        } else if let changed = wallets.first(where: { updates[NotificationSubscriptions.key($0, "enabled")] != nil }) {
           let enabled = wallets.filter { $0.isReadOnly == changed.isReadOnly }.contains { notificationValue($0, "enabled") }
           if changed.isReadOnly { watcherNotifications = enabled } else { ownerNotifications = enabled }
         }
@@ -587,8 +595,8 @@ struct SettingsSheet: View {
   private func walletNotificationUpdates(_ wallets: [Account], enabled: Bool) -> [String: Bool] {
     var updates: [String: Bool] = [:]
     for wallet in wallets {
-      updates[notificationKey(wallet, "enabled")] = enabled
-      for topic in notificationTopics { updates[notificationKey(wallet, topic.key)] = enabled }
+      updates[NotificationSubscriptions.key(wallet, "enabled")] = enabled
+      for topic in NotificationSubscriptions.topics { updates[NotificationSubscriptions.key(wallet, topic)] = enabled }
     }
     return updates
   }
@@ -707,9 +715,9 @@ struct SettingsSheet: View {
           HStack {
             RText(L.t("settings.notifications_section.allow_notifications"), itemType, weight: .bold)
             Spacer()
-            if notificationLoadingKey == notificationKey(account, "enabled") { ProgressView().padding(.trailing, 8) }
+            if notificationLoadingKey == NotificationSubscriptions.key(account, "enabled") { ProgressView().padding(.trailing, 8) }
             Toggle("", isOn: Binding(get: { enabled }, set: { value in
-              updateNotifications(walletNotificationUpdates([account], enabled: value), loadingKey: notificationKey(account, "enabled"))
+              updateNotifications(walletNotificationUpdates([account], enabled: value), loadingKey: NotificationSubscriptions.key(account, "enabled"))
             })).labelsHidden().disabled(notificationUpdating)
           }.padding(.horizontal, 16).frame(height: 52)
         }
@@ -722,8 +730,8 @@ struct SettingsSheet: View {
                   .frame(width: 34)
                 RText(L.t("settings.notifications_section.\(topic.key)"), itemType)
                 Spacer()
-                if notificationLoadingKey == notificationKey(account, topic.key) { ProgressView().padding(.trailing, 8) }
-                Toggle("", isOn: Binding(get: { notificationValue(account, topic.key) }, set: { updateNotifications([notificationKey(account, topic.key): $0], loadingKey: notificationKey(account, topic.key)) })).labelsHidden().disabled(notificationUpdating)
+                if notificationLoadingKey == NotificationSubscriptions.key(account, topic.key) { ProgressView().padding(.trailing, 8) }
+                Toggle("", isOn: Binding(get: { notificationValue(account, topic.key) }, set: { updateNotifications([NotificationSubscriptions.key(account, topic.key): $0], loadingKey: NotificationSubscriptions.key(account, topic.key)) })).labelsHidden().disabled(notificationUpdating)
               }.padding(.horizontal, 16).frame(height: 52)
             }
           }
@@ -959,7 +967,7 @@ struct SettingsSheet: View {
         cloudCreating = true
         Task { @MainActor in
           do {
-            try await CloudBackupCreateSheet.createBackup(app: app, account: account, password: password, addToCurrentBackup: addToCurrentBackup)
+            try await CloudBackupService.createBackup(app: app, account: account, password: password, addToCurrentBackup: addToCurrentBackup)
             cloudCreating = false
             refreshCloudBackups()
           } catch {
@@ -1459,20 +1467,16 @@ struct SettingsSheet: View {
   @MainActor private func reveal() async {
     guard let account = secretAccount ?? backupAccount, !account.isReadOnly else { return }
     do {
-      let service = app.walletService
-      defer {
-        let selected = app.account
-        service.selectSecret(for: selected?.isReadOnly == false ? selected?.id : nil,
-                             index: selected?.derivationIndex ?? 0, address: selected?.address)
-      }
-      service.selectSecret(for: account.id, index: account.derivationIndex ?? 0, address: account.address)
+      let service = app.walletService.accountWallet(for: account)
       guard try service.ethereumAddress().lowercased() == account.address.lowercased() else {
         authenticationError = true
         return
       }
       if secretKind == .phrase {
-        let phrase = try await service.authenticatedMnemonic()
-        guard !phrase.isEmpty else { authenticationError = true; return }
+        guard case .mnemonic(let phrase) = try await service.authenticatedSecret() else {
+          authenticationError = true
+          return
+        }
         secret = phrase
       } else {
         secret = "0x" + (try await service.signingKey().data.hexString)

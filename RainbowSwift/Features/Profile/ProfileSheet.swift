@@ -71,27 +71,12 @@ struct ProfileSheet: View {
   private var contactDeletionName: String {
     guard let contact = removingContact else { return "" }
     var nickname = contact.nickname
-    if let first = nickname.first, (first.unicodeScalars.contains(where: { scalar in
-      switch scalar.value {
-      case 0x10000...0x10FFFF, 0x2700...0x27BF, 0x2600...0x26FF,
-           0x2190...0x21FF, 0x25AA...0x25AB, 0x25FB...0x25FE,
-           0x23E9...0x23F3, 0x23F8...0x23FA,
-           0x3299, 0x3297, 0x303D, 0x3030, 0x24C2, 0x203C, 0x2049,
-           0x25B6, 0x25C0, 0x00A9, 0x00AE, 0x2122, 0x2139,
-           0x2B05, 0x2B06, 0x2B07, 0x2B1B, 0x2B1C, 0x2B50, 0x2B55,
-           0x231A, 0x231B, 0x2328, 0x23CF, 0x2934, 0x2935:
-        return true
-      default:
-        return false
-      }
-    }) || String(first).range(of: "[#-9]\u{FE0F}?\u{20E3}", options: .regularExpression) != nil) {
-      nickname = String(nickname.dropFirst(2))
-    }
+    nickname = ProfileNickname.removingFirstEmoji(nickname)
     return nickname.isEmpty ? contact.address : nickname
   }
 
-  private static let keys = ["avatar", "header", "description", "name", "me.rainbow.displayName", "url", "com.twitter", "email", "com.instagram", "com.discord", "com.github", "com.snapchat", "org.telegram", "com.reddit", "notice", "keywords"]
-  private static let tags = ["name", "me.rainbow.displayName", "url", "com.twitter", "email", "com.instagram", "com.discord", "com.github", "BTC", "com.snapchat", "org.telegram", "com.reddit", "notice", "keywords", "LTC", "DOGE"]
+  private static var keys: [String] { ENSRecordField.profileTextKeys }
+  private static var tags: [String] { ENSRecordField.profileTags }
 
   private var accent: Color {
     if showHeaderLoading { return RColor.separator }
@@ -407,24 +392,15 @@ struct ProfileSheet: View {
   }
 
   private func recordURL(key: String, value: String) -> URL? {
-    let links = [
-      "com.twitter": "https://x.com/", "com.github": "https://github.com/",
-      "com.instagram": "https://instagram.com/", "com.reddit": "https://reddit.com/",
-      "org.telegram": "https://t.me/"
-    ]
     if value.hasPrefix("https://") || value.hasPrefix("http://") { return URL(string: value) }
     if key == "url" { return URL(string: "https://" + value) }
-    if let prefix = links[key] { return URL(string: prefix + value.replacingOccurrences(of: "@", with: "")) }
+    if let prefix = ENSRecordField.profileLinks[key] { return URL(string: prefix + value.replacingOccurrences(of: "@", with: "")) }
     return nil
   }
 
   private func recordTag(key: String, value: String) -> some View {
     let url = recordURL(key: key, value: value)
-    let labels = [
-      "url": "website", "com.twitter": "twitter", "com.github": "github",
-      "com.instagram": "instagram", "com.reddit": "reddit", "org.telegram": "telegram"
-    ]
-    let platform = value.hasPrefix("http") ? "Web" : L.t("profiles.create.\(labels[key] ?? key)")
+    let platform = value.hasPrefix("http") ? "Web" : L.t("profiles.create.\(ENSRecordField.profileLabels[key] ?? key)")
     let display: String = {
       if key == "url", let host = url?.host { return host.replacingOccurrences(of: "www.", with: "") }
       if value.hasPrefix("http"), let path = url?.path, path.count > 1 { return String(path.dropFirst()) }
@@ -439,11 +415,7 @@ struct ProfileSheet: View {
     return HStack(spacing: 6) {
       if key == "url" { RText("􀤆", .deprecated14, weight: .bold, token: .action) }
       if key == "email" { RText("􀍕", .deprecated14, weight: .bold, token: .action) }
-      if let icon = [
-        "com.twitter": "X", "com.github": "GitHub", "com.instagram": "Instagram",
-        "com.snapchat": "Snapchat", "com.discord": "Discord", "com.reddit": "Reddit",
-        "org.telegram": "Telegram", "BTC": "BTC", "LTC": "LTC", "DOGE": "DOGE"
-      ][key] {
+      if let icon = ENSRecordField.profileIcons[key] {
         Image("ENSRecord\(icon)").renderingMode(.template).resizable().scaledToFit()
           .frame(width: 17, height: 17).accessibilityHidden(true)
       }
@@ -492,16 +464,7 @@ struct ProfileSheet: View {
         return
       }
       if let name {
-        try await withThrowingTaskGroup(of: (String, String?).self) { group in
-          for key in Self.keys {
-            group.addTask { (key, try await resolver.text(forName: name, key: key)) }
-          }
-          for key in ["BTC", "LTC", "DOGE"] {
-            group.addTask { (key, try? await resolver.coinAddress(forName: name, key: key)) }
-          }
-          group.addTask { ("contenthash", try? await resolver.contenthash(forName: name)) }
-          for try await (key, value) in group { records[key] = value }
-        }
+        records = try await ENSRecordsService.profileRecords(name: name, textKeys: Self.keys, resolver: resolver)
       }
       if address != nil {
         if let avatar = records["avatar"] { avatarURL = try? await resolver.imageURL(record: avatar) }

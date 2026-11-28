@@ -12,7 +12,7 @@ struct DappControlPanel: View {
   @State private var showingWallets = false
   @State private var showingNetwork = false
   @State private var selectedChainID = 1
-  @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
+  @State private var networks = BackendNetworksStore.currentNetworks
   @State private var connectedAddress: String?
   @State private var selectedAddress: String?
   @State private var balances: [String: Decimal] = [:]
@@ -136,7 +136,7 @@ struct DappControlPanel: View {
           ForEach(sortedWallets) { wallet in
             Button {
               if connectedAddress != nil, let origin {
-                guard DappProvider.shared.setPanelConnection(wallet.address, origin: origin, tab: browser.active) else { return }
+                guard DappProvider.shared.setPanelConnection(wallet.address, origin: origin, pageURL: browser.active.url, webView: browser.active.webView) else { return }
                 connectedAddress = wallet.address
               }
               selectedAddress = wallet.address
@@ -167,7 +167,7 @@ struct DappControlPanel: View {
           ForEach(networks.filter { !$0.testnet }, id: \.id) { network in
             Button {
               selectedChainID = network.id
-              if let origin { DappProvider.shared.setPanelChainID(network.id, origin: origin, tab: browser.active) }
+              if let origin { DappProvider.shared.setPanelChainID(network.id, origin: origin, pageURL: browser.active.url, webView: browser.active.webView) }
               showingNetwork = false
             } label: {
               HStack(spacing: 12) {
@@ -260,8 +260,8 @@ struct DappControlPanel: View {
       if wallet.id == app.account?.id, let assets = app.userAssets {
         hidden = assets.reduce(0) { $0 + (hiddenCoins.contains($1.id) ? $1.nativeValue : 0) }
       } else {
-        guard let chains = try? BackendNetworksClient.bundledNetworks(),
-              let assets = try? await PlatformClient().fetchUserAssets(address: wallet.address, currency: NativeCurrency.selected.code, chainIds: chains.map(\.id)) else { return }
+        let chains = BackendNetworksStore.currentNetworks
+        guard let assets = try? await PlatformClient().fetchUserAssets(address: wallet.address, currency: NativeCurrency.selected.code, chainIds: chains.map(\.id)) else { return }
         for item in assets where hiddenCoins.contains("\(item.asset.address)_\(item.asset.chainId.value)") {
           hidden += Decimal(string: item.value) ?? 0
         }
@@ -297,7 +297,7 @@ struct DappControlPanel: View {
   private func toggleConnection() {
     guard let origin else { return }
     let address = connectedAddress == nil ? selected?.address : nil
-    guard DappProvider.shared.setPanelConnection(address, origin: origin, tab: browser.active) else { return }
+    guard DappProvider.shared.setPanelConnection(address, origin: origin, pageURL: browser.active.url, webView: browser.active.webView) else { return }
     if address == nil { browser.removePanelAddress(for: origin) }
     connectedAddress = address
   }

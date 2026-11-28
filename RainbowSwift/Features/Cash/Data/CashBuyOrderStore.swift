@@ -14,10 +14,17 @@ import Observation
     let expiresAt: Date
     let submittedAt: Date
   }
-  enum State {
+  enum State: Equatable {
     case idle, submitting(Spec), probing(Spec), paused(Spec), polling(Spec), notPlaced(Spec)
     case success, failed(paymentRejected: Bool), accessRefused(Spec), authRequired(Spec)
   }
+  var isProcessing: Bool {
+    switch state {
+    case .submitting, .probing, .polling: return true
+    default: return false
+    }
+  }
+  var isPolling: Bool { if case .polling = state { return true }; return false }
   private struct Persisted: Codable { let spec: Spec; let polling: Bool }
   private struct WireAsset: Encodable { let asset = "CRYPTO_ASSET_USDC"; let network = "NETWORK_BASE" }
   private struct WireOrder: Encodable {
@@ -78,7 +85,9 @@ import Observation
     if serverClock == nil || date > serverNow { serverClock = (date, ProcessInfo.processInfo.systemUptime) }
   }
   private func save(_ spec: Spec, polling: Bool) {
-    if let data = try? JSONEncoder().encode(Persisted(spec: spec, polling: polling)) { Preference<Data?>.cashPendingOrder.set(data) }
+    if let data = try? JSONEncoder().encode(Persisted(spec: spec, polling: polling)) {
+      Preference<Data?>.cashPendingOrder.set(data)
+    }
   }
   private func clear() { Preference<Data?>.cashPendingOrder.remove() }
   private func dateHeader(_ response: HTTPURLResponse) -> Date? {
@@ -123,7 +132,7 @@ import Observation
     }
   }
 
-  func submit(cardID: String, amount: String, address: String, activity: ActivityStore) async {
+  func submit(cardID: String, amount: String, address: String) async {
     switch state {
     case .submitting, .probing, .paused, .polling, .authRequired: return
     default: break
@@ -139,10 +148,12 @@ import Observation
     generation += 1
     let run = generation
     paymentSettled = false
-    state = .submitting(spec); save(spec, polling: false)
+    save(spec, polling: false)
+    state = .submitting(spec)
     let token: String
     do { token = try await CashAuthentication.shared.accessToken() }
-    catch { if generation == run { state = .idle; clear() }; return }
+    catch { if generation == run { state = .authRequired(spec) }; return }
+    // RN features/cash/services/rampClient.ts:400-478 simulates test orders.
     if CashTestMode.enabled {
       testOrderStep = 0
       state = .polling(spec)
@@ -154,7 +165,7 @@ import Observation
       if replay > 0 {
         let backoff = TimeInterval(replay)
         if serverNow.addingTimeInterval(backoff + 2) >= spec.expiresAt { break }
-        try? await Task.sleep(for: .seconds(backoff))
+        do { try await Task.sleep(for: .seconds(backoff)) } catch { return }
         guard generation == run, active(spec) else { return }
       }
       do {
@@ -182,17 +193,27 @@ import Observation
     guard generation == run, active(spec) else { return }
     let creationClosed = ceil(spec.expiresAt.timeIntervalSince1970 + 2)
     let wait = creationClosed - serverNow.timeIntervalSince1970
-    if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+    if wait > 0 { do { try await Task.sleep(for: .seconds(wait)) } catch { return } }
     guard generation == run, active(spec) else { return }
-    await probe(spec, activity: activity)
+    await probe(spec)
   }
-  func resume(activity: ActivityStore) async {
+  func resume() async {
     switch state {
-    case .submitting(let spec), .probing(let spec), .paused(let spec), .authRequired(let spec), .polling(let spec): await probe(spec, activity: activity)
+    case .submitting(let spec), .probing(let spec), .paused(let spec), .authRequired(let spec), .polling(let spec): await probe(spec)
     default: break
     }
   }
-  private func probe(_ spec: Spec, activity: ActivityStore) async {
+  func pollWhileNeeded() async {
+    while !Task.isCancelled {
+      guard case .polling(let spec) = state else { return }
+      await resume()
+      guard case .polling = state else { return }
+      let interval: TimeInterval = Date().timeIntervalSince(spec.submittedAt) < 300 ? 2 : 15
+      do { try await Task.sleep(for: .seconds(interval)) } catch { return }
+    }
+  }
+
+  private func probe(_ spec: Spec) async {
     guard !probeInFlight else { return }
     probeInFlight = true
     defer { probeInFlight = false }
@@ -206,7 +227,6 @@ import Observation
                                            fiatAmount: spec.amount, fiatCurrency: "USD", chainID: 8453,
                                            createdAt: Date(), resolution: nil, resolvedAt: nil)
         PendingCashPurchaseStore.save(purchase)
-        activity.pendingCashPurchaseSaved(purchase)
         state = .success
         clear()
       }
@@ -238,7 +258,6 @@ import Observation
                                                fiatAmount: order.fiatAmount?.amount, fiatCurrency: order.fiatAmount?.currency,
                                                chainID: chainID, createdAt: Date(), resolution: nil, resolvedAt: nil)
             PendingCashPurchaseStore.save(purchase)
-            activity.pendingCashPurchaseSaved(purchase)
           }
         }
         state = .success; clear()

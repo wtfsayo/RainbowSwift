@@ -33,7 +33,7 @@ struct DelegationTransaction {
     let auth = authorization
     guard AddressValidation.isValidAddress(account), chainId > 0, nonce >= 0, nonce < Int.max, gas > 0,
           auth.chainId == chainId, auth.nonce == nonce + 1, auth.yParity <= 1,
-          auth.address.lowercased() == DelegationExecutionService.implementation.lowercased() || auth.address == Self.zeroAddress,
+          auth.address.lowercased() == DelegationProtocol.implementation.lowercased() || auth.address == Self.zeroAddress,
           let target = Data(hexString: String(account.dropFirst(2))), let implementation = Data(hexString: String(auth.address.dropFirst(2))),
           auth.r.hasPrefix("0x"), auth.s.hasPrefix("0x"), let r = Data(hexString: String(auth.r.dropFirst(2))), r.count == 32,
           let s = Data(hexString: String(auth.s.dropFirst(2))), s.count == 32 else { throw WalletError.signingFailed("Invalid delegation transaction") }

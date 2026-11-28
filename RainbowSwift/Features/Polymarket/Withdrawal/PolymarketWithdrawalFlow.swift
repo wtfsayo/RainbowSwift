@@ -160,7 +160,7 @@ final class PolymarketWithdrawalFlow {
 
   /// Backend networks (bundled snapshot first, then the live list) for chain labels and badges.
   func loadNetworks() async {
-    if networks.isEmpty, let bundled = try? BackendNetworksClient.bundledNetworks() { networks = bundled }
+    if networks.isEmpty { networks = BackendNetworksStore.currentNetworks }
     if let fetched = try? await BackendNetworksClient().fetchNetworks(), !fetched.isEmpty, !Task.isCancelled { networks = fetched }
   }
 

@@ -1,5 +1,14 @@
 import Foundation
 
+enum EthereumAssetMetadata {
+  static let address = "eth"
+  static let chainID = 1
+  static let name = "Ethereum"
+  static let symbol = "ETH"
+  static let decimals = 18
+  static let iconURL = "https://rainbowme-res.cloudinary.com/image/upload/v1668565116/assets/ethereum/eth.png"
+}
+
 /// A user-held asset ready for display, ported from `transformUserAssetToParsedSearchAsset`
 /// (src/state/assets/utils.ts) and `isNativeAsset` (src/handlers/assets.ts). USD only.
 struct WalletAsset: Identifiable, Hashable, Codable {
@@ -39,22 +48,22 @@ struct WalletAsset: Identifiable, Hashable, Codable {
 
   // EthCard.tsx:40-53,83-89: external mainnet ETH opens the same asset sheet without a wallet balance.
   init(externalETHPrice price: Double, change: Double?) {
-    id = "eth_1"
-    address = "eth"
-    chainId = 1
+    id = "\(EthereumAssetMetadata.address)_\(EthereumAssetMetadata.chainID)"
+    address = EthereumAssetMetadata.address
+    chainId = EthereumAssetMetadata.chainID
     chainName = "mainnet"
-    symbol = "ETH"
-    name = "Ethereum"
-    decimals = 18
+    symbol = EthereumAssetMetadata.symbol
+    name = EthereumAssetMetadata.name
+    decimals = EthereumAssetMetadata.decimals
     type = "native"
-    iconURL = URL(string: "https://rainbowme-res.cloudinary.com/image/upload/v1668565116/assets/ethereum/eth.png")
+    iconURL = URL(string: EthereumAssetMetadata.iconURL)
     primaryColor = nil
     isNativeAsset = true
     chainBadgeURL = nil
     priceUSD = price
     relativeChange24h = change
     amount = 0
-    balanceDisplay = AmountFormatting.balanceDisplay(0, decimals: 18, symbol: "ETH")
+    balanceDisplay = AmountFormatting.balanceDisplay(0, decimals: EthereumAssetMetadata.decimals, symbol: EthereumAssetMetadata.symbol)
     nativeValue = 0
     nativeDisplay = AmountFormatting.nativeDisplay(0)
     smallBalance = false
@@ -128,48 +137,6 @@ struct WalletAsset: Identifiable, Hashable, Codable {
     smallBalance = false
   }
 
-  // ExpandedAssetSheetContext.tsx:188-198 merges external token metadata over the basic asset.
-  func mergingExternalToken(_ token: [String: Any], currency: String) -> WalletAsset {
-    WalletAsset(base: self, externalToken: token, currency: currency)
-  }
-
-  private init(base: WalletAsset, externalToken token: [String: Any], currency: String) {
-    let colors = token["colors"] as? [String: Any]
-    let price = token["price"] as? [String: Any]
-    let value = (price?["value"] as? NSNumber)?.doubleValue
-    let externalNetworks = (token["networks"] as? [String: Any]).map { entries in
-      Dictionary(entries.compactMap { key, value -> (Int, String)? in
-        guard let chain = Int(key), let network = value as? [String: Any],
-              let address = network["address"] as? String else { return nil }
-        return (chain, address)
-      }, uniquingKeysWith: { first, _ in first })
-    }
-    id = base.id
-    address = base.address
-    chainId = base.chainId
-    chainName = base.chainName
-    symbol = token["symbol"] as? String ?? base.symbol
-    name = token["name"] as? String ?? base.name
-    decimals = (token["decimals"] as? Int) ?? base.decimals
-    type = token["type"] as? String ?? base.type
-    iconURL = (token["iconUrl"] as? String).flatMap { $0.isEmpty ? nil : URL(string: $0) } ?? base.iconURL
-    primaryColor = (colors?["primary"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? base.primaryColor
-    isNativeAsset = base.isNativeAsset
-    chainBadgeURL = base.chainBadgeURL
-    priceUSD = currency == "USD" ? (value ?? base.priceUSD) : base.priceUSD
-    nativePrice = value.map { Decimal($0) } ?? base.nativePrice
-    priceChangedAt = base.priceChangedAt
-    transferable = token["transferable"] as? Bool ?? base.transferable
-    creationDate = base.creationDate
-    networks = externalNetworks ?? base.networks
-    mainnetAddress = externalNetworks?[1] ?? base.mainnetAddress
-    relativeChange24h = (price?["relativeChange24h"] as? NSNumber)?.doubleValue ?? base.relativeChange24h
-    amount = base.amount
-    balanceDisplay = base.balanceDisplay
-    nativeValue = base.nativeValue
-    nativeDisplay = base.nativeDisplay
-    smallBalance = base.smallBalance
-  }
 
   static func parseCreationDate(_ value: String?) -> Date? {
     guard let value, !value.hasPrefix("0001-01-") else { return nil }

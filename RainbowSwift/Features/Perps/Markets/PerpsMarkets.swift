@@ -238,7 +238,7 @@ struct PerpsNewPositionScreen: View {
                       RText(L.t("perps.inputs.amount"), .title20, weight: .heavy, color: accent)
                       if let balance = store.availableBalance {
                         let value = Decimal(string: amount) ?? 0
-                        let maximum = min(balance, HyperliquidOrderBuilder.maxMargin(market: market, leverage: Int(leverage)) ?? balance)
+                        let maximum = min(balance, PerpsRules.maxMargin(market: market, leverage: Int(leverage)) ?? balance)
                         if balance == 0 {
                           RText(L.t("perps.inputs.no_balance"), .sub15, weight: .bold, token: .labelTertiary)
                         } else if value < minimumMargin {
@@ -320,7 +320,7 @@ struct PerpsNewPositionScreen: View {
                 RText(L.t("perps.new_position.details"), .title20, weight: .bold, token: .labelSecondary)
                 VStack(spacing: 4) {
                   detailsRow("􁎢", L.t("perps.new_position.funding_rate"), String(format: "%.6f%%", numeric(market.context.funding) * 100), highlighted: true)
-                  detailsRow("􀘾", L.t("perps.new_position.max_slippage"), "5%")
+                  detailsRow("􀘾", L.t("perps.new_position.max_slippage"), "\(PerpsRules.maxSlippagePercent)%")
                 }
               }
             }.padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 110)
@@ -347,8 +347,12 @@ struct PerpsNewPositionScreen: View {
             struct Leverage: Decodable { let value: Int }
             let leverage: Leverage?
           }
-          if let data: AssetData = try? await HyperliquidInfoClient().request(["type": "activeAssetData", "coin": symbol, "user": address]), !Task.isCancelled {
+          do {
+            let data: AssetData = try await HyperliquidInfoClient().request(["type": "activeAssetData", "coin": symbol, "user": address])
+            guard !Task.isCancelled else { return }
             leverage = Double(min(max(1, data.leverage?.value ?? 1), max(1, market.asset.maxLeverage)))
+          } catch {
+            if !Task.isCancelled { Log.warn("[perps] leverage lookup failed: \(error.localizedDescription)") }
           }
         }
         .onChange(of: store.availableBalance) { _, balance in
@@ -422,12 +426,12 @@ struct PerpsNewPositionScreen: View {
           let value = Decimal(string: amount, locale: Locale(identifier: "en_US_POSIX")),
           value > 0, value <= balance else { return false }
     if let market = store.markets.first(where: { $0.symbol == symbol }),
-       let maximum = HyperliquidOrderBuilder.maxMargin(market: market, leverage: Int(leverage)), value > maximum { return false }
+       let maximum = PerpsRules.maxMargin(market: market, leverage: Int(leverage)), value > maximum { return false }
     return value >= minimumMargin
   }
 
   private var minimumMargin: Decimal {
-    var minimum = Decimal(string: "10.1")! / Decimal(Int(leverage))
+    var minimum = PerpsRules.minimumNotional / Decimal(Int(leverage))
     var rounded = Decimal()
     NSDecimalRound(&rounded, &minimum, 2, .up)
     return rounded
@@ -435,7 +439,7 @@ struct PerpsNewPositionScreen: View {
 
   private func liquidationPrice(_ market: PerpsMarket) -> Decimal? {
     guard let margin = Decimal(string: amount), let entry = Decimal(string: market.price) else { return nil }
-    return HyperliquidOrderBuilder.liquidationPrice(market: market, margin: margin, entry: entry, leverage: Int(leverage), isLong: isLong)
+    return PerpsRules.liquidationPrice(market: market, margin: margin, entry: entry, leverage: Int(leverage), isLong: isLong)
   }
 
   private func triggerButton(_ kind: TriggerKind, disabled: Bool) -> some View {
@@ -510,28 +514,9 @@ private struct PerpsNewTriggerSheet: View {
     return isLong ? targetValue <= boundary : targetValue >= boundary
   }
   private var valid: Bool {
-    current > 0 && targetValue > 0 && (above ? targetValue > current : targetValue < current) && !outsideLiquidation
+    PerpsRules.triggerIsValid(target: Decimal(targetValue), current: Decimal(current), isLong: isLong, takeProfit: isProfit, liquidation: liquidation)
   }
 
-  private func formatInput(_ text: String) -> String {
-    let cleaned = text.filter { $0 == "." || ($0 >= "0" && $0 <= "9") }
-    guard !cleaned.isEmpty else { return "" }
-    let parts = cleaned.split(separator: ".", omittingEmptySubsequences: false)
-    let integer = String(parts[0].drop(while: { $0 == "0" }))
-    let whole = integer.isEmpty ? "0" : integer
-    guard parts.count > 1 else { return whole }
-    var decimals = String(parts.dropFirst().joined().prefix(max(0, 6 - market.asset.szDecimals)))
-    if !decimals.allSatisfy({ $0 == "0" }) {
-      if whole != "0" {
-        if whole.count >= 5 { return whole }
-        decimals = String(decimals.prefix(5 - whole.count))
-      } else {
-        let zeros = decimals.prefix(while: { $0 == "0" }).count
-        decimals = String(decimals.prefix(zeros + 5))
-      }
-    }
-    return whole + "." + decimals
-  }
 
   var body: some View {
     VStack(spacing: 24) {
@@ -556,7 +541,7 @@ private struct PerpsNewTriggerSheet: View {
               .font(.custom(RainbowWeight.heavy.rawValue, size: 30)).foregroundStyle(perpsGreen)
               .focused($focused).frame(maxWidth: 180)
               .onChange(of: target) { _, value in
-                let formatted = formatInput(value)
+                let formatted = PerpsRules.formatTriggerInput(value, sizeDecimals: market.asset.szDecimals)
                 if target != formatted { target = formatted }
               }
           }.padding(.horizontal, 20).frame(height: 66).background(perpsGreen.opacity(0.08), in: RoundedRectangle(cornerRadius: 28))
@@ -598,7 +583,7 @@ private struct PerpsNewTriggerSheet: View {
         let buffer = boundary * (isLong ? 1.1 : 0.9)
         if isLong ? ideal < buffer : ideal > buffer { initial = (current + boundary) / 2 }
       }
-      target = formatInput(AmountFormatting.plainString(Decimal(initial)))
+      target = PerpsRules.formatTriggerInput(AmountFormatting.plainString(Decimal(initial)), sizeDecimals: market.asset.szDecimals)
       focused = true
     }
   }

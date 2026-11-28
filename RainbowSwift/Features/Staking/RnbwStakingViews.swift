@@ -241,7 +241,8 @@ struct RnbwStakingScreen: View {
     guard quote.limit > 0, quote.limit <= Decimal(Int.max) else { throw RPCError.badResponse }
     let review: SponsoredCallsReview?
     if let account = model.account, account.address == address {
-      review = try? await store.prepareSponsoredStake(account: account, walletAmount: walletAmount, remoteConfig: remoteConfig)
+      // depositConfig.ts:59-64 propagates quote preparation errors.
+      review = try await store.prepareSponsoredStake(account: account, walletAmount: walletAmount, remoteConfig: remoteConfig)
     } else {
       review = nil
     }
@@ -287,12 +288,7 @@ struct RnbwUnstakeSheet: View {
   }
 
   private func formattedBalance(_ balance: Decimal) -> String {
-    guard balance != 0 else { return "0" }
-    var value = balance
-    var truncated = Decimal()
-    NSDecimalRound(&truncated, &value, 1, .down)
-    guard truncated >= Decimal(string: "0.01")! else { return "< 0.01" }
-    return AmountFormatting.grouped(truncated, fractionDigits: AmountFormatting.decimalPlaces(truncated))
+    RnbwFormatting.amount(balance)
   }
 
   var body: some View {
@@ -368,6 +364,7 @@ struct RnbwUnstakeSheet: View {
         preparedAddress = nil
         preparedAt = nil
         guard confirmed, canUseSponsoredUnstake, let account = model.account else { return }
+        // RnbwUnstakeSheet.tsx:181-186 falls back to manual execution if preparation fails.
         let review = try? await store.prepareSponsoredUnstake(account: account, remoteConfig: remoteConfig)
         guard !Task.isCancelled, model.account?.address == account.address else { return }
         sponsoredReview = review
@@ -422,6 +419,7 @@ struct RnbwUnstakeSheet: View {
         hash = try await store.unstake(address: address)
       }
       dismiss()
+      // RnbwUnstakeSheet.tsx:187-191 dismisses after submission and observes confirmation in the background.
       Task {
         do {
           if review != nil {

@@ -57,7 +57,7 @@ struct DelegatedWalletProgram {
     }
     let zeroAddress = "0x0000000000000000000000000000000000000000"
     let typedData: [String: Any] = [
-      "domain": ["name": "Calibur", "version": "1.0.0", "chainId": chainId, "verifyingContract": account,
+      "domain": ["name": DelegationProtocol.name, "version": DelegationProtocol.version, "chainId": chainId, "verifyingContract": account,
                  "salt": "0x" + String(repeating: "0", count: 24) + implementation.dropFirst(2).lowercased()],
       "types": signedTypes, "primaryType": "SignedBatchedCall",
       "message": ["batchedCall": ["calls": normalizedCalls, "revertOnFailure": true], "nonce": normalizedSequence,

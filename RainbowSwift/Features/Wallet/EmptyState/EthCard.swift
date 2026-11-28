@@ -46,7 +46,7 @@ struct EthCard: View {
   private var chartColor: Color { colorScheme == .dark ? .white : RColor.Legacy.dark }
 
   var body: some View {
-    GenericCard(type: .stretch, onPress: { if price != nil { onPressAsset() } }) {
+    GenericCard(onPress: { if price != nil { onPressAsset() } }) {
       VStack(alignment: .leading, spacing: 41) {
         VStack(alignment: .leading, spacing: 12) {
           HStack(alignment: .center, spacing: 0) {
@@ -85,6 +85,7 @@ struct EthCard: View {
           } else if noChartData {
             RText(loadedPrice ? "No Chart Data" : "No Price Data", .title20, weight: .semibold)
               .frame(maxWidth: .infinity, maxHeight: .infinity)
+          // RN Spinner.tsx:37 suppresses the loading indicator in tests.
           } else if !AppEnvironment.isTest {
             ProgressView().tint(chartColor).frame(width: 30, height: 30)
               .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -188,6 +189,7 @@ private struct EthCardChart: View {
         EthBasisLine(points: positions)
           .stroke(color, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
         if let last = positions.last {
+          // RN ChartDot.tsx:182 suppresses the pulse in tests.
           if !AppEnvironment.isTest {
             Circle().fill(color.opacity(pulse ? 0 : 0.5)).frame(width: 10, height: 10)
               .scaleEffect(pulse ? 4 : 1).position(last)
@@ -306,7 +308,6 @@ final class EthCardLoader {
   private(set) var price: Double?
   private(set) var priceChange24h: Double?
   private(set) var chartPoints: [EthChartPoint] = []
-  private(set) var error: Error?
   init() {
     restore(currency: NativeCurrency.selected.code)
   }
@@ -334,7 +335,6 @@ final class EthCardLoader {
   }
 
   func load() async {
-    error = nil
     do {
       let currency = NativeCurrency.selected.code
       restore(currency: currency)
@@ -342,7 +342,7 @@ final class EthCardLoader {
       guard NativeCurrency.selected.code == currency else { return }
       apply(token)
     } catch {
-      self.error = error
+      return
     }
   }
 

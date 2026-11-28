@@ -1,13 +1,4 @@
 // Port of src/features/perps/screens/perp-detail-screen/PerpDetailScreen.tsx
-// SlackSheet: dark #15171A, horizontal 24, top 96, gap 28, footer 92 + safe area
-// ├─ name: icon 44, gap 20; name 22 and Perp pill height 24 radius 10
-// ├─ Chart: full bleed 24, timeframe selector
-// ├─ position and trigger orders (when present)
-// ├─ separator, About (expanded): stat rows height 36, gap 4, radius 14
-// └─ separator, History (expanded): rows 68, first 10 and More
-// Trade history screen and rows: Features/Perps/History/PerpsTradeHistoryScreen.swift
-// About sheet: horizontal 24, vertical 36, gap 20, icon 44
-// Explain sheet: 3 steps, panel height 675, title 44, subtitle 17
 import SwiftUI
 
 let perpsBackground = Color(uiColor: UIColor { traits in
@@ -31,6 +22,7 @@ struct PerpsDetailScreen: View {
   @Environment(PerpsStore.self) private var store
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
+  @Environment(PerpsPollingState.self) private var polling
   @State private var aboutExpanded = true
   @State private var historyExpanded = true
   @State private var showAll = false
@@ -53,7 +45,7 @@ struct PerpsDetailScreen: View {
     store.accounts.values.flatMap(\.assetPositions).map(\.position).first { $0.coin == symbol && (Decimal(string: $0.szi) ?? 0) != 0 }
   }
   private var triggerOrders: [PerpsOpenOrder] {
-    store.openOrders.filter { $0.coin == symbol && ($0.orderType.contains("Take Profit") || $0.orderType.contains("Stop")) }
+    store.openOrders.filter { $0.coin == symbol && PerpsRules.triggerKind($0.orderType) != nil }
   }
   private var trades: [PerpsTrade] { perpsTrades(store).filter { $0.fill.coin == symbol } }
 
@@ -100,7 +92,7 @@ struct PerpsDetailScreen: View {
                         RText(L.t(takeProfit ? "perps.trigger_orders.take_profit" : "perps.trigger_orders.stop_loss"), .caption13, weight: .bold, token: .labelSecondary)
                       }
                       HStack(spacing: 8) {
-                        RText(usd(order.triggerPx), .body17, weight: .heavy)
+                        RText(perpsAssetPrice(order.triggerPx), .body17, weight: .heavy)
                         HStack(spacing: 4) {
                           RText(L.t("perps.trigger_orders.sell"), .body17, weight: .bold, token: .labelTertiary)
                           RText("\(AmountFormatting.plainString(percentage))%", .body17, weight: .bold, token: .labelSecondary)
@@ -241,13 +233,17 @@ struct PerpsDetailScreen: View {
       PerpsAboutSheet(symbol: symbol, name: annotation?.displayName ?? market?.metadata?.name, description: annotation?.description, iconURL: market?.metadata?.iconUrl.flatMap(URL.init(string:)))
     }
     .task(id: symbol) {
-      annotation = try? await HyperliquidInfoClient().request(["type": "perpAnnotation", "coin": symbol], as: PerpsAnnotation.self)
+      do {
+        annotation = try await HyperliquidInfoClient().request(["type": "perpAnnotation", "coin": symbol], as: PerpsAnnotation.self)
+      } catch {
+        if !Task.isCancelled { Log.warn("[perps] annotation lookup failed: \(error.localizedDescription)") }
+      }
     }
     .sheet(item: $selectedTrade) { trade in PerpsTradeDetailsSheet(trade: trade) }
     .sheet(isPresented: $showNewPosition) {
       PerpsNewPositionScreen(symbol: symbol)
-        .onAppear { store.isNewPositionScreenActive = true }
-        .onDisappear { store.isNewPositionScreenActive = false }
+        .onAppear { polling.isNewPositionScreenActive = true }
+        .onDisappear { polling.isNewPositionScreenActive = false }
     }
     .panModalSheet(isPresented: $showClosePosition, longFormHeight: .content, cornerRadius: 0, background: .clear, showsHandle: false) {
       if let position { PerpsClosePositionSheet(position: position).panModalContent() }
@@ -275,30 +271,16 @@ struct PerpsDetailScreen: View {
   }
 
   private func deployerName(_ dex: String) -> String {
-    switch dex {
-    case "": "Hyperliquid"
-    case "xyz": "Trade XYZ"
-    case "para": "Paragon"
-    case "io": "Entropy"
-    case "mkts": "Markets by Kinetiq"
-    default: store.dexNames[dex] ?? dex
-    }
+    PerpsRules.deployer(dex, fallback: store.dexNames[dex]).name
   }
 
   private func deployerLogo(_ dex: String) -> String? {
-    switch dex {
-    case "": "HyperliquidLogo"
-    case "xyz": "PerpsDeployerXYZ"
-    case "para": "PerpsDeployerPara"
-    case "io": "PerpsDeployerIO"
-    case "mkts": "PerpsDeployerMkts"
-    default: nil
-    }
+    PerpsRules.deployer(dex, fallback: store.dexNames[dex]).logo
   }
 
   private func positionCards(_ position: PerpsClearinghouse.PositionEntry.Position, market: PerpsMarket) -> some View {
     let pnl = perpsDecimal(position.unrealizedPnl)
-    let equity = perpsDecimal(position.marginUsed) + (position.leverage.type == "isolated" ? 0 : pnl)
+    let equity = PerpsRules.equity(position)
     let pnlColor = pnl > 0 ? RColor.positive : pnl < 0 ? RColor.negative : RColor.labelTertiary
     let mark = Double(market.price) ?? 0
     let liquidation = position.liquidationPx.flatMap(Double.init)
@@ -392,11 +374,11 @@ private struct PerpsPriceChart: View {
       result.append(ChartPriceIndicator(label: "LIQ", price: price, color: Color(rnRed: 250, green: 83, blue: 67)))
     }
     let orders = store.openOrders.filter { $0.coin == symbol && $0.isPositionTpsl }
-    if let order = orders.last(where: { $0.orderType == "Stop Limit" || $0.orderType == "Stop Market" }),
+    if let order = orders.last(where: { PerpsRules.triggerKind($0.orderType, knownOnly: true) == .stopLoss }),
        let price = Double(order.triggerPx), price.isFinite {
       result.append(ChartPriceIndicator(label: "SL", price: price, color: Color(hex: 0xFFA500)))
     }
-    if let order = orders.last(where: { $0.orderType == "Take Profit Limit" || $0.orderType == "Take Profit Market" }),
+    if let order = orders.last(where: { PerpsRules.triggerKind($0.orderType, knownOnly: true) == .takeProfit }),
        let price = Double(order.triggerPx), price.isFinite {
       result.append(ChartPriceIndicator(label: "TP", price: price, color: Color(hex: 0x3ECFAD)))
     }
@@ -421,7 +403,7 @@ private struct PerpsPriceChart: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       VStack(alignment: .leading, spacing: 20) {
-        RText(displayedPrice.map { perpsAssetPrice(AmountFormatting.plainString(Decimal($0))) } ?? usd(price), .heading34, weight: .heavy)
+        RText(displayedPrice.map { perpsAssetPrice(AmountFormatting.plainString(Decimal($0))) } ?? perpsAssetPrice(price), .heading34, weight: .heavy)
         if let change = displayedChange {
           RText(String(format: "%+.2f%%  %@", change, range.rawValue), .title20, weight: .heavy,
                 color: change >= 0 ? RColor.Legacy.green : RColor.Legacy.red)
@@ -492,11 +474,7 @@ struct PerpsTradeDetailsSheet: View {
   private var fill: PerpsFill { trade.fill }
   private var net: Decimal { trade.netPnl }
   private var opening: Bool { fill.dir.contains("Open") }
-  private var entry: Decimal? {
-    let pnl = perpsDecimal(fill.closedPnl), size = perpsDecimal(fill.sz)
-    guard pnl != 0, size != 0 else { return nil }
-    return perpsDecimal(fill.px) - pnl / (fill.side == "B" ? -size : size)
-  }
+  private var entry: Decimal? { PerpsRules.entryPrice(fill) }
   var body: some View {
     ZStack { perpsBackground.ignoresSafeArea()
       ScrollView {
@@ -539,10 +517,10 @@ struct PerpsTradeDetailsSheet: View {
         if !opening { RText(perpsFormatUSD(net), .heading44, weight: .heavy, color: net < 0 ? RColor.negative : RColor.positive) }
         VStack(spacing: 4) {
           stat(L.t("perps.trade_details_sheet.market"), fill.coin, highlighted: true)
-          if opening { stat(L.t("perps.trade_details_sheet.entry_price"), usd(fill.px)) }
+          if opening { stat(L.t("perps.trade_details_sheet.entry_price"), perpsAssetPrice(fill.px)) }
           else {
             if let entry { stat(L.t("perps.trade_details_sheet.entry_price"), perpsAssetPrice(AmountFormatting.plainString(entry))) }
-            stat(L.t("perps.trade_details_sheet.close_price"), usd(fill.px), highlighted: true)
+            stat(L.t("perps.trade_details_sheet.close_price"), perpsAssetPrice(fill.px), highlighted: true)
             Button { hidden.toggle() } label: { stat(L.t(net < 0 ? "perps.trade_details_sheet.loss" : "perps.trade_details_sheet.profit"), hidden ? "•••••" : perpsFormatUSD(net)) }.buttonStyle(.pressAnimation(scaleTo: 0.975))
           }
           stat(L.t("perps.trade_details_sheet.date"), tradeDate(fill.time), highlighted: true)
@@ -679,6 +657,5 @@ private func compactUSD(_ value: Decimal) -> String {
   let formatted = formatter.string(from: NSDecimalNumber(decimal: rounded)) ?? "0"
   return "\(value < 0 ? "-" : "")$\(formatted)\(suffix)"
 }
-private func usd(_ value: String) -> String { perpsAssetPrice(value) }
 private func percent(_ value: String) -> String { "\(AmountFormatting.plainString(perpsDecimal(value) * 100))%" }
 private func tradeDate(_ time: Int64) -> String { Date(timeIntervalSince1970: Double(time) / 1000).formatted(.dateTime.month(.abbreviated).day().hour().minute()) }

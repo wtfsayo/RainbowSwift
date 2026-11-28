@@ -229,7 +229,6 @@ enum PerpsMarketSortOrder: String, CaseIterable {
 
 @MainActor @Observable final class PerpsStore {
   static let shared = PerpsStore()
-  var isNewPositionScreenActive = false
   private(set) var markets: [PerpsMarket] = []
   var marketSortOrder = PerpsMarketSortOrder(rawValue: Preference<String>.perpsMarketSortOrder.value) ?? .volume {
     didSet { Preference<String>.perpsMarketSortOrder.set(marketSortOrder.rawValue) }
@@ -299,18 +298,37 @@ enum PerpsMarketSortOrder: String, CaseIterable {
     portfolio = []
   }
 
+  private func discoverDexes() async throws -> [String] {
+    let dexes: [PerpsDex?] = try await client.request(["type": "perpDexs"])
+    var ids = dexes.compactMap { $0?.name }
+    for defaultID in ["xyz", ""] where !ids.contains(defaultID) { ids.insert(defaultID, at: 0) }
+    dexNames = Dictionary(dexes.compactMap { dex in
+      guard let dex, let name = dex.fullName, !name.isEmpty else { return nil }
+      return (dex.name, name)
+    }, uniquingKeysWith: { first, _ in first })
+    return ids
+  }
+
+  private func enrichedMarkets(ids: [String], snapshots: [String: PerpsMarketSnapshot]) async throws -> [PerpsMarket] {
+    let unadorned = ids.flatMap { dex in
+      guard let snapshot = snapshots[dex], snapshot.meta.collateralToken == 0 else { return [PerpsMarket]() }
+      return zip(snapshot.meta.universe, snapshot.contexts).compactMap { asset, context in
+        asset.isDelisted == true ? nil : PerpsMarket(dex: dex, asset: asset, context: context, metadata: nil, marginTiers: snapshot.meta.marginTables?.first(where: { $0.id == asset.marginTableId })?.value.marginTiers ?? [])
+      }
+    }
+    let suffix = ":\(PerpsDepositExecution.hypercoreChainID)"
+    let tokenIDs = unadorned.map { $0.symbol.lowercased() + suffix }.joined(separator: ",")
+    let tokens: PerpsTokensResponse = try await platform.get("/tokens/GetTokens", query: [URLQueryItem(name: "tokenIds", value: tokenIDs)])
+    return unadorned.map { market in
+      PerpsMarket(dex: market.dex, asset: market.asset, context: market.context,
+                  metadata: tokens.result[market.symbol.lowercased() + suffix], marginTiers: market.marginTiers)
+    }
+  }
+
   func refreshMarkets(force: Bool = false) async {
     guard force || markets.isEmpty else { return }
     do {
-      let dexes: [PerpsDex?]
-      do { dexes = try await client.request(["type": "perpDexs"]) }
-      catch { dexes = [] }
-      var ids = dexes.compactMap { $0?.name }
-      for defaultID in ["xyz", ""] where !ids.contains(defaultID) { ids.insert(defaultID, at: 0) }
-      dexNames = Dictionary(dexes.compactMap { dex in
-        guard let dex, let name = dex.fullName, !name.isEmpty else { return nil }
-        return (dex.name, name)
-      }, uniquingKeysWith: { first, _ in first })
+      let ids = try await discoverDexes()
       let snapshots = try await withThrowingTaskGroup(of: (String, PerpsMarketSnapshot).self) { group in
         for dex in ids {
           group.addTask { [client] in
@@ -322,21 +340,7 @@ enum PerpsMarketSortOrder: String, CaseIterable {
         for try await item in group { result.append(item) }
         return result
       }
-      let byID = Dictionary(uniqueKeysWithValues: snapshots)
-      let unadorned = ids.flatMap { dex in
-        guard let snapshot = byID[dex], snapshot.meta.collateralToken == 0 else { return [PerpsMarket]() }
-        return zip(snapshot.meta.universe, snapshot.contexts).compactMap { asset, context in
-          asset.isDelisted == true ? nil : PerpsMarket(dex: dex, asset: asset, context: context, metadata: nil, marginTiers: snapshot.meta.marginTables?.first(where: { $0.id == asset.marginTableId })?.value.marginTiers ?? [])
-        }
-      }
-      let tokenIDs = unadorned.map { $0.symbol.lowercased() + ":1337" }.joined(separator: ",")
-      let tokens: PerpsTokensResponse = try await platform.get("/tokens/GetTokens", query: [
-        URLQueryItem(name: "tokenIds", value: tokenIDs)
-      ])
-      markets = unadorned.map { market in
-        PerpsMarket(dex: market.dex, asset: market.asset, context: market.context,
-                    metadata: tokens.result[market.symbol.lowercased() + ":1337"], marginTiers: market.marginTiers)
-      }
+      markets = try await enrichedMarkets(ids: ids, snapshots: Dictionary(uniqueKeysWithValues: snapshots))
       dexIDs = ids
       error = nil
     } catch {
@@ -351,8 +355,13 @@ enum PerpsMarketSortOrder: String, CaseIterable {
     let responses = await withTaskGroup(of: (String, [String: String]?).self) { group in
       for dex in dexes {
         group.addTask { [client] in
-          let mids: [String: String]? = try? await client.request(["type": "allMids", "dex": dex])
-          return (dex, mids)
+          do {
+            let mids: [String: String] = try await client.request(["type": "allMids", "dex": dex])
+            return (dex, mids)
+          } catch {
+            if !Task.isCancelled { Log.warn("[perps] mid-price refresh failed for \(dex): \(error.localizedDescription)") }
+            return (dex, nil)
+          }
         }
       }
       var result: [String: [String: String]] = [:]
@@ -377,14 +386,7 @@ enum PerpsMarketSortOrder: String, CaseIterable {
     isLoading = true
     defer { isLoading = false }
     do {
-      let dexes: [PerpsDex?]
-      do {
-        dexes = try await client.request(["type": "perpDexs"])
-      } catch {
-        dexes = []
-      }
-      var ids = dexes.compactMap { $0?.name }
-      for defaultID in ["xyz", ""] where !ids.contains(defaultID) { ids.insert(defaultID, at: 0) }
+      let ids = try await discoverDexes()
       async let mode: String = client.request(["type": "userAbstraction", "user": address])
       async let spotState: PerpsSpotState = client.request(["type": "spotClearinghouseState", "user": address])
       let snapshots = try await withThrowingTaskGroup(of: (String, PerpsMarketSnapshot, PerpsClearinghouse).self) { group in
@@ -402,22 +404,9 @@ enum PerpsMarketSortOrder: String, CaseIterable {
       let newMode = try await mode
       let newSpot = try await spotState
       let byDex = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.0, $0.2) })
-      let byID = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.0, $0.1) })
-      let unadorned = ids.flatMap { dex in
-        guard let snapshot = byID[dex], snapshot.meta.collateralToken == 0 else { return [PerpsMarket]() }
-        return zip(snapshot.meta.universe, snapshot.contexts).compactMap { asset, context in
-          asset.isDelisted == true ? nil : PerpsMarket(dex: dex, asset: asset, context: context, metadata: nil, marginTiers: snapshot.meta.marginTables?.first(where: { $0.id == asset.marginTableId })?.value.marginTiers ?? [])
-        }
-      }
-      let tokenIDs = unadorned.map { $0.symbol.lowercased() + ":1337" }.joined(separator: ",")
-      let tokens: PerpsTokensResponse = try await platform.get("/tokens/GetTokens", query: [
-        URLQueryItem(name: "tokenIds", value: tokenIDs)
-      ])
+      let enriched = try await enrichedMarkets(ids: ids, snapshots: Dictionary(uniqueKeysWithValues: snapshots.map { ($0.0, $0.1) }))
       guard loadedAddress?.lowercased() == address.lowercased() else { return }
-      markets = unadorned.map { market in
-        PerpsMarket(dex: market.dex, asset: market.asset, context: market.context,
-                    metadata: tokens.result[market.symbol.lowercased() + ":1337"], marginTiers: market.marginTiers)
-      }
+      markets = enriched
       accounts = byDex
       spot = newSpot
       abstraction = newMode

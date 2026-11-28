@@ -1,6 +1,30 @@
 import Foundation
 import Observation
 
+extension Preference where Value == String? {
+  static var remoteConfigVersion: Self { Self(key: "remoteConfig.version", defaultValue: nil) }
+  static var remoteConfigETag: Self { Self(key: "remoteConfig.etag", defaultValue: nil) }
+  static var remoteConfigTemplateVersion: Self { Self(key: "remoteConfig.templateVersion", defaultValue: nil) }
+}
+
+extension Preference where Value == Data? {
+  static var remoteConfigInstallation: Self { Self(key: "remoteConfig.installation", defaultValue: nil) }
+}
+
+extension Preference where Value == [String: String]? {
+  static var remoteConfigEntries: Self { Self(key: "remoteConfig.entries", defaultValue: nil) }
+}
+
+extension Preference where Value == Double {
+  static var remoteConfigLastFetch: Self { Self(key: "remoteConfig.lastFetch", defaultValue: 0) }
+}
+
+extension Preference where Value == Bool {
+  static func experimental(_ flag: ExperimentalFlags.Flag) -> Self {
+    Self(key: flag.key, defaultValue: flag.defaultValue)
+  }
+}
+
 enum ExperimentalFlags {
   enum Flag: String, CaseIterable, Identifiable {
     case hardwareWallets = "Hardware Wallets", l2Transactions = "L2 Transactions", languageSettings = "languageSettings"
@@ -24,6 +48,7 @@ enum ExperimentalFlags {
       switch self {
       case .hardwareWallets, .l2Transactions, .languageSettings, .notifications, .profiles,
            .defiPositions, .defiPositionsThresholdFilter, .goRelayBackend: true
+      // RN features/config/constants/experimental.ts enables these defaults in tests.
       case .dappBrowser, .nftsEnabled: AppEnvironment.isTest
       case .candlestickCharts: !AppEnvironment.isStoreInstall
       default: false
@@ -47,10 +72,11 @@ final class RemoteConfigStore {
   @ObservationIgnored private let valuesLock = NSRecursiveLock()
   private let defaults = RemoteConfigStore.defaultValues()
   private let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "").filter(\.isNumber)
-  private var fetching = false
+  @ObservationIgnored private var fetchTask: Task<Void, Never>?
 
   private init() {
     values = Self.defaultValues()
+    // RN stores/remoteConfig.ts isolates test configuration from persisted values.
     if !AppEnvironment.isTest,
        Preference<String?>.remoteConfigVersion.value == version,
        Date().timeIntervalSince1970 - Preference<Double>.remoteConfigLastFetch.value < 604800,
@@ -66,6 +92,7 @@ final class RemoteConfigStore {
   func bool(_ key: String) -> Bool { value(key) as? Bool ?? false }
 
   @MainActor func run() async {
+    // RN stores/remoteConfig.ts does not fetch remote configuration in tests.
     guard !AppEnvironment.isTest else { return }
     await refresh()
     async let updates: Void = listenForUpdates()
@@ -100,15 +127,21 @@ final class RemoteConfigStore {
   }
 
   @MainActor private func refresh(force: Bool = false) async {
-    if force {
-      while fetching {
-        do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
-      }
+    while let current = fetchTask {
+      guard force else { return }
+      await current.value
+      guard !Task.isCancelled else { return }
     }
-    guard !fetching else { return }
     guard force || Date().timeIntervalSince1970 - Preference<Double>.remoteConfigLastFetch.value >= 120 else { return }
-    fetching = true
-    defer { fetching = false }
+    let task = Task { @MainActor in
+      await performRefresh()
+      fetchTask = nil
+    }
+    fetchTask = task
+    await task.value
+  }
+
+  @MainActor private func performRefresh() async {
     for attempt in 0...3 {
       do {
         let entries = try await FirebaseConfigClient.fetch()

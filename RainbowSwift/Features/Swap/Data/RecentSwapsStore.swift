@@ -2,6 +2,22 @@
 import Foundation
 import Observation
 
+extension Preference where Value == Data? {
+  static var recentSwaps: Self { Self(key: "recentSwaps", defaultValue: nil) }
+}
+
+extension Preference where Value == Int {
+  static var preferredSwapNetwork: Self { Self(key: "swaps.preferredNetwork", defaultValue: 0) }
+}
+
+extension Preference where Value == Bool {
+  static var swapDegenMode: Self { Self(key: "swaps.degenMode", defaultValue: true) }
+}
+
+enum SwapRefreshPolicy {
+  static let interval: TimeInterval = 12
+}
+
 @MainActor @Observable final class RecentSwapsStore {
   static let shared = RecentSwapsStore()
   private(set) var byChain: [Int: [DiscoverToken]]

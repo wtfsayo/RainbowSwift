@@ -5,6 +5,10 @@
 // and the collateral balance read of stores/polymarketBalanceStore.ts (pUSD + USDC.e, truncated to USD_DECIMALS).
 import Foundation
 
+extension Preference where Value == Int {
+  static var polymarketWithdrawalChain: Self { Self(key: "polymarketWithdrawal-withdrawalStore.selectedChainId", defaultValue: 0) }
+}
+
 enum PolymarketWithdrawalConfig {
   /// withdrawalConfig.ts `id`; also the persisted-chain storage key prefix (`${id}-withdrawalStore`).
   static let id = "polymarketWithdrawal"
@@ -162,20 +166,6 @@ struct PolymarketWithdrawalTokenNetworks: Sendable {
 /// withdrawalConfig.ts refetches). RN's withdrawal applies no optimistic balance change (`beginUpdate` is only used by order
 /// execution and redemption); the balance changes only through a forced refetch once the withdrawal has confirmed.
 enum PolymarketWithdrawalBalance {
-  private final class ConfirmedBlock: @unchecked Sendable {
-    private let lock = NSLock()
-    private var block = 0
-    var value: Int { lock.withLock { block } }
-    func record(_ newBlock: Int) { lock.withLock { block = Swift.max(block, newBlock) } }
-  }
-
-  private static let confirmed = ConfirmedBlock()
-
-  /// confirmation.ts `getLatestConfirmedPolygonBlockNumber`, as far as withdrawals record it.
-  static var latestConfirmedBlock: Int { confirmed.value }
-
-  /// confirmation.ts awaitPolygonConfirmation: `latestConfirmedPolygonBlockNumber = max(latest, receipt.blockNumber)`.
-  static func recordConfirmedBlock(_ block: Int) { confirmed.record(block) }
 
 
   /// polymarketBalanceStore.ts `getDisplayBalance`: pUSD + USDC.e of the proxy wallet, truncated to USD_DECIMALS. Both reads are
@@ -183,7 +173,7 @@ enum PolymarketWithdrawalBalance {
   static func available(of address: String) async throws -> Decimal {
     let rpc = PolymarketChain.rpc
     let latest: Int = try await quantity(rpc, method: "eth_blockNumber", params: [String]())
-    let tag = "0x" + String(Swift.max(latest, latestConfirmedBlock), radix: 16)
+    let tag = "0x" + String(Swift.max(latest, PolymarketChain.latestConfirmedBlock), radix: 16)
     let data = PolymarketCodec.calldata("balanceOf(address)", [try PolymarketCodec.word(address: address)])
     async let usdc = balance(rpc, token: PolymarketConfig.usdcAddress, data: data, block: tag)
     async let pusd = balance(rpc, token: PolymarketConfig.pusdAddress, data: data, block: tag)

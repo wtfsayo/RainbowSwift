@@ -29,8 +29,6 @@ final class KeyboardFrameTracker {
     })
   }
 
-  /// Starts tracking; call once at launch so the frame is known before any screen needs it.
-  func start() {}
 
   private func update(top: CGFloat, duration: Double) {
     animationDuration = duration

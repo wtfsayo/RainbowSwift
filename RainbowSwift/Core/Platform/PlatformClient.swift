@@ -72,6 +72,14 @@ struct PlatformClient {
     try await send(request(path: path, query: query, timeout: timeout))
   }
 
+  func post<Body: Encodable, Response: Decodable>(_ path: String, body: Body) async throws -> Response {
+    var request = try request(path: path, query: [], timeout: nil)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try JSONEncoder().encode(body)
+    return try await send(request)
+  }
+
   /// fetchUserAssets: nil result → nil (no data yet); otherwise non-zero assets sorted by value, highest first.
   func fetchUserAssets(address: String, currency: String, chainIds: [Int]) async throws -> [UserAsset]? {
     let response: GetAssetsResponse = try await send(getAssetUpdatesRequest(address: address, currency: currency, chainIds: chainIds))

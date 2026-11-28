@@ -1,15 +1,13 @@
 // Port of src/features/cash/screens/cash-sign-in/CashSignInScreen.tsx
-// CashStepLayout: back button, title and subtitle, phone input, error, bottom action.
 import SwiftUI
 import AuthenticationServices
 
 struct CashSignInScreen: View {
   let onBack: () -> Void
-  let onSignedIn: (String, CashUserClient.Credential) -> Void
+  let onSignedIn: () -> Void
   @State private var phone = ""
   @State private var busy = false
   @State private var error = false
-  @State private var passkeys = CashPasskeys()
   @State private var refusal: Refusal?
   private enum Refusal: Identifiable {
     case networkPolicy, unavailable
@@ -51,7 +49,7 @@ struct CashSignInScreen: View {
           if busy { ProgressView().tint(.white).padding(.trailing, 16) }
         }.frame(height: 48).background(RColor.blue, in: Capsule())
       }
-      .disabled(busy || digits.count != 10).opacity(busy || digits.count != 10 ? 0.5 : 1)
+      .disabled(busy || phone.count != 10).opacity(busy || phone.count != 10 ? 0.5 : 1)
       .accessibilityIdentifier("cash-sign-in-next")
     }
     .padding(.horizontal, 24).padding(.top, 24)
@@ -74,22 +72,15 @@ struct CashSignInScreen: View {
       .interactiveDismissDisabled()
     }
   }
-  private var digits: String { phone }
   private func signIn() {
-    guard !busy, digits.count == 10 else { return }
+    guard !busy, phone.count == 10 else { return }
     busy = true
-    let nationalNumber = digits
+    let nationalNumber = phone
     Task { @MainActor in
       defer { busy = false }
       do {
-        let client = CashUserClient()
-        let challenge = try await client.startLogin(nationalNumber: nationalNumber)
-        let assertion = try await passkeys.assertion(optionsJSON: challenge.publicKeyOptionsJson)
-        let login = try await client.finishLogin(challenge: challenge, assertionJSON: assertion)
-        CashAccountStore.shared.setUserID(login.userId)
-        let credential = try await client.finalizeAuth(login: login)
-        CashAccountStore.shared.setToken(credential)
-        onSignedIn(login.userId, credential)
+        try await CashAuthentication.shared.signIn(nationalNumber: nationalNumber)
+        onSignedIn()
       } catch let authorizationError as ASAuthorizationError where authorizationError.code == .canceled {
         self.error = false
       } catch CashUserClient.ServiceError.networkPolicy {

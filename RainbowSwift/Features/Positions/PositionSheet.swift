@@ -11,7 +11,7 @@ struct PositionSheet: View {
   @Environment(AppRouter.self) private var router
   @Environment(\.colorScheme) private var colorScheme
   @State private var selectedAsset: WalletAsset?
-  @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
+  @State private var networks = BackendNetworksStore.currentNetworks
 
   private var color: Color {
     let fallback: Color = colorScheme == .dark ? .white : .white10

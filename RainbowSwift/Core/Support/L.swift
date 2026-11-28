@@ -23,23 +23,33 @@ import Observation
     language = Self.languages.contains(where: { $0.code == saved }) ? saved : "en_US"
     var loaded: [String: [String: Any]] = [:]
     for locale in Self.languages {
-      if let url = Bundle.main.url(forResource: locale.code, withExtension: "json"),
-         let data = try? Data(contentsOf: url),
-         let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-         let values = root["translation"] as? [String: Any] {
+      do {
+        guard let url = Bundle.main.url(forResource: locale.code, withExtension: "json") else {
+          NSLog("Missing localization resource: %@", locale.code)
+          continue
+        }
+        let data = try Data(contentsOf: url)
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let values = root["translation"] as? [String: Any] else {
+          NSLog("Invalid localization resource: %@", locale.code)
+          continue
+        }
         loaded[locale.code] = values
+      } catch {
+        NSLog("Unable to load localization resource %@: %@", locale.code, String(describing: error))
       }
     }
     translations = loaded
   }
 
   static func t(_ key: String, _ args: [String: String] = [:]) -> String {
-    shared.translate(key, args, numericCount: nil)
+    shared.translate(key, args, numericCount: args["count"].flatMap(Double.init))
   }
 
   static func t(_ key: String, _ args: [String: Any]) -> String {
     let strings = args.mapValues { String(describing: $0) }
-    return shared.translate(key, strings, numericCount: (args["count"] as? NSNumber)?.doubleValue)
+    let count = (args["count"] as? NSNumber)?.doubleValue ?? (args["count"] as? String).flatMap(Double.init)
+    return shared.translate(key, strings, numericCount: count)
   }
 
   private func translate(_ key: String, _ args: [String: String], numericCount: Double?) -> String {

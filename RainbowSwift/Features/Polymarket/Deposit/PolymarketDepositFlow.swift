@@ -323,11 +323,11 @@ final class PolymarketDepositFlow {
   func refreshGasLimit(owner: String?) async {
     guard let asset else { return }
     guard let plan, let owner, let recipient else {
-      gasLimit = PolymarketDepositGasLimit.defaultLimit(chainID: asset.chainId)
+      gasLimit = FundingDepositGasLimit.defaultLimit(chainID: asset.chainId)
       gasInputsChanged()
       return
     }
-    let limit = await PolymarketDepositGasLimit.estimate(plan: plan, owner: owner, recipient: recipient.address, asset: asset)
+    let limit = await FundingDepositGasLimit.estimate(plan: plan, owner: owner, recipient: recipient.address, asset: asset)
     guard !Task.isCancelled, self.asset?.id == asset.id else { return }
     gasLimit = limit
     gasInputsChanged()

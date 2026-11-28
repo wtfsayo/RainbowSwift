@@ -8,6 +8,7 @@ final class CashCardLink {
   private var progress: Progress?
   private let ramp = CashRampClient()
 
+  // RN features/cash/services/cardLinkService.ts:41 simulates test card linking.
   func link(card: BivoCardVault.Card) async throws -> CashRampClient.Card {
     if CashTestMode.enabled {
       _ = try await CashAuthentication.shared.accessToken()

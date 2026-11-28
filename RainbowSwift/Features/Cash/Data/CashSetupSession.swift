@@ -31,15 +31,28 @@ import UIKit
   private let client = CashUserClient()
   private let passkeys = CashPasskeys()
 
+  var initialScreen: CashFlowScreen.Screen {
+    if CashAccountStore.shared.userID != nil { return .addCash }
+    return phoneVerified ? .setup : .intro
+  }
+  func beginCardSetup() { step = .cardDetails }
+  func beginRecovery() { reset(); restoringAccess = true }
+
   var phoneVerified: Bool { bootstrap.map { $0.expiresAt > Date() } ?? false }
+  var hasValidIdentityDetails: Bool {
+    let pattern = #"^\p{L}+(?:[ '\-]\p{L}+)*$"#
+    let first = firstName.trimmingCharacters(in: .whitespacesAndNewlines)
+    let last = lastName.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard first.utf16.count <= 100, last.utf16.count <= 100,
+          first.range(of: pattern, options: .regularExpression) != nil,
+          last.range(of: pattern, options: .regularExpression) != nil,
+          let birthDate else { return false }
+    return birthDate < Calendar.current.startOfDay(for: Date())
+  }
   var identity: CashUserClient.Identity? {
     let first = firstName.trimmingCharacters(in: .whitespacesAndNewlines)
     let last = lastName.trimmingCharacters(in: .whitespacesAndNewlines)
-    let namePattern = #"^\p{L}+(?:[ '\-]\p{L}+)*$"#
-    guard first.utf16.count <= 100, last.utf16.count <= 100,
-          first.range(of: namePattern, options: .regularExpression) != nil,
-          last.range(of: namePattern, options: .regularExpression) != nil,
-          let birthDate, birthDate < Calendar.current.startOfDay(for: Date()),
+    guard hasValidIdentityDetails, let birthDate,
           ssn.range(of: #"^\d{4}$"#, options: .regularExpression) != nil, ssn != "0000" else { return nil }
     let parts = Calendar.current.dateComponents([.year, .month, .day], from: birthDate)
     guard let year = parts.year, let month = parts.month, let day = parts.day else { return nil }
@@ -119,7 +132,26 @@ import UIKit
       guard generation == run else { return }
       bootstrap = credential
       if case .resume = challenge {
-        let result = try? await client.userStatus(bootstrapToken: credential.token)
+        var result: CashUserClient.KYC?
+        // RN kycStatusService.ts:15-18 and verifyPhoneFlowStore.ts:113-117 retry once before continuing.
+        for attempt in 0..<2 {
+          do {
+            result = try await client.userStatus(bootstrapToken: credential.token)
+            break
+          } catch CashUserClient.ServiceError.networkPolicy {
+            throw CashUserClient.ServiceError.networkPolicy
+          } catch CashUserClient.ServiceError.accessBlocked {
+            throw CashUserClient.ServiceError.accessBlocked
+          } catch is CancellationError {
+            throw CancellationError()
+          } catch {
+            guard generation == run else { return }
+            if attempt == 0 {
+              try await Task.sleep(for: .seconds(2))
+              guard generation == run else { return }
+            }
+          }
+        }
         guard generation == run else { return }
         if let result, let outcome = result.outcome {
           kycSubmitted = true; applyKYC(result, outcome: outcome); return
@@ -161,17 +193,18 @@ import UIKit
         guard generation == run else { return }
         kycSubmitted = true
       }
+      // RN useSubmitReviewFlow.ts:26,201-218 polls every three seconds and treats status failures as undecided.
       let reviewingAt = Date().addingTimeInterval(reviewDelay)
       while status.outcome == nil || status.outcome == .reviewing {
         guard generation == run else { return }
         if Date() >= reviewingAt { notice = .reviewing }
         try await Task.sleep(for: .seconds(3))
-        do { status = try await client.userStatus(bootstrapToken: bootstrap.token) }
-        catch { if generation == run { notice = .reviewing }; return }
+        status = try await client.userStatus(bootstrapToken: bootstrap.token)
       }
       guard generation == run, let outcome = status.outcome else { return }
       applyKYC(status, outcome: outcome)
-    } catch { if generation == run { notice = kycSubmitted ? .reviewing : .error } }
+    } catch is CancellationError { return }
+    catch { if generation == run { notice = kycSubmitted ? .reviewing : .error } }
   }
   func checkKYC() async {
     guard let bootstrap, bootstrap.expiresAt > Date() else { reset(); return }

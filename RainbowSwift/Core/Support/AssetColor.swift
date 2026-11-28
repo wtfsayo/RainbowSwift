@@ -13,8 +13,6 @@ enum AssetColor {
     dominantRGB(imageData: imageData)?.color
   }
 
-  /// usePersistentDominantColorFromImage.ts:16-38: the measured hex persists (MMKV id DOMINANT_COLOR) keyed by the
-  /// unsigned image URL and is read back before measuring; `measuredURL` is the imgix-signed variant that gets fetched.
   static func persistentDominantColor(imageURL: URL, measuredURL: URL? = nil) async -> Color? {
     await persistentRGB(imageURL: imageURL, measuredURL: measuredURL)?.color
   }
@@ -84,12 +82,19 @@ enum AssetColor {
   }
 
   private static func dominantColor(url: URL) async -> RGB? {
-    if url.isFileURL {
-      guard let data = try? Data(contentsOf: url) else { return nil }
+    do {
+      let data: Data
+      if url.isFileURL {
+        data = try Data(contentsOf: url)
+      } else {
+        let (downloaded, _) = try await URLSession.shared.data(from: url)
+        data = downloaded
+      }
       return dominantRGB(imageData: data)
+    } catch {
+      NSLog("Unable to load asset image for color extraction: %@", String(describing: error))
+      return nil
     }
-    guard let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
-    return dominantRGB(imageData: data)
   }
 
   private static func dominantRGB(imageData: Data) -> RGB? {

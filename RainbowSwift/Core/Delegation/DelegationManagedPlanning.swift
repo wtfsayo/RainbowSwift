@@ -104,7 +104,7 @@ extension DelegationExecutionService {
     do {
       let status = try await DelegationStatusClient().network(address: account.address, chainId: chainId)
       let onchain = try await DelegationRPC(network: network).delegatedContract(account: account.address)
-      if status?.delegationStatus == "DELEGATION_STATUS_RAINBOW_DELEGATED", let onchain {
+      if DelegationStatusKind.isRainbowDelegated(status?.delegationStatus), let onchain {
         body["delegationDecision"] = Self.decisionWire((1, onchain), chainId: chainId)
       } else if let decision = Self.authority(status: status, chainId: chainId, onchain: onchain) {
         body["delegationDecision"] = Self.decisionWire(decision, chainId: chainId)

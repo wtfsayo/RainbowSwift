@@ -48,11 +48,11 @@ struct MembershipTiersSheet: View {
     let tier = store.tiers[min(page, store.tiers.count - 1)]
     let dark = colorScheme == .dark
     let color: Color
-    switch tier.level {
-    case "STAKING_TIER_LEVEL_SILVER": color = Color(hex: dark ? 0xCFCFCF : 0xE6E6E6)
-    case "STAKING_TIER_LEVEL_GOLD": color = Color(hex: 0xFADB71)
-    case "STAKING_TIER_LEVEL_DIAMOND": color = Color(hex: dark ? 0x42D2EB : 0xD1E9F0)
-    case "STAKING_TIER_LEVEL_BLACK": return [.clear, .clear]
+    switch tier.appearance {
+    case .silver: color = Color(hex: dark ? 0xCFCFCF : 0xE6E6E6)
+    case .gold: color = Color(hex: 0xFADB71)
+    case .diamond: color = Color(hex: dark ? 0x42D2EB : 0xD1E9F0)
+    case .black: return [.clear, .clear]
     default: color = Color(hex: 0x0086FF)
     }
     return [color.opacity(dark ? 0.16 : 0.4), color.opacity(0)]
@@ -61,22 +61,22 @@ struct MembershipTiersSheet: View {
 
 /// tierVisuals.ts badge `fill`: BASIC :230, SILVER :240, GOLD :253, DIAMOND :266, BLACK :279.
 func membershipBadgeColors(_ tier: MembershipTier, dark: Bool) -> [Color] {
-  switch tier.level {
-  case "STAKING_TIER_LEVEL_SILVER": return dark ? [Color(hex: 0xD6D6D6), Color(hex: 0x828282)] : [Color(hex: 0xEFEFEF), Color(hex: 0xCDCDCD)]
-  case "STAKING_TIER_LEVEL_GOLD": return [Color(hex: 0xFFE380), Color(hex: 0xE3A700)]
-  case "STAKING_TIER_LEVEL_DIAMOND": return dark ? [Color(hex: 0xD5DCE3), Color(hex: 0x9AA7B0)] : [Color(hex: 0xECF2F8), Color(hex: 0xC8D1D7)]
-  case "STAKING_TIER_LEVEL_BLACK": return [Color(hex: 0x444444), .black]
+  switch tier.appearance {
+  case .silver: return dark ? [Color(hex: 0xD6D6D6), Color(hex: 0x828282)] : [Color(hex: 0xEFEFEF), Color(hex: 0xCDCDCD)]
+  case .gold: return [Color(hex: 0xFFE380), Color(hex: 0xE3A700)]
+  case .diamond: return dark ? [Color(hex: 0xD5DCE3), Color(hex: 0x9AA7B0)] : [Color(hex: 0xECF2F8), Color(hex: 0xC8D1D7)]
+  case .black: return [Color(hex: 0x444444), .black]
   default: return [Color(hex: 0x2B80F4), Color(hex: 0x1661C9)]
   }
 }
 
 /// tierVisuals.ts progress `fill`: BASIC :330, SILVER :353, GOLD :369, DIAMOND :395, BLACK :422 (only DIAMOND splits by mode).
 func membershipProgressColors(_ tier: MembershipTier, dark: Bool) -> [Color] {
-  switch tier.level {
-  case "STAKING_TIER_LEVEL_SILVER": return [Color(hex: 0xEFEFEF), Color(hex: 0xA2A2A2)]
-  case "STAKING_TIER_LEVEL_GOLD": return [Color(hex: 0xFAD96A), Color(hex: 0xE7B114)]
-  case "STAKING_TIER_LEVEL_DIAMOND": return dark ? [Color(hex: 0xD5DCE3), Color(hex: 0x9AA7B0)] : [Color(hex: 0xECF2F8), Color(hex: 0xC8D1D7)]
-  case "STAKING_TIER_LEVEL_BLACK": return [Color(hex: 0x444444), .black]
+  switch tier.appearance {
+  case .silver: return [Color(hex: 0xEFEFEF), Color(hex: 0xA2A2A2)]
+  case .gold: return [Color(hex: 0xFAD96A), Color(hex: 0xE7B114)]
+  case .diamond: return dark ? [Color(hex: 0xD5DCE3), Color(hex: 0x9AA7B0)] : [Color(hex: 0xECF2F8), Color(hex: 0xC8D1D7)]
+  case .black: return [Color(hex: 0x444444), .black]
   default: return [Color(hex: 0x2B80F4), Color(hex: 0x1F6FDC)]
   }
 }
@@ -109,23 +109,23 @@ struct MembershipBadge: View {
 
   /// tierVisuals.ts text gradients: SILVER :247, GOLD :260, DIAMOND :273; BASIC and BLACK are solid white.
   private var textColors: [Color] {
-    switch tier.level {
-    case "STAKING_TIER_LEVEL_SILVER": dark ? [Color(hex: 0x111111), Color(hex: 0x585858)] : [Color(hex: 0x313131), Color(hex: 0x888888)]
-    case "STAKING_TIER_LEVEL_GOLD": [Color(hex: 0x4F3605), Color(hex: 0x90630E)]
-    case "STAKING_TIER_LEVEL_DIAMOND": dark ? [Color(hex: 0x314145), Color(hex: 0x1D5D67)] : [Color(hex: 0x424749), Color(hex: 0x7CADB4)]
+    switch tier.appearance {
+    case .silver: dark ? [Color(hex: 0x111111), Color(hex: 0x585858)] : [Color(hex: 0x313131), Color(hex: 0x888888)]
+    case .gold: [Color(hex: 0x4F3605), Color(hex: 0x90630E)]
+    case .diamond: dark ? [Color(hex: 0x314145), Color(hex: 0x1D5D67)] : [Color(hex: 0x424749), Color(hex: 0x7CADB4)]
     default: [.white, .white]
     }
   }
 
   /// tierVisuals.ts badge `border`: light is black @ 0.02/0.05 for every tier but BLACK (:198, :231-:280); dark is the tier tint @ 0.5/0.3.
   private var borderColors: [Color] {
-    if tier.level == "STAKING_TIER_LEVEL_BLACK" { return [.clear, .clear] }
+    if tier.appearance == .black { return [.clear, .clear] }
     guard dark else { return [Color.black.opacity(0.05), Color.black.opacity(0.02)] }
     let tint: Color
-    switch tier.level {
-    case "STAKING_TIER_LEVEL_SILVER": tint = Color(hex: 0xEBEBEB)
-    case "STAKING_TIER_LEVEL_GOLD": tint = Color(hex: 0xFFF4CC)
-    case "STAKING_TIER_LEVEL_DIAMOND": tint = Color(hex: 0xD5DCE3)
+    switch tier.appearance {
+    case .silver: tint = Color(hex: 0xEBEBEB)
+    case .gold: tint = Color(hex: 0xFFF4CC)
+    case .diamond: tint = Color(hex: 0xD5DCE3)
     default: tint = Color(hex: 0x69A8FF)
     }
     return [tint.opacity(0.3), tint.opacity(0.5)]
@@ -133,10 +133,10 @@ struct MembershipBadge: View {
 
   /// tierVisuals.ts badge glow shadow: SILVER :243-:244, GOLD :256-:257, DIAMOND :269-:270 (light, dark).
   private var glow: (color: Color, opacity: Double) {
-    switch tier.level {
-    case "STAKING_TIER_LEVEL_SILVER": return (Color(hex: dark ? 0xB2B2B2 : 0xD9D9D9), 0.6)
-    case "STAKING_TIER_LEVEL_GOLD": return (Color(hex: dark ? 0xFFDD20 : 0xFCDE76), dark ? 0.6 : 0.4)
-    case "STAKING_TIER_LEVEL_DIAMOND": return (Color(hex: 0x42D2EB), dark ? 0.6 : 0.3)
+    switch tier.appearance {
+    case .silver: return (Color(hex: dark ? 0xB2B2B2 : 0xD9D9D9), 0.6)
+    case .gold: return (Color(hex: dark ? 0xFFDD20 : 0xFCDE76), dark ? 0.6 : 0.4)
+    case .diamond: return (Color(hex: 0x42D2EB), dark ? 0.6 : 0.3)
     default: return (.clear, 0.6)
     }
   }

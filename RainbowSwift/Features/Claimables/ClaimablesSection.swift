@@ -11,7 +11,7 @@ struct ClaimablesSection: View {
   @AppStorage(.nativeCurrency) private var currencyCode: String
   @State private var isOpen = false
   @State private var selected: AddysClaimable?
-  @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
+  @State private var networks = BackendNetworksStore.currentNetworks
   @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
@@ -53,6 +53,7 @@ struct ClaimablesSection: View {
       }, onSponsoredSettled: {
         let currency = currencyCode
         Task {
+          // RN SponsoredClaimableContext.tsx:189-191 refreshes after success or failure.
           do { try await Task.sleep(for: .seconds(20)) } catch { return }
           guard app.account?.address == address, currencyCode == currency,
                 let networks = try? await BackendNetworksClient().fetchNetworks(),

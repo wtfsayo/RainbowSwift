@@ -1,5 +1,4 @@
 // Port of src/features/cash/utils/phoneNumber.ts
-// Phone input: US national digits, formatted as (555) 000-1304 while editing.
 import SwiftUI
 import UIKit
 

@@ -4,6 +4,43 @@ import Observation
 import UIKit
 import WebKit
 
+extension Preference where Value == Data? {
+  static var browserOpenTabs: Self { Self(key: "browserOpenTabs", defaultValue: nil) }
+  static var browserFavorites: Self { Self(key: "browserFavorites", defaultValue: nil) }
+  static var browserRecents: Self { Self(key: "browserRecents", defaultValue: nil) }
+}
+
+extension Preference where Value == Double {
+  static var browserScreenshotLastCleanup: Self { Self(key: "browserScreenshotLastCleanup", defaultValue: 0) }
+}
+
+extension Preference where Value == [String: String] {
+  static var browserPanelAddresses: Self { Self(key: "browserPanelAddresses", defaultValue: [:]) }
+}
+
+enum BrowserSearch {
+  static func url(for query: String) -> URL? {
+    var components = URLComponents(string: "https://www.google.com/search")!
+    components.queryItems = [URLQueryItem(name: "q", value: query)]
+    return components.url
+  }
+  static func isSearch(_ url: URL) -> Bool {
+    url.host == "www.google.com" && url.path == "/search"
+  }
+}
+
+enum BrowserIdentity {
+  static func favoriteName(_ formatted: String, fallback: String) -> String {
+    let parts = formatted.components(separatedBy: ".")
+    let index: Int
+    if parts.count > 2 && parts[parts.count - 2].count <= 2 { index = parts.count - 3 }
+    else if parts.count >= 2 { index = parts.count - 2 }
+    else { return fallback }
+    let name = parts[index]
+    return name.prefix(1).uppercased() + name.dropFirst()
+  }
+}
+
 struct BrowserSite: Codable, Identifiable, Hashable {
   var name: String
   var url: String
@@ -58,6 +95,9 @@ final class BrowserStore {
   var recents: [BrowserSite] { didSet { save(recents, preference: .browserRecents) } }
   var trending: [BrowserSite] = []
   var searchableApps: [BrowserSite] = []
+  private(set) var searchableAppsError: String?
+  private(set) var featuredError: String?
+  private(set) var trendingError: String?
   var featured: BrowserFeaturedResult?
   let requestQueue = DappProvider.shared.queue
   var requestedURL: URL?
@@ -129,9 +169,7 @@ final class BrowserStore {
               let host = candidate.host, host.contains(".") || host == "localhost" {
       url = candidate
     } else {
-      var components = URLComponents(string: "https://www.google.com/search")!
-      components.queryItems = [URLQueryItem(name: "q", value: text)]
-      url = components.url
+      url = BrowserSearch.url(for: text)
     }
     guard let resolvedURL = url else { return }
     let targetURL = Self.referralURL(resolvedURL)
@@ -143,6 +181,7 @@ final class BrowserStore {
     active.webView.load(URLRequest(url: targetURL))
   }
 
+    // RN src/features/dapp-browser/utils/dappReferrals.ts:7-24.
   static func referralURL(_ url: URL) -> URL {
     guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
     let referral: (String, String)?
@@ -215,7 +254,6 @@ final class BrowserStore {
        ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
        let host = url.host, host.contains(".") || host == "localhost",
        !results.contains(where: { (URL(string: $0.url)?.host ?? "").lowercased().hasPrefix(host.lowercased()) }) {
-      if results.count == 4 && UIScreen.main.bounds.height <= 852 { results.removeLast() }
       results.insert(BrowserSite(name: trimmed, url: candidate, image: nil), at: 0)
     }
     return results
@@ -239,10 +277,11 @@ final class BrowserStore {
     ])
     do {
       let response: Envelope = try await decodeSuccessfulResponse(request)
+      searchableAppsError = nil
       searchableApps = (response.data?.dApps ?? []).compactMap { $0 }
         .filter { $0.status?.lowercased() != "scam" }
         .map { BrowserSite(name: $0.name, url: $0.url, image: $0.iconURL) }
-    } catch { return }
+    } catch { searchableAppsError = error.localizedDescription }
   }
 
   private static func standardizedFavoriteURL(_ url: String, stripPath: Bool = false) -> String {
@@ -271,6 +310,7 @@ final class BrowserStore {
   }
 
   func fetchFeatured(address: String) async {
+    // RN src/features/dapp-browser/components/Homepage.tsx:105 skips featured results in tests.
     guard !AppEnvironment.isTest, (ExperimentalFlags.isOn(.featuredResults) || RemoteConfigStore.shared.bool("featured_results")),
           let url = URL(string: Env.arcGraphQLURL) else { featured = nil; return }
     featured = WalletDataCache.load(BrowserFeaturedResult.self, name: "featured-results-dapp-browser-us", address: address, version: 2, maxAge: 4 * 7 * 24 * 60 * 60)
@@ -290,12 +330,13 @@ final class BrowserStore {
       "variables": ["placementId": "dapp_browser_card", "walletAddress": address, "country": "US"],
     ])
     do {
+      featuredError = nil
       let response: Envelope = try await decodeSuccessfulResponse(request)
       featured = response.data?.featuredResults?.items?.first
       if let featured { WalletDataCache.save(featured, name: "featured-results-dapp-browser-us", address: address, version: 2) }
       else { WalletDataCache.remove(name: "featured-results-dapp-browser-us", address: address) }
       if let featured { await trackFeatured(featured, type: "IMPRESSION") }
-    } catch { return }
+    } catch { featuredError = error.localizedDescription }
   }
 
   func trackFeatured(_ result: BrowserFeaturedResult, type: String) async {
@@ -330,12 +371,13 @@ final class BrowserStore {
     ])
     do {
       let response: Envelope = try await decodeSuccessfulResponse(request)
+      trendingError = nil
       let apps = response.data?.dApps ?? []
       trending = Array(apps.compactMap { $0 }.filter { $0.status?.lowercased() != "scam" }.prefix(8)).map {
         BrowserSite(name: $0.name, url: $0.url, image: $0.iconURL)
       }
       WalletDataCache.save(trending, name: "trending-dapps-day", address: "global", version: 2)
-    } catch { return }
+    } catch { trendingError = error.localizedDescription }
   }
 
   private static func load(_ preference: Preference<Data?>) -> [BrowserSite] {

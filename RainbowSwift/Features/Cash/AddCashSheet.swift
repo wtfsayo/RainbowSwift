@@ -1,5 +1,4 @@
 // Port of src/features/cash/screens/add-cash-sheet/AddCashSheet.tsx
-// Add cash: authentication gate, amount presets or keypad, funding row, hold to add, order states.
 import SwiftUI
 import UIKit
 import CoreImage
@@ -16,7 +15,6 @@ struct AddCashSheet: View {
   let onRecover: () -> Void
   let onPaymentMethods: () -> Void
   let onClose: () -> Void
-  @Environment(ActivityStore.self) private var activity
   @Environment(AppModel.self) private var app
   @Environment(\.rainbowAccentColor) private var accent
   @Environment(\.colorScheme) private var colorScheme
@@ -41,27 +39,12 @@ struct AddCashSheet: View {
     default: return nil
     }
   }
-  private var isProcessing: Bool {
-    if loading { return true }
-    switch orders.state {
-    case .submitting, .probing, .polling: return true
-    default: return false
-    }
-  }
+  private var isProcessing: Bool { loading || orders.isProcessing }
   private var resumeOrder: Bool { activeSpec != nil }
   private var showsKeypad: Bool {
     guard keypad, authenticated, !(showPending && isProcessing) else { return false }
     if case .paused = orders.state { return false }
     return true
-  }
-  private var orderPhase: String {
-    switch orders.state {
-    case .authRequired: return "auth"
-    case .notPlaced: return "notPlaced"
-    case .success: return "success"
-    case .failed: return "failed"
-    default: return "other"
-    }
   }
   var body: some View {
     VStack(spacing: 0) {
@@ -89,19 +72,17 @@ struct AddCashSheet: View {
     .frame(maxWidth: .infinity, maxHeight: showsKeypad ? .infinity : nil, alignment: .top)
     .onChange(of: showsKeypad, initial: true) { _, value in keypadPresented = value }
     .onChange(of: loading) { _, value in processing = value }
-    .onChange(of: orderPhase) { _, phase in
-      switch phase {
-      case "auth": authenticated = false
-      case "notPlaced":
+    .onChange(of: orders.state) { _, state in
+      switch state {
+      case .authRequired: authenticated = false
+      case .notPlaced:
         presentError("cash.add_cash_screen.not_placed_title", "cash.add_cash_screen.not_placed_description")
-      case "success": onClose()
-      case "failed":
-        if case .failed(let rejected) = orders.state {
-          presentError("cash.add_cash_screen.buy_error_title", rejected ? "cash.add_cash_screen.payment_rejected" : "cash.add_cash_screen.buy_error_generic")
-        }
+      case .success: onClose()
+      case .failed(let rejected):
+        presentError("cash.add_cash_screen.buy_error_title", rejected ? "cash.add_cash_screen.payment_rejected" : "cash.add_cash_screen.buy_error_generic")
       default: break
       }
-      if (phase == "failed" || phase == "notPlaced"), !loading, accounts.selectedCard == nil {
+      if ({ if case .failed = state { return true }; if case .notPlaced = state { return true }; return false })(), !loading, accounts.selectedCard == nil {
         Task {
           do {
             let token = try await CashAuthentication.shared.accessToken()
@@ -118,16 +99,17 @@ struct AddCashSheet: View {
     .task {
       recoveredSubmission = activeSpec?.submittedAt
       if accounts.cachedAccessToken != nil { await authenticate() }
-      var nextPoll = Date.distantPast
-      while !Task.isCancelled {
-        let delay = (RemoteConfigStore.shared.value("cash_pending_view_delay_ms") as? NSNumber)?.doubleValue ?? 30000
-        showPending = activeSpec.map { Date().timeIntervalSince($0.submittedAt) * 1000 >= delay } ?? false
-        if authenticated, case .polling(let spec) = orders.state, Date() >= nextPoll {
-          await orders.resume(activity: activity)
-          nextPoll = Date().addingTimeInterval(Date().timeIntervalSince(spec.submittedAt) < 300 ? 2 : 15)
-        }
-        try? await Task.sleep(for: .seconds(1))
-      }
+    }
+    .task(id: authenticated && orders.isPolling) {
+      guard authenticated else { return }
+      await orders.pollWhileNeeded()
+    }
+    .task(id: activeSpec?.id) {
+      guard let spec = activeSpec else { showPending = false; return }
+      let delay = (RemoteConfigStore.shared.value("cash_pending_view_delay_ms") as? NSNumber)?.doubleValue ?? 30000
+      let remaining = max(0, delay / 1000 - Date().timeIntervalSince(spec.submittedAt))
+      do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+      showPending = true
     }
   }
   private var authentication: some View {
@@ -159,7 +141,7 @@ struct AddCashSheet: View {
       let token = try await CashAuthentication.shared.accessToken()
       switch orders.state {
       case .paused, .probing, .submitting, .polling, .authRequired:
-        await orders.resume(activity: activity)
+        await orders.resume()
         switch orders.state {
         case .failed, .notPlaced:
           if accounts.selectedCard == nil { accounts.setCards(try await CashRampClient().cards(token: token)) }
@@ -197,7 +179,7 @@ struct AddCashSheet: View {
   private var keypadContent: some View {
     VStack(spacing: 0) {
       VStack {
-        CashAnimatedNumber(value: "$" + formattedAmount, rollMode: .none)
+        CashAnimatedNumber(value: "$" + formattedAmount)
           .frame(height: 108)
           .accessibilityIdentifier("cash-deposit-add-cash-amount-display")
       }
@@ -239,13 +221,13 @@ struct AddCashSheet: View {
             }
           }.disabled(isProcessing).accessibilityIdentifier("cash-deposit-add-cash-add-from")
           Spacer()
-          if let number = Decimal(string: amount), number >= 5 {
+          if let number = Decimal(string: amount), number >= Self.minimumAmount {
             HStack(spacing: 4) {
               RText(L.t("cash.add_cash_screen.receive"), .sub15, weight: .semibold, token: .labelQuaternary)
               RText("~" + formattedUSD(number * addCashRate), .sub15, weight: .bold, token: .labelTertiary)
             }
           } else if keypad {
-            RText("\(L.t("cash.add_cash_screen.minimum")) $5", .sub15, weight: .semibold, token: .labelQuaternary).opacity(0.7)
+            RText("\(L.t("cash.add_cash_screen.minimum")) $\(Self.minimumAmount)", .sub15, weight: .semibold, token: .labelQuaternary).opacity(0.7)
           }
           }.padding(.horizontal, 28).padding(.top, 20)
         }
@@ -310,7 +292,8 @@ struct AddCashSheet: View {
     formatter.locale = Locale(identifier: "en_US")
     return formatter.string(from: NSDecimalNumber(decimal: value)) ?? ""
   }
-  private var validAmount: Bool { guard let value = Decimal(string: amount) else { return false }; return value >= 5 && value <= Decimal(string: "9999.99")! }
+  private static let minimumAmount: Decimal = 5
+  private var validAmount: Bool { guard let value = Decimal(string: amount) else { return false }; return value >= Self.minimumAmount && value <= Decimal(string: "9999.99")! }
   private func input(_ key: String) {
     if key == "backspace" { if !amount.isEmpty { amount.removeLast() }; if amount.isEmpty { amount = "0" }; return }
     if key == "." && amount.contains(".") { return }
@@ -336,7 +319,7 @@ struct AddCashSheet: View {
   }
   private func submit() async {
     guard let card = accounts.selectedCard, validAmount else { return }
-    await orders.submit(cardID: card.id, amount: amount, address: walletAddress, activity: activity)
+    await orders.submit(cardID: card.id, amount: amount, address: walletAddress)
   }
   private var pendingContent: some View {
     let probing: Bool = {
@@ -393,16 +376,15 @@ struct AddCashSheet: View {
 
 // Port of SkiaAnimatedNumber.tsx:82-87, 149-199, 301-814 and AmountDisplay.tsx:32-45.
 private struct CashAnimatedNumber: UIViewRepresentable {
-  enum RollMode { case consistent, nearest, none }
   let value: String
-  let rollMode: RollMode
 
   func makeUIView(context: Context) -> CashNumberCanvas {
-    CashNumberCanvas(value: value, rollMode: rollMode)
+    CashNumberCanvas(value: value)
   }
 
   func updateUIView(_ view: CashNumberCanvas, context: Context) {
     view.foregroundColor = UIColor(RColor.label)
+    // RN components/animations/animationConfigs.ts:75-87 makes test animations immediate.
     view.setValue(value, immediate: AppEnvironment.isTest)
   }
 }
@@ -423,7 +405,6 @@ private final class CashNumberCanvas: UIView {
     var to: CharacterState
   }
 
-  private let rollMode: CashAnimatedNumber.RollMode
   private let font = UIFont(name: RainbowWeight.heavy.rawValue, size: 76) ?? .systemFont(ofSize: 76, weight: .heavy)
   private let imageContext = CIContext()
   private var value: String
@@ -437,9 +418,8 @@ private final class CashNumberCanvas: UIView {
   private let edgeMask = CAGradientLayer()
   var foregroundColor = UIColor.label { didSet { setNeedsDisplay() } }
 
-  init(value: String, rollMode: CashAnimatedNumber.RollMode) {
+  init(value: String) {
     self.value = value
-    self.rollMode = rollMode
     super.init(frame: .zero)
     isOpaque = false
     isAccessibilityElement = true
@@ -469,7 +449,7 @@ private final class CashNumberCanvas: UIView {
       let digit = char.asciiValue.map { $0 >= 48 && $0 <= 57 } ?? false
       let key: String
       if digit {
-        key = rollMode == .none ? "digit-\(digits)-\(text)" : "digit-\(digits)"
+        key = "digit-\(digits)-\(text)"
         digits += 1
       } else if char == "." || char == "," || (index != 0 && index != characters.count - 1) {
         let type = char == "." || char == "," ? "separator" : "unknown"
@@ -535,14 +515,7 @@ private final class CashNumberCanvas: UIView {
     let old = Dictionary(previous.map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
     let newKeys = Set(current.map(\.key))
     var next: [Transition] = current.map { target in
-      var target = target
       if let source = old[target.key] {
-        if target.digit && rollMode == .nearest {
-          let distance = (-target.offset + source.offset) / font.lineHeight
-          var delta = distance.truncatingRemainder(dividingBy: 10)
-          if abs(delta) > 5 { delta += delta > 0 ? -10 : 10 }
-          target.offset = source.offset - delta * font.lineHeight
-        }
         return Transition(from: source, to: target)
       }
       var source = target
@@ -602,15 +575,7 @@ private final class CashNumberCanvas: UIView {
                           y: y + (1 - state.scale) * font.lineHeight / 2)
       context.scaleBy(x: state.scale, y: state.scale)
       context.setAlpha(min(1, max(0, state.opacity)))
-      if state.digit && rollMode != .none {
-        let top = Int(floor((-y - state.offset) / font.lineHeight))
-        let bottom = Int(ceil((bounds.height - y - state.offset) / font.lineHeight))
-        for position in top...bottom {
-          drawCharacter(String((position % 10 + 10) % 10), at: CGPoint(x: 0, y: state.offset + CGFloat(position) * font.lineHeight), opacity: state.opacity)
-        }
-      } else {
-        drawCharacter(state.character, at: .zero, opacity: state.opacity)
-      }
+      drawCharacter(state.character, at: .zero, opacity: state.opacity)
       context.restoreGState()
     }
   }

@@ -73,6 +73,103 @@ enum ENSCoinRecord {
 }
 
 enum ENSContenthash {
+  static func contenthash(_ value: String) throws -> Data {
+    if value.isEmpty { return Data() }
+    let protocolName: String
+    let identifier: String
+    if let range = value.range(of: "://") {
+      protocolName = String(value[..<range.lowerBound])
+      identifier = String(value[range.upperBound...])
+    } else if value.hasPrefix("/ipfs/") || value.hasPrefix("/ipns/") {
+      let parts = value.split(separator: "/", omittingEmptySubsequences: true)
+      guard parts.count == 2 else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+      protocolName = String(parts[0])
+      identifier = String(parts[1])
+    } else {
+      throw ENSRegistrationError.unsupportedRecord("contenthash")
+    }
+    guard identifier.count <= 256 else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+    if protocolName == "bzz" {
+      guard identifier.count == 64, let digest = Data(hexString: identifier), digest.count == 32 else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+      return Data([0xe4, 0x01, 0x01, 0x70, 0x1b, 0x20]) + digest
+    }
+    guard protocolName == "ipfs" || protocolName == "ipns" else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+    let raw: Data
+    if identifier.hasPrefix("Qm") {
+      guard let decoded = Base58.decodeNoCheck(string: identifier), decoded.count == 34, decoded[0] == 0x12, decoded[1] == 0x20 else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+      raw = Data([1, 0x70]) + decoded
+    } else if identifier.first == "b" || identifier.first == "B" {
+      raw = try decodeBase32(String(identifier.dropFirst()))
+    } else if identifier.first == "k" || identifier.first == "K" {
+      raw = try decodeBase36(String(identifier.dropFirst()))
+    } else {
+      throw ENSRegistrationError.unsupportedRecord("contenthash")
+    }
+    var offset = 0
+    guard try readVarint(raw, offset: &offset) == 1 else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+    _ = try readVarint(raw, offset: &offset)
+    let multihash = raw.dropFirst(offset)
+    let algorithm = try readVarint(raw, offset: &offset)
+    let length = try readVarint(raw, offset: &offset)
+    guard length > 0, length == raw.count - offset else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+    if protocolName == "ipns" {
+      guard algorithm != 0 || length >= 36 else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+      return Data([0xe5, 0x01, 0x01, 0x72]) + multihash
+    }
+    return Data([0xe3, 0x01]) + raw
+  }
+
+  private static func readVarint(_ data: Data, offset: inout Int) throws -> Int {
+    var value = 0
+    var shift = 0
+    while offset < data.count && shift <= 56 {
+      let byte = data[offset]
+      offset += 1
+      let part = Int(byte & 0x7f)
+      guard part <= (Int.max >> shift) else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+      value |= part << shift
+      if byte & 0x80 == 0 { return value }
+      shift += 7
+    }
+    throw ENSRegistrationError.unsupportedRecord("contenthash")
+  }
+
+  private static func decodeBase32(_ value: String) throws -> Data {
+    let alphabet = Array("abcdefghijklmnopqrstuvwxyz234567")
+    var accumulator = 0, bits = 0
+    var result = Data()
+    for char in value.lowercased() {
+      guard let digit = alphabet.firstIndex(of: char) else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+      accumulator = (accumulator << 5) | digit
+      bits += 5
+      if bits >= 8 {
+        bits -= 8
+        result.append(UInt8((accumulator >> bits) & 0xff))
+        accumulator &= (1 << bits) - 1
+      }
+    }
+    guard accumulator == 0 else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+    return result
+  }
+
+  private static func decodeBase36(_ value: String) throws -> Data {
+    let alphabet = Array("0123456789abcdefghijklmnopqrstuvwxyz")
+    var bytes: [UInt8] = [0]
+    for char in value.lowercased() {
+      guard let digit = alphabet.firstIndex(of: char) else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+      var carry = digit
+      for index in bytes.indices.reversed() {
+        carry += Int(bytes[index]) * 36
+        bytes[index] = UInt8(carry & 0xff)
+        carry >>= 8
+      }
+      while carry > 0 {
+        bytes.insert(UInt8(carry & 0xff), at: 0)
+        carry >>= 8
+      }
+    }
+    return Data(bytes)
+  }
   static func decode(_ data: Data) -> String? {
     let bytes = [UInt8](data)
     guard bytes.count > 2 else { return nil }

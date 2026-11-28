@@ -1,11 +1,4 @@
 // Port of src/features/dapp-request/screens/SignTransactionSheet.tsx
-// Request: radius 39, padding top 32 / horizontal 20 / bottom 24, gap 24
-// |- dapp: 44x44 radius 12, inset 12, gap 12; name 20 heavy, request 15 bold
-// |- simulation: collapsed 56, auto-expanded up to 176, inset 16, gap 24, animated 300ms
-// |- message or details: gap 14; message header and copy, scroll max 176; detail rows gap 24
-// |- signing account: avatar 44, gap 12, signing with / free to sign
-// `- Cancel / Confirm: height 52, gap 16; transaction gas below, gap 24
-// Connect: src/screens/WalletConnectApprovalSheet.tsx; logo, title, URL, actions, wallet/network.
 import SwiftUI
 import UIKit
 import WalletCore
@@ -449,6 +442,7 @@ struct DappRequestSheet: View {
       .padding(.horizontal, 8).padding(.vertical, 20)
   }
 
+
   private func actionRow(confirmLabel: String) -> some View {
     HStack(spacing: 16) {
       Button(L.t(isConnect ? "button.cancel" : "walletconnect.simulation.buttons.cancel")) { reject() }.foregroundStyle(RColor.label)
@@ -459,10 +453,9 @@ struct DappRequestSheet: View {
         if isTransaction && hasEnoughBalance != true { showingFiatOnRamp = true }
         else { Task { await approve() } }
       } label: {
-        if submitting && isConnect { ProgressView().tint(.white) }
-        else { Text(submitting ? L.t("walletconnect.simulation.buttons.confirming") : isTransaction && !simulationLoading && hasEnoughBalance == false ? L.t("walletconnect.simulation.buttons.buy_native_token", ["symbol": nativeSymbol]) : confirmLabel).font(.custom(RainbowWeight.heavy.rawValue, size: 17)) }
+        Text(submitting ? L.t("walletconnect.simulation.buttons.confirming") : isTransaction && !simulationLoading && hasEnoughBalance == false ? L.t("walletconnect.simulation.buttons.buy_native_token", ["symbol": nativeSymbol]) : confirmLabel).font(.custom(RainbowWeight.heavy.rawValue, size: 17))
       }.foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 52)
-        .background(isConnect ? (app.account?.accentColor ?? .blue50) : simulation?.scanning?.result == "WARNING" ? RColor.Legacy.orange : simulation?.scanning?.result == "MALICIOUS" || simulation?.error != nil ? RColor.Legacy.red : RColor.Legacy.appleBlue, in: RoundedRectangle(cornerRadius: 26))
+        .background(simulation?.scanning?.result == "WARNING" ? RColor.Legacy.orange : simulation?.scanning?.result == "MALICIOUS" || simulation?.error != nil ? RColor.Legacy.red : RColor.Legacy.appleBlue, in: RoundedRectangle(cornerRadius: 26))
         .opacity(confirmDisabled ? 0.6 : 1)
         .disabled(confirmDisabled)
     }.font(.custom(RainbowWeight.bold.rawValue, size: 17)).buttonStyle(.pressAnimation(scaleTo: 0.94))
@@ -511,19 +504,17 @@ struct DappRequestSheet: View {
     guard !submitting, !resolved else { return }
     submitting = true
     do {
-      _ = try await request.approve(chosenFee)
+      try await queue.approve(request, with: isTransaction ? .transaction(chosenFee) : .standard)
     } catch {
       self.error = error.localizedDescription
     }
     resolved = true
-    queue.finishCurrent()
     submitting = false
   }
   private func reject() {
     guard !submitting, !resolved else { return }
     resolved = true
-    request.reject()
-    queue.finishCurrent()
+    queue.reject(request)
   }
   @MainActor private func loadRequestMetadata() async {
     network = try? await BackendNetworksClient().fetchNetworks().first { $0.id == chainID }
@@ -579,26 +570,17 @@ struct DappRequestSheet: View {
   }
 
   private func graph(_ query: String, variables: [String: Any]) async throws -> [String: Any] {
-    guard let url = URL(string: Env.metadataGraphQLURL) else { throw RPCError.badResponse }
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
-    request.httpBody = try JSONSerialization.data(withJSONObject: ["query": query, "variables": variables])
-    let (data, response) = try await URLSession.shared.data(for: request)
-    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-          let envelope = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let result = envelope["data"] as? [String: Any] else { throw RPCError.badResponse }
-    return result
+    try await DappMetadataClient.graph(query, variables: variables)
   }
 
   @MainActor private func resolveAssets(_ result: DappSimulationResult) async {
     guard let changes = result.simulation else { return }
     let assets = (changes.inbound ?? []).compactMap(\.asset) + (changes.out ?? []).compactMap(\.asset) + (changes.approvals ?? []).compactMap(\.asset)
-    let networks = (try? await BackendNetworksClient().fetchNetworks()) ?? []
+    let networks = BackendNetworksStore.shared.networks
     for asset in assets where asset.type != "NFT" {
-      guard let address = asset.assetCode, externalAssets[address.lowercased()] == nil else { continue }
-      let id = networks.first { $0.name.caseInsensitiveCompare(asset.network ?? "") == .orderedSame }?.id ?? chainID
+      guard let address = asset.assetCode, externalAssets[address.lowercased()] == nil,
+            let networkName = asset.network,
+            let id = networks.first(where: { $0.name.caseInsensitiveCompare(networkName) == .orderedSame })?.id else { continue }
       let currency = NativeCurrency.selected.code.lowercased()
       func apply(_ token: [String: Any]) {
         let colors = token["colors"] as? [String: String]
@@ -743,13 +725,6 @@ private struct DappCardSurface: ViewModifier {
   }
 }
 
-private struct DappSimulationEnvelope: Decodable {
-  struct Payload: Decodable {
-    let simulateTransactions: [DappSimulationResult?]?
-    let simulateMessage: DappSimulationResult?
-  }
-  let data: Payload?
-}
 
 private struct DappExternalAsset {
   let iconUrl: String?
@@ -757,74 +732,3 @@ private struct DappExternalAsset {
   let color: String?
 }
 
-private struct DappSimulationAsset: Decodable {
-  let assetCode: String?
-  let network: String?
-  let type: String?
-  let decimals: Int?
-  let iconURL: String?
-  let name: String?
-  let symbol: String?
-}
-
-private struct DappSimulationResult: Decodable {
-  struct Failure: Decodable { let type: String? }
-  struct Scan: Decodable { let result: String? }
-  struct Target: Decodable {
-    let address: String?
-    let name: String?
-    let function: String?
-    let created: String?
-    let sourceCodeStatus: String?
-  }
-  struct Change: Decodable {
-    let asset: DappSimulationAsset?
-    let quantity: String?
-    let price: Double?
-  }
-  struct Approval: Decodable {
-    let asset: DappSimulationAsset?
-    let quantityAllowed: String?
-  }
-  struct Changes: Decodable {
-    struct Meta: Decodable { let to: Target?; let transferTo: Target? }
-    let inbound: [Change]?
-    let out: [Change]?
-    let approvals: [Approval]?
-    let meta: Meta?
-    enum CodingKeys: String, CodingKey { case inbound = "in", out, approvals, meta }
-  }
-  let error: Failure?
-  let scanning: Scan?
-  var simulation: Changes?
-
-  static let query = """
-    query simulateTransactions($chainId: Int!, $transactions: [Transaction!], $domain: String, $currency: String) {
-      simulateTransactions(chainID: $chainId, transactions: $transactions, domain: $domain, currency: $currency) {
-        error { type }
-        scanning { result description }
-        simulation {
-          in { asset { assetCode decimals iconURL name network symbol type } quantity price }
-          out { asset { assetCode decimals iconURL name network symbol type } quantity price }
-          approvals { asset { assetCode decimals iconURL name network symbol type } quantityAllowed }
-          meta { to { address name function created sourceCodeStatus } transferTo { address } }
-        }
-      }
-    }
-    """
-
-  static let messageQuery = """
-    query simulateMessage($address: String!, $chainId: Int!, $message: Message!, $domain: String!) {
-      simulateMessage(address: $address, chainID: $chainId, message: $message, domain: $domain) {
-        error { type }
-        scanning { result description }
-        simulation {
-          in { asset { assetCode decimals iconURL name network symbol type } quantity price }
-          out { asset { assetCode decimals iconURL name network symbol type } quantity price }
-          approvals { asset { assetCode decimals iconURL name network symbol type } quantityAllowed }
-          meta { to { address name function created sourceCodeStatus } }
-        }
-      }
-    }
-    """
-}

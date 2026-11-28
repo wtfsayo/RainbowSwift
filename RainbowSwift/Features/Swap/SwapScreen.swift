@@ -86,6 +86,7 @@ struct SwapScreen: View {
   @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.35, dampingFraction: 0.8))) private var panelDragOffset: CGFloat = 0
   @GestureState private var panelDragActive = false
   @State private var panelDragStart: CGFloat?
+  // RN __swaps__/utils/swaps.ts:305-309 uses the same test slippage.
   @State private var slippageTenths = AppEnvironment.isTest ? 1000 : 10
   @State private var quote: SwapQuote?
   @State private var quoteRequestID = ""
@@ -101,7 +102,7 @@ struct SwapScreen: View {
   @State private var choosingPreferredNetwork = false
   @State private var showingWallets = false
   @State private var extractedBuyColor: Color?
-  @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
+  @State private var networks = BackendNetworksStore.currentNetworks
   @State private var executing = false
   @State private var explain: ExplainType?
   @State private var transactionHash: String?
@@ -886,22 +887,7 @@ struct SwapScreen: View {
 
   // ExchangeRateBubble.tsx:96-130; decimalFormatter.ts:35-92.
   private func exchangeRate(_ amount: Decimal, nativePrice: Decimal, assetType: String?) -> String {
-    let number = NSDecimalNumber(decimal: amount).doubleValue
-    let order = Int(floor(log10(number)))
-    let price = NSDecimalNumber(decimal: nativePrice).doubleValue
-    let cents = Int(round(max(0, log10(price / 0.01))))
-    let fraction = AmountFormatting.plainString(amount).split(separator: ".", omittingEmptySubsequences: false).dropFirst().first ?? ""
-    let significant = fraction.firstIndex(where: { $0 != "0" }).map { fraction.distance(from: fraction.startIndex, to: $0) + 1 } ?? 0
-    let stableMinimum = assetType == "stablecoin" ? 2 : 0
-    let minimum = order < 1 ? max(stableMinimum, significant) : stableMinimum
-    let maximum = order < 1 ? max(2, cents, significant + 1) : max(order > 2 ? 0 : 2, cents - order)
-    let formatter = NumberFormatter()
-    formatter.locale = Locale(identifier: "en_US")
-    formatter.numberStyle = .decimal
-    formatter.roundingMode = .ceiling
-    formatter.minimumFractionDigits = min(20, minimum)
-    formatter.maximumFractionDigits = min(20, max(minimum, maximum - 1))
-    return formatter.string(from: NSDecimalNumber(decimal: amount)) ?? AmountFormatting.plainString(amount)
+    SwapAmountFormatter.format(amount, nativePrice: nativePrice, assetType: assetType, rounding: .ceiling, maximumAdjustment: -1)
   }
 
   private func exchangeRateBubble(from: String, to: String, sameAssetAcrossChains: Bool) -> some View {
@@ -1483,22 +1469,7 @@ struct SwapScreen: View {
       return display
     }
     guard amountFromSlider || entryMethod != .inputAmount, value > 0 else { return amount }
-    let number = NSDecimalNumber(decimal: value).doubleValue
-    let order = Int(floor(log10(number)))
-    let price = NSDecimalNumber(decimal: inputNativePrice ?? 0).doubleValue
-    let cents = price > 0 ? Int(round(max(0, log10(price / 0.01)))) : 6
-    let fraction = AmountFormatting.plainString(value).split(separator: ".", omittingEmptySubsequences: false).dropFirst().first ?? ""
-    let significant = fraction.firstIndex(where: { $0 != "0" }).map { fraction.distance(from: fraction.startIndex, to: $0) + 1 } ?? 0
-    let stableMinimum = sell.walletAsset?.type == "stablecoin" ? 2 : 0
-    let minimum = order < 1 ? max(stableMinimum, significant) : stableMinimum
-    let maximum = max(minimum, order < 1 ? max(2, cents, significant + 1) : max(order > 2 ? 0 : 2, cents - order))
-    let formatter = NumberFormatter()
-    formatter.locale = Locale(identifier: "en_US")
-    formatter.numberStyle = .decimal
-    formatter.roundingMode = .up
-    formatter.minimumFractionDigits = min(20, minimum)
-    formatter.maximumFractionDigits = min(20, maximum)
-    return formatter.string(from: NSDecimalNumber(decimal: value)) ?? AmountFormatting.plainString(value)
+    return SwapAmountFormatter.format(value, nativePrice: inputNativePrice, assetType: sell.walletAsset?.type, rounding: .up)
   }
 
   private func displayedAmount(isSell: Bool) -> String {
@@ -1625,7 +1596,7 @@ struct SwapScreen: View {
             self.error = error.localizedDescription
           }
         }
-        try await Task.sleep(for: .seconds(12))
+        try await Task.sleep(for: .seconds(SwapRefreshPolicy.interval))
       }
     } catch is CancellationError { } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
   }
@@ -1683,7 +1654,8 @@ struct SwapScreen: View {
         onSubmitted?()
         return
       }
-      let result = try await SwapSigner.execute(quote, owner: account.address, network: network, fee: fee, outputAsset: buy.walletAsset, networks: networks)
+      let result = try await SwapSigner.execute(quote, owner: account.address, network: network, fee: fee, networks: networks)
+      if let asset = buy.walletAsset { RecentSwapsStore.shared.record(asset) }
       let maximum: String
       let priority: String
       let pricingType: String
@@ -1706,7 +1678,24 @@ struct SwapScreen: View {
       dismiss()
       onSubmitted?()
       Task {
-        try? await SwapSigner.waitForReceipt(result.hash, rpc: network.rpc)
+        do {
+          try await SwapSigner.waitForReceipt(result.hash, rpc: network.rpc)
+          if var pending = PendingSendStore.find(hash: result.hash, chainID: quote.chainId), pending.resolution == nil {
+            pending.resolution = "confirmed"
+            pending.resolvedAt = Date()
+            PendingSendStore.save(pending)
+          }
+        } catch SwapExecutionError.reverted {
+          if var pending = PendingSendStore.find(hash: result.hash, chainID: quote.chainId), pending.resolution == nil {
+            pending.resolution = "failed"
+            pending.resolvedAt = Date()
+            PendingSendStore.save(pending)
+          }
+        } catch is CancellationError {
+          return
+        } catch {
+          Log.error("Swap receipt unavailable hash=\(result.hash) chainId=\(quote.chainId) message=\(error.localizedDescription)")
+        }
         await UserAssetsStore().refresh(app: app)
       }
     } catch { self.error = error.localizedDescription }
@@ -1724,6 +1713,7 @@ private struct SwapCaret: View {
       let elapsed = context.date.timeIntervalSince(started).truncatingRemainder(dividingBy: 1)
       let phase = elapsed < 0.7 ? (elapsed - 0.4) / 0.3 : (elapsed - 0.7) / 0.3
       let fade = caretCurve(max(0, phase))
+      // RN SwapInputValuesCaret.tsx:55 freezes the caret in tests.
       let opacity = AppEnvironment.isTest || elapsed < 0.4 ? 1 : elapsed < 0.7 ? 1 - fade : fade
       RoundedRectangle(cornerRadius: 1).fill(color)
         .frame(width: native ? 1.5 : 2, height: native ? 19 : 32)

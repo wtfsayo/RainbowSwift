@@ -1,5 +1,4 @@
 // Port of src/screens/FiatOnRamp/index.tsx
-// On-ramp sheet: heading, remotely configured provider cards, unavailable-region notice, browser handoff.
 import SwiftUI
 import SafariServices
 
@@ -11,7 +10,6 @@ struct FiatOnRampSheet: View {
   @State private var browser: BrowserURL?
   @State private var failed = false
   @State private var loadingProvider = false
-  @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
   @Environment(\.colorScheme) private var colorScheme
   private let client = FiatOnRampClient()
 
@@ -50,6 +48,7 @@ struct FiatOnRampSheet: View {
       .task {
         do {
           async let data = client.providers()
+          // RN screens/FiatOnRamp/index.tsx:46 keeps the loading presentation for one second.
           try await Task.sleep(for: .seconds(1))
           providers = try await data
         } catch { failed = true }
@@ -62,7 +61,7 @@ struct FiatOnRampSheet: View {
   private func providerCard(_ provider: FiatOnRampClient.Provider) -> some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 8) {
-        Image(provider.id.capitalized).renderingMode(.template).resizable().scaledToFit()
+        Image(provider.policy?.assetName ?? "").renderingMode(.template).resizable().scaledToFit()
           .foregroundStyle(provider.metadata.accentForegroundColor.map(accent) ?? .white)
           .frame(width: 14, height: 14).frame(width: 24, height: 24).background(accent(provider.metadata.accentColor), in: Circle())
         RText(provider.content.title, .title20, weight: .heavy)
@@ -126,9 +125,8 @@ struct FiatOnRampSheet: View {
         }
       }
     case "networks":
-      let ids = ["ethereum": 1, "arbitrum": 42161, "optimism": 10, "polygon": 137, "base": 8453, "bsc": 56]
-      let urls = (callout.networks ?? []).compactMap { ids[$0] }.compactMap { id in
-        networks.first(where: { $0.id == id })?.icons?.badgeURL.flatMap(URL.init(string:))
+      let urls = (callout.networks ?? []).compactMap { name in
+        BackendNetworksStore.resolve(name == "bsc" ? "56" : name)?.icons?.badgeURL.flatMap(URL.init(string:))
       }
       HStack(spacing: -6) {
         ForEach(Array(urls.enumerated()), id: \.offset) { _, url in

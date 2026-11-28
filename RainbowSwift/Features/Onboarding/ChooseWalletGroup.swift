@@ -90,7 +90,7 @@ struct ChooseWalletGroup: View {
                     }.padding(5).frame(width: 40, height: 40, alignment: .topLeading)
                       .background(RColor.separatorSecondary, in: RoundedRectangle(cornerRadius: 10))
                     VStack(alignment: .leading, spacing: 8) {
-                      RText(Self.groupName(first.groupName ?? "My Wallet"), .sub15, weight: .semibold)
+                      RText(walletNameWithoutEmoji(first.groupName ?? "My Wallet"), .sub15, weight: .semibold)
                       HStack(spacing: 5) {
                         RText(first.ens.map(Self.abbreviateName) ?? AccountProfile.abbreviateAddress(first.address, truncationLength: 4, firstSectionLength: 4), .caption13, weight: .bold, token: .labelQuaternary)
                         if group.count > 1 {
@@ -167,12 +167,6 @@ struct ChooseWalletGroup: View {
     } message: { Text(error ?? "") }
   }
 
-  private static func groupName(_ name: String) -> String {
-    guard let first = name.first, first.unicodeScalars.contains(where: {
-      ($0.properties.isEmoji && $0.value > 0x7F) || $0.value == 0xFE0F
-    }) else { return name }
-    return String(name.dropFirst(2))
-  }
 
   private static func abbreviateName(_ name: String) -> String {
     guard !name.hasPrefix("0x"), let dot = name.firstIndex(of: ".") else { return name }

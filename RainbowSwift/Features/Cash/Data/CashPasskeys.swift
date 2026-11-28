@@ -10,6 +10,7 @@ final class CashPasskeys: NSObject, ASAuthorizationControllerDelegate, ASAuthori
   private var continuation: CheckedContinuation<String, Error>?
   private var controller: ASAuthorizationController?
 
+  // RN features/cash/services/cashPasskeyService.ts:32,45 substitutes test passkeys.
   func create(optionsJSON: String) async throws -> String {
     if CashTestMode.enabled { try await Task.sleep(for: .seconds(1)); return "{}" }
     let options = try options(optionsJSON)

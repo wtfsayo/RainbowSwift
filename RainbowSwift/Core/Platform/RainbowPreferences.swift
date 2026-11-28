@@ -74,14 +74,14 @@ actor RainbowPreferences {
   }
 
   func set(_ action: RainbowPreferenceAction, _ key: RainbowPreferenceKey, address: String, ids: [String]) async throws -> Bool {
-    await setValue(action, key, address: address, value: action == .wipe ? nil : ids)
+    try await setValue(action, key, address: address, value: action == .wipe ? nil : ids)
   }
 
-  func setProfile(_ action: RainbowPreferenceAction, address: String, profile: Profile?) async -> Bool {
-    await setValue(action, .profile, address: address, value: profile)
+  func setProfile(_ action: RainbowPreferenceAction, address: String, profile: Profile?) async throws -> Bool {
+    try await setValue(action, .profile, address: address, value: profile)
   }
 
-  private func setValue<Value: Encodable>(_ action: RainbowPreferenceAction, _ key: RainbowPreferenceKey, address: String, value: Value?) async -> Bool {
+  private func setValue<Value: Encodable>(_ action: RainbowPreferenceAction, _ key: RainbowPreferenceKey, address: String, value: Value?) async throws -> Bool {
     do {
       let signature = try await SigningWallet.shared.signature(for: address)
       // Keep JSON.stringify property order for the signed message.
@@ -103,7 +103,7 @@ actor RainbowPreferences {
       return true
     } catch {
       Log.error("[preferences]: Preferences API failed to set preference key=\(key.rawValue): \(error.localizedDescription)")
-      return false
+      throw error
     }
   }
 }

@@ -124,8 +124,9 @@ struct PerpsWithdrawalScreen: View {
       dismiss()
       let store = store
       Task {
+        // src/features/perps/withdrawalConfig.ts:34-36 schedules refreshes at 1, 3 and 6 seconds.
         for delay in [1, 2, 3] {
-          try? await Task.sleep(for: .seconds(delay))
+          do { try await Task.sleep(for: .seconds(delay)) } catch { return }
           await store.refresh(address: account.address)
         }
       }

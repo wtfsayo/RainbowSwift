@@ -46,7 +46,7 @@ final class ForkSendLiveTests: XCTestCase {
     let input = try TransferSigner.tokenInput(contract: Self.weth, to: Self.recipient, amountUnits: quarter,
                                               fee: try await fee(), gasLimit: limit(gas),
                                               nonce: try await rpc.nonce(address: from), chainId: network.chainID)
-    _ = try await rpc.sendRawTransaction(signedHex: try TransferSigner.sign(input))
+    _ = try await rpc.sendRawTransaction(signedHex: WalletService.shared.sign(input))
     let wethAfter = try await wethBalance(Self.recipient)
     XCTAssertEqual(wethAfter - wethBefore, Decimal(string: quarter)!)
   }
@@ -56,7 +56,7 @@ final class ForkSendLiveTests: XCTestCase {
     let gas = try await rpc.estimateGas(from: from, to: to, value: Decimal(string: amount), data: nil)
     let input = try TransferSigner.nativeInput(to: to, amountUnits: amount, fee: try await fee(), gasLimit: limit(gas),
                                                nonce: try await rpc.nonce(address: from), chainId: network.chainID)
-    _ = try await rpc.sendRawTransaction(signedHex: try TransferSigner.sign(input))
+    _ = try await rpc.sendRawTransaction(signedHex: WalletService.shared.sign(input))
   }
 
   /// Type-2 fee: priority at the median percentile, max fee = 2 × base fee + priority.

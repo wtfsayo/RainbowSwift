@@ -336,6 +336,7 @@ struct WalletView: View {
     .task(id: "\(app.account?.address ?? "")|\(currencyCode)|\(remoteConfig.bool("perps_enabled"))|\(remoteConfig.bool("polymarket_enabled"))") {
       coinPreferences.load(address: app.account?.address ?? "")
       smallBalancesOpen = false
+      // RN hooks/useWalletSectionsData.ts:59-64 suppresses feature sections in tests.
       await app.refreshUserAssets()
       if !AppEnvironment.isTest, remoteConfig.bool("perps_enabled"), let address = app.account?.address {
         await perps.refreshMarkets()
@@ -565,8 +566,7 @@ struct WalletView: View {
         Color.clear.frame(height: 32)
         if remoteConfig.bool("discover_enabled") {
           CardRowWrapper {
-            DiscoverMoreButton(accent: accent, discoverEnabled: true,
-                               onPress: { router.selectedTab = .discover })
+            DiscoverMoreButton(accent: accent, onPress: { router.selectedTab = .discover })
           }
           .recyclerCell(height: 40)
         }
@@ -756,24 +756,7 @@ struct WalletView: View {
   }
 
   private var groupedAssets: (above: [WalletAsset], below: [WalletAsset]) {
-    let pinned = visibleAssets.filter { coinPreferences.pinned.contains($0.id) }
-    let threshold: Decimal = switch currencyCode {
-    case "ETH": Decimal(string: "0.003")!
-    case "CNY": 5
-    case "KRW": 1000
-    case "RUB", "INR": 75
-    case "JPY": 100
-    case "TRY": 8
-    case "NZD": Decimal(string: "1.5")!
-    case "ZAR": 15
-    default: 1
-    }
-    let standard = visibleAssets.filter { !coinPreferences.pinned.contains($0.id) && $0.nativeValue > threshold }
-    let small = visibleAssets.filter { !coinPreferences.pinned.contains($0.id) && $0.nativeValue <= threshold }
-    let regular = pinned + standard
-    let count = max(pinned.count, 5)
-    if regular.isEmpty { return (Array(small.prefix(5)), Array(small.dropFirst(5))) }
-    return (Array(regular.prefix(count)), Array(regular.dropFirst(count)) + small)
+    WalletAssetGrouping.group(visibleAssets, pinned: coinPreferences.pinned, currency: currencyCode)
   }
 
   private var assetsAboveDivider: [WalletAsset] { groupedAssets.above }
@@ -1048,25 +1031,6 @@ struct ProfileAvatarRow: View {
   }
 }
 
-struct AccountAvatarImage<Placeholder: View>: View {
-  let url: URL
-  @ViewBuilder var placeholder: () -> Placeholder
-  @State private var localImage: UIImage?
-
-  var body: some View {
-    Group {
-      if url.isFileURL {
-        if let localImage { Image(uiImage: localImage).resizable().scaledToFill() }
-        else { placeholder() }
-      } else {
-        AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { placeholder() }
-      }
-    }
-    .task(id: url) {
-      localImage = url.isFileURL ? UIImage(contentsOfFile: url.path) : nil
-    }
-  }
-}
 
 // MARK: - ProfileNameRow (profile-header/ProfileNameRow.tsx)
 // Row gap 4: Text 22pt bold label, 1 line, ellipsize middle | caretDownIcon 22×9 secondary60.

@@ -32,6 +32,7 @@ import Observation
     if let data = defaults.data(forKey: Self.key),
        let saved = try? JSONDecoder().decode([String: DiscoverToken].self, from: data) {
       tokens = saved
+      // RN resources/favorites.ts:24-26,121 includes and reloads WETH in tests.
       needsDefaults = defaults.bool(forKey: Self.incompleteKey) || (AppEnvironment.isTest && saved["1:\(Self.weth)"] == nil)
     } else if let data = defaults.data(forKey: Self.legacyKey),
               let saved = try? JSONDecoder().decode([DiscoverToken].self, from: data) {

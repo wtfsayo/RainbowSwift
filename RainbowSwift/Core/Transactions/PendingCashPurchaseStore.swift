@@ -1,6 +1,10 @@
 import Foundation
 import Observation
 
+extension Preference where Value == Data? {
+  static var pendingCashPurchases: Self { Self(key: "rainbow.pendingCashPurchases", defaultValue: nil) }
+}
+
 @Observable final class PendingCashPurchaseStore {
   static let shared = PendingCashPurchaseStore()
   private(set) var records: [PendingCashPurchase]

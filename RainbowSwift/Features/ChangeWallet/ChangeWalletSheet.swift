@@ -36,7 +36,6 @@ struct ChangeWalletSheet: View {
   @State private var backupAfterAdd = false
   @State private var showBackupPrompt = false
   @State private var balances: [UUID: String] = [:]
-  @AppStorage(.changeWalletEditHint) private var hasShownEditHintTooltip: Bool
   @AppStorage(.experimental(.notifications)) private var notificationsEnabled: Bool
   @State private var settingsDestination: WalletSettingsDestination?
   @State private var pinStore = WalletPinStore.shared
@@ -151,9 +150,9 @@ struct ChangeWalletSheet: View {
         }, including: editMode ? .subviews : .all)
     }
     .onAppear {
-      if !hasShownEditHintTooltip {
+      if !pinStore.hasShownEditHintTooltip {
         showEditHint = true
-        hasShownEditHintTooltip = true
+        pinStore.markEditHintShown()
       }
     }
     .overlay {
@@ -205,7 +204,11 @@ struct ChangeWalletSheet: View {
       Button(L.t("button.ok"), role: .cancel) { error = nil }
     } message: { Text(error ?? "") }
     .task(id: app.wallets.map(\.id)) { await loadBalances() }
-    .task(id: app.wallets.map(\.id)) { await pinStore.autoPin(wallets: app.wallets) }
+    .task(id: app.wallets.map(\.id)) {
+      do { try await pinStore.autoPin(wallets: app.wallets) }
+      catch is CancellationError { }
+      catch { Log.warn("[wallet] Auto-pin failed: \(error.localizedDescription)") }
+    }
   }
 
   private func row(_ wallet: Account) -> some View {
@@ -215,13 +218,7 @@ struct ChangeWalletSheet: View {
       } else {
         NativeContextMenu(title: walletMenuTitle(wallet), actions: { walletMenuActions(wallet) }) {
           Button {
-            guard !isSelected(wallet) || (watchOnly && onChangeWallet != nil) else { return }
-            if let onChangeWallet {
-              if watchOnly { app.select(wallet) }
-              onChangeWallet(wallet)
-            }
-            else if !watchOnly { app.select(wallet) }
-            dismiss()
+            selectWallet(wallet)
           } label: {
             rowContent(wallet)
           }
@@ -231,11 +228,19 @@ struct ChangeWalletSheet: View {
     }
   }
 
-  private func walletMenuTitle(_ wallet: Account, firstSectionLength: Int = 6) -> String {
-    var label = wallet.label ?? ""
-    if let first = label.first, first.unicodeScalars.contains(where: { ($0.properties.isEmoji && $0.value > 0x7F) || $0.value == 0xFE0F }) {
-      label = String(label.dropFirst(2))
+  private func selectWallet(_ wallet: Account) {
+    guard !isSelected(wallet) || (watchOnly && onChangeWallet != nil) else { return }
+    if let onChangeWallet {
+      if watchOnly { app.select(wallet) }
+      onChangeWallet(wallet)
+    } else if !watchOnly {
+      app.select(wallet)
     }
+    dismiss()
+  }
+
+  private func walletMenuTitle(_ wallet: Account, firstSectionLength: Int = 6) -> String {
+    let label = walletNameWithoutEmoji(wallet.label ?? "")
     return label.isEmpty ? AccountProfile.abbreviateAddress(wallet.address, truncationLength: 4, firstSectionLength: firstSectionLength) : label
   }
 
@@ -291,7 +296,7 @@ struct ChangeWalletSheet: View {
             .overlay(Capsule().strokeBorder(RColor.separatorTertiary, lineWidth: 1))
           }
         }
-        if !wallet.isReadOnly && !editMode && Self.showsDelegation && DelegationGates.isEnabled(remoteConfig: remoteConfig) {
+        if !wallet.isReadOnly && !editMode && Self.showsDelegation && DelegationStatusClient.enabled(remoteConfig: remoteConfig) {
           WalletDelegationBadge(address: wallet.address)
         }
         if editMode {
@@ -341,13 +346,7 @@ struct ChangeWalletSheet: View {
     } else {
       NativeContextMenu(title: walletMenuTitle(wallet), actions: { walletMenuActions(wallet) }) {
         Button {
-          guard !isSelected(wallet) || (watchOnly && onChangeWallet != nil) else { return }
-          if let onChangeWallet {
-            if watchOnly { app.select(wallet) }
-            onChangeWallet(wallet)
-          }
-          else if !watchOnly { app.select(wallet) }
-          dismiss()
+          selectWallet(wallet)
         } label: {
           pinnedWalletContent(wallet, width: width)
         }.buttonStyle(.pressAnimation(scaleTo: 0.92))
@@ -387,7 +386,7 @@ struct ChangeWalletSheet: View {
       HStack(spacing: 4) {
         if wallet.ledgerDeviceID != nil { RText("􀤃", .caption13, token: .labelTertiary) }
         if wallet.isReadOnly { RText("􀋮", .caption13, token: .labelTertiary) }
-        if !wallet.isReadOnly && Self.showsDelegation && DelegationGates.isEnabled(remoteConfig: remoteConfig) {
+        if !wallet.isReadOnly && Self.showsDelegation && DelegationStatusClient.enabled(remoteConfig: remoteConfig) {
           WalletDelegationBadge(address: wallet.address, compact: true)
         }
         RText(walletMenuTitle(wallet, firstSectionLength: 4), .caption13, weight: .bold, token: .label, numberOfLines: 1)

@@ -23,6 +23,7 @@ struct SessionEntryPromptSync: ViewModifier {
         router.notificationIconKey = nil
       }
       .task(id: "\(app.onboardingComplete):\(router.sheet?.id ?? ""):\(app.account?.id.uuidString ?? "")") {
+        // RN state/sync/SessionEntryPromptSync.tsx suppresses prompts in tests.
         guard app.onboardingComplete, !AppEnvironment.isTest, !SessionEntryPromptState.started, router.sheet == nil,
               let account = app.account else { return }
         SessionEntryPromptState.started = true
