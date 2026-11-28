@@ -48,7 +48,7 @@ enum PolymarketDepositExecutor {
     guard let network = TransferNetwork.broadcasting(chainId: asset.chainId),
           try await network.rpc.chainID() == network.chainID else { throw PolymarketDepositError.unsupportedNetwork }
     guard signer.address.lowercased() == owner.lowercased() else { throw PolymarketDepositError.noWallet }
-    let defaultGasLimit = FundingDepositGasLimit.defaultLimit(chainID: asset.chainId) * 3 / 2
+    let defaultGasLimit = FundingDepositGasLimit.fallback(chainID: asset.chainId)
     switch plan {
     case .transfer(let amount):
       // executeDirectTransfer: ERC-20 transfer(recipient, amount), gas limit estimated with 1.2 padding.

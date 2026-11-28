@@ -99,6 +99,18 @@ final class DappRequestQueue {
 
 enum DappMetadataClient {
   static func graph(_ query: String, variables: [String: Any]) async throws -> [String: Any] {
+    let data = try await graphData(query, variables: variables)
+    guard let envelope = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let result = envelope["data"] as? [String: Any] else { throw RPCError.badResponse }
+    return result
+  }
+
+  static func graph<Response: Decodable>(_ query: String, variables: [String: Any], response: Response.Type) async throws -> Response {
+    let data = try await graphData(query, variables: variables)
+    return try JSONDecoder().decode(response, from: data)
+  }
+
+  private static func graphData(_ query: String, variables: [String: Any]) async throws -> Data {
     guard let url = URL(string: Env.metadataGraphQLURL) else { throw RPCError.badResponse }
     var request = URLRequest(url: url)
     request.httpMethod = "POST"
@@ -106,10 +118,8 @@ enum DappMetadataClient {
     request.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
     request.httpBody = try JSONSerialization.data(withJSONObject: ["query": query, "variables": variables])
     let (data, response) = try await URLSession.shared.data(for: request)
-    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-          let envelope = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let result = envelope["data"] as? [String: Any] else { throw RPCError.badResponse }
-    return result
+    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw RPCError.badResponse }
+    return data
   }
 }
 

@@ -220,20 +220,13 @@ struct WalletConnectApprovalSheet: View {
       }
       let data: Payload?
     }
-    guard let endpoint = URL(string: Env.metadataGraphQLURL) else { return }
     let url = proposal?.verifiedOrigin ?? dappURL
-    var query = URLRequest(url: endpoint)
-    query.httpMethod = "POST"
-    query.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    query.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
-    query.httpBody = try? JSONSerialization.data(withJSONObject: [
-      "query": "query getdApp($shortName: String!, $url: String!, $status: Boolean!) { dApp(shortName: $shortName, url: $url) { status @include(if: $status) } }",
-      "variables": ["shortName": "", "url": url, "status": true]
-    ])
     // RN WalletConnectApprovalSheet.tsx:177-181 uses metadata only when available.
-    guard let (data, response) = try? await URLSession.shared.data(for: query),
-          let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode),
-          let envelope = try? JSONDecoder().decode(Envelope.self, from: data) else { return }
+    guard let envelope = try? await DappMetadataClient.graph(
+      "query getdApp($shortName: String!, $url: String!, $status: Boolean!) { dApp(shortName: $shortName, url: $url) { status @include(if: $status) } }",
+      variables: ["shortName": "", "url": url, "status": true],
+      response: Envelope.self
+    ) else { return }
     dappStatus = envelope.data?.dApp?.status
   }
 }

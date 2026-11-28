@@ -522,7 +522,7 @@ struct DappRequestSheet: View {
     guard case .sendTransaction(let transaction) = request.kind else { return }
     guard let data = transaction.data, data.count >= 10 else { return }
     let selector = String(data.prefix(10))
-    let response = try? await graph(
+    let response = try? await DappMetadataClient.graph(
       "query getContractFunction($chainID: Int!, $hex: String!) { contractFunction(chainID: $chainID, hex: $hex) { text } }",
       variables: ["chainID": chainID, "hex": selector]
     )
@@ -568,10 +568,6 @@ struct DappRequestSheet: View {
       return display.string(from: date)
     }
     return "\(count) \(L.t("walletconnect.simulation.formatted_dates.\(key)"))"
-  }
-
-  private func graph(_ query: String, variables: [String: Any]) async throws -> [String: Any] {
-    try await DappMetadataClient.graph(query, variables: variables)
   }
 
   @MainActor private func resolveAssets(_ result: DappSimulationResult) async {

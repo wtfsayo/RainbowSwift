@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 
+// RN helpers/emojiHandler.ts:22-26 splices two graphemes.
 func walletNameWithoutEmoji(_ name: String) -> String {
   guard let first = name.first, first.unicodeScalars.contains(where: {
     ($0.properties.isEmoji && $0.value > 0x7F) || $0.value == 0xFE0F

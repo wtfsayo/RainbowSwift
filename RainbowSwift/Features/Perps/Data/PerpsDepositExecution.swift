@@ -45,7 +45,7 @@ struct PerpsDepositExecution {
     let routeLimit = swap.routes?.first?.userTxs?.first?.gasFees?.gasLimit.flatMap(Int.init)
     let networks = BackendNetworksStore.currentNetworks
     let basic = networks.first { $0.id == quote.chainID }?.gasUnits?.basic?.swap.flatMap(Int.init) ?? 200_000
-    let fallback = routeLimit ?? swap.defaultGasLimit.flatMap(Int.init) ?? basic * 3 / 2
+    let fallback = routeLimit ?? swap.defaultGasLimit.flatMap(Int.init) ?? FundingDepositGasLimit.fallback(swapLimit: basic)
     guard let network = TransferNetwork.broadcasting(chainId: quote.chainID) else { return fallback }
 
     if swap.allowanceNeeded == true {

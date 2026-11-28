@@ -13,7 +13,8 @@ enum FundingDepositGasLimit {
   /// raps/utils.ts SWAP_GAS_PADDING
   private static let swapPadding = Decimal(string: "1.1")!
   /// getFallbackGasLimitForTrade: basic swap units * EXTRA_GAS_PADDING (1.5).
-  private static func fallback(chainID: Int) -> Int { GasPolicy.defaultSwapLimit(chainID: chainID) * 3 / 2 }
+  static func fallback(chainID: Int) -> Int { fallback(swapLimit: GasPolicy.defaultSwapLimit(chainID: chainID)) }
+  static func fallback(swapLimit: Int) -> Int { swapLimit * 3 / 2 }
 
   /// getDefaultGasLimit (createDepositGasStores.ts:380-382): gasUnits.basic_swap for the chain, mainnet's otherwise.
   static func defaultLimit(chainID: Int) -> Int { GasPolicy.defaultSwapLimit(chainID: chainID) }
