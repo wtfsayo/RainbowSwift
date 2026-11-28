@@ -73,8 +73,8 @@ struct SwapScreen: View {
   @State private var nativeAmount = ""
   @State private var outputAmount = ""
   @State private var outputNativeAmount = ""
-  @State private var inputNativePrice: Decimal?
-  @State private var outputNativePrice: Decimal?
+  @State private var inputAssetPrice: Decimal?
+  @State private var outputAssetPrice: Decimal?
   @State private var focusedEntry: SwapEntry = .inputAmount
   @State private var entryMethod: SwapEntry = .inputAmount
   @State private var rateIndex = 0
@@ -198,7 +198,7 @@ struct SwapScreen: View {
     return "\(sell?.id ?? "")|\(gasLimit ?? 0)|\(fee.map(AmountFormatting.plainString) ?? "")"
   }
 
-  private var quoteInputsID: String { "\(sell?.id ?? "")|\(buy?.id ?? "")|\(amount)|\(nativeAmount)|\(outputAmount)|\(outputNativeAmount)|\(entryMethod)|\(slippageTenths)|\(app.account?.address ?? "")|\(currencyCode)|\(inputNativePrice.map(AmountFormatting.plainString) ?? "")|\(outputNativePrice.map(AmountFormatting.plainString) ?? "")" }
+  private var quoteInputsID: String { "\(sell?.id ?? "")|\(buy?.id ?? "")|\(amount)|\(nativeAmount)|\(outputAmount)|\(outputNativeAmount)|\(entryMethod)|\(slippageTenths)|\(app.account?.address ?? "")|\(currencyCode)|\(inputAssetPrice.map(AmountFormatting.plainString) ?? "")|\(outputAssetPrice.map(AmountFormatting.plainString) ?? "")" }
   private var requestID: String { "\(quoteInputsID)|\(sliderDragging)|\(holdingSwap)" }
   private var quoteIsCurrent: Bool {
     quote != nil && quoteRequestID == quoteInputsID && quoteFetchID == nil && !sliderDragging
@@ -210,6 +210,25 @@ struct SwapScreen: View {
 
   private var selectedCurrency: NativeCurrency {
     NativeCurrency.all.first { $0.code == currencyCode } ?? .usd
+  }
+
+  private func quotePrice(_ asset: SwapAsset?, primary: SwapQuote.QuoteAsset?, secondary: SwapQuote.QuoteAsset?) -> Decimal? {
+    guard let asset else { return nil }
+    func matchingPrice(_ quoted: SwapQuote.QuoteAsset?) -> Decimal? {
+      guard let quoted, let chain = quoted.chainId?.value, chain == asset.chainId,
+            quoted.networks?[String(chain)]?.address.lowercased() == (asset.walletAsset?.address ?? asset.address).lowercased(),
+            let price = quoted.price?.value, price != 0 else { return nil }
+      return price
+    }
+    return matchingPrice(primary) ?? matchingPrice(secondary)
+  }
+
+  private var inputNativePrice: Decimal? {
+    quotePrice(sell, primary: quote?.sellTokenAsset, secondary: quote?.buyTokenAsset) ?? inputAssetPrice
+  }
+
+  private var outputNativePrice: Decimal? {
+    quotePrice(buy, primary: quote?.buyTokenAsset, secondary: quote?.sellTokenAsset) ?? outputAssetPrice
   }
 
   private func fetchNativePrice(_ asset: SwapAsset?) async -> Decimal? {
@@ -327,14 +346,16 @@ struct SwapScreen: View {
     catch { if !Task.isCancelled { self.error = error.localizedDescription } }
   }
   private func loadInputNativePrice() async {
-    inputNativePrice = nil
+    inputAssetPrice = sell?.walletAsset?.nativePrice
+    guard inputAssetPrice == nil || inputAssetPrice == 0 else { return }
     let price = await fetchNativePrice(sell)
-    if !Task.isCancelled { inputNativePrice = price }
+    if !Task.isCancelled { inputAssetPrice = price }
   }
   private func loadOutputNativePrice() async {
-    outputNativePrice = nil
+    outputAssetPrice = buy?.walletAsset?.nativePrice
+    guard outputAssetPrice == nil || outputAssetPrice == 0 else { return }
     let price = await fetchNativePrice(buy)
-    if !Task.isCancelled { outputNativePrice = price }
+    if !Task.isCancelled { outputAssetPrice = price }
   }
   /// FlipButton.tsx:190 — 32pt output-colored spinner while a quote is fetching.
   @ViewBuilder private var flipSpinner: some View {

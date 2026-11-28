@@ -85,8 +85,10 @@ struct SwapQuote: Decodable {
 
   struct QuoteAsset: Decodable {
     struct Network: Decodable { let address: String }
+    struct Price: Decodable { let value: Decimal? }
     let chainId: LossyInt?
     let networks: [String: Network]?
+    let price: Price?
   }
 
   struct Route: Decodable {
