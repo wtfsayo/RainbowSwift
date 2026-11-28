@@ -142,8 +142,10 @@ struct PairHardwareWalletSheet: View {
     }
     .fullScreenCover(item: $profile, onDismiss: {
       if completedImport {
-        if wasOnboarding { app.completeOnboarding() }
+        // useImportingWallet.ts:323-327 (PairHardwareWalletSigningSheet passes flowContext): dismiss the add-wallet
+        // stack, then onboarding imports route through navigateAfterOnboarding (notification permission or wallet).
         dismiss()
+        if wasOnboarding { Task { await app.navigateAfterOnboarding() } }
       }
     }) { profile in
       WalletProfileModal(address: profile.address, initialName: profile.name, initialAvatarURL: profile.avatarURL, additionalKeyboardPadding: true, onAvatarChange: { emoji, color in

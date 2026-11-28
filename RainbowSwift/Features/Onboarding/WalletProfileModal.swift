@@ -46,11 +46,10 @@ struct WalletProfileModal: View {
 
   var body: some View {
     GeometryReader { geometry in
-      // KeyboardFixedOpenLayout.tsx:17-40: a screen-height box (minus `additionalPadding`, 80pt on iOS for the import flow)
-      // whose KeyboardAvoidingView (behavior height) ends at the keyboard's top edge — including a keyboard already open
-      // when the modal appears — with the panel centered between paddingTop insets.top and paddingBottom 10.
+      // KeyboardFixedOpenLayout.tsx:26-36 subtracts keyboard height from the shortened box.
       let boxHeight = geometry.size.height - (additionalKeyboardPadding ? 80 : 0)
-      let avoidingHeight = min(boxHeight, keyboard.top)
+      let keyboardHeight = UIScreen.main.bounds.height - keyboard.top
+      let avoidingHeight = boxHeight - keyboardHeight
       let safeTop = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? geometry.safeAreaInsets.top
       ZStack(alignment: .top) {
@@ -76,10 +75,18 @@ struct WalletProfileModal: View {
             } else {
               Color.clear.frame(height: 19)
             }
-            ProfileNameField(name: $name, focused: $nameFocused, placeholder: placeholder, tint: RColor.avatarPalette[colorIndex]) {
-              onSubmit(name)
-            }
-            .frame(height: 28)
+            ZStack {
+              if name.isEmpty {
+                Text(placeholder)
+                  .font(.custom(RainbowWeight.heavy.rawValue, size: 23))
+                  .foregroundStyle(RColor.Legacy.blueGreyDark.opacity(0.3))
+                  .allowsHitTesting(false)
+                  .accessibilityHidden(true)
+              }
+              ProfileNameField(name: $name, focused: $nameFocused, placeholder: placeholder, tint: RColor.avatarPalette[colorIndex]) {
+                onSubmit(name)
+              }
+            }.frame(height: 28)
             if !address.isEmpty {
             Menu {
               Button(L.t("wallet.settings.copy_address_capitalized")) {
@@ -167,7 +174,7 @@ private struct ProfileNameField: UIViewRepresentable {
   func updateUIView(_ field: UITextField, context: Context) {
     context.coordinator.parent = self
     if field.text != name { field.text = name }
-    field.placeholder = placeholder
+    field.accessibilityLabel = placeholder
     field.textColor = UIColor(RColor.Legacy.dark)
     field.tintColor = UIColor(tint)
     if focused && !field.isFirstResponder { field.becomeFirstResponder() }

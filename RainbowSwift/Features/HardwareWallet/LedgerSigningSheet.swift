@@ -109,6 +109,7 @@ struct LedgerBlindSigningInstructions: View {
   var body: some View {
     let small = UIScreen.main.bounds.height <= 667
     ZStack(alignment: .bottom) {
+      RColor.surfaceSecondary.ignoresSafeArea()
       VStack(alignment: .leading, spacing: small ? 36 : 80) {
         VStack(spacing: 20) {
           RText(L.t("hardware_wallets.enable_blind_signing"), .heading26, weight: .bold, align: .center)
@@ -135,17 +136,18 @@ struct LedgerBlindSigningInstructions: View {
               VStack(alignment: .leading, spacing: 12) {
                 RText(L.t("hardware_wallets.blind_signing_instructions.step_\(index).title"), .body17, weight: .heavy)
                 RText(L.t("hardware_wallets.blind_signing_instructions.step_\(index).description"), RainbowType(size: 15, lineHeight: 20.25, tracking: 0.44, weight: .medium), token: .labelSecondary)
-              }
+              }.frame(width: UIScreen.main.bounds.width - 2 * 36 - 2 * 20, alignment: .leading)
+              .fixedSize(horizontal: false, vertical: true)
             }
           }
-        }
+        }.frame(width: 28 + 20 + UIScreen.main.bounds.width - 2 * 36 - 2 * 20)
         Spacer(minLength: 0)
       }.padding(.horizontal, 36).padding(.top, 55)
       Button(action: action) {
         RText(L.t(label), .title20, weight: .heavy, align: .center)
           .frame(maxWidth: .infinity).frame(height: 56).rainbowBackground(.purple, in: Capsule())
       }.disabled(disabled).buttonStyle(.pressAnimation(scaleTo: 0.9))
-        .padding(.horizontal, 20).padding(.bottom, 54)
+        .padding(.horizontal, 20).padding(.bottom, 54 - (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.bottom ?? 0))
     }.frame(maxWidth: .infinity, maxHeight: .infinity)
       .rainbowBackgroundMode(.surfaceSecondary)
   }
