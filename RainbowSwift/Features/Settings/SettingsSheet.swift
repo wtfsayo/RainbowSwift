@@ -556,23 +556,6 @@ struct SettingsSheet: View {
     }.frame(height: 60).background(RColor.surfaceSecondary)
   }
 
-  private var notificationTopics: [(key: String, symbol: String, color: Color)] {
-    let presentation: [String: (String, Color)] = [
-      "sent": ("􀈟", RColor.Legacy.appleBlue),
-      "received": ("􀅀", .green),
-      "purchased": ("􀑉", .pink),
-      "sold": ("􀋡", .orange),
-      "minted": ("􀆿", RColor.Legacy.yellowOrange),
-      "swapped": ("􀖅", .swapPurple),
-      "approvals": ("􀁢", .green),
-      "other": ("􀍡", RColor.secondary60)
-    ]
-    return NotificationSubscriptions.topics.map { key in
-      guard let (symbol, color) = presentation[key] else { preconditionFailure("Missing notification topic presentation: \(key)") }
-      return (key, symbol, color)
-    }
-  }
-
   private func notificationValue(_ account: Account, _ setting: String) -> Bool {
     _ = notificationState.revision
     return NotificationSubscriptions.value(account, setting, overrides: notificationState.pending)
@@ -615,7 +598,7 @@ struct SettingsSheet: View {
     var updates: [String: Bool] = [:]
     for wallet in wallets {
       updates[NotificationSubscriptions.key(wallet, "enabled")] = enabled
-      for topic in NotificationSubscriptions.topics { updates[NotificationSubscriptions.key(wallet, topic)] = enabled }
+      for topic in NotificationSubscriptions.topics { updates[NotificationSubscriptions.key(wallet, topic.id)] = enabled }
     }
     return updates
   }
@@ -695,8 +678,8 @@ struct SettingsSheet: View {
                     .background(wallet.accentColor, in: Circle())
                 }
               }
-              .shadow(color: (colorScheme == .dark ? RColor.Legacy.shadow : wallet.accentColor).opacity(enabled && notificationValue(wallet, "enabled") && notificationTopics.contains { notificationValue(wallet, $0.key) } ? 0.2 : 0), radius: 12, y: 4)
-              .opacity(enabled && notificationValue(wallet, "enabled") && notificationTopics.contains { notificationValue(wallet, $0.key) } ? 1 : 0.25)
+              .shadow(color: (colorScheme == .dark ? RColor.Legacy.shadow : wallet.accentColor).opacity(enabled && notificationValue(wallet, "enabled") && NotificationSubscriptions.topics.contains { notificationValue(wallet, $0.id) } ? 0.2 : 0), radius: 12, y: 4)
+              .opacity(enabled && notificationValue(wallet, "enabled") && NotificationSubscriptions.topics.contains { notificationValue(wallet, $0.id) } ? 1 : 0.25)
               .frame(width: 46)
               VStack(alignment: .leading, spacing: 2) {
                 RText(wallet.displayName, itemType, numberOfLines: 1)
@@ -717,13 +700,13 @@ struct SettingsSheet: View {
   }
 
   private func notificationSummary(_ account: Account, groupEnabled: Bool) -> String {
-    let enabled = notificationTopics.filter { notificationValue(account, $0.key) }
+    let enabled = NotificationSubscriptions.topics.filter { notificationValue(account, $0.id) }
     guard groupEnabled, notificationValue(account, "enabled"), !enabled.isEmpty else {
       return L.t("settings.notifications_section.off")
     }
-    if enabled.count == notificationTopics.count { return L.t("settings.notifications_section.all") }
+    if enabled.count == NotificationSubscriptions.topics.count { return L.t("settings.notifications_section.all") }
     let limit = UIScreen.main.bounds.width > 400 ? 3 : 2
-    let names = enabled.prefix(limit).map { L.t("settings.notifications_section.\($0.key)") }.joined(separator: ", ")
+    let names = enabled.prefix(limit).map { L.t($0.titleKey) }.joined(separator: ", ")
     return enabled.count > limit ? names + " " + L.t("settings.notifications_section.plus_n_more", ["n": String(enabled.count - limit)]) : names
   }
 
@@ -743,15 +726,15 @@ struct SettingsSheet: View {
         }
         if enabled {
           group {
-            ForEach(Array(notificationTopics.enumerated()), id: \.element.key) { index, topic in
+            ForEach(Array(NotificationSubscriptions.topics.enumerated()), id: \.element.id) { index, topic in
               if index > 0 { separator }
               HStack(spacing: 0) {
                 RText(topic.symbol, RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .semibold), color: topic.color)
                   .frame(width: 34)
-                RText(L.t("settings.notifications_section.\(topic.key)"), itemType)
+                RText(L.t(topic.titleKey), itemType)
                 Spacer()
-                if notificationState.loadingKey == NotificationSubscriptions.key(account, topic.key) { ProgressView().padding(.trailing, 8) }
-                Toggle("", isOn: Binding(get: { notificationValue(account, topic.key) }, set: { updateNotifications([NotificationSubscriptions.key(account, topic.key): $0], loadingKey: NotificationSubscriptions.key(account, topic.key)) })).labelsHidden().disabled(notificationState.updating)
+                if notificationState.loadingKey == NotificationSubscriptions.key(account, topic.id) { ProgressView().padding(.trailing, 8) }
+                Toggle("", isOn: Binding(get: { notificationValue(account, topic.id) }, set: { updateNotifications([NotificationSubscriptions.key(account, topic.id): $0], loadingKey: NotificationSubscriptions.key(account, topic.id)) })).labelsHidden().disabled(notificationState.updating)
               }.padding(.horizontal, 16).frame(height: 52)
             }
           }

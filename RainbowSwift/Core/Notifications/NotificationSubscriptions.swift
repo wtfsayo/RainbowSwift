@@ -1,5 +1,6 @@
 // Port of src/notifications/settings/firebase.ts and src/notifications/tokens.ts
 import Foundation
+import SwiftUI
 import UIKit
 import UserNotifications
 import FirebaseCore
@@ -21,8 +22,24 @@ struct NotificationSubscriptionWallet: Encodable {
   let transaction_action_types: [String]
 }
 
+struct NotificationTopic {
+  let id: String
+  let symbol: String
+  let color: Color
+  var titleKey: String { "settings.notifications_section.\(id)" }
+}
+
 @MainActor enum NotificationSubscriptions {
-  static let topics = ["sent", "received", "purchased", "sold", "minted", "swapped", "approvals", "other"]
+  static let topics: [NotificationTopic] = [
+    .init(id: "sent", symbol: "􀈟", color: RColor.Legacy.appleBlue),
+    .init(id: "received", symbol: "􀅀", color: .green),
+    .init(id: "purchased", symbol: "􀑉", color: .pink),
+    .init(id: "sold", symbol: "􀋡", color: .orange),
+    .init(id: "minted", symbol: "􀆿", color: RColor.Legacy.yellowOrange),
+    .init(id: "swapped", symbol: "􀖅", color: .swapPurple),
+    .init(id: "approvals", symbol: "􀁢", color: .green),
+    .init(id: "other", symbol: "􀍡", color: RColor.secondary60)
+  ]
 
   nonisolated static func key(_ wallet: Account, _ setting: String) -> String {
     "notifications.\(wallet.address.lowercased()).\(setting)"
@@ -39,7 +56,7 @@ struct NotificationSubscriptionWallet: Encodable {
       return NotificationSubscriptionWallet(
         type: wallet.isReadOnly ? "watcher" : "owner",
         address: wallet.address.lowercased(),
-        transaction_action_types: topics.filter { value(wallet, $0, overrides: overrides) }
+        transaction_action_types: topics.filter { value(wallet, $0.id, overrides: overrides) }.map(\.id)
       )
     }
   }

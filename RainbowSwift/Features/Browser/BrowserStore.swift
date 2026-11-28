@@ -136,9 +136,6 @@ final class BrowserStore {
   var recents: [BrowserSite] { didSet { save(recents, preference: .browserRecents) } }
   var trending: [BrowserSite] = []
   var searchableApps: [BrowserSite] = []
-  private(set) var searchableAppsError: String?
-  private(set) var featuredError: String?
-  private(set) var trendingError: String?
   var featured: BrowserFeaturedResult?
   let requestQueue = DappProvider.shared.queue
   var requestedURL: URL?
@@ -311,15 +308,6 @@ final class BrowserStore {
     return components.url ?? url
   }
 
-  func record(url: URL, title: String?) {
-    guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
-    let normalized = Self.normalizedRecentURL(url)
-    let site = BrowserSite(name: title.flatMap { $0.isEmpty ? nil : $0 } ?? url.host ?? url.absoluteString, url: normalized, image: nil)
-    recents.removeAll { $0.url == site.url }
-    recents.insert(site, at: 0)
-    if recents.count > 1000 { recents.removeLast(recents.count - 1000) }
-  }
-
   func updateMetadata(url: URL, title: String?, image: String?) {
     guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
     let normalized = Self.normalizedRecentURL(url)
@@ -391,13 +379,10 @@ final class BrowserStore {
     request.httpBody = try? JSONSerialization.data(withJSONObject: [
       "query": "query getdApps { dApps { name url iconURL status } }",
     ])
-    do {
-      let response: Envelope = try await decodeSuccessfulResponse(request)
-      searchableAppsError = nil
-      searchableApps = (response.data?.dApps ?? []).compactMap { $0 }
-        .filter { $0.status?.lowercased() != "scam" }
-        .map { BrowserSite(name: $0.name, url: $0.url, image: $0.iconURL) }
-    } catch { searchableAppsError = error.localizedDescription }
+    guard let response: Envelope = try? await decodeSuccessfulResponse(request) else { return }
+    searchableApps = (response.data?.dApps ?? []).compactMap { $0 }
+      .filter { $0.status?.lowercased() != "scam" }
+      .map { BrowserSite(name: $0.name, url: $0.url, image: $0.iconURL) }
   }
 
 
@@ -435,14 +420,11 @@ final class BrowserStore {
       "query": "query getFeaturedResults($placementId: String!, $walletAddress: String!, $country: String) { featuredResults(placementId: $placementId, walletAddress: $walletAddress, country: $country) { items { id impressionId placementSlug title description imageUrl ctas { href } } } }",
       "variables": ["placementId": "dapp_browser_card", "walletAddress": address, "country": "US"],
     ])
-    do {
-      featuredError = nil
-      let response: Envelope = try await decodeSuccessfulResponse(request)
-      featured = response.data?.featuredResults?.items?.first
-      if let featured { WalletDataCache.save(featured, name: "featured-results-dapp-browser-us", address: address, version: 2) }
-      else { WalletDataCache.remove(name: "featured-results-dapp-browser-us", address: address) }
-      if let featured { await trackFeatured(featured, type: "IMPRESSION") }
-    } catch { featuredError = error.localizedDescription }
+    guard let response: Envelope = try? await decodeSuccessfulResponse(request) else { return }
+    featured = response.data?.featuredResults?.items?.first
+    if let featured { WalletDataCache.save(featured, name: "featured-results-dapp-browser-us", address: address, version: 2) }
+    else { WalletDataCache.remove(name: "featured-results-dapp-browser-us", address: address) }
+    if let featured { await trackFeatured(featured, type: "IMPRESSION") }
   }
 
   func trackFeatured(_ result: BrowserFeaturedResult, type: String) async {
@@ -475,15 +457,12 @@ final class BrowserStore {
       "query": "query trendingDApps($period: DAppRankingPeriod) { dApps(trending: true, period: $period) { name url iconURL status } }",
       "variables": ["period": "DAY"],
     ])
-    do {
-      let response: Envelope = try await decodeSuccessfulResponse(request)
-      trendingError = nil
-      let apps = response.data?.dApps ?? []
-      trending = Array(apps.compactMap { $0 }.filter { $0.status?.lowercased() != "scam" }.prefix(8)).map {
-        BrowserSite(name: $0.name, url: $0.url, image: $0.iconURL)
-      }
-      WalletDataCache.save(trending, name: "trending-dapps-day", address: "global", version: 2)
-    } catch { trendingError = error.localizedDescription }
+    guard let response: Envelope = try? await decodeSuccessfulResponse(request) else { return }
+    let apps = response.data?.dApps ?? []
+    trending = Array(apps.compactMap { $0 }.filter { $0.status?.lowercased() != "scam" }.prefix(8)).map {
+      BrowserSite(name: $0.name, url: $0.url, image: $0.iconURL)
+    }
+    WalletDataCache.save(trending, name: "trending-dapps-day", address: "global", version: 2)
   }
 
   private static func load(_ preference: Preference<Data?>) -> [BrowserSite] {

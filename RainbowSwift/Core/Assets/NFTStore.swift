@@ -271,7 +271,7 @@ final class NFTStore {
       let existing = try await RainbowPreferences.shared.ids(.hidden, address: requestedAddress)
       guard accountGeneration == generation else { return }
       let updatedHidden = hiddenTokens
-      let saved = (try? await RainbowPreferences.shared.set(existing.isEmpty ? .`init` : .update, .hidden, address: requestedAddress, ids: updatedHidden)) ?? false
+      let saved = try await RainbowPreferences.shared.set(existing.isEmpty ? .`init` : .update, .hidden, address: requestedAddress, ids: updatedHidden)
       guard saved else { throw NFTStoreError.invalidResponse }
       guard accountGeneration == generation else { return }
       if hiding, showcaseTokens.contains(id) {

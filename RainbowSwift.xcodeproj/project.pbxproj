@@ -462,6 +462,7 @@
 		DC9BC173EF1B7C9DF1AE4A13 /* ja_JP.json in Resources */ = {isa = PBXBuildFile; fileRef = 18D3609F5BE766AE2FA25A8C /* ja_JP.json */; };
 		DE0EC9FFBB25A1BCF3EC31C7 /* PolymarketNumber.swift in Sources */ = {isa = PBXBuildFile; fileRef = C46F503D0CD00FFBA815F4D9 /* PolymarketNumber.swift */; };
 		DE6CA8446F0997F1BD105C1F /* CoinDivider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 685260902BD2BA60B385DEFE /* CoinDivider.swift */; };
+		DF3FBE268D07CBD08F175B5D /* SwapVerifiedTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C089B4ADBB9D7176C5B6018 /* SwapVerifiedTokens.swift */; };
 		DF5E9455DB441398185E5CD5 /* ExperimentalFlags.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBFF6F69D720F30B71393F31 /* ExperimentalFlags.swift */; };
 		DF9467D1A3AF0BBC8D6BC716 /* DiscoverMoreButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = EED5BBE60588577A1C965329 /* DiscoverMoreButton.swift */; };
 		DF95CD0C2C4161E45E02B0D0 /* DappProviderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3A3A19F22F52AAA30CE5750 /* DappProviderTests.swift */; };
@@ -744,6 +745,7 @@
 		695B9339DF25556750AD7B90 /* SwapQuoteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwapQuoteTests.swift; sourceTree = "<group>"; };
 		69CFD3ADDD34E52069D75BD3 /* PerpsFeatureCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerpsFeatureCard.swift; sourceTree = "<group>"; };
 		6B194634E51E54DB9F45B10C /* PerpsAccount.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = PerpsAccount.json; sourceTree = "<group>"; };
+		6C089B4ADBB9D7176C5B6018 /* SwapVerifiedTokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwapVerifiedTokens.swift; sourceTree = "<group>"; };
 		6C5C98F1DBAAABCFBA4D3986 /* DelegationExecutionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DelegationExecutionTests.swift; sourceTree = "<group>"; };
 		6DA1B91C64C79FBEBB0BE8EF /* og@3x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "og@3x.png"; sourceTree = "<group>"; };
 		6EF463F5270A41259FF8467A /* SendSheetComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendSheetComponents.swift; sourceTree = "<group>"; };
@@ -2361,6 +2363,7 @@
 				2C0BD590D76DDAD1AEBB97AB /* SwapQuoteClient.swift */,
 				B43453E3A6CCB47BC9C663D4 /* SwapSigner.swift */,
 				894977E1122391E3DF745703 /* SwapSlippage.swift */,
+				6C089B4ADBB9D7176C5B6018 /* SwapVerifiedTokens.swift */,
 				AA4457BDFD20C2C1DD28893A /* SwapWorkflow.swift */,
 			);
 			path = Data;
@@ -3041,6 +3044,7 @@
 				6E4DD739AA3AA8ED0B5DDF6B /* SwapSigner.swift in Sources */,
 				2A3112C9BAD8CAFEF089BDBC /* SwapSlippage.swift in Sources */,
 				06FBB8520D49390119504833 /* SwapTokenList.swift in Sources */,
+				DF3FBE268D07CBD08F175B5D /* SwapVerifiedTokens.swift in Sources */,
 				023A5D37DAD68C59C3BE12C2 /* SwapWorkflow.swift in Sources */,
 				6425CD9DA7C7283E1456B2E5 /* SwipeNavigatorTabBar.swift in Sources */,
 				11203C83CE173018A8133544 /* TestDeepLinkHandler.swift in Sources */,

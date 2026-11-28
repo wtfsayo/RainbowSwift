@@ -57,15 +57,21 @@ final class WalletDataCoordinator {
   func loadSections(app: AppModel, currency: String, currentCurrency: @escaping () -> String) async {
     guard let address = app.account?.address else { return }
     let generation = accountGeneration
+    await loadSections(app: app, address: address, currency: currency, currentCurrency: currentCurrency,
+                       generation: generation, checkCancellation: true)
+  }
+
+  private func loadSections(app: AppModel, address: String, currency: String, currentCurrency: @escaping () -> String,
+                            generation: Int, checkCancellation: Bool) async {
     guard let chains = try? await WalletSummaryClient().supportedChains(),
-          !Task.isCancelled, accountGeneration == generation,
+          (!checkCancellation || !Task.isCancelled), accountGeneration == generation,
           app.account?.address == address, currentCurrency() == currency else { return }
     async let positions: Void = { @MainActor in
-      guard !Task.isCancelled, accountGeneration == generation, app.account?.address == address, currentCurrency() == currency else { return }
+      guard (!checkCancellation || !Task.isCancelled), accountGeneration == generation, app.account?.address == address, currentCurrency() == currency else { return }
       await balancePositions.load(address: address, currency: currency, chainIds: chains.positions)
     }()
     async let claimables: Void = { @MainActor in
-      guard !Task.isCancelled, accountGeneration == generation, app.account?.address == address, currentCurrency() == currency else { return }
+      guard (!checkCancellation || !Task.isCancelled), accountGeneration == generation, app.account?.address == address, currentCurrency() == currency else { return }
       await balanceClaimables.load(address: address, currency: currency, chainIds: chains.all)
     }()
     _ = await (positions, claimables)
@@ -116,19 +122,9 @@ final class WalletDataCoordinator {
         await polymarketWallet.loadWallet(owner: address)
         await polymarket.loadPositions(address: polymarketWallet.walletAddress)
       }()
-      async let sectionRefresh: Void = { @MainActor in
-        guard let chains = try? await WalletSummaryClient().supportedChains(),
-              accountGeneration == generation, app.account?.address == address, currentCurrency() == currency else { return }
-        async let positions: Void = { @MainActor in
-          guard accountGeneration == generation, app.account?.address == address, currentCurrency() == currency else { return }
-          await balancePositions.load(address: address, currency: currency, chainIds: chains.positions)
-        }()
-        async let claimables: Void = { @MainActor in
-          guard accountGeneration == generation, app.account?.address == address, currentCurrency() == currency else { return }
-          await balanceClaimables.load(address: address, currency: currency, chainIds: chains.all)
-        }()
-        _ = await (positions, claimables)
-      }()
+      async let sectionRefresh: Void = loadSections(app: app, address: address, currency: currency,
+                                                   currentCurrency: currentCurrency, generation: generation,
+                                                   checkCancellation: false)
       _ = await (nfts, perpRefresh, marketRefresh, sectionRefresh)
     }
     if let loadedNetworks = await networks {

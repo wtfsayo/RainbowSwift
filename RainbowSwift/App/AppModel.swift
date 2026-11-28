@@ -123,7 +123,7 @@ final class AppModel {
     }
     persist()
     if !wallets.contains(where: { $0.address.caseInsensitiveCompare(wallet.address) == .orderedSame }) {
-      let settingsKeys = (["enabled"] + NotificationSubscriptions.topics).map { NotificationSubscriptions.key(wallet, $0) }
+      let settingsKeys = (["enabled"] + NotificationSubscriptions.topics.map(\.id)).map { NotificationSubscriptions.key(wallet, $0) }
       if settingsKeys.contains(where: { UserDefaults.standard.object(forKey: $0) != nil }) {
         for key in settingsKeys { UserDefaults.standard.removeObject(forKey: key) }
         let remainingWallets = wallets

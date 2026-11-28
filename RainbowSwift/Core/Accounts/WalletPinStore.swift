@@ -14,6 +14,7 @@ extension Preference where Value == Data? {
 
 @MainActor @Observable final class WalletPinStore {
   static let shared = WalletPinStore()
+  private static let pinLimit = 6
   private struct Saved: Codable {
     var pinnedAddresses: [String] = []
     var unpinnedAddresses: [String] = []
@@ -40,7 +41,7 @@ extension Preference where Value == Data? {
   }
 
   func pin(_ address: String) {
-    guard pinnedAddresses.count < 6, !pinnedAddresses.contains(address) else { return }
+    guard pinnedAddresses.count < Self.pinLimit, !pinnedAddresses.contains(address) else { return }
     pinnedAddresses.append(address)
     persist()
   }
@@ -97,7 +98,7 @@ extension Preference where Value == Data? {
       let lhs = count($0.element), rhs = count($1.element)
       return lhs == rhs ? $0.offset < $1.offset : lhs > rhs
     }
-    reorderPinned(ranked.prefix(6).map { $0.element.address })
+    reorderPinned(ranked.prefix(Self.pinLimit).map { $0.element.address })
   }
 
   private func persist() {
