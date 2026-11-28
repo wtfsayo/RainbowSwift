@@ -58,6 +58,7 @@ struct RainbowSwiftApp: App {
           Button("OK") { deepLinkError = nil }
         } message: { Text(deepLinkError ?? "") }
         .task {
+          NotificationHandler.shared.configure(app: app, router: router)
           DappProvider.shared.updateAccount(app.account)
           do { try walletConnect.configure() } catch { walletConnect.errorMessage = error.localizedDescription }
         }
@@ -65,7 +66,11 @@ struct RainbowSwiftApp: App {
         .onChange(of: scenePhase) { _, phase in
           if phase == .active { Task { try? await CloudBackupsState.shared.refresh() } }
         }
-        .onChange(of: app.account) { _, account in DappProvider.shared.updateAccount(account) }
+        .onChange(of: app.account) { _, account in
+          DappProvider.shared.updateAccount(account)
+          NotificationHandler.shared.walletReadinessChanged()
+        }
+        .onChange(of: app.onboardingComplete) { _, _ in NotificationHandler.shared.walletReadinessChanged() }
         .sheet(item: Binding(get: { walletConnect.proposals.first }, set: { _ in })) { proposal in
           WalletConnectApprovalSheet(proposal: proposal).environment(app)
         }
@@ -193,6 +198,7 @@ struct MainTabView: View {
   @AppStorage("experimental.RNBW Membership") private var membership = false
   @AppStorage("experimental.RNBW Rewards") private var rewards = false
   @State private var activityDragOffset: CGFloat = 0
+  @State private var retryNotificationSwap = false
 
   var body: some View {
     ZStack(alignment: .bottom) {
@@ -271,6 +277,19 @@ struct MainTabView: View {
     // AppRouter.presentAfterDismiss: RN goBack → navigate handoffs present the next route once this one is gone.
     .sheet(item: route(fullScreen: false), onDismiss: router.sheetDidDismiss, content: present)
     .fullScreenCover(item: route(fullScreen: true), onDismiss: router.sheetDidDismiss, content: present)
+    .panModalSheet(item: Binding(get: { router.notificationTransaction }, set: { router.notificationTransaction = $0 }), onDismiss: {
+      if retryNotificationSwap {
+        retryNotificationSwap = false
+        router.presentSwap(nil)
+      }
+    }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7,
+       background: RColor.surfacePrimaryElevated, handleStyle: .slackBlur) { row in
+      TransactionDetailsSheet(row: row) {
+        retryNotificationSwap = true
+        router.notificationTransaction = nil
+      }
+      .accessibilityIdentifier("transaction-details-sheet")
+    }
     // navigation/config.tsx:252-263: swap uses a full-height PanModal, .3s and damping 1.
     .panModalSheet(isPresented: swapPresented, longFormHeight: .full, topOffset: 0, cornerRadius: 0,
                    backdropOpacity: 0.9, background: .clear, showsHandle: false,

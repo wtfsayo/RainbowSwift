@@ -20,7 +20,7 @@ final class LanguageUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Idioma"].firstMatch.waitForExistence(timeout: 10), "Language page title should switch to Spanish live")
     XCTAssertTrue(settingsSheet.exists, "Switching language must not dismiss Settings")
 
-    app.navigationBars.buttons.firstMatch.tap()
+    app.buttons["Back"].firstMatch.tap()
     XCTAssertTrue(app.staticTexts["Configuraciones"].firstMatch.waitForExistence(timeout: 10), "Settings title should be Spanish")
     app.snap("11b-settings-spanish", in: self)
   }

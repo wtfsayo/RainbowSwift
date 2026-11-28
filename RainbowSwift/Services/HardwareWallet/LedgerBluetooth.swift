@@ -30,9 +30,70 @@ final class LedgerBluetooth: NSObject, ObservableObject {
   private var waitingForMTU = false
   private var reconnectID: UUID?
   private var discovering = false
+  private static let speculosID = UUID(uuidString: "5EC0105E-0000-4000-8000-000000000001")!
+  private static let speculosURL = URL(string: "http://127.0.0.1:5001")!
+  private var speculosDiscovery: Task<Void, Never>?
+  private var speculosExchange: Task<Data, Error>?
+  private var speculosGeneration = UUID()
+  private var speculosConnecting = false
+
+  private static func speculosPresent() async -> Bool {
+    var request = URLRequest(url: speculosURL.appendingPathComponent("events").appending(queryItems: [
+      URLQueryItem(name: "currentscreenonly", value: "true")
+    ]))
+    request.timeoutInterval = 1
+    guard let (_, response) = try? await URLSession.shared.data(for: request),
+          let http = response as? HTTPURLResponse else { return false }
+    return (200..<300).contains(http.statusCode)
+  }
+
+  private static func speculosAPDU(_ apdu: Data) async throws -> Data {
+    var request = URLRequest(url: speculosURL.appendingPathComponent("apdu"))
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try JSONEncoder().encode(["data": apdu.map { String(format: "%02x", $0) }.joined()])
+    let data: Data
+    let response: URLResponse
+    do {
+      (data, response) = try await URLSession.shared.data(for: request)
+    } catch {
+      throw LedgerError.disconnected
+    }
+    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+      throw LedgerError.disconnected
+    }
+    guard let body = try? JSONDecoder().decode([String: String].self, from: data),
+          let hex = body["data"], hex.utf8.count.isMultiple(of: 2) else { throw LedgerError.invalidData }
+    let characters = Array(hex.utf8)
+    var bytes = Data()
+    for index in stride(from: 0, to: characters.count, by: 2) {
+      guard let byte = UInt8(String(decoding: characters[index...index + 1], as: UTF8.self), radix: 16) else {
+        throw LedgerError.invalidData
+      }
+      bytes.append(byte)
+    }
+    return try LedgerAPDU.response(bytes)
+  }
 
   func startDiscovery() {
     disconnect()
+    if AppEnvironment.isTest {
+      discovering = true
+      state = .scanning
+      adapterState = .poweredOn
+      speculosDiscovery = Task {
+        while !Task.isCancelled {
+          let present = await Self.speculosPresent()
+          guard !Task.isCancelled else { return }
+          if present {
+            deviceID = Self.speculosID
+            return
+          }
+          try? await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+      }
+      return
+    }
     discovering = true
     reconnectID = nil
     state = .scanning
@@ -41,6 +102,26 @@ final class LedgerBluetooth: NSObject, ObservableObject {
 
   func connect(deviceID: UUID? = nil) async throws {
     if state == .ready, deviceID == nil || self.deviceID == deviceID { return }
+    if AppEnvironment.isTest {
+      guard !speculosConnecting, speculosExchange == nil else { throw LedgerError.busy }
+      disconnect()
+      adapterState = .poweredOn
+      state = .scanning
+      lastError = nil
+      speculosConnecting = true
+      let generation = speculosGeneration
+      let present = await Self.speculosPresent()
+      guard generation == speculosGeneration else { throw LedgerError.disconnected }
+      speculosConnecting = false
+      guard present, deviceID == nil || deviceID == Self.speculosID else {
+        fail(LedgerError.disconnected)
+        throw LedgerError.disconnected
+      }
+      state = .connecting
+      self.deviceID = Self.speculosID
+      state = .ready
+      return
+    }
     guard readyContinuation == nil, exchangeContinuation == nil else { throw LedgerError.busy }
     disconnect()
     reconnectID = deviceID
@@ -53,6 +134,19 @@ final class LedgerBluetooth: NSObject, ObservableObject {
   }
 
   func disconnect() {
+    if AppEnvironment.isTest {
+      speculosGeneration = UUID()
+      speculosDiscovery?.cancel()
+      speculosDiscovery = nil
+      speculosExchange?.cancel()
+      speculosExchange = nil
+      speculosConnecting = false
+      discovering = false
+      adapterState = .unknown
+      deviceID = nil
+      state = .idle
+      return
+    }
     discovering = false
     central?.stopScan()
     if let peripheral { central?.cancelPeripheralConnection(peripheral) }
@@ -70,6 +164,23 @@ final class LedgerBluetooth: NSObject, ObservableObject {
   func exchange(_ apdu: Data) async throws -> Data {
     guard state == .ready, exchangeContinuation == nil, readyContinuation == nil else {
       throw state == .ready ? LedgerError.busy : LedgerError.disconnected
+    }
+    if AppEnvironment.isTest {
+      guard speculosExchange == nil else { throw LedgerError.busy }
+      let generation = speculosGeneration
+      let task = Task { try await Self.speculosAPDU(apdu) }
+      speculosExchange = task
+      do {
+        let response = try await task.value
+        guard generation == speculosGeneration else { throw LedgerError.disconnected }
+        speculosExchange = nil
+        return response
+      } catch {
+        guard generation == speculosGeneration else { throw LedgerError.disconnected }
+        speculosExchange = nil
+        if case LedgerError.disconnected = error { fail(error) }
+        throw error
+      }
     }
     let frames = try LedgerAPDU.frames(apdu, mtu: mtu)
     return try await withCheckedThrowingContinuation { continuation in

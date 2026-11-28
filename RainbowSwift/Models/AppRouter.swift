@@ -66,6 +66,7 @@ final class AppRouter {
   }
 
   var sheet: Sheet?
+  var notificationTransaction: ActivityRowModel?
   private(set) var pendingAfterDismiss: Sheet?
   private(set) var settingsRoute: SettingsRoute = .root
 
