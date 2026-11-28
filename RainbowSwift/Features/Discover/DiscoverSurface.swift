@@ -112,11 +112,9 @@ struct DiscoverMarketToken: Identifiable, Sendable {
     if let fields = try? await FirestoreClient().document("surfaces/discover", force: force),
        let nodes = fields["items"] as? [[String: Any]] {
       let fetched = nodes.compactMap(DiscoverSurfaceNode.init).filter { $0.id != "sports" && !($0.items ?? []).isEmpty }
-      if !fetched.isEmpty {
-        tabs = fetched
-        if let data = try? JSONEncoder().encode(fetched) {
-          UserDefaults.standard.set(data, forKey: "discover.surface.v1")
-        }
+      tabs = fetched
+      if let data = try? JSONEncoder().encode(fetched) {
+        UserDefaults.standard.set(data, forKey: "discover.surface.v1")
       }
     }
     let sections = tabs.flatMap { $0.items ?? [] }

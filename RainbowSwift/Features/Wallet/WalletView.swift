@@ -94,6 +94,7 @@ struct WalletView: View {
   @AppStorage("experimental.Claimables") private var claimablesEnabled = false
   @AppStorage("dismissed-rnbw-feature-card") private var dismissedRnbwCard = false
   @State private var perps = PerpsStore.shared
+  @State private var usdToNativeRate: Decimal = 1
   @State private var polymarket = PolymarketBrowseStore()
   @State private var polymarketWallet = PolymarketStore()
   @State private var closePerpsPosition: PerpsClearinghouse.PositionEntry.Position?
@@ -355,6 +356,21 @@ struct WalletView: View {
         do { try await Task.sleep(for: LiveTokenStore.refreshInterval) }
         catch { return }
       }
+    }
+    .task(id: currencyCode) {
+      usdToNativeRate = 1
+      let currency = currencyCode
+      guard currency.uppercased() != "USD" else { return }
+      struct RateResponse: Decodable {
+        struct Result: Decodable { let conversionRate: String }
+        let result: Result
+      }
+      let response: RateResponse? = try? await PlatformClient().get("/rates/GetConversionRate", query: [
+        URLQueryItem(name: "fromCurrency", value: "usd"),
+        URLQueryItem(name: "toCurrency", value: currency.lowercased())
+      ])
+      guard !Task.isCancelled, currencyCode == currency else { return }
+      usdToNativeRate = response.flatMap { Decimal(string: $0.result.conversionRate) } ?? 1
     }
     .task(id: currencyCode) {
       async let networks = try? BackendNetworksClient().fetchNetworks()
@@ -624,7 +640,7 @@ struct WalletView: View {
             .frame(width: 28, height: 28)
             .background(accent.opacity(0.16), in: Circle())
           Spacer()
-          if let value = perps.accountValue { RText(AmountFormatting.nativeDisplay(value), .title20, weight: .bold) }
+          if let value = perps.accountValue { RText(AmountFormatting.nativeDisplay(value * usdToNativeRate), .title20, weight: .bold) }
         }.padding(.horizontal, 20).frame(height: 48).contentShape(Rectangle())
       }.buttonStyle(.pressAnimation(scaleTo: 1.05))
       if hasPerpsContent {
@@ -791,7 +807,7 @@ struct WalletView: View {
     let positions = max(0, (Decimal(string: totals?.total.amount ?? "") ?? 0) -
                            (Decimal(string: totals?.locked.amount ?? "") ?? 0))
     let claimables = (balanceClaimables.claimables ?? []).reduce(Decimal.zero) { $0 + $1.totalValue }
-    let perpsValue = perps.accountValue ?? 0
+    let perpsValue = (perps.accountValue ?? 0) * usdToNativeRate
     let polymarketValue = (polymarketWallet.collateralBalance ?? 0) +
       Decimal(polymarket.positions.reduce(0) { $0 + $1.currentValue })
     return AmountFormatting.nativeDisplay(assets + positions + claimables + perpsValue + polymarketValue)

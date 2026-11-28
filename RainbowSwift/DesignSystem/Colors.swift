@@ -165,6 +165,9 @@ enum RColor {
     static let outcomeRed = themed(0xFF584D, 0xFF655A)
   }
 
+  /// features/dapp-browser/components/Homepage.tsx:634-635 cardContainerNoImage (both schemes).
+  static let browserCardNoImage = Color(hex: 0x191A1C)
+
   /// rnbw-rewards hero/intro colors (AirdropIntroScene.tsx, RnbwHeroCoin.tsx).
   enum Rewards {
     static let introText = Color(hex: 0x989A9E)

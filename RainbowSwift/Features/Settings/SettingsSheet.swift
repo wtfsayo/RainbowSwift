@@ -72,6 +72,7 @@ struct SettingsSheet: View {
   @State private var secret: String?
   @State private var authenticationError = false
   @State private var backupAccount: Account?
+  @State private var backupWalletTitle: String?
   @State private var secretAccount: Account?
   @State private var hasPhrase = false
   @State private var isBackingUp = false
@@ -166,7 +167,7 @@ struct SettingsSheet: View {
           Group {
           switch page {
           case .backup: backup.navigationTitle(L.t("settings.backup"))
-          case .walletBackup: walletBackup.navigationTitle(backupAccount?.displayName ?? L.t("wallet.wallet_title"))
+          case .walletBackup: walletBackup.navigationTitle(backupWalletTitle ?? backupAccount?.displayName ?? L.t("wallet.wallet_title"))
           case .manualBackup:
             BackupPrompt(variant: .manual, onDone: { path.removeLast() }, onBackup: {
               secretKind = .phrase
@@ -266,7 +267,7 @@ struct SettingsSheet: View {
       LearnWebViewScreen(url: URL(string: "https://learn.rainbow.me/the-importance-of-backups")!)
     }
     .sheet(isPresented: $showingNewWalletBackup, onDismiss: { BackupsStore.recordPromptDismissal() }) {
-      BackupChoicePrompt { showingNewWalletBackup = false }
+      BackupPrompt(variant: BackupsStore.backupProvider == .cloud ? .cloud : .manual) { showingNewWalletBackup = false }
     }
     .overlay {
       if showingNewWalletGroup {
@@ -347,7 +348,8 @@ struct SettingsSheet: View {
     switch page {
     case .backup: L.t("settings.backup")
     case .cloudBackups: L.t("back_up.cloud.manage_platform_backups", ["cloudPlatformName": "iCloud"])
-    case .walletBackup, .manualBackup: backupAccount?.displayName ?? L.t("wallet.wallet_title")
+    case .walletBackup: backupWalletTitle ?? backupAccount?.displayName ?? L.t("wallet.wallet_title")
+    case .manualBackup: backupAccount?.displayName ?? L.t("wallet.wallet_title")
     case .warning, .secret: (secretAccount ?? backupAccount)?.displayName ?? L.t("wallet.wallet_title")
     case .currency: L.t("settings.currency.title")
     case .language: L.t("settings.language")
@@ -762,9 +764,13 @@ struct SettingsSheet: View {
           let ordinal = account.groupID == nil
             ? app.wallets.prefix(index).filter { $0.groupID == nil && !$0.isReadOnly }.count + 1
             : Set(app.wallets.prefix(index).compactMap(\.groupID)).count + 1
+          let title = account.groupID == nil
+            ? L.t("back_up.private_key_plural", ["privateKeyNumber": String(ordinal)])
+            : L.t("back_up.wallet_group_title_plural", ["walletGroupNumber": String(ordinal)])
           group {
             Button {
               backupAccount = account
+              backupWalletTitle = account.groupID == nil ? account.displayName : title
               secretAccount = nil
               hasPhrase = account.groupID != nil
               path.append(.walletBackup)
@@ -773,7 +779,7 @@ struct SettingsSheet: View {
                   RText(isBackedUp(account) ? "􀢶" : "􀡝", RainbowType(size: 18, lineHeight: 24, tracking: 0, weight: .bold), color: isBackedUp(account) ? RColor.secondary60 : .red50)
                     .frame(width: 34, alignment: .leading)
                   VStack(alignment: .leading, spacing: 2) {
-                    RText(account.groupName ?? (account.groupID == nil ? L.t("back_up.private_key_plural", ["privateKeyNumber": String(ordinal)]) : L.t("back_up.wallet_group_title_plural", ["walletGroupNumber": String(ordinal)])), itemType)
+                    RText(title, itemType)
                     HStack(spacing: 4) {
                       if !isBackedUp(account) {
                         RText(L.t("wallet.back_ups.not_backed_up"), .caption14, color: .red50)

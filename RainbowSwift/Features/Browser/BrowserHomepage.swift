@@ -73,7 +73,7 @@ struct BrowserHomepage: View {
           }
         }
         .padding(.horizontal, 24)
-        .padding(.top, 37)
+        .padding(.top, 40)
         .padding(.bottom, 20)
       }
       .scrollIndicators(.hidden)
@@ -99,51 +99,12 @@ struct BrowserHomepage: View {
               store.open(target)
             }
           } label: {
-            VStack(alignment: .leading, spacing: 0) {
-              siteIcon(site, size: 48)
-              Spacer(minLength: 0)
-              RText(site.name, .body17, weight: .heavy, numberOfLines: 2)
-              RText(site.url, .caption13, weight: .bold, token: .labelTertiary, numberOfLines: 1).padding(.top, 10)
-            }
-            .padding(20)
-            .frame(width: width, height: 137, alignment: .leading)
-            .background(RColor.surfacePrimaryElevated, in: RoundedRectangle(cornerRadius: 24))
+            cardAppearance(site, width: width)
           }.buttonStyle(.pressAnimation(scaleTo: 0.94))
         }
         ForEach(sites) { site in
           Button { store.open(site.url) } label: {
-            VStack(alignment: .leading, spacing: 0) {
-              siteIcon(site, size: 48)
-                .offset(x: -8, y: -8)
-              Spacer(minLength: 0)
-              RText(site.name, .body17, weight: .heavy, numberOfLines: 2)
-              RText(URL(string: site.url)?.host ?? site.url, .caption13, weight: .bold, token: .labelTertiary, numberOfLines: 1)
-                .padding(.top, 10)
-            }
-            .rainbowColorMode(.dark)
-            .padding(20)
-            .frame(width: width, height: 137, alignment: .leading)
-            .background {
-              if let image = site.image, let url = URL(string: image) {
-                AsyncImage(url: url) { image in
-                  image.resizable().scaledToFill()
-                } placeholder: {
-                  RColor.surfacePrimaryElevated
-                }
-                .frame(width: width, height: 137)
-                .clipped()
-                .overlay {
-                  BrowserCardBlur(style: colorScheme == .dark ? .regular : .light)
-                  if colorScheme != .dark {
-                    LinearGradient(colors: [.black.opacity(0.2), .black.opacity(0.28)], startPoint: .top, endPoint: .bottom)
-                  }
-                }
-              } else {
-                RColor.surfacePrimaryElevated
-              }
-            }
-            .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.08), lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            cardAppearance(site, width: width)
           }
           .buttonStyle(.pressAnimation(scaleTo: 0.94))
           .overlay(alignment: .topTrailing) {
@@ -171,6 +132,41 @@ struct BrowserHomepage: View {
     }
     .padding(.horizontal, -24)
     .scrollIndicators(.hidden)
+  }
+
+  private func cardAppearance(_ site: BrowserSite, width: CGFloat) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      siteIcon(site, size: 48)
+        .offset(x: -8, y: -8)
+      Spacer(minLength: 0)
+      RText(site.name, .body17, weight: .heavy, numberOfLines: 2)
+      RText(URL(string: site.url)?.host ?? site.url, .caption13, weight: .bold, token: .labelTertiary, numberOfLines: 1)
+        .padding(.top, 10)
+    }
+    .rainbowColorMode(.dark)
+    .padding(20)
+    .frame(width: width, height: 137, alignment: .leading)
+    .background {
+      if let image = site.image, let url = URL(string: image) {
+        AsyncImage(url: url) { image in
+          image.resizable().scaledToFill()
+        } placeholder: {
+          RColor.surfacePrimaryElevated
+        }
+        .frame(width: width, height: 137)
+        .clipped()
+        .overlay {
+          BrowserCardBlur(style: colorScheme == .dark ? .regular : .light)
+          if colorScheme != .dark {
+            LinearGradient(colors: [.black.opacity(0.2), .black.opacity(0.28)], startPoint: .top, endPoint: .bottom)
+          }
+        }
+      } else {
+        RColor.browserCardNoImage
+      }
+    }
+    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.08), lineWidth: 1))
+    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
   }
 
   private func favoriteName(for url: String) -> String {

@@ -544,6 +544,7 @@ struct SwapScreen: View {
       SwapAmountSlider(
         fraction: maxSwappable.flatMap { $0 > 0 ? min(1, max(0, NSDecimalNumber(decimal: (sellAmount ?? 0) / $0).doubleValue)) : nil } ?? 0,
         hasBalance: (maxSwappable ?? 0) > 0,
+        isBridging: isBridging,
         icon: sell?.icon,
         symbol: sell?.symbol ?? "",
         quoteUpdatedAt: quote == nil ? nil : quoteUpdatedAt,

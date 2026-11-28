@@ -15,7 +15,7 @@ import SwiftUI
 import UIKit
 
 struct ExpandedAssetSheet: View {
-  let asset: WalletAsset
+  private let initialAsset: WalletAsset
   var hideClaimSection = false
   let onSend: () -> Void
   @Environment(\.colorScheme) private var colorScheme
@@ -56,10 +56,22 @@ struct ExpandedAssetSheet: View {
   @State private var ownTrade: SpotTrade?
   @State private var liveTokens = LiveTokenStore()
   @State private var balancePositions = PositionsStore()
-  @State private var externalTransferable: Bool?
+  @State private var externalToken: (key: String, fields: [String: Any])?
   @State private var accent: Color = RColor.Legacy.blueGreyDark
   @State private var coinPreferences = CoinListPreferences.shared
   @State private var inspectedCandlePrice: Double?
+
+  init(asset: WalletAsset, hideClaimSection: Bool = false, onSend: @escaping () -> Void) {
+    initialAsset = asset
+    self.hideClaimSection = hideClaimSection
+    self.onSend = onSend
+  }
+
+  private var asset: WalletAsset {
+    let currency = NativeCurrency.selected.code
+    guard let externalToken, externalToken.key == "\(initialAsset.id)|\(currency)" else { return initialAsset }
+    return initialAsset.mergingExternalToken(externalToken.fields, currency: currency)
+  }
 
 
   var body: some View {
@@ -241,11 +253,14 @@ struct ExpandedAssetSheet: View {
     }
     .task(id: "\(asset.id)|\(NativeCurrency.selected.code)") {
       let currency = NativeCurrency.selected.code
-      let query = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { transferable } }"
-      externalTransferable = ExternalTokenCache.cached(address: asset.address, chainID: asset.chainId, currency: currency, query: query)?["transferable"] as? Bool
+      let key = "\(initialAsset.id)|\(currency)"
+      let query = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { name symbol decimals iconUrl colors { primary fallback } networks transferable type price { value relativeChange24h } } }"
+      if let token = ExternalTokenCache.cached(address: initialAsset.address, chainID: initialAsset.chainId, currency: currency, query: query) {
+        externalToken = (key, token)
+      }
       while !Task.isCancelled {
-        if let token = try? await ExternalTokenCache.fetch(address: asset.address, chainID: asset.chainId, currency: currency, query: query), !Task.isCancelled {
-          externalTransferable = token["transferable"] as? Bool
+        if let token = try? await ExternalTokenCache.fetch(address: initialAsset.address, chainID: initialAsset.chainId, currency: currency, query: query), !Task.isCancelled {
+          externalToken = (key, token)
         }
         try? await Task.sleep(for: .seconds(30))
       }
@@ -260,7 +275,7 @@ struct ExpandedAssetSheet: View {
         try? await Task.sleep(for: LiveTokenStore.refreshInterval)
       }
     }
-    .task(id: "\(asset.id)|\(colorScheme)") {
+    .task(id: "\(asset.id)|\(asset.iconURL?.absoluteString ?? "")|\(asset.primaryColor ?? "")|\(colorScheme)") {
       let color = await AssetColor.color(for: asset, isDark: colorScheme == .dark)
       if !Task.isCancelled { accent = color }
     }
@@ -422,7 +437,7 @@ struct ExpandedAssetSheet: View {
     }
     let pnlPrice = quoteTime.map { $0.timeIntervalSince1970 >= fallbackTime } == true
       && livePrice.map { !$0.isNaN && $0 >= 0 } == true ? livePrice : nil
-    let price = inspectedCandlePrice.map { Decimal($0) } ?? livePrice ?? fallbackPrice
+    let price = inspectedCandlePrice.map { Decimal($0) } ?? pnlPrice ?? fallbackPrice
     let uncapped = ownedAsset.amount * price
     let cap = liveTokens.quote?.reliability?.metadata?.liquidityCap.flatMap { Decimal(string: $0) }
     let capped = cap.map { uncapped > $0 } ?? false
@@ -482,7 +497,7 @@ struct ExpandedAssetSheet: View {
   }
 
   private var showSend: Bool {
-    isOwnedAsset && (externalTransferable ?? asset.transferable ?? true)
+    isOwnedAsset && (asset.transferable ?? true)
   }
 
   private func swapButton(_ title: String, input: Bool) -> some View {
@@ -910,9 +925,7 @@ struct ExpandedAssetSheet: View {
                     }
                   }
                   Spacer()
-                  if let price = item.price?.value {
-                    RText(AmountFormatting.nativeDisplay(amount * Decimal(price)), .body17, token: .labelSecondary)
-                  }
+                  RText(AmountFormatting.nativeDisplay(amount * Decimal(item.price?.value ?? 0)), .body17, token: .labelSecondary)
                 }
               }.frame(height: 32, alignment: .top)
             }.buttonStyle(.pressAnimation(scaleTo: 0.94))

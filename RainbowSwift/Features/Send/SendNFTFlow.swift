@@ -103,6 +103,7 @@ struct SendNFTFlow: View {
   }
   private var title: String { token.name ?? "\(token.collectionName ?? "NFT") #\(token.tokenId)" }
   private var ensName: String? { token.name?.split(whereSeparator: \.isWhitespace).first.map(String.init) }
+  private var isENS: Bool { token.type == "ens" && profilesEnabled }
 
   private func maxFee(_ quote: Quote) -> Decimal {
     guard let suggestions else { return quote.maxFee }
@@ -214,7 +215,7 @@ struct SendNFTFlow: View {
                        sending: sending, networkName: network?.label ?? quote.network.name,
                        ensAvailableOptions: ensAvailableOptions,
                        ensOptions: Binding(get: { ensOptions }, set: { ensOptions = $0; ensEstimating = true }),
-                       ensEstimating: ensEstimating || estimatedENSOptions != ensOptions || estimatedID != ensEstimateID, isENS: token.type == "ens",
+                       ensEstimating: isENS && (ensEstimating || estimatedENSOptions != ensOptions || estimatedID != ensEstimateID), isENS: isENS,
                        ensGasContent: AnyView(SendGasButton(suggestions: suggestions,
                          speed: Binding(get: { speed }, set: { if speed != $0 { speed = $0; ensEstimating = true } }),
                          gasLimit: quote.gasLimit + ensCalls.reduce(0) { $0 + $1.gasLimit }, customFee: customFee,
@@ -222,7 +223,16 @@ struct SendNFTFlow: View {
                          chainId: quote.network.chainID, networkName: network?.label ?? quote.network.name) { confirmationGas = true })) {
         Task { await broadcast(quote) }
       }
-      .task(id: ensEstimateID) { await estimateENSOptions(quote) }
+      .task(id: "\(isENS)|\(ensEstimateID)") {
+        if isENS {
+          await estimateENSOptions(quote)
+        } else {
+          ensCalls = []
+          estimatedENSOptions = ensOptions
+          estimatedID = ensEstimateID
+          ensEstimating = false
+        }
+      }
       .panModalSheet(isPresented: $confirmationGas, longFormHeight: .content, backdropOpacity: 1,
                      background: .clear, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
         if let suggestions {
@@ -260,7 +270,7 @@ struct SendNFTFlow: View {
     do {
       var records: ENSRecords?
       var available: Set<ENSTransferOption> = []
-      if token.type == "ens" && profilesEnabled {
+      if isENS {
         guard let name = ensName, network.chainID == 1 else { throw ENSRegistrationError.invalidName }
         async let loadedRecords = ENSRecordsService.fetch(name: name)
         async let loadedConfiguration = EnsResolver(rpc: network.rpc).configuration(forName: name)
@@ -321,6 +331,7 @@ struct SendNFTFlow: View {
         error = "Insufficient ETH for the network fee."
         return
       }
+      gasBalance = funds
       ensCalls = estimated
       estimatedENSOptions = options
       estimatedID = estimateID
@@ -333,9 +344,10 @@ struct SendNFTFlow: View {
   }
 
   @MainActor private func broadcast(_ quote: Quote) async {
-    guard !sending, !ensEstimating, estimatedENSOptions == ensOptions, estimatedID == ensEstimateID,
-          let suggestions, let contract = token.contractAddress, recipient == quote.recipient,
-          app.account?.address == quote.owner, app.account?.isReadOnly == false else { return }
+    guard (!isENS || (!ensEstimating && estimatedENSOptions == ensOptions && estimatedID == ensEstimateID)),
+          !sending, let suggestions, let gasBalance, let contract = token.contractAddress, recipient == quote.recipient,
+          app.account?.address == quote.owner, app.account?.isReadOnly == false,
+          gasBalance >= maxFee(quote) * Decimal(quote.gasLimit + ensCalls.reduce(0) { $0 + $1.gasLimit }) + quote.l1Fee else { return }
     let selectedFee = maxFee(quote)
     let selectedPriority = priorityFee(quote)
     let isEIP1559 = suggestions.isEIP1559

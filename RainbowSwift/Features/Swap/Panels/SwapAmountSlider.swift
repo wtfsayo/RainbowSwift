@@ -10,6 +10,7 @@ import UIKit
 struct SwapAmountSlider: View {
   let fraction: Double
   let hasBalance: Bool
+  let isBridging: Bool
   let icon: URL?
   let symbol: String
   let quoteUpdatedAt: Date?
@@ -30,7 +31,7 @@ struct SwapAmountSlider: View {
       HStack(spacing: 6) {
         if !symbol.isEmpty { RainbowCoinIcon(icon: icon, symbol: symbol, size: 16) }
         HStack(spacing: 3) {
-          if hasBalance { RText(L.t("swap.modal_types.swap"), .sub15, weight: .bold, token: colorScheme == .dark ? .labelQuaternary : .labelTertiary) }
+          if hasBalance { RText(L.t(isBridging ? "swap.modal_types.bridge" : "swap.modal_types.swap"), .sub15, weight: .bold, token: colorScheme == .dark ? .labelQuaternary : .labelTertiary) }
           TimelineView(.animation(paused: !staleOutput)) { context in
             let pulse = staleOutput ? 0.75 + 0.25 * cos(context.date.timeIntervalSinceReferenceDate * .pi) : 1
             RText(hasBalance ? "\(Int((position * 100).rounded()))%" : L.t("swap.no_balance"), .sub15, weight: .heavy, token: .labelSecondary)

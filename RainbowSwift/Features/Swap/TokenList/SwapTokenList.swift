@@ -23,6 +23,10 @@ struct SwapTokenList: View {
   @State private var store = DiscoverStore()
   @State private var positions = PositionsStore()
   @State private var completedQuery = ""
+  @State private var lastAnsweredTokens: [DiscoverToken]?
+  @State private var lastAnsweredChain: Int?
+  @State private var failedQuery: String?
+  @State private var failedChain: Int?
   private let verifiedCache = SwapVerifiedTokens.shared
   @State private var favoritesLoaded = false
   @State private var query = ""
@@ -154,8 +158,16 @@ struct SwapTokenList: View {
   }
   private var results: [DiscoverToken] {
     let searched = query.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard searched.isEmpty || completedQuery == searched else { return [] }
-    let tokens = searched.isEmpty ? verifiedCache.tokens[store.selectedChain ?? 1] ?? [] : store.tokens
+    let chain = store.selectedChain ?? 1
+    let failed = failedQuery == searched && failedChain == chain
+    let tokens: [DiscoverToken]
+    if searched.isEmpty {
+      tokens = verifiedCache.tokens[chain] ?? []
+    } else if failed && lastAnsweredChain != chain {
+      tokens = []
+    } else {
+      tokens = lastAnsweredTokens ?? (failed ? [] : verifiedCache.tokens[chain] ?? [])
+    }
     return tokens.compactMap { token in
       let selected = store.selectedChain.flatMap { token.chainId == $0 ? token : token.onNetwork($0) } ?? token
       guard (store.selectedChain == nil || selected.chainId == store.selectedChain),
@@ -169,8 +181,9 @@ struct SwapTokenList: View {
       .replacingOccurrences(of: "^\\$", with: "", options: .regularExpression)
     guard term.count > 1, completedQuery.lowercased() == query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
       bridge == nil, recent.isEmpty, favorites.isEmpty, !results.contains(where: { $0.isVerified || $0.isNativeAsset }),
-      let chain = store.selectedChain else { return [] }
-    return store.tokens.filter { token in
+      let chain = store.selectedChain,
+      !(failedQuery == query.trimmingCharacters(in: .whitespacesAndNewlines) && failedChain == chain && lastAnsweredChain != chain) else { return [] }
+    return (lastAnsweredTokens ?? []).filter { token in
       token.isVerified && token.chainId != chain && token.networks?[String(chain)] == nil &&
         (token.name.lowercased() == term || token.symbol.lowercased() == term ||
           token.address.lowercased() == term || token.networks?.values.contains(where: { $0.address.lowercased() == term }) == true)
@@ -273,6 +286,15 @@ struct SwapTokenList: View {
     }
     .background(Color.clear)
     .onChange(of: focused) { _, value in onFocusChange(value) }
+    .onChange(of: query) { _, value in
+      if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        lastAnsweredTokens = nil
+        lastAnsweredChain = nil
+        completedQuery = ""
+        failedQuery = nil
+        failedChain = nil
+      }
+    }
     .sheet(isPresented: $showingNetworks) {
       NetworkSelector(selected: $store.selectedChain, onSelect: { _ in showingNetworks = false },
                       allowedNetworks: allowedNetworks, fillPinnedSection: false,
@@ -293,12 +315,25 @@ struct SwapTokenList: View {
     .task(id: "\(query)|\(store.selectedChain ?? 1)") {
       guard side == .buy else { return }
       let searched = query.trimmingCharacters(in: .whitespacesAndNewlines)
+      let chain = store.selectedChain ?? 1
       if searched.isEmpty {
-        await verifiedCache.refresh(chainId: store.selectedChain ?? 1)
+        await verifiedCache.refresh(chainId: chain)
       } else {
+        failedQuery = nil
+        failedChain = nil
         await store.search(searched)
+        guard !Task.isCancelled else { return }
+        if store.error == nil {
+          lastAnsweredTokens = store.tokens
+          lastAnsweredChain = chain
+          completedQuery = searched
+          failedQuery = nil
+          failedChain = nil
+        } else {
+          failedQuery = searched
+          failedChain = chain
+        }
       }
-      if !Task.isCancelled { completedQuery = searched }
     }
     .task(id: inputAsset?.id) {
       if side == .buy { store.selectedChain = inputAsset?.chainId ?? (preferredNetwork == 0 ? 1 : preferredNetwork) }

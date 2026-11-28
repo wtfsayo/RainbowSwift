@@ -873,7 +873,7 @@ private struct PendingTransactionDetailsSheet: View {
     let amount = AmountFormatting.decimalAmount(raw: raw, decimals: decimals)
     let native = price.flatMap { $0 > 0 ? AmountFormatting.nativeDisplay(amount * $0, currency: NativeCurrency.all.first { $0.code == pending.priceCurrency } ?? .selected) : nil } ?? "-"
     return VStack(spacing: 10) {
-      RainbowCoinIcon(icon: icon, symbol: symbol, size: 40)
+      RainbowCoinIcon(icon: icon, symbol: symbol, size: 40, chainBadge: pending.chainID == 1 ? nil : (network ?? BackendNetworksStore.shared.networks.first { $0.id == pending.chainID })?.icons?.badgeURL.flatMap(URL.init(string:)))
       RText(AmountFormatting.balanceDisplay(amount, decimals: decimals, symbol: symbol), .deprecated16, weight: .semibold, token: .label, numberOfLines: 1, align: .center)
       RText(native, .deprecated14, weight: .semibold, token: .labelSecondary, numberOfLines: 1, align: .center)
     }
@@ -922,10 +922,16 @@ private struct ReplacementMenu: View {
          pending.isDelegation != true || pending.action != "cancel" {
         Menu {
           if pending.isDelegation != true {
-            Button { replacement = .speedUp } label: { Label(L.t("transaction_details.actions_menu.speed_up"), systemImage: "speedometer") }
+            Button {
+              UISelectionFeedbackGenerator().selectionChanged()
+              replacement = .speedUp
+            } label: { Label(L.t("transaction_details.actions_menu.speed_up"), systemImage: "speedometer") }
           }
           if pending.action != "cancel" {
-            Button(role: .destructive) { replacement = .cancel } label: { Label(L.t("transaction_details.actions_menu.cancel"), systemImage: "xmark.circle") }
+            Button(role: .destructive) {
+              UISelectionFeedbackGenerator().selectionChanged()
+              replacement = .cancel
+            } label: { Label(L.t("transaction_details.actions_menu.cancel"), systemImage: "xmark.circle") }
           }
         } label: {
           RText("􀍠", .title20, weight: .bold, token: .labelTertiary)

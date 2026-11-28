@@ -48,6 +48,7 @@ struct TransactionRow: View {
   }
 
   @ViewBuilder private func pendingIcon(_ pending: PendingSend) -> some View {
+    let badge = pending.chainID == 1 ? nil : BackendNetworksStore.shared.networks.first(where: { $0.id == pending.chainID })?.icons?.badgeURL.flatMap(URL.init(string:))
     if pending.action == "swap", let output = pending.swapOutput,
        let outIcon = pending.iconURL, let inIcon = output.iconURL {
       ZStack(alignment: .topLeading) {
@@ -58,20 +59,40 @@ struct TransactionRow: View {
       }
       .frame(width: 40, height: 40)
       .overlay(alignment: .bottomLeading) {
-        if pending.chainID != 1,
-           let url = BackendNetworksStore.shared.networks.first(where: { $0.id == pending.chainID })?.icons?.badgeURL.flatMap(URL.init(string:)) {
-          let image = AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
-            .frame(width: 32, height: 32)
-            .offset(x: -6, y: -4)
-            .frame(width: 20, height: 20, alignment: .topLeading)
-          Group {
-            if colorScheme == .dark { image.clipShape(Circle()) } else { image }
-          }
-          .offset(x: -9)
+        chainBadge(badge, x: -9)
+      }
+    } else if pending.assetType == "nft" {
+      Group {
+        if let url = pending.iconURL {
+          AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { RColor.fillSecondary }
+        } else {
+          RoundedRectangle(cornerRadius: 10).fill(RColor.fillSecondary)
+            .overlay(RText("􀏆", RainbowType(size: 16, lineHeight: 20, tracking: 0, weight: .bold), token: .labelQuaternary))
+            .rainbowBackgroundMode(.fillSecondary)
+            .opacity(colorScheme == .dark ? 0.5 : 0.75)
         }
       }
+      .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10))
+      .rainbowShadow([
+        ShadowLayer(x: 0, y: 2, blur: 3, color: .black, opacity: 0.02),
+        ShadowLayer(x: 0, y: 6, blur: 9, color: .black, opacity: 0.24),
+      ])
+      .overlay(alignment: .bottomLeading) { chainBadge(badge) }
     } else {
-      RainbowCoinIcon(icon: pending.iconURL, symbol: pending.symbol, size: 40)
+      RainbowCoinIcon(icon: pending.iconURL, symbol: pending.symbol, size: 40, chainBadge: badge)
+    }
+  }
+
+  @ViewBuilder private func chainBadge(_ url: URL?, x: CGFloat = -10) -> some View {
+    if let url {
+      let image = AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+        .frame(width: 32, height: 32)
+        .offset(x: -6, y: -4)
+        .frame(width: 20, height: 20, alignment: .topLeading)
+      Group {
+        if colorScheme == .dark { image.clipShape(Circle()) } else { image }
+      }
+      .offset(x: x)
     }
   }
 }

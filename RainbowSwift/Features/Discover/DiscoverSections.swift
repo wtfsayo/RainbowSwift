@@ -422,7 +422,7 @@ private struct DiscoverPerpRow: View {
       VStack(alignment: .leading, spacing: 12) {
         RText(market.symbol.components(separatedBy: ":").last ?? market.symbol, .body17, weight: .heavy, numberOfLines: 1)
         HStack(spacing: 8) {
-          RText(AmountFormatting.nativeDisplay(Decimal(string: price) ?? 0), .sub15, weight: .bold, token: .labelSecondary)
+          RText(perpsAssetPrice(price), .sub15, weight: .bold, token: .labelSecondary)
           RText(String(format: "%@ %.2f%%", change >= 0 ? "↑" : "↓", abs(change)), .sub15, weight: .bold,
                 color: change >= 0 ? RColor.positive : RColor.negative)
         }
@@ -455,6 +455,8 @@ private struct DiscoverPredictionCard: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.colorMode) private var colorMode
 
+  private var isDark: Bool { colorMode?.isDark ?? (colorScheme == .dark) }
+
   private var semanticAccent: Color? {
     let target = [event.title, event.ticker ?? "", event.slug ?? "", event.subtitle ?? ""].joined(separator: " ")
     let patterns: [(String, Color)] = [
@@ -469,7 +471,7 @@ private struct DiscoverPredictionCard: View {
 
   private var accent: Color {
     semanticAccent ?? (eventColor ?? PolymarketTeamColors.colorBySeed(event.id))
-      .color(isDark: colorMode?.isDark ?? (colorScheme == .dark))
+      .color(isDark: isDark)
   }
 
   private struct PredictionTrade: Identifiable {
@@ -561,16 +563,39 @@ private struct DiscoverPredictionCard: View {
             Spacer(minLength: 0)
           }
           .padding(.leading, 6).padding(.trailing, 12).frame(height: 52)
-          .background(accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 20))
-          .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(accent.opacity(0.08), lineWidth: 2))
+          .background(
+            LinearGradient(colors: [accent.opacity(0.1), .clear],
+                           startPoint: .leading, endPoint: UnitPoint(x: 0.89062, y: 0.5)),
+            in: RoundedRectangle(cornerRadius: 20))
+          .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(
+            LinearGradient(colors: isDark ? [accent.opacity(0.08), .clear] : [accent, accent],
+                           startPoint: .leading, endPoint: UnitPoint(x: 0.89062, y: 0.5)), lineWidth: 2))
         }
       }
     }
     .padding(.horizontal, 10).padding(.top, 20).padding(.bottom, 10)
     .frame(width: 280, height: 280)
-    .background(LinearGradient(colors: [accent.opacity(0.24), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
-    .background(RColor.surfaceSecondaryElevated, in: RoundedRectangle(cornerRadius: 30))
+    .background {
+      RoundedRectangle(cornerRadius: 30)
+        .fill(isDark ? Color.black : Color.white.opacity(0.92))
+        .overlay {
+          RoundedRectangle(cornerRadius: 30)
+            .fill(LinearGradient(
+              stops: isDark
+                ? [.init(color: accent.opacity(0.24), location: 0.17824), .init(color: .clear, location: 0.58889)]
+                : [.init(color: accent.opacity(0.06), location: 0), .init(color: .clear, location: 1)],
+              startPoint: .topLeading,
+              endPoint: isDark ? .bottomTrailing : UnitPoint(x: 1, y: 0.72)))
+        }
+    }
     .clipShape(RoundedRectangle(cornerRadius: 30))
+    .overlay(RoundedRectangle(cornerRadius: 30).strokeBorder(
+      LinearGradient(
+        stops: isDark
+          ? [.init(color: accent.opacity(0.08), location: 0), .init(color: .clear, location: 0.94)]
+          : [.init(color: .white.opacity(0.8), location: 0), .init(color: .white.opacity(0.8), location: 1)],
+        startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 2))
+    .shadow(color: .black.opacity(isDark ? 0 : 0.06), radius: 24, y: 4)
     .contentShape(RoundedRectangle(cornerRadius: 30))
     .onTapGesture(perform: onPress)
     .sheet(item: $trade) { selected in
