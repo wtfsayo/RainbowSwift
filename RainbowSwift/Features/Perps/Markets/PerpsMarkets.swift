@@ -27,10 +27,7 @@ private func change(_ market: PerpsMarket) -> Double {
   let previous = numeric(market.context.prevDayPx)
   return previous > 0 ? (numeric(market.price) / previous - 1) * 100 : 0
 }
-private func price(_ value: String) -> String {
-  guard let decimal = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")) else { return value }
-  return "$" + AmountFormatting.significantDigits(decimal, digits: 5, minDecimalPlaces: 2)
-}
+private func price(_ value: String) -> String { perpsAssetPrice(value) }
 private func volume(_ value: String) -> String {
   let n = numeric(value)
   let divisor: Double = n >= 1_000_000_000 ? 1_000_000_000 : n >= 1_000_000 ? 1_000_000 : n >= 1_000 ? 1_000 : 1
@@ -245,12 +242,12 @@ struct PerpsNewPositionScreen: View {
                         if balance == 0 {
                           RText(L.t("perps.inputs.no_balance"), .sub15, weight: .bold, token: .labelTertiary)
                         } else if value < minimumMargin {
-                          RText(AmountFormatting.nativeDisplay(minimumMargin) + " " + L.t("perps.inputs.minimum"), .sub15, weight: .bold, color: RColor.negative)
+                          RText(perpsFormatUSD(minimumMargin) + " " + L.t("perps.inputs.minimum"), .sub15, weight: .bold, color: RColor.negative)
                         } else if value > maximum {
-                          RText(AmountFormatting.nativeDisplay(maximum) + " " + L.t("perps.inputs.max"), .sub15, weight: .bold, color: RColor.negative)
+                          RText(perpsFormatUSD(maximum) + " " + L.t("perps.inputs.max"), .sub15, weight: .bold, color: RColor.negative)
                         } else {
                           Button { amount = AmountFormatting.plainString(maximum) } label: {
-                            RText(AmountFormatting.nativeDisplay(balance) + " " + L.t("perps.inputs.available"), .sub15, weight: .bold, token: .labelTertiary)
+                            RText(perpsFormatUSD(balance) + " " + L.t("perps.inputs.available"), .sub15, weight: .bold, token: .labelTertiary)
                           }
                         }
                       }
@@ -461,7 +458,7 @@ struct PerpsNewPositionScreen: View {
           RText(price(value), .body17, weight: .heavy)
           RText(L.t("perps.trigger_orders.sell") + " 100%", .body17, weight: .bold, token: .labelTertiary)
         }
-        RText(L.t(kind.isProfit ? "perps.trigger_orders.gain" : "perps.trigger_orders.loss") + " " + String(format: "$%.2f", pnl), .caption13, weight: .bold, color: kind.isProfit ? RColor.positive : RColor.negative)
+        RText(L.t(kind.isProfit ? "perps.trigger_orders.gain" : "perps.trigger_orders.loss") + " " + perpsFormatUSD(Decimal(pnl)), .caption13, weight: .bold, color: kind.isProfit ? RColor.positive : RColor.negative)
       }
       Spacer()
       Button { if kind.isProfit { takeProfit = nil } else { stopLoss = nil } } label: {
@@ -575,7 +572,7 @@ private struct PerpsNewTriggerSheet: View {
           RText(L.t(isProfit ? "perps.trigger_orders.projected_profit" : "perps.trigger_orders.projected_loss"), .body17, token: .labelSecondary)
           Spacer()
           let pnl = current > 0 ? (targetValue / current - 1) * numeric(margin) * Double(leverage) * (isLong ? 1 : -1) : 0
-          RText(valid ? String(format: "%@$%.2f", pnl < 0 ? "-" : "", abs(pnl)) : "-", .body17, weight: .semibold, token: .labelSecondary)
+          RText(valid ? perpsFormatUSD(Decimal(pnl)) : "-", .body17, weight: .semibold, token: .labelSecondary)
         }.padding(12).background(perpsGreen.opacity(0.03), in: RoundedRectangle(cornerRadius: 14))
       }.padding(.horizontal, 24)
       HStack(spacing: 12) {

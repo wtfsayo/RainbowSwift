@@ -150,7 +150,7 @@ struct DappRequestSheet: View {
     .alert("Oops!", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
       Button(L.t("button.ok"), role: .cancel) { error = nil }
     } message: { Text(error ?? "") }
-    .task(id: request.id) { await loadGas() }
+    .task(id: request.id) { await pollGas() }
     .task(id: request.id) { await loadSimulation() }
     .task(id: request.id) { await loadRequestMetadata() }
     .onChange(of: scenePhase) { _, phase in
@@ -246,7 +246,7 @@ struct DappRequestSheet: View {
     return ScrollView {
     VStack(alignment: .leading, spacing: simulation?.error != nil || insufficient ? 16 : 24) {
       HStack(spacing: 12) {
-        if simulationLoading { ProgressView().frame(width: 24, height: 24) }
+        if simulationLoading { DappSimulationSpinner() }
         else if insufficient || scan == "WARNING" || scan == "MALICIOUS" || simulation?.error != nil {
           RText("􀇿", .body17, weight: .bold, token: insufficient ? .blue : scan == "WARNING" ? .orange : .red).frame(width: 20, height: 20)
         } else if noChanges && !isPersonalSign {
@@ -456,7 +456,7 @@ struct DappRequestSheet: View {
         .background(RColor.fill, in: RoundedRectangle(cornerRadius: 26))
         .disabled(submitting)
       Button {
-        if isTransaction && hasEnoughBalance == false { showingFiatOnRamp = true }
+        if isTransaction && hasEnoughBalance != true { showingFiatOnRamp = true }
         else { Task { await approve() } }
       } label: {
         if submitting && isConnect { ProgressView().tint(.white) }
@@ -489,7 +489,7 @@ struct DappRequestSheet: View {
   }
   private var isTransaction: Bool { if case .sendTransaction = request.kind { return true }; return false }
   private var confirmDisabled: Bool {
-    submitting || (isTransaction && hasEnoughBalance != false && (suggestions == nil || gasLimit == nil || hasEnoughBalance != true))
+    submitting || (isTransaction && hasEnoughBalance == true && (suggestions == nil || gasLimit == nil))
   }
   private var expandedHeight: CGFloat {
     let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first { $0.isKeyWindow }
@@ -660,6 +660,24 @@ struct DappRequestSheet: View {
     }
   }
 
+  @MainActor private func pollGas() async {
+    guard isTransaction else { return }
+    await loadGas()
+    let interval: Duration
+    switch chainID {
+    case 137: interval = .seconds(2)
+    case 42161, 56: interval = .seconds(3)
+    default: interval = .seconds(5)
+    }
+    while !Task.isCancelled {
+      do { try await Task.sleep(for: interval) } catch { return }
+      guard let network = TransferNetwork.broadcasting(chainId: chainID) else { continue }
+      if let updated = try? await SendGasSuggestions.fetch(network: network), !Task.isCancelled {
+        suggestions = updated
+      }
+    }
+  }
+
   @MainActor private func loadGas() async {
     guard case .sendTransaction(let transaction) = request.kind else { return }
     gasError = nil
@@ -683,6 +701,21 @@ struct DappRequestSheet: View {
       gasLimit = nil
       gasError = error.localizedDescription
     }
+  }
+}
+
+private struct DappSimulationSpinner: View {
+  @State private var rotating = false
+
+  var body: some View {
+    RText("􀬨", .sub15, weight: .bold, token: .label)
+      .rotationEffect(.degrees(rotating ? 360 : 0))
+      .frame(width: 20, height: 20)
+      .onAppear {
+        withAnimation(.linear(duration: 2.1).repeatForever(autoreverses: false)) {
+          rotating = true
+        }
+      }
   }
 }
 

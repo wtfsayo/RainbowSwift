@@ -197,14 +197,7 @@ struct PolymarketEventScreen: View {
                 SportsImage(url: participant.imageUrl, size: 24, name: participant.name)
                 RText(participant.name, .body17, weight: .bold, numberOfLines: 2)
                   .frame(maxWidth: .infinity, alignment: .leading)
-                ForEach(Array(game.scoreColumns.enumerated()), id: \.offset) { _, score in
-                  if let value = index == 0 ? score.first : score.second {
-                    HStack(alignment: .top, spacing: 1) {
-                      RText(String(value.value), .body17, weight: .bold)
-                      if let tieBreak = value.tieBreak { RText(String(tieBreak), .tiny10, weight: .bold) }
-                    }
-                  }
-                }
+                SportsGameScore(score: game.scoreColumns, participantIndex: index)
               }.frame(minHeight: 28)
             }
           }.padding(.horizontal, 16).padding(.vertical, 12)

@@ -36,7 +36,7 @@ struct PerpsDepositScreen: View {
   }
   private var feeText: String? {
     guard let gasSuggestions, let gasLimit, let nativePrice else { return nil }
-    return AmountFormatting.nativeDisplay(Decimal(gasLimit) * gasSuggestions.maxFeePerGas(gasSpeed) / pow(Decimal(10), 18) * Decimal(nativePrice))
+    return perpsFormatUSD(Decimal(gasLimit) * gasSuggestions.maxFeePerGas(gasSpeed) / pow(Decimal(10), 18) * Decimal(nativePrice))
   }
   private var rawAmount: String? {
     guard let selected, selected.decimals >= 0, selected.decimals <= 30 else { return nil }

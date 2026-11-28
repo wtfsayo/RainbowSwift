@@ -128,7 +128,7 @@ struct SportsScreen: View {
       Color.clear.frame(height: 0).id("sports-top")
       if searching { directoryRows }
       ForEach(sections, id: \.name) { section in
-        sectionView(name: section.name, games: section.games)
+        sectionView(name: section.name, games: section.games, scopeId: section.scopeId)
       }
       if !searching && !directory.isEmpty {
         if currentScope?.browseTarget == "SPORT_BROWSE_TARGET_COMPETITIONS", !sections.isEmpty {
@@ -146,7 +146,7 @@ struct SportsScreen: View {
     .padding(.bottom, TabBarMetrics.height + 80)
   }
 
-  private func sectionView(name: String, games: [SportsGame]) -> some View {
+  private func sectionView(name: String, games: [SportsGame], scopeId: String?) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       sectionHeading(name: name, count: games.count)
       if !searching && store.destination == "live" {
@@ -154,7 +154,7 @@ struct SportsScreen: View {
           ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(spacing: 8) {
               ForEach(games) { game in
-                gameButton(game)
+                gameButton(game, scopeId: scopeId)
                   .frame(width: geometry.size.width - (games.count == 1 ? 24 : 30))
               }
             }.padding(.horizontal, 12).scrollTargetLayout()
@@ -162,7 +162,7 @@ struct SportsScreen: View {
         }.frame(height: games.contains(where: { $0.moneyline?.kind == "MONEYLINE_KIND_THREE_WAY" }) ? 195 : 166)
       } else {
         ForEach(Array(searching || expanded.contains(name) ? games : Array(games.prefix(2)))) { game in
-          gameButton(game).padding(.horizontal, 12).padding(.bottom, 8)
+          gameButton(game, scopeId: scopeId).padding(.horizontal, 12).padding(.bottom, 8)
         }
       }
       if !searching && store.destination != "live" && games.count > 2 {
@@ -482,8 +482,9 @@ struct SportsScreen: View {
     }.buttonStyle(.pressAnimation(scaleTo: 0.98))
   }
 
-  private func gameButton(_ game: SportsGame) -> some View {
-    SportsGameCard(game: game, competition: game.competitionIds.first.flatMap { store.catalog?.scope($0) },
+  private func gameButton(_ game: SportsGame, scopeId: String?) -> some View {
+    let competitionId = scopeId.flatMap { game.competitionIds.contains($0) ? $0 : nil } ?? game.competitionIds.first
+    return SportsGameCard(game: game, competition: competitionId.flatMap { store.catalog?.scope($0) },
                    sportId: game.competitionIds.lazy.compactMap { id in
                      store.catalog?.parent(id)?.id ?? store.catalog?.sports.first(where: { $0.id == id })?.id
                    }.first) { outcome in
@@ -515,10 +516,10 @@ struct SportsScreen: View {
     Task { await store.load(id) }
   }
 
-  private var sections: [(name: String, games: [SportsGame])] {
+  private var sections: [(name: String, games: [SportsGame], scopeId: String?)] {
     if searching {
       guard store.searchQuery == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return [] }
-      return store.games.isEmpty ? [] : [(L.t("sports.search_results"), store.games)]
+      return store.games.isEmpty ? [] : [(L.t("sports.search_results"), store.games, nil)]
     }
     if store.destination == "live" {
       let catalog = store.catalog
@@ -529,7 +530,7 @@ struct SportsScreen: View {
       var seen = Set<String>()
       return order.filter { seen.insert($0).inserted }.compactMap { id in
         guard let games = grouped[id], !games.isEmpty else { return nil }
-        return (catalog?.scope(id)?.name ?? id, Array(games.prefix(30)))
+        return (catalog?.scope(id)?.name ?? id, Array(games.prefix(30)), id)
       }
     }
     let calendar = Calendar.current
@@ -550,7 +551,7 @@ struct SportsScreen: View {
     }
     let todayGames = scheduled.filter { guard let value = date($0) else { return false }; return value >= today && value < tomorrow }
     let upcoming = scheduled.filter { guard let value = date($0) else { return false }; return value >= tomorrow && value < end }
-    return [(L.t("sports.live"), live), (L.t("sports.today"), todayGames), (L.t("sports.upcoming"), upcoming)].filter { !$0.1.isEmpty }.map { ($0.0, Array($0.1.prefix(30))) }
+    return [(L.t("sports.live"), live), (L.t("sports.today"), todayGames), (L.t("sports.upcoming"), upcoming)].filter { !$0.1.isEmpty }.map { ($0.0, Array($0.1.prefix(30)), store.destination) }
   }
 }
 

@@ -17,7 +17,6 @@ struct BackupPrompt: View {
   let onBackup: (() -> Void)?
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
-  @State private var showingBackup = false
   @State private var latestBackup: Date?
 
   init(variant: BackupPromptVariant, onDone: @escaping () -> Void) {
@@ -44,7 +43,10 @@ struct BackupPrompt: View {
           RColor.separatorSecondary.frame(height: 1).padding(.horizontal, -24)
           Button {
             if let onBackup { onBackup() }
-            else if app.account != nil { showingBackup = true }
+            else if let account = app.account {
+              onDone()
+              router.presentSettingsAfterPrompt(.secretWarning(account))
+            }
           } label: {
             RText(L.t("back_up.manual.back_up_now"), .title20, weight: .bold, token: .action)
               .frame(maxWidth: .infinity).padding(.vertical, 24).contentShape(Rectangle())
@@ -98,11 +100,6 @@ struct BackupPrompt: View {
         (try? CloudBackupService.list())?.compactMap(\.lastModified).max()
       }.value
     }
-    .sheet(isPresented: $showingBackup, onDismiss: onDone) {
-      if let account = app.account {
-        WalletBackupFlow(groupID: account.groupID ?? account.id)
-      }
-    }
   }
 
   private static func formatBackupDate(_ date: Date) -> String {
@@ -119,6 +116,21 @@ struct BackupChoicePrompt: View {
   @Environment(AppRouter.self) private var router
   @Environment(\.colorMode) private var colorMode
   @Environment(\.colorScheme) private var colorScheme
+  @State private var cloudBackupsState = CloudBackupsState.shared
+
+  private var cloudOptionUsesPrimaryLabel: Bool {
+    switch cloudBackupsState.status {
+    case .failedToInitialize, .notAvailable, .ready: return true
+    default: return false
+    }
+  }
+
+  private var cloudOptionDisabled: Bool {
+    switch cloudBackupsState.status {
+    case .ready, .notAvailable: return false
+    default: return true
+    }
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -133,7 +145,12 @@ struct BackupChoicePrompt: View {
         HStack(spacing: 8) {
           VStack(alignment: .leading, spacing: 12) {
             Image("WalletsAndBackup").resizable().frame(width: 72, height: 72).padding(.horizontal, -12).padding(.bottom, -8)
-            RText(L.t("back_up.cloud.cloud_backup"), RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .heavy), weight: .heavy)
+            RText(
+              L.t(cloudOptionUsesPrimaryLabel ? "back_up.cloud.cloud_backup" : "back_up.cloud.statuses.syncing"),
+              RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .heavy),
+              weight: .heavy,
+              token: cloudOptionUsesPrimaryLabel ? .label : .yellow
+            )
             (Text(L.t("back_up.cloud.recommended_for_beginners"))
               .font(.custom(RainbowWeight.bold.rawValue, size: 14))
               .foregroundColor(RForeground.action.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light)))
@@ -147,6 +164,7 @@ struct BackupChoicePrompt: View {
           Image("SettingsCaret").renderingMode(.template).resizable().frame(width: 7, height: 16).foregroundStyle(RColor.Legacy.dark)
         }.padding(.top, 24).padding(.bottom, 36).contentShape(Rectangle())
       }.buttonStyle(.pressAnimation(scaleTo: 0.95))
+        .disabled(cloudOptionDisabled)
       RColor.separatorSecondary.frame(height: 1).padding(.horizontal, -24)
       Button {
         guard let account = app.account else { return }

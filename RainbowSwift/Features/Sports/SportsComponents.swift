@@ -79,13 +79,8 @@ struct SportsGameCard: View {
         RText(name.display, .body17, weight: .bold, numberOfLines: name.prefix == nil ? 2 : 1)
       }
       Spacer(minLength: 0)
-      ForEach(Array(game.scoreColumns.enumerated()), id: \.offset) { _, score in
-        if let value = index == 0 ? score.first : score.second {
-          HStack(alignment: .top, spacing: 1) {
-            RText(String(value.value), .sub15, weight: .bold)
-            if let tieBreak = value.tieBreak { RText(String(tieBreak), .tiny10, weight: .bold) }
-          }
-        }
+      if !game.scoreColumns.isEmpty {
+        SportsGameScore(score: game.scoreColumns, participantIndex: index)
       }
       if let outcome = participant.moneylineOutcome, let onOutcome {
         Button { onOutcome(outcome) } label: { SportsOdds(price: price(for: outcome)) }
@@ -171,6 +166,41 @@ struct SportsGameCard: View {
       formatter.setLocalizedDateFormatFromTemplate("MMMd")
       return formatter.string(from: date) + " · " + time
     }
+  }
+}
+
+struct SportsGameScore: View {
+  let score: [SportsScore]
+  let participantIndex: Int
+
+  var body: some View {
+    HStack(spacing: 12) {
+      ForEach(Array(score.enumerated()), id: \.offset) { _, column in
+        scoreColumn(column)
+      }
+    }
+  }
+
+  private func scoreColumn(_ column: SportsScore) -> some View {
+    let value = participantIndex == 0 ? column.first : column.second
+    let otherWinner = participantIndex == 0 ? "SCORE_COLUMN_WINNER_SECOND" : "SCORE_COLUMN_WINNER_FIRST"
+    let token: RForeground = column.winner == otherWinner ? .labelQuaternary : .label
+    let wide = column.kind == "SCORE_COLUMN_KIND_ROUNDS" || column.kind == "SCORE_COLUMN_KIND_SERIES"
+    let hasTieBreak = column.first?.tieBreak != nil || column.second?.tieBreak != nil
+    let hasTwoDigitTieBreak = (column.first?.tieBreak ?? 0) >= 10 || (column.second?.tieBreak ?? 0) >= 10
+
+    return RText(value.map { String($0.value) } ?? "", .body17, weight: .heavy, token: token, numberOfLines: 1, align: .center)
+      .monospacedDigit()
+      .padding(.trailing, hasTieBreak ? (hasTwoDigitTieBreak ? 20 : 12) : 0)
+      .frame(minWidth: hasTieBreak ? 22 : (wide ? 24 : 10))
+      .overlay(alignment: .topTrailing) {
+        if let tieBreak = value?.tieBreak {
+          RText(String(tieBreak), .mini11, weight: .heavy, token: token, numberOfLines: 1)
+            .monospacedDigit()
+            .frame(width: hasTwoDigitTieBreak ? 16 : nil, alignment: .leading)
+            .offset(y: -5)
+        }
+      }
   }
 }
 

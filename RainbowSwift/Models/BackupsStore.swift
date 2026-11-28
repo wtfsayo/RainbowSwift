@@ -23,13 +23,33 @@ enum BackupsStore {
   }
 }
 
+enum CloudBackupStatus {
+  case initializing, syncing, fetching
+  case failedToInitialize(String)
+  case ready, notAvailable, inProgress
+  case error(String)
+  case success
+}
+
 @MainActor @Observable
 final class CloudBackupsState {
   static let shared = CloudBackupsState()
 
   private(set) var files: [CloudBackupFile] = []
-  private(set) var isLoading = false
-  private(set) var errorMessage: String?
+  private(set) var status: CloudBackupStatus = .initializing
+  var isLoading: Bool {
+    switch status {
+    case .initializing, .syncing, .fetching: return true
+    default: return false
+    }
+  }
+  var errorMessage: String? {
+    switch status {
+    case .failedToInitialize(let message), .error(let message): return message
+    case .notAvailable: return CloudBackupError.unavailable.localizedDescription
+    default: return nil
+    }
+  }
   private var refreshTask: Task<Void, Error>?
   private var refreshPending = false
 
@@ -38,14 +58,14 @@ final class CloudBackupsState {
       refreshPending = true
       return try await refreshTask.value
     }
-    isLoading = true
+    status = .fetching
     let task = Task { @MainActor in
       defer {
-        isLoading = false
         refreshTask = nil
       }
       var lastError: Error?
       repeat {
+        status = .fetching
         refreshPending = false
         do {
           let fetched = try await Task.detached { try CloudBackupService.list() }.value
@@ -55,10 +75,15 @@ final class CloudBackupsState {
             if right.id == latest?.id { return false }
             return left.date > right.date
           }
-          errorMessage = nil
+          status = .ready
           lastError = nil
+        } catch CloudBackupError.unavailable {
+          files = []
+          BackupsStore.backupProvider = nil
+          status = .notAvailable
+          lastError = CloudBackupError.unavailable
         } catch {
-          errorMessage = error.localizedDescription
+          status = .failedToInitialize(error.localizedDescription)
           lastError = error
         }
       } while refreshPending

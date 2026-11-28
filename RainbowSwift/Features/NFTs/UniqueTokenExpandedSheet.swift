@@ -686,10 +686,10 @@ struct UniqueTokenExpandedSheet: View {
                     }
                   }
                   if let registrant = config.registrant {
-                    ensConfigurationRow(L.t("expanded_state.unique_expanded.owner"), value: registrantName ?? AccountProfile.abbreviateAddress(registrant, truncationLength: 4, firstSectionLength: 6), explanation: .ensOwner)
+                    ensConfigurationRow(L.t("expanded_state.unique_expanded.owner"), value: registrantName ?? AccountProfile.abbreviateAddress(registrant, truncationLength: 4, firstSectionLength: 4), explanation: .ensOwner)
                   }
                   if let owner = config.owner {
-                    ensConfigurationRow(L.t("expanded_state.unique_expanded.manager"), value: ownerName ?? AccountProfile.abbreviateAddress(owner, truncationLength: 4, firstSectionLength: 6), explanation: .ensManager)
+                    ensConfigurationRow(L.t("expanded_state.unique_expanded.manager"), value: ownerName ?? AccountProfile.abbreviateAddress(owner, truncationLength: 4, firstSectionLength: 4), explanation: .ensManager)
                   }
                 }
               }
@@ -703,7 +703,13 @@ struct UniqueTokenExpandedSheet: View {
             section(L.t("expanded_state.unique_expanded.about", ["assetFamilyName": token.collectionName ?? ""]), emoji: "", imageURL: token.collectionImageUrl) {
               VStack(alignment: .leading, spacing: 26) {
                 markdown(description)
-                if let raw = token.collectionUrl, let url = URL(string: raw) { Link(url.host ?? raw, destination: url) }
+                if let raw = token.collectionUrl, let url = URL(string: raw) {
+                  let host = token.websiteUrl.flatMap { URL(string: $0)?.host }
+                  let display = host.map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 }
+                  let fallback = raw.components(separatedBy: "://").dropFirst(raw.contains("://") ? 1 : 0).first ?? raw
+                  let withoutWWW = fallback.range(of: "www.").map { fallback.replacingCharacters(in: $0, with: "") } ?? fallback
+                  Link(display.flatMap { $0.isEmpty ? nil : $0 } ?? (withoutWWW.hasSuffix("/") ? String(withoutWWW.dropLast()) : withoutWWW), destination: url)
+                }
               }
             }
           }

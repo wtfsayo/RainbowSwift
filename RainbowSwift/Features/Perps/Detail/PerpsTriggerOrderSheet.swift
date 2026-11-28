@@ -36,9 +36,9 @@ struct PerpsTriggerOrderSheet: View {
   private var validationMessage: String {
     if !takeProfit, let liquidation = position.liquidationPx.flatMap({ Decimal(string: $0) }), liquidation > 0,
        isLong ? target <= liquidation : target >= liquidation {
-      return "\(L.t("perps.trigger_orders.must_be")) \(L.t(isLong ? "perps.trigger_orders.above" : "perps.trigger_orders.below")) \(L.t("perps.common.liq_price")) (\(AmountFormatting.nativeDisplay(liquidation)))"
+      return "\(L.t("perps.trigger_orders.must_be")) \(L.t(isLong ? "perps.trigger_orders.above" : "perps.trigger_orders.below")) \(L.t("perps.common.liq_price")) (\(perpsAssetPrice(AmountFormatting.plainString(liquidation))))"
     }
-    return "\(L.t("perps.trigger_orders.must_be")) \(L.t(shouldBeAbove ? "perps.trigger_orders.above" : "perps.trigger_orders.below")) \(AmountFormatting.nativeDisplay(current))"
+    return "\(L.t("perps.trigger_orders.must_be")) \(L.t(shouldBeAbove ? "perps.trigger_orders.above" : "perps.trigger_orders.below")) \(perpsAssetPrice(market.price))"
   }
 
   private func formatInput(_ text: String) -> String {
@@ -109,7 +109,7 @@ struct PerpsTriggerOrderSheet: View {
       HStack {
         RText(L.t(takeProfit ? "perps.trigger_orders.projected_profit" : "perps.trigger_orders.projected_loss"), .body17, token: .labelSecondary)
         Spacer()
-        RText(projected.map { AmountFormatting.nativeDisplay($0) } ?? "-", .body17, weight: .semibold)
+        RText(projected.map(perpsFormatUSD) ?? "-", .body17, weight: .semibold)
       }.padding(12).background(perpsGreen.opacity(0.03), in: RoundedRectangle(cornerRadius: 14))
       HStack {
         Button(L.t("button.cancel")) { dismiss() }.frame(maxWidth: .infinity)

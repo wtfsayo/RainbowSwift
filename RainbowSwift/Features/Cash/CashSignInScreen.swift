@@ -15,7 +15,6 @@ struct CashSignInScreen: View {
     case networkPolicy, unavailable
     var id: Self { self }
   }
-  @FocusState private var focused: Bool
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -32,16 +31,16 @@ struct CashSignInScreen: View {
         HStack(spacing: 12) {
           RText("+1", .body17, weight: .bold).padding(.horizontal, 16).frame(height: 45)
             .background(RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 20))
-          TextField(L.t("cash.sign_in.placeholder"), text: $phone)
-            .font(.custom(RainbowWeight.bold.rawValue, size: 17))
-            .tracking(0.37).padding(.leading, 14).padding(.trailing, 16)
-            .frame(height: 45).background(RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 20))
-            .keyboardType(.phonePad).textContentType(.telephoneNumber).focused($focused)
-            .disabled(busy).accessibilityIdentifier("cash-sign-in-phone-input")
-            .onChange(of: phone) { old, value in
-              let normalized = value.filter(\.isNumber)
-              if normalized.count > 10 { phone = old } else if error { error = false }
-            }
+          CashPhoneInput(
+            digits: $phone,
+            placeholder: L.t("cash.sign_in.placeholder"),
+            onEdit: { error = false },
+            accessibilityID: "cash-sign-in-phone-input",
+            isEnabled: !busy
+          )
+            .padding(.leading, 14).padding(.trailing, 16)
+            .frame(maxWidth: .infinity).frame(height: 45)
+            .background(RColor.fillTertiary, in: RoundedRectangle(cornerRadius: 20))
         }
         if error { RText(L.t("cash.sign_in.error"), .body17, weight: .semibold, token: .red) }
       }.padding(.top, 24)
@@ -57,7 +56,6 @@ struct CashSignInScreen: View {
     }
     .padding(.horizontal, 24).padding(.top, 24)
     .background(RColor.surfacePrimaryElevated.ignoresSafeArea())
-    .onAppear { focused = true }
     .fullScreenCover(item: $refusal) { reason in
       let networkPolicy = reason == .networkPolicy
       let prefix = networkPolicy ? "cash.network_policy." : "cash.access_unavailable."
@@ -76,7 +74,7 @@ struct CashSignInScreen: View {
       .interactiveDismissDisabled()
     }
   }
-  private var digits: String { String(phone.filter(\.isNumber)) }
+  private var digits: String { phone }
   private func signIn() {
     guard !busy, digits.count == 10 else { return }
     busy = true
@@ -95,16 +93,21 @@ struct CashSignInScreen: View {
       } catch let authorizationError as ASAuthorizationError where authorizationError.code == .canceled {
         self.error = false
       } catch CashUserClient.ServiceError.networkPolicy {
-        focused = false
+        dismissKeyboard()
         self.error = false
         refusal = .networkPolicy
       } catch CashUserClient.ServiceError.accessBlocked {
-        focused = false
+        dismissKeyboard()
         self.error = false
         refusal = .unavailable
       } catch {
         self.error = true
       }
     }
+  }
+
+  /// Blurs the phone field before presenting the refusal sheet (the input owns its own focus state).
+  private func dismissKeyboard() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
   }
 }

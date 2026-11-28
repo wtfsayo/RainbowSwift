@@ -33,7 +33,7 @@ struct PerpsClosePositionSheet: View {
         HStack {
           VStack(alignment: .leading, spacing: 12) {
             RText(L.t("perps.inputs.amount"), .title20, weight: .heavy, color: perpsGreen)
-            RText("\(AmountFormatting.nativeDisplay(equity)) \(L.t("perps.positions.total"))", .sub15, weight: .heavy, token: .labelSecondary)
+            RText("\(perpsFormatUSD(equity)) \(L.t("perps.positions.total"))", .sub15, weight: .heavy, token: .labelSecondary)
           }
           Spacer()
           RText("\(Int((fraction * 100).rounded()))%", .heading26, weight: .heavy, color: perpsGreen)
@@ -41,8 +41,8 @@ struct PerpsClosePositionSheet: View {
         PerpsSlider(value: $fraction, onSettle: { fraction = ($0 * 100).rounded() / 100 })
       }.padding(20).frame(height: 106).background(colorScheme == .dark ? Color(uiColor: UIColor(rnHex: 0x171E20)) : .white, in: RoundedRectangle(cornerRadius: 28))
       VStack(spacing: 18) {
-        HStack { RText(L.t("perps.deposit.receive"), .body17, token: .labelSecondary); Spacer(); RText(AmountFormatting.nativeDisplay(equity * Decimal(fraction)), .body17, weight: .semibold) }
-        HStack { RText(L.t(pnl < 0 ? "perps.close_position.estimated_loss" : "perps.close_position.estimated_profit"), .body17, token: .labelSecondary); Spacer(); RText((pnl >= 0 ? "+" : "") + AmountFormatting.nativeDisplay(pnl * Decimal(fraction)), .body17, weight: .semibold, color: pnl < 0 ? RColor.negative : RColor.positive) }
+        HStack { RText(L.t("perps.deposit.receive"), .body17, token: .labelSecondary); Spacer(); RText(perpsFormatUSD(equity * Decimal(fraction)), .body17, weight: .semibold) }
+        HStack { RText(L.t(pnl < 0 ? "perps.close_position.estimated_loss" : "perps.close_position.estimated_profit"), .body17, token: .labelSecondary); Spacer(); RText((pnl >= 0 ? "+" : "") + perpsFormatUSD(pnl * Decimal(fraction)), .body17, weight: .semibold, color: pnl < 0 ? RColor.negative : RColor.positive) }
       }.padding(16).background(perpsGreen.opacity(0.05), in: RoundedRectangle(cornerRadius: 24))
       DelegationHoldToActivateButton(backgroundColor: perpsGreen, disabledBackgroundColor: perpsGreen.opacity(0.24),
         disabled: !valid, isProcessing: processing, label: L.t("perps.close_position.hold_to_close"),

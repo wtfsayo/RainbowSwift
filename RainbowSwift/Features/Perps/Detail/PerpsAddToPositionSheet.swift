@@ -36,7 +36,7 @@ struct PerpsAddToPositionSheet: View {
         HStack {
           VStack(alignment: .leading, spacing: 12) {
             RText(L.t("perps.inputs.amount"), .title20, weight: .heavy, color: perpsGreen)
-            if let balance = store.availableBalance { RText(AmountFormatting.nativeDisplay(balance) + " " + L.t("perps.inputs.available"), .sub15, weight: .bold, token: .labelSecondary) }
+            if let balance = store.availableBalance { RText(perpsFormatUSD(balance) + " " + L.t("perps.inputs.available"), .sub15, weight: .bold, token: .labelSecondary) }
           }
           Spacer()
           TextField("$0", text: perpsAmountInput($amount)).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
@@ -55,13 +55,13 @@ struct PerpsAddToPositionSheet: View {
       if let value, value > 0, let balance = store.availableBalance {
         let maximum = min(balance, HyperliquidOrderBuilder.maxMargin(market: market, leverage: position.leverage.value) ?? balance)
         if value > maximum {
-          RText("\(L.t("perps.inputs.maximum_amount_is")) \(AmountFormatting.nativeDisplay(maximum))", .sub15, weight: .bold, color: RColor.negative)
+          RText("\(L.t("perps.inputs.maximum_amount_is")) \(perpsFormatUSD(maximum))", .sub15, weight: .bold, color: RColor.negative)
         } else if position.leverage.value > 0 {
           let minimum = Decimal(string: "10.1")! / Decimal(position.leverage.value)
           var raw = minimum, rounded = Decimal()
           let _ = NSDecimalRound(&rounded, &raw, 2, .up)
           if value < rounded {
-            RText("\(L.t("perps.inputs.minimum_amount_is")) \(AmountFormatting.nativeDisplay(rounded))", .sub15, weight: .bold, color: RColor.negative)
+            RText("\(L.t("perps.inputs.minimum_amount_is")) \(perpsFormatUSD(rounded))", .sub15, weight: .bold, color: RColor.negative)
           }
         }
       }
@@ -71,7 +71,7 @@ struct PerpsAddToPositionSheet: View {
         HStack {
           RText(L.t("perps.new_position.liquidated_at"), .body17, token: .labelSecondary)
           Spacer()
-          RText(AmountFormatting.nativeDisplay(liquidation), .body17, weight: .heavy)
+          RText(perpsAssetPrice(AmountFormatting.plainString(liquidation)), .body17, weight: .heavy)
         }
       }
       Rectangle().fill(RColor.separatorTertiary).frame(height: 1)
@@ -81,7 +81,7 @@ struct PerpsAddToPositionSheet: View {
           RText(L.t("perps.add_to_position.new_total"), .body17, weight: .medium, token: .labelSecondary)
         }
         Spacer()
-        RText(AmountFormatting.nativeDisplay((Decimal(string: position.marginUsed) ?? 0) + (value ?? 0)), .body17, weight: .semibold, token: .labelSecondary)
+        RText(perpsFormatUSD((Decimal(string: position.marginUsed) ?? 0) + (value ?? 0)), .body17, weight: .semibold, token: .labelSecondary)
       }
       .padding(12)
       .background(Color(hex: 0x677483).opacity(0.03), in: RoundedRectangle(cornerRadius: 14))

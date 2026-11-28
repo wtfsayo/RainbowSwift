@@ -7,6 +7,8 @@
 // |   +-- bottom actions: body background, ENSBottomActionsShadow, ENSHideKeyboardButton above the keyboard
 // +-- confirm: height 600, top 19, avatar 60 (shadow 15px light), title 26/30, label 16/22, inset 30, 3 steps
 // All pages sit on the body background (ENSIntroSheet.tsx:159, ENSSearchSheet.tsx:88, ENSAssignRecordsSheet.tsx:143, ENSConfirmRegisterSheet.tsx:325)
+import LocalAuthentication
+import UIKit
 import SwiftUI
 import StoreKit
 
@@ -343,7 +345,8 @@ struct RegisterENSFlow: View {
       switch search {
       case .available:
         action(L.t("profiles.search.continue"), color: RColor.Legacy.green) {
-          if let normalized = AddressValidation.normalizedASCIIName(query) { query = normalized }
+          guard let normalized = AddressValidation.normalizedASCIIName(searchInput) else { return }
+          query = normalized
           page = .assign
         }
           .accessibilityIdentifier("ens-search-continue")
@@ -452,13 +455,17 @@ struct RegisterENSFlow: View {
     }
   }
 
+  private var searchInput: String {
+    query.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ".eth", with: "")
+  }
+
   private func searchName() async {
     search = .idle
     price = nil
     estimatedFee = nil
     expirationDate = nil
     registrationDate = nil
-    let input = query.replacingOccurrences(of: ".eth", with: "")
+    let input = searchInput
     guard input.utf16.count >= 3 else { return }
     let hint: String?
     if input.contains(".") {
@@ -1016,13 +1023,7 @@ struct RegisterENSFlow: View {
   }
 
   private func hold(_ title: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
-    RText(title, .body17Semibold, weight: .heavy, token: .label, align: .center)
-      .frame(maxWidth: .infinity).frame(height: 52)
-      .background(accent.opacity(disabled ? 0.35 : 1), in: RoundedRectangle(cornerRadius: 18))
-      .contentShape(Rectangle())
-      .onLongPressGesture(minimumDuration: 1) { if !disabled { action() } }
-      .accessibilityAddTraits(.isButton)
-      .accessibilityAction { if !disabled { action() } }
+    ENSAuthorizeButton(title: title, color: accent, disabled: disabled, action: action)
   }
 
   private func imageURL(_ value: String?) -> URL? {
@@ -1339,6 +1340,69 @@ struct RegisterENSFlow: View {
         self.error = error.localizedDescription
         confirmation = .records
       }
+    }
+  }
+}
+
+private struct ENSAuthorizeButton: View {
+  let title: String
+  let color: Color
+  let disabled: Bool
+  let action: () -> Void
+  @State private var touchID = false
+  @State private var progress: CGFloat = 0
+  @State private var pressing = false
+
+  private var label: String {
+    touchID ? title.replacingOccurrences(of: L.t("button.hold_to_authorize.hold_keyword"),
+                                         with: L.t("button.hold_to_authorize.tap_keyword")) : title
+  }
+
+  var body: some View {
+    ZStack(alignment: .leading) {
+      RoundedRectangle(cornerRadius: 18).fill(color.opacity(disabled ? 0.35 : 1))
+      if !disabled {
+        Circle().trim(from: 0, to: progress)
+          .stroke(RColor.label, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+          .frame(width: 31, height: 31)
+          .rotationEffect(.degrees(-90))
+          .padding(.leading, 15)
+          .opacity(Double(min(1, progress * 4)))
+      }
+      RText(label, .body17Semibold, weight: .heavy, token: .label, align: .center)
+        .frame(maxWidth: .infinity)
+    }
+    .frame(height: 52)
+    .scaleEffect(pressing ? 0.97 : 1)
+    .contentShape(Rectangle())
+    .onTapGesture {
+      if disabled {
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+      } else if touchID {
+        action()
+      }
+    }
+    .onLongPressGesture(minimumDuration: 0.5, maximumDistance: 30, pressing: { down in
+      guard !disabled, !touchID else { return }
+      withAnimation(.linear(duration: down ? 0.5 : 0.15)) {
+        pressing = down
+        progress = down ? 1 : 0
+      }
+    }, perform: {
+      guard !disabled, !touchID else { return }
+      UINotificationFeedbackGenerator().notificationOccurred(.success)
+      action()
+    })
+    .accessibilityAddTraits(.isButton)
+    .accessibilityLabel(label)
+    .accessibilityAction {
+      if disabled { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+      else { action() }
+    }
+    .onAppear {
+      let context = LAContext()
+      touchID = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        && context.biometryType == .touchID
     }
   }
 }

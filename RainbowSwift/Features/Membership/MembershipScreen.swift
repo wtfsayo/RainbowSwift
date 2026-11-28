@@ -145,7 +145,7 @@ struct MembershipScreen: View {
           Image("RnbwCoin").resizable().frame(width: 80, height: 80)
           VStack(spacing: 16) {
             RText(AmountFormatting.nativeDisplay(Decimal(string: position?.stakedValueInCurrency ?? "0") ?? 0), .heading44, weight: .heavy)
-            RText("\(membershipNumber(AmountFormatting.decimalAmount(raw: position?.stakedRnbw ?? "0", decimals: position?.decimals ?? 18))) RNBW", .body17, weight: .bold, token: .labelTertiary)
+            RText("\(stakingAmount(AmountFormatting.decimalAmount(raw: position?.stakedRnbw ?? "0", decimals: position?.decimals ?? 18), decimals: 1)) RNBW", .body17, weight: .bold, token: .labelTertiary)
           }
         }.frame(maxWidth: .infinity)
         VStack(spacing: 12) {
@@ -190,7 +190,7 @@ struct MembershipScreen: View {
               RText(L.t("rnbw_membership.staking_card.buy_more"), .sub15, weight: .semibold, token: .labelQuaternary)
             }
             Image("RnbwCoin").resizable().frame(width: 18, height: 18)
-            RText(canStake ? membershipNumber(availableRnbw) : "RNBW", .sub15, weight: .bold, token: .labelSecondary)
+            RText(canStake ? stakingAmount(availableRnbw, decimals: 2) : "RNBW", .sub15, weight: .bold, token: .labelSecondary)
             RText(L.t(canStake ? (hasPosition ? "rnbw_membership.staking_card.available_to_add" : "rnbw_membership.staking_card.available_to_stake") : (hasPosition ? "rnbw_membership.staking_card.to_add_to_stake" : "rnbw_membership.staking_card.to_stake")), .sub15, weight: .semibold, token: .labelQuaternary)
           }
         }
@@ -221,14 +221,29 @@ struct MembershipScreen: View {
     .onPreferenceChange(MembershipBadgeWidthKey.self) { badgeWidth = $0 }
   }
 
+  private func stakingAmount(_ value: Decimal, decimals: Int) -> String {
+    guard value != 0 else { return "0" }
+    var amount = value
+    var truncated = Decimal()
+    NSDecimalRound(&truncated, &amount, decimals, .down)
+    guard truncated >= Decimal(string: "0.01")! else { return "< 0.01" }
+    return AmountFormatting.grouped(truncated, fractionDigits: AmountFormatting.decimalPlaces(truncated))
+  }
+
   private func earningsCard(_ position: MembershipPosition?) -> some View {
     let cashback = AmountFormatting.decimalAmount(raw: position?.pnl.totalCashbackReceived ?? "0", decimals: position?.decimals ?? 18)
     let exit = AmountFormatting.decimalAmount(raw: position?.pnl.exchangeRateGain ?? "0", decimals: position?.decimals ?? 18)
+    let total = cashback + exit
+    let formatted = total == 0 ? "0" : AmountFormatting.grouped(total, fractionDigits: 5)
+    let decimalIndex = formatted.lastIndex(of: ".") ?? formatted.endIndex
+    let whole = String(formatted[..<decimalIndex])
+    let suffix = String(formatted[decimalIndex...])
     return VStack(alignment: .leading, spacing: 16) {
       RText(L.t("rnbw_membership.staking_earnings_card.lifetime_earnings"), .body17, weight: .bold, token: .labelTertiary)
       HStack(spacing: 8) {
         Image("RnbwCoin").resizable().frame(width: 40, height: 40)
-        RText(membershipNumber(cashback + exit), .heading34, weight: .bold, resolvedColor: { [self] mode, contextAccent in cashback + exit == 0 ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : RForeground.label.resolve(mode: mode, accent: contextAccent) })
+        (Text(whole).font(RainbowType.heading34.font).foregroundColor(total == 0 ? RColor.labelQuaternary : RColor.label)
+         + Text(suffix).font(RainbowType.heading26.font).foregroundColor(RColor.labelQuaternary))
       }
       Rectangle().fill(RColor.separatorTertiary).frame(height: 1)
       VStack(spacing: 14) {

@@ -37,7 +37,12 @@ struct SportsParticipant: Decodable {
   let moneylineOutcome: SportsOutcome?
 }
 struct SportsScoreValue: Decodable { let value: Int; let tieBreak: Int? }
-struct SportsScore: Decodable { let first: SportsScoreValue?; let second: SportsScoreValue? }
+struct SportsScore: Decodable {
+  let kind: String?
+  let first: SportsScoreValue?
+  let second: SportsScoreValue?
+  let winner: String?
+}
 struct SportsGame: Decodable, Identifiable {
   let id: String
   let competitionIds: [String]

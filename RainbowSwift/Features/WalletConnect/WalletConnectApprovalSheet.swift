@@ -8,6 +8,7 @@ struct WalletConnectApprovalSheet: View {
   var request: DappRequest? = nil
   var queue: DappRequestQueue? = nil
   @Environment(AppModel.self) private var app
+  @Environment(\.colorScheme) private var colorScheme
   @State private var submitting = false
   @State private var error: String?
   @State private var errorTitle = ""
@@ -16,18 +17,21 @@ struct WalletConnectApprovalSheet: View {
   @State private var showingWallets = false
   @State private var showingNetworks = false
   private let networkStore = BackendNetworksStore.shared
-  @State private var dappName: String?
-  @State private var dappIcon: String?
   @State private var dappStatus: String?
   private var networks: [BackendNetwork] { networkStore.networks }
   private var dappURL: String { proposal?.value.proposer.url ?? request?.origin.absoluteString ?? "" }
   private var displayName: String {
-    [dappName, proposal?.value.proposer.name, request?.dappName, request?.origin.host]
+    [proposal?.value.proposer.name, request?.dappName, request?.origin.host]
       .compactMap { $0 }.first(where: { !$0.isEmpty }) ?? L.t("walletconnect.unknown_dapp")
   }
   private var iconURL: String? {
-    [dappIcon, proposal?.value.proposer.icons.first, request?.dappImageURL?.absoluteString]
+    [proposal?.value.proposer.icons.first, request?.dappImageURL?.absoluteString]
       .compactMap { $0 }.first(where: { !$0.isEmpty })
+  }
+  private var displayHost: String {
+    guard let host = URL(string: dappURL)?.host else { return "" }
+    let components = host.split(separator: ".", omittingEmptySubsequences: false)
+    return components.count > 2 ? components.suffix(2).joined(separator: ".") : host
   }
   private var isScam: Bool { proposal?.isScam == true || dappStatus?.lowercased() == "scam" }
   private var isConnect: Bool {
@@ -52,8 +56,8 @@ struct WalletConnectApprovalSheet: View {
       AsyncImage(url: iconURL.flatMap(URL.init(string:))) { image in
         image.resizable().scaledToFill()
       } placeholder: {
-        RText(displayName.isEmpty ? "?" : displayName.split(separator: " ").compactMap(\.first).map(String.init).joined(), .sub15, weight: .semibold, color: .white)
-          .frame(maxWidth: .infinity, maxHeight: .infinity).background(RColor.Legacy.dark)
+        RText(displayName.isEmpty ? "?" : displayName.split(separator: " ").compactMap(\.first).map(String.init).joined(), .sub15, weight: .semibold, color: colorScheme == .dark ? .white : RColor.Legacy.blueGreyDark.opacity(0.5))
+          .frame(maxWidth: .infinity, maxHeight: .infinity).background(RColor.surfacePrimary)
       }
       .frame(width: 60, height: 60).background(RColor.fill).clipShape(RoundedRectangle(cornerRadius: 18))
       .shadow(color: RColor.Legacy.shadow.opacity(0.14), radius: 5, x: 0, y: 6)
@@ -65,7 +69,7 @@ struct WalletConnectApprovalSheet: View {
       HStack(spacing: 4) {
         if isScam { Image(systemName: "exclamationmark.triangle.fill") }
         if request?.isBrowser == true && dappStatus?.lowercased() == "verified" { Image(systemName: "checkmark.seal.fill") }
-        RText(URL(string: dappURL)?.host ?? dappURL, RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .heavy), color: isScam ? .red : .blue50)
+        RText(displayHost, RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .heavy), color: isScam ? .red : .blue50)
       }.foregroundStyle(isScam ? Color.red : Color.blue).padding(.vertical, 30)
       Rectangle().fill(RColor.separatorSecondary).frame(height: 1).padding(.horizontal, 84)
       if isScam {
@@ -203,7 +207,7 @@ struct WalletConnectApprovalSheet: View {
   private func loadDappMetadata() async {
     struct Envelope: Decodable {
       struct Payload: Decodable {
-        struct Dapp: Decodable { let name: String?; let iconURL: String?; let status: String? }
+        struct Dapp: Decodable { let status: String? }
         let dApp: Dapp?
       }
       let data: Payload?
@@ -215,13 +219,11 @@ struct WalletConnectApprovalSheet: View {
     query.setValue("application/json", forHTTPHeaderField: "Content-Type")
     query.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
     query.httpBody = try? JSONSerialization.data(withJSONObject: [
-      "query": "query getdApp($shortName: String!, $url: String!, $status: Boolean!) { dApp(shortName: $shortName, url: $url) { name iconURL status @include(if: $status) } }",
+      "query": "query getdApp($shortName: String!, $url: String!, $status: Boolean!) { dApp(shortName: $shortName, url: $url) { status @include(if: $status) } }",
       "variables": ["shortName": "", "url": url, "status": true]
     ])
     guard let (data, _) = try? await URLSession.shared.data(for: query),
           let dapp = try? JSONDecoder().decode(Envelope.self, from: data).data?.dApp else { return }
-    dappName = dapp.name
-    dappIcon = dapp.iconURL
     dappStatus = dapp.status
   }
 }

@@ -311,8 +311,8 @@ struct RnbwUnstakeSheet: View {
             }.padding(.top, 44)
             VStack(spacing: 0) {
               row(L.t("rnbw_staking.unstake_sheet.exit_fee"), "\(fee)%")
-              row(L.t("rnbw_staking.unstake_sheet.receive"), "\(AmountFormatting.plainString(values.receive)) RNBW")
-              row(L.t("rnbw_staking.unstake_sheet.total_return"), "\(values.netReturn > 0 ? "+" : "")\(AmountFormatting.plainString(values.netReturn)) RNBW", color: values.netReturn > 0 ? RColor.positive : RColor.negative)
+              row(L.t("rnbw_staking.unstake_sheet.receive"), "\(AmountFormatting.grouped(values.receive, fractionDigits: 0)) RNBW")
+              row(L.t("rnbw_staking.unstake_sheet.total_return"), "\(values.netReturn > 0 ? "+" : "")\(AmountFormatting.grouped(AmountFormatting.round(values.netReturn, places: 4), fractionDigits: 0)) RNBW", color: values.netReturn > 0 ? RColor.positive : RColor.negative)
             }.padding(.horizontal, 16).padding(.top, 48)
             if let error { RText(error, .caption13, color: RColor.negative).padding(.top, 12) }
             if TransferNetwork.broadcasting(chainId: StakingStore.chainID) == nil || model.account?.isReadOnly != false {

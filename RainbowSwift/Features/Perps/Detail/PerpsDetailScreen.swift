@@ -108,7 +108,7 @@ struct PerpsDetailScreen: View {
                       }
                       HStack(spacing: 5) {
                         RText(L.t(takeProfit ? "perps.trigger_orders.gain" : "perps.trigger_orders.loss"), .caption13, weight: .bold, token: .labelTertiary)
-                        RText(AmountFormatting.nativeDisplay(projected), .caption13, weight: .bold, color: takeProfit ? RColor.positive : RColor.negative)
+                        RText(perpsFormatUSD(projected), .caption13, weight: .bold, color: takeProfit ? RColor.positive : RColor.negative)
                       }
                     }
                     Spacer()
@@ -313,9 +313,9 @@ struct PerpsDetailScreen: View {
           RText(String(format: "%@ %.2f%%", pnl > 0 ? "􀄨" : "􀄩", abs((Double(position.returnOnEquity) ?? 0) * 100)), .body17, weight: .heavy, color: pnlColor)
         }
         HStack {
-          RText(AmountFormatting.nativeDisplay(equity), .heading22, weight: .heavy, color: colorScheme == .dark ? RColor.label : perpsGreen)
+          RText(perpsFormatUSD(equity), .heading22, weight: .heavy, color: colorScheme == .dark ? RColor.label : perpsGreen)
           Spacer()
-          RText((pnl > 0 ? "+" : "-") + AmountFormatting.nativeDisplay(abs(pnl)), .heading22, weight: .heavy, color: pnlColor)
+          RText((pnl > 0 ? "+" : "-") + perpsFormatUSD(abs(pnl)), .heading22, weight: .heavy, color: pnlColor)
         }
       }.padding(20)
         .background(colorScheme == .dark ? Color(hex: 0x171E20) : perpsGreen.opacity(0.08), in: RoundedRectangle(cornerRadius: 28))
@@ -342,7 +342,7 @@ struct PerpsDetailScreen: View {
         separator
         positionDetailRow(L.t("perps.positions.entry_price"), position.entryPx.map(perpsAssetPrice) ?? L.t("perps.common.not_available"))
         separator
-        positionDetailRow(L.t("perps.positions.funding"), (perpsDecimal(position.cumFunding.sinceOpen) > 0 ? "-" : "") + AmountFormatting.nativeDisplay(abs(perpsDecimal(position.cumFunding.sinceOpen))))
+        positionDetailRow(L.t("perps.positions.funding"), (perpsDecimal(position.cumFunding.sinceOpen) > 0 ? "-" : "") + perpsFormatUSD(abs(perpsDecimal(position.cumFunding.sinceOpen))))
       }.padding(20)
         .background(colorScheme == .dark ? Color(hex: 0x171E20) : lightFill, in: RoundedRectangle(cornerRadius: 28))
         .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(colorScheme == .dark ? perpsGreen.opacity(0.06) : lightFill, lineWidth: colorScheme == .dark ? 2 : 5 / 3))
@@ -421,7 +421,7 @@ private struct PerpsPriceChart: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       VStack(alignment: .leading, spacing: 20) {
-        RText(displayedPrice.map { AmountFormatting.nativeDisplay(Decimal($0)) } ?? usd(price), .heading34, weight: .heavy)
+        RText(displayedPrice.map { perpsAssetPrice(AmountFormatting.plainString(Decimal($0))) } ?? usd(price), .heading34, weight: .heavy)
         if let change = displayedChange {
           RText(String(format: "%+.2f%%  %@", change, range.rawValue), .title20, weight: .heavy,
                 color: change >= 0 ? RColor.Legacy.green : RColor.Legacy.red)
@@ -536,14 +536,14 @@ struct PerpsTradeDetailsSheet: View {
           }.frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: Capsule())
         }.disabled(sharing)
         RText(trade.executionType.description, .heading26, weight: .heavy)
-        if !opening { RText(AmountFormatting.nativeDisplay(net), .heading44, weight: .heavy, color: net < 0 ? RColor.negative : RColor.positive) }
+        if !opening { RText(perpsFormatUSD(net), .heading44, weight: .heavy, color: net < 0 ? RColor.negative : RColor.positive) }
         VStack(spacing: 4) {
           stat(L.t("perps.trade_details_sheet.market"), fill.coin, highlighted: true)
           if opening { stat(L.t("perps.trade_details_sheet.entry_price"), usd(fill.px)) }
           else {
-            if let entry { stat(L.t("perps.trade_details_sheet.entry_price"), AmountFormatting.nativeDisplay(entry)) }
+            if let entry { stat(L.t("perps.trade_details_sheet.entry_price"), perpsAssetPrice(AmountFormatting.plainString(entry))) }
             stat(L.t("perps.trade_details_sheet.close_price"), usd(fill.px), highlighted: true)
-            Button { hidden.toggle() } label: { stat(L.t(net < 0 ? "perps.trade_details_sheet.loss" : "perps.trade_details_sheet.profit"), hidden ? "•••••" : AmountFormatting.nativeDisplay(net)) }.buttonStyle(.pressAnimation(scaleTo: 0.975))
+            Button { hidden.toggle() } label: { stat(L.t(net < 0 ? "perps.trade_details_sheet.loss" : "perps.trade_details_sheet.profit"), hidden ? "•••••" : perpsFormatUSD(net)) }.buttonStyle(.pressAnimation(scaleTo: 0.975))
           }
           stat(L.t("perps.trade_details_sheet.date"), tradeDate(fill.time), highlighted: true)
         }
@@ -679,7 +679,6 @@ private func compactUSD(_ value: Decimal) -> String {
   let formatted = formatter.string(from: NSDecimalNumber(decimal: rounded)) ?? "0"
   return "\(value < 0 ? "-" : "")$\(formatted)\(suffix)"
 }
-private func usd(_ value: String) -> String { AmountFormatting.nativeDisplay(perpsDecimal(value)) }
-private func usdProduct(_ a: String, _ b: String) -> String { AmountFormatting.nativeDisplay(perpsDecimal(a) * perpsDecimal(b)) }
+private func usd(_ value: String) -> String { perpsAssetPrice(value) }
 private func percent(_ value: String) -> String { "\(AmountFormatting.plainString(perpsDecimal(value) * 100))%" }
 private func tradeDate(_ time: Int64) -> String { Date(timeIntervalSince1970: Double(time) / 1000).formatted(.dateTime.month(.abbreviated).day().hour().minute()) }

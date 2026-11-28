@@ -124,7 +124,7 @@ struct PerpsAccountScreen: View {
       VStack(alignment: .leading, spacing: 10) {
         RText(L.t("perps.account.available_balance").uppercased(), .mini11, weight: .heavy, token: .labelSecondary)
         if let balance = store.availableBalance {
-          RText(AmountFormatting.nativeDisplay(balance), .body17, weight: .heavy, color: accent.opacity(balance == 0 ? 0.4 : 1))
+          RText(perpsFormatUSD(balance), .body17, weight: .heavy, color: accent.opacity(balance == 0 ? 0.4 : 1))
         } else {
           ProgressView().controlSize(.small)
         }
@@ -176,14 +176,14 @@ struct PerpsAccountScreen: View {
           }
         }
         HStack {
-          RText(AmountFormatting.nativeDisplay(equity), .heading30, weight: .heavy, resolvedColor: { [self] mode, contextAccent in positions.isEmpty ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : RForeground.label.resolve(mode: mode, accent: contextAccent) })
+          RText(perpsFormatUSD(equity), .heading30, weight: .heavy, resolvedColor: { [self] mode, contextAccent in positions.isEmpty ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : RForeground.label.resolve(mode: mode, accent: contextAccent) })
           Spacer()
           if !positions.isEmpty {
             let pnlColor = pnl > 0 ? RColor.positive : pnl < 0 ? RColor.negative : RColor.labelTertiary
             HStack(spacing: 2) {
               RText(pnl > 0 ? "+" : "-", .title20, weight: .heavy, color: pnlColor)
                 .shadow(color: colorScheme == .dark ? pnlColor.opacity(0.2) : .clear, radius: 16)
-              RText(AmountFormatting.nativeDisplay(abs(pnl)), .heading22, weight: .heavy, color: pnlColor)
+              RText(perpsFormatUSD(abs(pnl)), .heading22, weight: .heavy, color: pnlColor)
                 .shadow(color: colorScheme == .dark ? pnlColor.opacity(0.2) : .clear, radius: 16)
             }
           }
