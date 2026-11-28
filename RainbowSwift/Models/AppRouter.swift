@@ -95,6 +95,7 @@ final class AppRouter {
   var notificationENSFocus: String?
   var notificationENSAvatar: URL?
   var notificationTransaction: ActivityRowModel?
+  var notificationActivityPresented = false
   private(set) var pendingAfterDismiss: Sheet?
   private var actionAfterDismiss: (() -> Void)?
   private(set) var settingsRoute: SettingsRoute = .root

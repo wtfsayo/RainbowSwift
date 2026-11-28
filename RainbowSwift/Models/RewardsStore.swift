@@ -53,8 +53,17 @@ struct RewardsEstimatePayload: Encodable {
 }
 
 @MainActor @Observable
+private final class RewardsBalanceCache {
+  var balances: [String: RewardsBalance] = [:]
+}
+
+@MainActor @Observable
 final class RewardsStore {
-  private(set) var balance: RewardsBalance?
+  private static let sharedBalances = RewardsBalanceCache()
+  var balance: RewardsBalance? {
+    guard let cacheKey else { return nil }
+    return Self.sharedBalances.balances[cacheKey]
+  }
   private(set) var error: Error?
   private(set) var isLoading = false
   private var generation = 0
@@ -66,11 +75,21 @@ final class RewardsStore {
     if let address = WalletDataCache.selectedAddress { restore(address: address, currency: NativeCurrency.selected.code) }
   }
 
+  func select(address: String, currency: String) {
+    let key = address.lowercased() + "|" + currency.lowercased()
+    if cacheKey != key {
+      generation += 1
+      restore(address: address, currency: currency)
+      error = nil
+      isLoading = false
+    }
+  }
+
   func load(address: String, currency: String) async {
+    select(address: address, currency: currency)
     generation += 1
     let current = generation
     let key = address.lowercased() + "|" + currency.lowercased()
-    if cacheKey != key { restore(address: address, currency: currency) }
     error = nil
     isLoading = balance == nil
     do {
@@ -81,7 +100,7 @@ final class RewardsStore {
           URLQueryItem(name: "currency", value: currency),
         ])
       guard current == generation else { return }
-      balance = response.result
+      Self.sharedBalances.balances[key] = response.result
       WalletDataCache.save(response.result, name: "rewards", address: address, currency: currency, version: 1)
     } catch {
       guard current == generation else { return }
@@ -90,9 +109,19 @@ final class RewardsStore {
     if current == generation { isLoading = false }
   }
 
+  static func cachedBalance(address: String, currency: String) -> RewardsBalance? {
+    let key = address.lowercased() + "|" + currency.lowercased()
+    return sharedBalances.balances[key]
+      ?? WalletDataCache.load(RewardsBalance.self, name: "rewards", address: address, currency: currency, version: 1)
+  }
+
   private func restore(address: String, currency: String) {
-    cacheKey = address.lowercased() + "|" + currency.lowercased()
-    balance = WalletDataCache.load(RewardsBalance.self, name: "rewards", address: address, currency: currency, version: 1)
+    let key = address.lowercased() + "|" + currency.lowercased()
+    cacheKey = key
+    if Self.sharedBalances.balances[key] == nil,
+       let cached = Self.cachedBalance(address: address, currency: currency) {
+      Self.sharedBalances.balances[key] = cached
+    }
   }
 
   func estimate(_ payload: RewardsEstimatePayload) async throws -> RewardsEstimate {

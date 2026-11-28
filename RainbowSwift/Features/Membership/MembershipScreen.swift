@@ -49,7 +49,7 @@ struct MembershipScreen: View {
           }
           if let rewards = store.rewards, rewards.claimableRnbw != "0" {
             claimCard(title: L.t("rnbw_membership.claim_card.rewards"),
-                      amount: RewardsBalance(claimableRnbw: rewards.claimableRnbw, claimableValueInCurrency: rewards.claimableValueInCurrency, decimals: rewards.decimals, hasPendingClaim: rewards.hasPendingClaim).tokenAmount,
+                      amount: rewards.tokenAmount,
                       value: rewards.claimableValueInCurrency) { presentRewardsClaim() }
           }
           if let airdrop = store.airdrop, airdrop.available.amountInDecimal != "0" {
@@ -102,13 +102,8 @@ struct MembershipScreen: View {
   }
 
   private func presentRewardsClaim() {
-    if let rewards = store.rewards {
-      claimBalance = RewardsBalance(claimableRnbw: rewards.claimableRnbw,
-        claimableValueInCurrency: rewards.claimableValueInCurrency, decimals: rewards.decimals,
-        hasPendingClaim: rewards.hasPendingClaim)
-    } else if let address = app.account?.address,
-              let cached = WalletDataCache.load(RewardsBalance.self, name: "rewards", address: address,
-                                                currency: NativeCurrency.selected.code, version: 1) {
+    if let address = app.account?.address,
+       let cached = RewardsStore.cachedBalance(address: address, currency: NativeCurrency.selected.code) {
       claimBalance = cached
     } else {
       claimBalance = RewardsBalance(claimableRnbw: "0", claimableValueInCurrency: "0", decimals: 18, hasPendingClaim: false)

@@ -31,13 +31,6 @@ struct MembershipPosition: Decodable {
   let tier: MembershipTier
 }
 
-struct MembershipRewards: Decodable {
-  let claimableRnbw: String
-  let claimableValueInCurrency: String
-  let decimals: Int
-  let hasPendingClaim: Bool
-}
-
 struct MembershipAirdrop: Decodable {
   struct Amount: Decodable {
     let amountInDecimal: String
@@ -57,15 +50,19 @@ private struct MembershipResponse<T: Decodable>: Decodable { let result: T }
 @MainActor @Observable
 final class MembershipStore {
   private(set) var position: MembershipPosition?
-  private(set) var rewards: MembershipRewards?
+  var rewards: RewardsBalance? { rewardsStore.balance }
   private(set) var airdrop: MembershipAirdrop?
   private(set) var error: Error?
   private(set) var isLoading = false
   private var generation = 0
   private var loadedAddress: String?
   private let client: PlatformClient
+  private let rewardsStore: RewardsStore
 
-  init(client: PlatformClient = PlatformClient()) { self.client = client }
+  init(client: PlatformClient = PlatformClient()) {
+    self.client = client
+    self.rewardsStore = RewardsStore(client: client)
+  }
 
   var tiers: [MembershipTier] { position?.allTiers.isEmpty == false ? position!.allTiers : MembershipTier.fallback }
   var tierIndex: Int { tiers.firstIndex(where: { $0.level == position?.tier.level }) ?? 0 }
@@ -84,9 +81,9 @@ final class MembershipStore {
   }
 
   func load(address: String, currency: String = "usd") async {
+    rewardsStore.select(address: address, currency: currency)
     if loadedAddress?.lowercased() != address.lowercased() {
       position = nil
-      rewards = nil
       airdrop = nil
       loadedAddress = address
     }
@@ -105,14 +102,9 @@ final class MembershipStore {
       self.error = error
     }
     isLoading = false
-    do {
-      let response: MembershipResponse<MembershipRewards> = try await client.get("/rewards/GetRewardsBalance", query: base)
-      guard generation == requestGeneration else { return }
-      rewards = response.result
-    } catch {
-      guard generation == requestGeneration else { return }
-      self.error = error
-    }
+    await rewardsStore.load(address: address, currency: currency)
+    guard generation == requestGeneration else { return }
+    if let error = rewardsStore.error { self.error = error }
     do {
       let response: MembershipResponse<MembershipAirdrop> = try await client.get("/rewards/GetAirdropBalance", query: common)
       guard generation == requestGeneration else { return }

@@ -43,6 +43,7 @@ struct RainbowSwiftApp: App {
         }
         .modifier(RainbowToastMount(app: app, router: router, activity: activity, config: remoteConfig, theme: theme))
         .background(LedgerSigningWindowInstaller(theme: theme).frame(width: 0, height: 0))
+        .background(NotificationActivityWindowInstaller(app: app, router: router, activity: activity, config: remoteConfig, theme: theme).frame(width: 0, height: 0))
         .onOpenURL { url in
           Task { @MainActor in
             do {
@@ -93,6 +94,130 @@ struct RainbowSwiftApp: App {
         .task { await remoteConfig.run() }
         .preferredColorScheme(theme == "dark" ? .dark : theme == "light" ? .light : nil)
         .tint(Color.blue50)
+    }
+  }
+}
+
+private struct NotificationActivityWindowInstaller: UIViewRepresentable {
+  let app: AppModel
+  let router: AppRouter
+  let activity: ActivityStore
+  let config: RemoteConfigStore
+  let theme: String
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
+
+  func makeUIView(context: Context) -> Anchor {
+    let view = Anchor()
+    view.isUserInteractionEnabled = false
+    view.onWindowChange = { [weak view, weak coordinator = context.coordinator] in
+      guard let scene = view?.window?.windowScene else { return }
+      coordinator?.install(scene: scene, app: app, router: router, activity: activity, config: config, theme: theme)
+    }
+    return view
+  }
+
+  func updateUIView(_ view: Anchor, context: Context) {
+    if let scene = view.window?.windowScene {
+      context.coordinator.install(scene: scene, app: app, router: router, activity: activity, config: config, theme: theme)
+    }
+  }
+
+  static func dismantleUIView(_ view: Anchor, coordinator: Coordinator) {
+    coordinator.window?.isHidden = true
+    coordinator.window = nil
+  }
+
+  final class Anchor: UIView {
+    var onWindowChange: (() -> Void)?
+    override func didMoveToWindow() { super.didMoveToWindow(); onWindowChange?() }
+  }
+
+  @MainActor final class Coordinator {
+    var window: NotificationActivityWindow?
+
+    func install(scene: UIWindowScene, app: AppModel, router: AppRouter, activity: ActivityStore, config: RemoteConfigStore, theme: String) {
+      if window?.windowScene !== scene {
+        window?.isHidden = true
+        let next = NotificationActivityWindow(windowScene: scene)
+        next.router = router
+        next.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
+        next.backgroundColor = .clear
+        let host = UIHostingController(rootView: NotificationActivityWindowContent()
+          .environment(app).environment(router).environment(activity).environment(config))
+        host.view.backgroundColor = .clear
+        host.view.isOpaque = false
+        next.rootViewController = host
+        next.isHidden = false
+        window = next
+      }
+      window?.overrideUserInterfaceStyle = theme == "dark" ? .dark : theme == "light" ? .light : .unspecified
+    }
+  }
+}
+
+private final class NotificationActivityWindow: UIWindow {
+  weak var router: AppRouter?
+
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    guard router?.notificationActivityPresented == true || router?.notificationTransaction != nil else { return nil }
+    return super.hitTest(point, with: event)
+  }
+}
+
+private struct NotificationActivityWindowContent: View {
+  @Environment(AppRouter.self) private var router
+  @State private var dragOffset: CGFloat = 0
+  @State private var retrySwap = false
+
+  var body: some View {
+    GeometryReader { geometry in
+      let topOffset = geometry.safeAreaInsets.top + 15
+      let sheetHeight = geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom - topOffset
+      ZStack(alignment: .top) {
+        if router.notificationActivityPresented {
+          Color.black.opacity(0.8)
+            .ignoresSafeArea()
+            .onTapGesture { router.notificationActivityPresented = false }
+            .transition(.opacity)
+          ActivityScreen(
+            onSheetDragChanged: { dragOffset = $0 },
+            onSheetDragEnded: { offset, velocity in
+              if (abs(velocity) > 300 && velocity > 0) || (abs(velocity) <= 300 && offset >= sheetHeight / 2) {
+                router.notificationActivityPresented = false
+              } else {
+                withAnimation(.spring(response: 0.3, dampingFraction: 1)) { dragOffset = 0 }
+              }
+            }
+          )
+          .accessibilityIdentifier(AppRouter.Sheet.activity.accessibilityIdentifier)
+          .accessibilityAction(.escape) { router.notificationActivityPresented = false }
+          .frame(height: sheetHeight)
+          .clipShape(RoundedRectangle(cornerRadius: 39, style: .continuous))
+          .offset(y: topOffset + dragOffset)
+          .transition(.move(edge: .bottom))
+        }
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+      .ignoresSafeArea()
+    }
+    .animation(.spring(response: 0.3, dampingFraction: 1), value: router.notificationActivityPresented)
+    .onChange(of: router.notificationActivityPresented) { _, presented in
+      if presented { dragOffset = 0 }
+    }
+    .panModalSheet(item: Binding(get: { router.notificationTransaction }, set: { router.notificationTransaction = $0 }), onDismiss: {
+      if retrySwap {
+        retrySwap = false
+        router.notificationActivityPresented = false
+        router.presentSwap(nil)
+      }
+    }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7,
+       background: RColor.surfacePrimaryElevated, handleStyle: .slackBlur) { row in
+      TransactionDetailsSheet(row: row) {
+        retrySwap = true
+        router.notificationTransaction = nil
+      }
+      .accessibilityIdentifier("transaction-details-sheet")
     }
   }
 }
@@ -198,7 +323,6 @@ struct MainTabView: View {
   @AppStorage("experimental.RNBW Membership") private var membership = false
   @AppStorage("experimental.RNBW Rewards") private var rewards = false
   @State private var activityDragOffset: CGFloat = 0
-  @State private var retryNotificationSwap = false
 
   var body: some View {
     ZStack(alignment: .bottom) {
@@ -277,19 +401,6 @@ struct MainTabView: View {
     // AppRouter.presentAfterDismiss: RN goBack → navigate handoffs present the next route once this one is gone.
     .sheet(item: route(fullScreen: false), onDismiss: router.sheetDidDismiss, content: present)
     .fullScreenCover(item: route(fullScreen: true), onDismiss: router.sheetDidDismiss, content: present)
-    .panModalSheet(item: Binding(get: { router.notificationTransaction }, set: { router.notificationTransaction = $0 }), onDismiss: {
-      if retryNotificationSwap {
-        retryNotificationSwap = false
-        router.presentSwap(nil)
-      }
-    }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7,
-       background: RColor.surfacePrimaryElevated, handleStyle: .slackBlur) { row in
-      TransactionDetailsSheet(row: row) {
-        retryNotificationSwap = true
-        router.notificationTransaction = nil
-      }
-      .accessibilityIdentifier("transaction-details-sheet")
-    }
     // navigation/config.tsx:252-263: swap uses a full-height PanModal, .3s and damping 1.
     .panModalSheet(isPresented: swapPresented, longFormHeight: .full, topOffset: 0, cornerRadius: 0,
                    backdropOpacity: 0.9, background: .clear, showsHandle: false,

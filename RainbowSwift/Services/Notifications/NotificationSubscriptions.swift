@@ -89,7 +89,7 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
             let type = payload["transaction_type"] as? String, !type.isEmpty,
             let wallet = app.wallets.first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame }) else { return }
       if app.account?.address.caseInsensitiveCompare(address) != .orderedSame { app.select(wallet) }
-      router.dismissThen { self.openActivity(router) }
+      openActivity(router)
       Task {
         do {
           let response: NotificationTransactionResponse = try await PlatformClient().get(
@@ -117,9 +117,13 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
       guard let propsData = propsString.data(using: .utf8),
             let props = try? JSONSerialization.jsonObject(with: propsData) as? [String: Any] else { return }
       guard Self.marketingRoutes.contains(route) else { return }
-      router.dismissThen { [weak self, weak router] in
-        guard let self, let router else { return }
-        self.navigate(route, props: props, router: router)
+      if route == "PROFILE_SCREEN" {
+        navigate(route, props: props, router: router)
+      } else {
+        router.dismissThen { [weak self, weak router] in
+          guard let self, let router else { return }
+          self.navigate(route, props: props, router: router)
+        }
       }
     case "wc":
       Log.debug("[NotificationsHandler]: handling wallet connect notification")
@@ -280,7 +284,7 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
     let showSports = !AppEnvironment.isTest &&
       (RemoteConfigStore.shared.bool("polymarket_enabled") || ExperimentalFlags.isOn(.polymarket))
     if showSports {
-      router.present(.activity)
+      router.notificationActivityPresented = true
     } else {
       router.selectedTab = .activity
     }
