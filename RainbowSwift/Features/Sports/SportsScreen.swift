@@ -16,7 +16,6 @@ struct SportsScreen: View {
   @State private var store = SportsStore()
   @State private var predictionsWallet = PolymarketStore.sharedWallet
   @State private var predictionsPositions = PolymarketBrowseStore.sharedPositions
-  @State private var livePrices = PolymarketLivePrices()
   @State private var usdToNativeRate: Decimal?
   @State private var expanded: Set<String> = []
   @State private var category = "live"
@@ -71,7 +70,7 @@ struct SportsScreen: View {
     }
     .task(id: "\(positionTokenIDs.joined(separator: ",")):\(scenePhase)") {
       guard !predictionsHost, scenePhase == .active else { return }
-      await livePrices.poll(tokenIDs: positionTokenIDs, interval: .seconds(5))
+      await predictionsPositions.positionPrices.poll(tokenIDs: positionTokenIDs, interval: .seconds(5))
     }
     .task(id: currencyCode) {
       guard !predictionsHost else { return }
@@ -378,14 +377,9 @@ struct SportsScreen: View {
   }
 
   private var portfolioButton: some View {
-    let positions = predictionsPositions.positions.filter { !$0.redeemable || $0.currentValue != 0 }
-    let positionsValue = positions.reduce(Decimal.zero) { total, position in
-      if !position.redeemable, let price = livePrices.buy[position.tokenId] {
-        return total + Decimal(position.currentSize) * Decimal(price)
-      }
-      return total + Decimal(position.currentValue)
-    }
-    let total = truncateUSD(predictionsWallet.collateralBalance ?? 0) + truncateUSD(positionsValue)
+    let summary = predictionsPositions.positionsSummary(prices: predictionsPositions.positionPrices.buy)
+    let positions = summary.active
+    let total = truncateUSD(predictionsWallet.collateralBalance ?? 0) + summary.truncatedValue
     let value = usdToNativeRate.map { portfolioCurrency(total * $0) } ?? "—"
     let count = total == 0 ? 0 : positions.count
     let label = count == 0 ? "label" : (count == 1 ? "label_positions_singular" : "label_positions_plural")

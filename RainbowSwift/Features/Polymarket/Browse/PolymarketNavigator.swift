@@ -104,6 +104,10 @@ struct PolymarketNavigator: View {
       guard scenePhase == .active && page != .portfolio else { return }
       await livePrices.poll(tokenIDs: visibleEventTokens.values.flatMap { $0 }, interval: .seconds(5), includeBuy: false)
     }
+    .task(id: "\(positions.positions.filter { !$0.redeemable }.map(\.tokenId).sorted().joined(separator: ",")):\(scenePhase):\(page)") {
+      guard scenePhase == .active && page == .portfolio else { return }
+      await positions.positionPrices.poll(tokenIDs: positions.positions.filter { !$0.redeemable }.map(\.tokenId), interval: .seconds(5))
+    }
     .task(id: app.account?.address) { await refreshBalance() }
     .sheet(isPresented: $showingDeposit) {
       PolymarketDepositScreen(refreshBalance: { await refreshBalance() })
@@ -268,7 +272,7 @@ struct PolymarketNavigator: View {
           RText(L.t("perps.positions.open_positions"), .body17, weight: .heavy, resolvedColor: { [self] mode, contextAccent in positions.positions.isEmpty ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
           if positions.positionsLoading { ProgressView() }
           else if positions.positionsError == nil {
-            RText(positions.positions.reduce(0) { $0 + $1.currentValue }.formatted(.currency(code: "USD")), .heading30, weight: .heavy, resolvedColor: { [self] mode, contextAccent in positions.positions.isEmpty ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : RForeground.label.resolve(mode: mode, accent: contextAccent) })
+            RText(positions.positionsSummary(prices: positions.positionPrices.buy).value.formatted(.currency(code: "USD")), .heading30, weight: .heavy, resolvedColor: { [self] mode, contextAccent in positions.positions.isEmpty ? RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) : RForeground.label.resolve(mode: mode, accent: contextAccent) })
           }
           if positions.positionsError != nil {
             RText(L.t("predictions.errors.failed_to_load"), .body17, weight: .bold, token: .labelSecondary)

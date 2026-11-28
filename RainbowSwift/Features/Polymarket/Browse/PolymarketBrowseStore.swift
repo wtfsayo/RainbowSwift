@@ -51,79 +51,100 @@ struct PolymarketPosition: Codable, Identifiable {
   private var redemptions: [UUID: Redemption] = [:]
   private var latest: [String: [String: PolymarketPosition]] = [:]
   private struct BuyChange {
-    let id: UUID
     let market: PolymarketMarket
     let event: PolymarketEvent
     let outcomeIndex: Int
     let teams: [PolymarketTeam]?
     var amounts: PolymarketOrderAmounts
   }
-  private struct PendingBuys {
+  private enum Change {
+    case reservation
+    case buy(BuyChange)
+    case removal(settled: Bool)
+  }
+  private struct Operation {
+    let id: UUID
+    var change: Change
+  }
+  private struct PendingPositions {
     let baseline: PolymarketPosition?
-    var changes: [BuyChange]
-    var reservations: Set<UUID>
+    var operations: [Operation]
     var updatedAt: Date
   }
-  private var buys: [String: [String: PendingBuys]] = [:]
+  private var pendingPositions: [String: [String: PendingPositions]] = [:]
 
   func beginBuy(proxy: String, tokenID: String) -> UUID {
     let address = key(proxy)
     let id = UUID()
-    var pending = buys[address]?[tokenID] ?? PendingBuys(baseline: latest[address]?[tokenID], changes: [], reservations: [], updatedAt: Date())
-    pending.reservations.insert(id)
+    guard let cached = latest[address] else { return id }
+    var pending = pendingPositions[address]?[tokenID] ?? PendingPositions(baseline: cached[tokenID], operations: [], updatedAt: Date())
+    pending.operations.append(Operation(id: id, change: .reservation))
     pending.updatedAt = Date()
-    buys[address, default: [:]][tokenID] = pending
+    pendingPositions[address, default: [:]][tokenID] = pending
     return id
   }
 
   func publishBuy(proxy: String, tokenID: String, id: UUID, market: PolymarketMarket, event: PolymarketEvent,
                   outcomeIndex: Int, teams: [PolymarketTeam]?, amounts: PolymarketOrderAmounts) {
     let address = key(proxy)
-    guard var pending = buys[address]?[tokenID], pending.reservations.remove(id) != nil else { return }
-    pending.changes.append(BuyChange(id: id, market: market, event: event, outcomeIndex: outcomeIndex, teams: teams, amounts: amounts))
+    guard var pending = pendingPositions[address]?[tokenID],
+          let index = pending.operations.firstIndex(where: { $0.id == id }),
+          case .reservation = pending.operations[index].change else { return }
+    pending.operations.remove(at: index)
+    pending.operations.append(Operation(id: id, change: .buy(BuyChange(market: market, event: event, outcomeIndex: outcomeIndex, teams: teams, amounts: amounts))))
     pending.updatedAt = Date()
-    buys[address]?[tokenID] = pending
-    latest[address, default: [:]][tokenID] = expectedPosition(pending, proxy: proxy, tokenID: tokenID)
+    pendingPositions[address]?[tokenID] = pending
+    latest[address]?[tokenID] = expectedPosition(pending, proxy: proxy, tokenID: tokenID)
   }
 
   func finishBuy(proxy: String, tokenID: String, id: UUID, amounts: PolymarketOrderAmounts?, discard: Bool) {
     let address = key(proxy)
-    guard var pending = buys[address]?[tokenID] else { return }
+    guard var pending = pendingPositions[address]?[tokenID],
+          let index = pending.operations.firstIndex(where: { $0.id == id }) else { return }
     if discard {
-      pending.reservations.remove(id)
-      pending.changes.removeAll { $0.id == id }
-    } else if let index = pending.changes.firstIndex(where: { $0.id == id }), let amounts {
-      pending.changes[index].amounts = amounts
+      pending.operations.remove(at: index)
+    } else if let amounts, case .buy(var buy) = pending.operations[index].change {
+      buy.amounts = amounts
+      pending.operations[index].change = .buy(buy)
     }
+    updatePending(pending, address: address, tokenID: tokenID)
+  }
+
+  private func updatePending(_ pending: PendingPositions, address: String, tokenID: String) {
+    var pending = pending
     pending.updatedAt = Date()
-    if pending.changes.isEmpty && pending.reservations.isEmpty {
-      buys[address]?.removeValue(forKey: tokenID)
-      latest[address]?[tokenID] = pending.baseline
+    latest[address, default: [:]][tokenID] = expectedPosition(pending, proxy: address, tokenID: tokenID)
+    if pending.operations.isEmpty {
+      pendingPositions[address]?.removeValue(forKey: tokenID)
     } else {
-      buys[address]?[tokenID] = pending
-      latest[address]?[tokenID] = expectedPosition(pending, proxy: proxy, tokenID: tokenID)
+      pendingPositions[address, default: [:]][tokenID] = pending
     }
   }
 
-  private func expectedPosition(_ pending: PendingBuys, proxy: String, tokenID: String) -> PolymarketPosition? {
-    pending.changes.reduce(pending.baseline) { current, change in
-      let index = change.outcomeIndex
-      guard index >= 0, index < change.market.outcomeNames.count else { return current }
-      let size = (current?.currentSize ?? 0) + NSDecimalNumber(decimal: change.amounts.tokens).doubleValue
-      let cost = (current?.entryCostUSDC ?? 0) + NSDecimalNumber(decimal: change.amounts.usd).doubleValue
-      let price = index < change.market.prices.count ? Double(change.market.prices[index]) ?? (size == 0 ? 0 : cost / size) : (size == 0 ? 0 : cost / size)
-      let value = size * price
-      return PolymarketPosition(tokenId: tokenID, eventId: change.event.id, slug: change.market.slug ?? "",
-        icon: change.market.icon, outcome: change.market.outcomeNames[index], currentSize: size, currentValue: value,
-        unrealizedPnl: value - cost, redeemable: false, proxyWallet: proxy, conditionId: change.market.conditionId,
-        entryCostUSDC: cost, currentPrice: price, eventSlug: change.event.slug, outcomeIndex: index,
-        negativeRisk: change.market.negRisk, market: change.market, event: change.event, teams: current?.teams ?? change.teams)
+  private func expectedPosition(_ pending: PendingPositions, proxy: String, tokenID: String) -> PolymarketPosition? {
+    pending.operations.reduce(pending.baseline) { current, operation in
+      switch operation.change {
+      case .reservation: return current
+      case .removal: return nil
+      case .buy(let change):
+        let index = change.outcomeIndex
+        guard index >= 0, index < change.market.outcomeNames.count else { return current }
+        let size = (current?.currentSize ?? 0) + NSDecimalNumber(decimal: change.amounts.tokens).doubleValue
+        let cost = (current?.entryCostUSDC ?? 0) + NSDecimalNumber(decimal: change.amounts.usd).doubleValue
+        let price = index < change.market.prices.count ? Double(change.market.prices[index]) ?? (size == 0 ? 0 : cost / size) : (size == 0 ? 0 : cost / size)
+        let value = size * price
+        return PolymarketPosition(tokenId: tokenID, eventId: change.event.id, slug: change.market.slug ?? "",
+          icon: change.market.icon, outcome: change.market.outcomeNames[index], currentSize: size, currentValue: value,
+          unrealizedPnl: value - cost, redeemable: false, proxyWallet: proxy, conditionId: change.market.conditionId,
+          entryCostUSDC: cost, currentPrice: price, eventSlug: change.event.slug, outcomeIndex: index,
+          negativeRisk: change.market.negRisk, market: change.market, event: change.event, teams: current?.teams ?? change.teams)
+      }
     }
   }
 
   func mergeBuys(_ positions: [PolymarketPosition], proxy: String) -> [PolymarketPosition] {
     var result = Dictionary(positions.map { ($0.tokenId, $0) }, uniquingKeysWith: { _, last in last })
-    for (token, pending) in buys[key(proxy)] ?? [:] {
+    for (token, pending) in pendingPositions[key(proxy)] ?? [:] {
       result[token] = expectedPosition(pending, proxy: proxy, tokenID: token)
     }
     return Array(result.values)
@@ -132,28 +153,57 @@ struct PolymarketPosition: Codable, Identifiable {
   private func key(_ address: String) -> String { address.lowercased() }
 
   func position(tokenID: String, proxy: String) -> PolymarketPosition? {
-    guard !isRemoved(tokenID: tokenID, proxy: proxy) else { return nil }
-    return latest[key(proxy)]?[tokenID]
+    latest[key(proxy)]?[tokenID]
   }
 
+  func positions(proxy: String) -> [PolymarketPosition]? {
+    latest[key(proxy)].map { Array($0.values) }
+  }
   func beginRedemption(position: PolymarketPosition) -> UUID {
-    let id = UUID()
     let claim = position.currentSize == position.currentValue
-    redemptions[id] = Redemption(position: position, credit: claim ? Decimal(position.currentValue) : 0)
-    return id
+    return beginRemoval(position: position, credit: claim ? Decimal(position.currentValue) : 0)
   }
 
   func finishRedemption(_ id: UUID, succeeded: Bool) {
+    guard let update = redemptions[id] else { return }
     if succeeded {
       redemptions[id]?.settled = true
+      if let proxy = update.position.proxyWallet {
+        let address = key(proxy)
+        let token = update.position.tokenId
+        if var pending = pendingPositions[address]?[token],
+           let index = pending.operations.firstIndex(where: { $0.id == id }) {
+          pending.operations[index].change = .removal(settled: true)
+          updatePending(pending, address: address, tokenID: token)
+        }
+      }
     } else {
       redemptions.removeValue(forKey: id)
+      if let proxy = update.position.proxyWallet {
+        let address = key(proxy)
+        let token = update.position.tokenId
+        if var pending = pendingPositions[address]?[token] {
+          pending.operations.removeAll { $0.id == id }
+          updatePending(pending, address: address, tokenID: token)
+        }
+      }
     }
   }
 
   func beginSale(position: PolymarketPosition, credit: Decimal) -> UUID {
+    beginRemoval(position: position, credit: credit)
+  }
+
+  private func beginRemoval(position: PolymarketPosition, credit: Decimal) -> UUID {
     let id = UUID()
     redemptions[id] = Redemption(position: position, credit: credit)
+    if let proxy = position.proxyWallet {
+      let address = key(proxy)
+      let token = position.tokenId
+      var pending = pendingPositions[address]?[token] ?? PendingPositions(baseline: latest[address]?[token] ?? position, operations: [], updatedAt: Date())
+      pending.operations.append(Operation(id: id, change: .removal(settled: false)))
+      updatePending(pending, address: address, tokenID: token)
+    }
     return id
   }
 
@@ -161,11 +211,6 @@ struct PolymarketPosition: Codable, Identifiable {
     finishRedemption(id, succeeded: succeeded)
   }
 
-  func isRemoved(tokenID: String, proxy: String) -> Bool {
-    redemptions.values.contains {
-      $0.positionPending && $0.position.tokenId == tokenID && $0.position.proxyWallet?.caseInsensitiveCompare(proxy) == .orderedSame
-    }
-  }
 
   func balanceCredit(proxy: String) -> Decimal {
     redemptions.values.reduce(0) { total, update in
@@ -175,20 +220,35 @@ struct PolymarketPosition: Codable, Identifiable {
 
   func publish(_ positions: [PolymarketPosition], proxy: String) {
     let address = key(proxy)
-    for (token, pending) in buys[address] ?? [:] {
+    let indexed = Dictionary(positions.map { ($0.tokenId, $0) }, uniquingKeysWith: { _, last in last })
+    for (token, pending) in pendingPositions[address] ?? [:] {
       let expected = expectedPosition(pending, proxy: proxy, tokenID: token)
-      let actual = positions.first { $0.tokenId == token }
-      let caughtUp = actual.flatMap { backend in expected.map { backend.currentSize >= $0.currentSize } } ?? false
-      if Date().timeIntervalSince(pending.updatedAt) >= 120 || (pending.reservations.isEmpty && caughtUp) {
-        buys[address]?.removeValue(forKey: token)
+      let ready = pending.operations.allSatisfy { operation in
+        switch operation.change {
+        case .reservation: return false
+        case .buy: return true
+        case .removal(let settled): return settled
+        }
+      }
+      let caughtUp: Bool
+      if let expected {
+        let hasRemoval = pending.operations.contains { operation in
+          if case .removal = operation.change { return true }
+          return false
+        }
+        caughtUp = !hasRemoval && (indexed[token].map { $0.currentSize >= expected.currentSize } ?? false)
+      } else {
+        caughtUp = indexed[token] == nil
+      }
+      if Date().timeIntervalSince(pending.updatedAt) >= 120 || (ready && caughtUp) {
+        pendingPositions[address]?.removeValue(forKey: token)
       }
     }
     latest[address] = Dictionary(mergeBuys(positions, proxy: proxy).map { ($0.tokenId, $0) }, uniquingKeysWith: { _, last in last })
-    let tokens = Set(positions.map(\.tokenId))
     for id in redemptions.keys {
       guard var update = redemptions[id], update.settled,
             update.position.proxyWallet?.caseInsensitiveCompare(proxy) == .orderedSame,
-            !tokens.contains(update.position.tokenId) else { continue }
+            indexed[update.position.tokenId] == nil else { continue }
       update.positionPending = false
       if update.balancePending { redemptions[id] = update } else { redemptions.removeValue(forKey: id) }
     }
@@ -212,13 +272,35 @@ struct PolymarketPosition: Codable, Identifiable {
 
 @MainActor @Observable final class PolymarketBrowseStore {
   static let sharedPositions = PolymarketBrowseStore()
+  let positionPrices = PolymarketLivePrices()
   private(set) var events: [PolymarketEvent] = []
   private(set) var searchEvents: [PolymarketEvent] = []
   private var fetchedPositions: [PolymarketPosition] = []
   var positions: [PolymarketPosition] {
     guard let positionsAddress else { return [] }
-    return PolymarketPositionUpdates.shared.mergeBuys(fetchedPositions, proxy: positionsAddress)
-      .filter { !PolymarketPositionUpdates.shared.isRemoved(tokenID: $0.tokenId, proxy: positionsAddress) }
+    return PolymarketPositionUpdates.shared.positions(proxy: positionsAddress) ?? fetchedPositions
+  }
+
+  struct PositionsSummary {
+    let active: [PolymarketPosition]
+    let value: Decimal
+    var truncatedValue: Decimal {
+      var input = value
+      var result = Decimal()
+      NSDecimalRound(&result, &input, 2, value < 0 ? .up : .down)
+      return result
+    }
+  }
+
+  func positionsSummary(prices: [String: Double]) -> PositionsSummary {
+    let active = positions.filter { !$0.redeemable || $0.currentValue != 0 }
+    let value = active.reduce(Decimal.zero) { total, position in
+      if !position.redeemable, let price = prices[position.tokenId] {
+        return total + Decimal(position.currentSize) * Decimal(price)
+      }
+      return total + Decimal(position.currentValue)
+    }
+    return PositionsSummary(active: active, value: value)
   }
   private(set) var loading = false
   private(set) var searchLoading = false
@@ -256,8 +338,9 @@ struct PolymarketPosition: Codable, Identifiable {
     positionRequest = UUID()
     positionsAddress = normalized
     positionsLoading = false
-    fetchedPositions = address.flatMap { WalletDataCache.load([PolymarketPosition].self, name: "polymarket-positions", address: $0, version: 3) } ?? []
-    if let address { PolymarketPositionUpdates.shared.publish(fetchedPositions, proxy: address) }
+    let cached = address.flatMap { WalletDataCache.load([PolymarketPosition].self, name: "polymarket-positions", address: $0, version: 3) }
+    fetchedPositions = cached ?? []
+    if let address, let cached { PolymarketPositionUpdates.shared.publish(cached, proxy: address) }
   }
   private func restoreEvents(category: String) {
     let cached = WalletDataCache.load(CachedEvents.self, name: "polymarket-events", address: category, version: 3)
