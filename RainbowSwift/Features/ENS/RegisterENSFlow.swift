@@ -1023,7 +1023,9 @@ struct RegisterENSFlow: View {
   }
 
   private func hold(_ title: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
-    ENSAuthorizeButton(title: title, color: accent, disabled: disabled, action: action)
+    ENSAuthorizeButton(title: title, color: accent, disabled: disabled,
+                       showIcon: title != L.t("profiles.confirm.insufficient_eth"),
+                       isHardwareWallet: app.account?.ledgerDeviceID != nil, action: action)
   }
 
   private func imageURL(_ value: String?) -> URL? {
@@ -1348,14 +1350,31 @@ private struct ENSAuthorizeButton: View {
   let title: String
   let color: Color
   let disabled: Bool
+  let showIcon: Bool
+  let isHardwareWallet: Bool
   let action: () -> Void
-  @State private var touchID = false
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var biometry: Biometry = .none
   @State private var progress: CGFloat = 0
   @State private var pressing = false
 
+  private enum Biometry {
+    case none, face, touch, passcode
+
+    var allowsTap: Bool { self == .touch || self == .passcode }
+    var symbol: String? {
+      switch self {
+      case .face: "􀎽"
+      case .touch: "􀟒"
+      case .passcode: "􀒲"
+      case .none: nil
+      }
+    }
+  }
+
   private var label: String {
-    touchID ? title.replacingOccurrences(of: L.t("button.hold_to_authorize.hold_keyword"),
-                                         with: L.t("button.hold_to_authorize.tap_keyword")) : title
+    biometry.allowsTap ? title.replacingOccurrences(of: L.t("button.hold_to_authorize.hold_keyword"),
+                                                    with: L.t("button.hold_to_authorize.tap_keyword")) : title
   }
 
   var body: some View {
@@ -1369,8 +1388,18 @@ private struct ENSAuthorizeButton: View {
           .padding(.leading, 15)
           .opacity(Double(min(1, progress * 4)))
       }
-      RText(label, .body17Semibold, weight: .heavy, token: .label, align: .center)
-        .frame(maxWidth: .infinity)
+      HStack(spacing: 8) {
+        if showIcon {
+          if isHardwareWallet {
+            ENSLedgerIcon().stroke(RColor.label, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+              .frame(width: 21, height: 20)
+          } else if let symbol = biometry.symbol {
+            RText(symbol, .body17Semibold, weight: .heavy, token: .label)
+          }
+        }
+        RText(label, .body17Semibold, weight: .heavy, token: .label, align: .center)
+      }
+      .frame(maxWidth: .infinity)
     }
     .frame(height: 52)
     .scaleEffect(pressing ? 0.97 : 1)
@@ -1378,18 +1407,18 @@ private struct ENSAuthorizeButton: View {
     .onTapGesture {
       if disabled {
         UINotificationFeedbackGenerator().notificationOccurred(.warning)
-      } else if touchID {
+      } else if biometry.allowsTap {
         action()
       }
     }
     .onLongPressGesture(minimumDuration: 0.5, maximumDistance: 30, pressing: { down in
-      guard !disabled, !touchID else { return }
+      guard !disabled, !biometry.allowsTap else { return }
       withAnimation(.linear(duration: down ? 0.5 : 0.15)) {
         pressing = down
         progress = down ? 1 : 0
       }
     }, perform: {
-      guard !disabled, !touchID else { return }
+      guard !disabled, !biometry.allowsTap else { return }
       UINotificationFeedbackGenerator().notificationOccurred(.success)
       action()
     })
@@ -1399,11 +1428,45 @@ private struct ENSAuthorizeButton: View {
       if disabled { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
       else { action() }
     }
-    .onAppear {
-      let context = LAContext()
-      touchID = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
-        && context.biometryType == .touchID
+    .onAppear { updateBiometry() }
+    .onChange(of: scenePhase) { _, phase in
+      if phase == .active { updateBiometry() }
     }
+  }
+
+  private func updateBiometry() {
+    let context = LAContext()
+    if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) {
+      switch context.biometryType {
+      case .faceID: biometry = .face
+      case .touchID: biometry = .touch
+      default: biometry = .none
+      }
+    } else {
+      biometry = context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) ? .passcode : .none
+    }
+  }
+}
+
+private struct ENSLedgerIcon: Shape {
+  func path(in rect: CGRect) -> Path {
+    var path = Path()
+    let x = rect.width / 21
+    let y = rect.height / 20
+    let corners: [(CGFloat, CGFloat)] = [(1, 1), (-1, 1), (1, -1), (-1, -1)]
+    for (sx, sy) in corners {
+      let originX: CGFloat = sx > 0 ? 1.9 : 19.1
+      let originY: CGFloat = sy > 0 ? 1.4 : 18.6
+      path.move(to: CGPoint(x: originX * x, y: (originY + sy * 3.5) * y))
+      path.addLine(to: CGPoint(x: originX * x, y: (originY + sy * 2.1) * y))
+      path.addQuadCurve(to: CGPoint(x: (originX + sx * 2.1) * x, y: originY * y),
+                        control: CGPoint(x: originX * x, y: originY * y))
+      path.addLine(to: CGPoint(x: (originX + sx * 4.5) * x, y: originY * y))
+    }
+    path.move(to: CGPoint(x: 9 * x, y: 7 * y))
+    path.addLine(to: CGPoint(x: 9 * x, y: 13 * y))
+    path.addLine(to: CGPoint(x: 12.4 * x, y: 13 * y))
+    return path
   }
 }
 

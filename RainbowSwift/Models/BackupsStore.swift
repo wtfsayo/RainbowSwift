@@ -31,6 +31,23 @@ enum CloudBackupStatus {
   case success
 }
 
+private final class CloudBackupListing: @unchecked Sendable {
+  private let lock = NSLock()
+  private var continuation: CheckedContinuation<[CloudBackupFile], Error>?
+
+  init(_ continuation: CheckedContinuation<[CloudBackupFile], Error>) {
+    self.continuation = continuation
+  }
+
+  func finish(_ result: Result<[CloudBackupFile], Error>) {
+    lock.lock()
+    let continuation = self.continuation
+    self.continuation = nil
+    lock.unlock()
+    continuation?.resume(with: result)
+  }
+}
+
 @MainActor @Observable
 final class CloudBackupsState {
   static let shared = CloudBackupsState()
@@ -67,24 +84,38 @@ final class CloudBackupsState {
       repeat {
         status = .fetching
         refreshPending = false
-        do {
-          let fetched = try await Task.detached { try CloudBackupService.list() }.value
-          let latest = fetched.max { ($0.lastModified ?? .distantPast) < ($1.lastModified ?? .distantPast) }
-          files = fetched.sorted { left, right in
-            if left.id == latest?.id { return right.id != latest?.id }
-            if right.id == latest?.id { return false }
-            return left.date > right.date
+        for attempt in 0...3 {
+          do {
+            let fetched: [CloudBackupFile] = try await withCheckedThrowingContinuation { continuation in
+              let listing = CloudBackupListing(continuation)
+              DispatchQueue.global().async {
+                listing.finish(Result { try CloudBackupService.list() })
+              }
+              DispatchQueue.global().asyncAfter(deadline: .now() + 10) {
+                listing.finish(.failure(URLError(.timedOut)))
+              }
+            }
+            let latest = fetched.max { ($0.lastModified ?? .distantPast) < ($1.lastModified ?? .distantPast) }
+            files = fetched.sorted { left, right in
+              if left.id == latest?.id { return right.id != latest?.id }
+              if right.id == latest?.id { return false }
+              return left.date > right.date
+            }
+            status = .ready
+            lastError = nil
+            break
+          } catch CloudBackupError.unavailable {
+            files = []
+            BackupsStore.backupProvider = nil
+            status = .notAvailable
+            lastError = CloudBackupError.unavailable
+            break
+          } catch {
+            lastError = error
+            if attempt == 3 {
+              status = .failedToInitialize(error.localizedDescription)
+            }
           }
-          status = .ready
-          lastError = nil
-        } catch CloudBackupError.unavailable {
-          files = []
-          BackupsStore.backupProvider = nil
-          status = .notAvailable
-          lastError = CloudBackupError.unavailable
-        } catch {
-          status = .failedToInitialize(error.localizedDescription)
-          lastError = error
         }
       } while refreshPending
       if let lastError { throw lastError }

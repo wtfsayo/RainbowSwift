@@ -18,6 +18,7 @@ struct CashPhoneInput: UIViewRepresentable {
     input.textContentType = .telephoneNumber
     input.font = UIFont(name: RainbowWeight.bold.rawValue, size: 17) ?? .systemFont(ofSize: 17, weight: .bold)
     input.textColor = UIColor(RColor.label)
+    input.defaultTextAttributes[.kern] = 0.37
     input.placeholder = placeholder
     input.accessibilityIdentifier = accessibilityID
     return input

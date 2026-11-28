@@ -674,11 +674,12 @@ struct DappRequestSheet: View {
       guard let network = TransferNetwork.broadcasting(chainId: chainID) else { continue }
       if let updated = try? await SendGasSuggestions.fetch(network: network), !Task.isCancelled {
         suggestions = updated
+        if gasLimit == nil { await loadGas(recoveredSuggestions: updated) }
       }
     }
   }
 
-  @MainActor private func loadGas() async {
+  @MainActor private func loadGas(recoveredSuggestions: SendGasSuggestions? = nil) async {
     guard case .sendTransaction(let transaction) = request.kind else { return }
     gasError = nil
     do {
@@ -686,7 +687,10 @@ struct DappRequestSheet: View {
       let rpc = network.rpc
       guard try await rpc.chainID() == chainID else { throw RPCError.badResponse }
       balanceWei = try await rpc.balance(address: transaction.from)
-      async let fetchedSuggestions = SendGasSuggestions.fetch(network: network)
+      async let fetchedSuggestions: SendGasSuggestions = {
+        if let recoveredSuggestions { return recoveredSuggestions }
+        return try await SendGasSuggestions.fetch(network: network)
+      }()
       let limit: Decimal
       if let gas = transaction.gas, let supplied = Decimal(hexQuantity: gas) { limit = supplied }
       else {
@@ -697,7 +701,7 @@ struct DappRequestSheet: View {
       gasLimit = NSDecimalNumber(decimal: limit).intValue
       suggestions = try await fetchedSuggestions
     } catch {
-      suggestions = nil
+      if recoveredSuggestions == nil { suggestions = nil }
       gasLimit = nil
       gasError = error.localizedDescription
     }
