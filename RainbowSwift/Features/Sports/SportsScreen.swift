@@ -323,24 +323,31 @@ struct SportsScreen: View {
   }
 
   private var categories: some View {
-    ScrollView(.horizontal, showsIndicators: false) {
-      HStack(spacing: 4) {
-        categoryButton(L.t("sports.live"), id: "live")
-        ForEach(store.catalog?.prominentScopeIds ?? [], id: \.self) { id in
-          if let scope = store.catalog?.scope(id) { categoryButton(scope.name, id: id) }
-        }
-        categoryButton(L.t("sports.more"), id: "all")
-        if !predictionsHost {
-          Button { searching = true; searchFocused = true; Task { await store.search("") } } label: {
-            RText("􀊫", RainbowType(size: 19, lineHeight: 24, tracking: 0, weight: .bold), token: .label)
-              .frame(width: 38, height: 38)
-          }.buttonStyle(.pressAnimation(scaleTo: 0.86)).accessibilityLabel(L.t("sports.search"))
-        }
-      }.padding(5)
-    }
-    .background {
-      RainbowBlurView(style: colorScheme == .dark ? .dark : .light, intensity: colorScheme == .dark ? 9 : 7)
-        .clipShape(Capsule())
+    HStack(spacing: 8) {
+      ScrollView(.horizontal, showsIndicators: false) {
+        HStack(spacing: 4) {
+          categoryButton(L.t("sports.live"), id: "live")
+          ForEach(store.catalog?.prominentScopeIds ?? [], id: \.self) { id in
+            if let scope = store.catalog?.scope(id) { categoryButton(scope.name, id: id) }
+          }
+          categoryButton(L.t("sports.more"), id: "all")
+        }.padding(5)
+      }
+      .frame(maxWidth: .infinity)
+      .background {
+        RainbowBlurView(style: colorScheme == .dark ? .dark : .light, intensity: colorScheme == .dark ? 9 : 7)
+          .clipShape(Capsule())
+      }
+      if !predictionsHost {
+        Button { searching = true; searchFocused = true; Task { await store.search("") } } label: {
+          RText("􀊫", RainbowType(size: 19, lineHeight: 24, tracking: 0, weight: .bold), token: .label)
+            .frame(width: 46, height: 46)
+            .background {
+              RainbowBlurView(style: colorScheme == .dark ? .dark : .light, intensity: colorScheme == .dark ? 9 : 7)
+                .clipShape(Capsule())
+            }
+        }.buttonStyle(.pressAnimation(scaleTo: 0.86)).accessibilityLabel(L.t("sports.search"))
+      }
     }
     .padding(.horizontal, 20)
   }

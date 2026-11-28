@@ -866,9 +866,10 @@ struct UniqueTokenExpandedSheet: View {
   private func traitTitle(_ name: String) -> String {
     name.folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX"))
       .replacingOccurrences(of: "['’]", with: "", options: .regularExpression)
-      .replacingOccurrences(of: "([\\p{Ll}\\d])(\\p{Lu})", with: "$1 $2", options: .regularExpression)
+      .replacingOccurrences(of: "(\\d*(?:1ST|2ND|3RD|[04-9]TH))(?=[a-z])", with: "$1 ", options: .regularExpression)
+      .replacingOccurrences(of: "(\\p{Ll})(\\p{Lu})", with: "$1 $2", options: .regularExpression)
       .replacingOccurrences(of: "(\\p{Lu})(\\p{Lu}\\p{Ll})", with: "$1 $2", options: .regularExpression)
-      .replacingOccurrences(of: "(\\p{L})(\\d)|(\\d)(\\p{L})", with: "$1$3 $2$4", options: .regularExpression)
+      .replacingOccurrences(of: "(\\p{L})(\\d)|(?!(?:1st|2nd|3rd|[04-9]th)(?=\\b|[A-Z_])|(?:1ST|2ND|3RD|[04-9]TH)(?=\\b|[a-z_]))(\\d)(\\p{L})", with: "$1$3 $2$4", options: .regularExpression)
       .components(separatedBy: CharacterSet.alphanumerics.inverted)
       .filter { !$0.isEmpty }
       .joined(separator: " ")

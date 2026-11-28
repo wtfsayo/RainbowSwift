@@ -16,6 +16,11 @@ struct DiscoverScreen: View {
   @State private var scrollToTop: [String: Int] = [:]
   @State private var scrollOffsets: [String: CGFloat] = [:]
   @State private var visitedTabs: Set<String> = ["for_you"]
+  @State private var transitionStarts: [String: CGFloat] = [:]
+  @State private var transitionEnds: [String: CGFloat] = [:]
+  @State private var presentedProgress = DiscoverPagerProgress()
+  @State private var transitionProgress: CGFloat = 1
+  @State private var transitionID = UUID()
   @State private var tabFrames: [String: CGRect] = [:]
   @State private var headerWidth: CGFloat = 0
   @State private var searching = false
@@ -44,8 +49,11 @@ struct DiscoverScreen: View {
                     searching = true
                     searchFocused = true
                   })
-                  .offset(x: CGFloat((surface.tabs.firstIndex { $0.id == tab.id } ?? 0) - (surface.tabs.firstIndex { $0.id == activeTab } ?? 0)) * geometry.size.width)
-                  .animation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70, initialVelocity: 0), value: activeTab)
+                  .modifier(DiscoverPageOffset(
+                    start: transitionStarts[tab.id] ?? restingOffset(tab.id),
+                    end: transitionEnds[tab.id] ?? restingOffset(tab.id),
+                    progress: transitionProgress, width: geometry.size.width,
+                    token: transitionID, presentedProgress: presentedProgress))
                   .opacity(searching ? 0 : 1)
                   .allowsHitTesting(!searching && activeTab == tab.id)
                   .accessibilityHidden(searching || activeTab != tab.id)
@@ -84,7 +92,14 @@ struct DiscoverScreen: View {
     .rainbowColorMode(dark ? .dark : .light)
     .background((dark ? Color.black : Color.white).ignoresSafeArea())
     .onChange(of: surface.tabs.map(\.id), initial: true) { _, ids in
-      if !ids.contains(activeTab), let first = ids.first { activeTab = first }
+      if !ids.contains(activeTab), let first = ids.first {
+        activeTab = first
+        transitionStarts = [:]
+        transitionEnds = [:]
+        transitionID = UUID()
+        presentedProgress.token = transitionID
+        presentedProgress.value = 1
+      }
       visitedTabs.insert(activeTab)
     }
     .onChange(of: activeTab) { _, tab in visitedTabs.insert(tab) }
@@ -126,8 +141,7 @@ struct DiscoverScreen: View {
                 Button {
                   if activeTab == tab.id { scrollToTop[tab.id, default: 0] += 1 }
                   else {
-                    visitedTabs.insert(tab.id)
-                    DispatchQueue.main.async { activeTab = tab.id }
+                    selectTab(tab.id)
                   }
                 } label: {
                   RText(tabTitle(tab), .heading22, weight: .heavy,
@@ -200,6 +214,72 @@ struct DiscoverScreen: View {
     }
     .frame(height: 80)
     .overlay(alignment: .bottom) { RColor.separator.frame(height: 1) }
+  }
+
+  private func restingOffset(_ id: String) -> CGFloat {
+    if id == activeTab { return 0 }
+    let index = surface.tabs.firstIndex { $0.id == id } ?? 0
+    let activeIndex = surface.tabs.firstIndex { $0.id == activeTab } ?? 0
+    return index < activeIndex ? -1 : 1
+  }
+
+  private func selectTab(_ id: String) {
+    let ids = surface.tabs.map(\.id)
+    guard let preferredIndex = ids.firstIndex(of: activeTab),
+          let targetIndex = ids.firstIndex(of: id) else { return }
+    let progress = presentedProgress.value
+    var positions = ids.map { tab -> CGFloat in
+      let start = transitionStarts[tab] ?? restingOffset(tab)
+      let end = transitionEnds[tab] ?? restingOffset(tab)
+      return start + (end - start) * progress
+    }
+    var sourceIndex = preferredIndex
+    for index in ids.indices where abs(positions[index]) < abs(positions[sourceIndex]) {
+      sourceIndex = index
+    }
+    let delta = positions[targetIndex] - positions[sourceIndex]
+    let side: CGFloat = abs(positions[targetIndex]) < 1 && delta != 0
+      ? (delta < 0 ? -1 : 1) : (targetIndex < sourceIndex ? -1 : 1)
+    let targetPosition = abs(positions[targetIndex]) < 1
+      ? positions[targetIndex] : positions[sourceIndex] + side
+    for index in ids.indices where index != sourceIndex && index != targetIndex {
+      if abs(positions[index]) >= 1 || abs(positions[index] - targetPosition) < 0.5 {
+        positions[index] = index < targetIndex ? -1 : 1
+      }
+    }
+    positions[targetIndex] = targetPosition
+    let starts = Dictionary(uniqueKeysWithValues: zip(ids, positions))
+    let ends = Dictionary(uniqueKeysWithValues: ids.indices.map { index in
+      let end: CGFloat
+      if index == targetIndex {
+        end = 0
+      } else if abs(positions[index]) < 1 {
+        end = positions[index] - targetPosition
+      } else {
+        end = index < targetIndex ? -1 : 1
+      }
+      return (ids[index], end)
+    })
+    let token = UUID()
+    var transaction = Transaction()
+    transaction.disablesAnimations = true
+    withTransaction(transaction) {
+      visitedTabs.insert(id)
+      transitionID = token
+      presentedProgress.token = token
+      presentedProgress.value = 0
+      transitionStarts = starts
+      transitionEnds = ends
+      transitionProgress = 0
+      activeTab = id
+    }
+    DispatchQueue.main.async {
+      guard transitionID == token else { return }
+      // RN forces ReduceMotion.Never (App.tsx:135): always animate.
+      withAnimation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70, initialVelocity: 0)) {
+        transitionProgress = 1
+      }
+    }
   }
 
   private func revealTab(_ id: String, proxy: ScrollViewProxy, animated: Bool) {
@@ -286,6 +366,32 @@ struct DiscoverScreen: View {
     }
     .padding(.horizontal, 20)
     .frame(height: 80)
+  }
+}
+
+private final class DiscoverPagerProgress {
+  var token = UUID()
+  var value: CGFloat = 1
+}
+
+private struct DiscoverPageOffset: AnimatableModifier {
+  let start: CGFloat
+  let end: CGFloat
+  var progress: CGFloat
+  let width: CGFloat
+  let token: UUID
+  let presentedProgress: DiscoverPagerProgress
+
+  var animatableData: CGFloat {
+    get { progress }
+    set {
+      progress = newValue
+      if presentedProgress.token == token { presentedProgress.value = newValue }
+    }
+  }
+
+  func body(content: Content) -> some View {
+    content.offset(x: (start + (end - start) * progress) * width)
   }
 }
 

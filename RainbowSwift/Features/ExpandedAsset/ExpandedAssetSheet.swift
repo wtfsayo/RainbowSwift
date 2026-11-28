@@ -324,7 +324,7 @@ struct ExpandedAssetSheet: View {
 
   private func pnlPill(address: String, trade: SpotTrade, amount: Decimal, percentage: Decimal?, realized: Bool) -> some View {
     let display = pnlAmountDisplay(abs(amount))
-    let flat = display == AmountFormatting.nativeDisplay(0)
+    let flat = display == pnlAmountDisplay(0)
     let color = flat ? RColor.labelSecondary : (amount < 0 ? RColor.negative : RColor.positive)
     let label = realized ? (amount < 0 && !flat ? "realized_loss" : "realized_profit") : (amount < 0 && !flat ? "loss" : "profit")
     return Button { selectedPnl = SpotSelection(address: address, trade: trade) } label: {
@@ -368,14 +368,18 @@ struct ExpandedAssetSheet: View {
       return currency.code == "RUB" ? "\(value) \(currency.symbol)" : "\(currency.symbol)\(value)"
     }
     let minorUnit = 1 / pow(Decimal(10), currency.decimals)
-    if magnitude < minorUnit && magnitude != 0 {
-      let value = AmountFormatting.significantDecimals(magnitude, decimals: currency.decimals)
-      return currency.code == "RUB" ? value + currency.symbol : currency.symbol + value
+    let value: String
+    if magnitude < minorUnit {
+      value = AmountFormatting.significantDecimals(magnitude, decimals: currency.decimals)
+    } else {
+      let rounded = AmountFormatting.round(magnitude, places: currency.decimals)
+      if currency.decimals > 2 || rounded < 1 {
+        value = AmountFormatting.significantDecimals(rounded, decimals: currency.decimals)
+      } else {
+        value = AmountFormatting.grouped(AmountFormatting.round(magnitude, places: 0), fractionDigits: 0)
+      }
     }
-    let rounded = AmountFormatting.round(magnitude, places: currency.decimals)
-    if currency.decimals > 2 || rounded < 1 { return AmountFormatting.nativeDisplay(rounded, currency: currency) }
-    let value = AmountFormatting.grouped(AmountFormatting.round(magnitude, places: 0), fractionDigits: 0)
-    return currency.code == "RUB" ? value + currency.symbol : currency.symbol + value
+    return currency.code == "RUB" ? "\(value) \(currency.symbol)" : currency.symbol + value
   }
 
   private func pnlPercentageDisplay(_ value: Decimal) -> String {
@@ -390,6 +394,15 @@ struct ExpandedAssetSheet: View {
     let ownedAsset = accountAsset ?? asset
     let livePrice = liveTokens.quote.flatMap { Decimal(string: $0.price) }
     let fallbackPrice = ownedAsset.nativePrice ?? 0
+    let fallbackTime = ownedAsset.priceChangedAt.flatMap {
+      Double($0) ?? ISO8601DateFormatter().date(from: $0)?.timeIntervalSince1970
+        ?? ISO8601DateFormatter.fractional.date(from: $0)?.timeIntervalSince1970
+    } ?? 0
+    let quoteTime = liveTokens.quote?.updateTime.flatMap {
+      ISO8601DateFormatter().date(from: $0) ?? ISO8601DateFormatter.fractional.date(from: $0)
+    }
+    let pnlPrice = quoteTime.map { $0.timeIntervalSince1970 >= fallbackTime } == true
+      && livePrice.map { !$0.isNaN && $0 >= 0 } == true ? livePrice : nil
     let price = inspectedCandlePrice.map { Decimal($0) } ?? livePrice ?? fallbackPrice
     let uncapped = ownedAsset.amount * price
     let cap = liveTokens.quote?.reliability?.metadata?.liquidityCap.flatMap { Decimal(string: $0) }
@@ -423,7 +436,7 @@ struct ExpandedAssetSheet: View {
     }
     .padding(.bottom, capped ? 32 : 0)
     if let ownTrade, let address = model.account?.address, let rate = usdToNativeRate, rate > 0,
-       let pnl = SpotCalculation(trade: ownTrade, balance: ownedAsset.amount, price: (livePrice ?? fallbackPrice) / rate) {
+       let pnl = SpotCalculation(trade: ownTrade, balance: ownedAsset.amount, price: (pnlPrice ?? fallbackPrice) / rate) {
       if let position = pnl.position {
         pnlPill(address: address, trade: ownTrade, amount: position.amount * rate, percentage: position.percentage, realized: false)
       } else if let amount = pnl.realized {

@@ -38,6 +38,12 @@ private struct SwapAsset: Identifiable {
 
 private enum SwapEntry { case inputAmount, inputNative, outputAmount, outputNative }
 
+private struct SwapGasSettings {
+  var speed: SendGasSpeed = .fast
+  var customFee: (base: Decimal, priority: Decimal)?
+  var legacyGasPrice: Decimal?
+}
+
 struct SwapScreen: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
@@ -107,15 +113,40 @@ struct SwapScreen: View {
   @State private var nativeGasFeeRange: (lower: Decimal, upper: Decimal)?
   @State private var gasSuggestions: SendGasSuggestions?
   @Environment(\.colorScheme) private var colorScheme
-  @State private var gasSpeed: SendGasSpeed = .fast
-  @State private var customFee: (base: Decimal, priority: Decimal)?
-  @State private var legacyGasPrice: Decimal?
+  @State private var gasSettingsByChain: [Int: SwapGasSettings] = {
+    let speeds = UserDefaults.standard.dictionary(forKey: "preferred gas speed") ?? [:]
+    return speeds.reduce(into: [:]) { settings, entry in
+      guard let chainId = Int(entry.key), let rawSpeed = entry.value as? String,
+            let speed = SendGasSpeed(rawValue: rawSpeed) else { return }
+      settings[chainId] = SwapGasSettings(speed: speed)
+    }
+  }()
   @State private var gasLimit: Int?
   @State private var editingGas = false
   @State private var draftGasSpeed: SendGasSpeed = .fast
   @State private var draftCustomFee: (base: Decimal, priority: Decimal)?
   @State private var draftLegacyGasPrice: Decimal?
   @State private var gasPanelEdited = false
+
+  private var gasSettings: SwapGasSettings {
+    gasSettingsByChain[sell?.chainId ?? 1] ?? SwapGasSettings()
+  }
+  private var gasSpeed: SendGasSpeed {
+    let settings = gasSettings
+    if settings.speed == .custom && settings.customFee == nil && settings.legacyGasPrice == nil {
+      return .fast
+    }
+    return settings.speed
+  }
+  private var customFee: (base: Decimal, priority: Decimal)? { gasSettings.customFee }
+  private var legacyGasPrice: Decimal? { gasSettings.legacyGasPrice }
+
+  private func setGasSettings(_ settings: SwapGasSettings, for chainId: Int) {
+    gasSettingsByChain[chainId] = settings
+    var speeds = UserDefaults.standard.dictionary(forKey: "preferred gas speed") ?? [:]
+    speeds[String(chainId)] = settings.speed.rawValue
+    UserDefaults.standard.set(speeds, forKey: "preferred gas speed")
+  }
 
   private var sellAmount: Decimal? {
     if entryMethod == .outputAmount || entryMethod == .outputNative {
@@ -287,8 +318,12 @@ struct SwapScreen: View {
   }
   private func loadGasSuggestions() async {
     gasSuggestions = nil
-    let network: TransferNetwork = TransferNetwork.broadcasting(chainId: sell?.chainId ?? 1) ?? .mainnet
-    do { gasSuggestions = try await SendGasSuggestions.fetch(network: network) }
+    let chainId = sell?.chainId
+    let network: TransferNetwork = TransferNetwork.broadcasting(chainId: chainId ?? 1) ?? .mainnet
+    do {
+      let suggestions = try await SendGasSuggestions.fetch(network: network)
+      if !Task.isCancelled && sell?.chainId == chainId { gasSuggestions = suggestions }
+    }
     catch { if !Task.isCancelled { self.error = error.localizedDescription } }
   }
   private func loadInputNativePrice() async {
@@ -1100,9 +1135,10 @@ struct SwapScreen: View {
 
   private func closeGasPanel() {
     if gasPanelEdited {
-      customFee = draftCustomFee
-      legacyGasPrice = draftLegacyGasPrice
-      gasSpeed = .custom
+      if let chainId = sell?.chainId {
+        setGasSettings(SwapGasSettings(
+          speed: .custom, customFee: draftCustomFee, legacyGasPrice: draftLegacyGasPrice), for: chainId)
+      }
     }
     editingGas = false
   }
@@ -1212,9 +1248,12 @@ struct SwapScreen: View {
   private var selectedGasPrice: Decimal {
     guard let suggestions = gasSuggestions else { return 0 }
     guard gasSpeed == .custom else { return suggestions.estimatedFee(for: gasSpeed) }
-    guard suggestions.isEIP1559 else { return legacyGasPrice ?? 0 }
-    let priority = customFee?.priority ?? 0
-    return min(customFee?.base ?? 0, Decimal(string: suggestions.data.currentBaseFee) ?? 0) + priority
+    guard suggestions.isEIP1559 else {
+      return legacyGasPrice ?? suggestions.estimatedFee(for: .normal)
+    }
+    let base = customFee?.base ?? suggestions.maxBaseFee(for: .normal)
+    let priority = customFee?.priority ?? suggestions.priority(for: .normal)
+    return min(base, Decimal(string: suggestions.data.currentBaseFee) ?? 0) + priority
   }
 
   private var bottomGasControl: some View {
@@ -1309,7 +1348,11 @@ struct SwapScreen: View {
         if speed == .custom {
           openGasPanel()
         } else {
-          gasSpeed = speed
+          if let chainId = sell?.chainId {
+            var settings = gasSettings
+            settings.speed = speed
+            setGasSettings(settings, for: chainId)
+          }
         }
       } label: {
         Label {
