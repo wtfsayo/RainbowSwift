@@ -63,11 +63,11 @@ final class LedgerAPDUTests: XCTestCase {
   func testTransactionSerializationFixtures() throws {
     let legacy = try TransferSigner.nativeInput(to: "0x3535353535353535353535353535353535353535",
       amountUnits: "1000000000000000000", gasPriceWei: "20000000000", gasLimit: 21000, nonce: 9, chainId: 1)
-    XCTAssertEqual(try LedgerTransaction(legacy).unsigned.hexString,
+    XCTAssertEqual(try LedgerTransaction(legacy).encoding.payload.hexString,
       "ec098504a817c800825208943535353535353535353535353535353535353535880de0b6b3a764000080018080")
     let typed = try TransferSigner.nativeInput(to: "0x1111111111111111111111111111111111111111",
       amountUnits: "0", fee: .eip1559(maxFee: "2", priorityFee: "1"), gasLimit: 21000, nonce: 0, chainId: 1)
-    XCTAssertEqual(try LedgerTransaction(typed).unsigned.hexString,
+    XCTAssertEqual(try LedgerTransaction(typed).encoding.payload.hexString,
       "02df018001028252089411111111111111111111111111111111111111118080c0")
   }
 

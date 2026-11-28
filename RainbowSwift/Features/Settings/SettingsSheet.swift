@@ -22,7 +22,6 @@ import Network
 import UniformTypeIdentifiers
 
 extension Preference where Value == Bool {
-  static func unlockedAppIcon(_ id: String) -> Self { Self(key: "unlockableAppIcons.\(id)", defaultValue: false) }
   static var doNotTrack: Self { Self(key: "doNotTrack", defaultValue: false) }
   static var developerEnabled: Self {
     #if DEBUG
@@ -42,6 +41,64 @@ enum SettingsRoute {
   case secretWarning(Account)
 }
 
+@MainActor @Observable private final class SettingsIconState {
+  var error = false
+  var selected = UIApplication.shared.alternateIconName
+}
+
+@Observable private final class SettingsDeveloperState {
+  var diagnosticsPresented = false
+  var versionTapCount = 0
+  var versionLastTap: Date?
+  var experimentalRevision = 0
+  var restartNotice = false
+}
+
+@MainActor @Observable private final class SettingsPrivacyState {
+  var showingProfile = false
+  var nftStore = NFTStore()
+  var updatingShowcase = false
+  var showcaseError: String?
+}
+
+@Observable private final class SettingsNotificationState {
+  var authorization: UNAuthorizationStatus = .notDetermined
+  var revision = 0
+  var pending: [String: Bool] = [:]
+  var pendingGroup: (readOnly: Bool, enabled: Bool)?
+  var loadingKey: String?
+  var updating = false
+  var error: String?
+  var networkMonitor: NWPathMonitor?
+  var online = false
+}
+
+@Observable private final class SettingsCloudBackupState {
+  var cloudUnavailable = false
+  var showingCloudBackup = false
+  var selectedCloudBackup: CloudBackupFile?
+  var cloudCreating = false
+  var showingCloudManagement = false
+  var confirmingCloudDeletion = false
+  var cloudDeletionComplete = false
+  var showingBackupLearn = false
+  var cloudListError: String?
+  var cloudBackupAccount: Account?
+  var cloudBackupAddToCurrent = false
+  var cloudBackupError: String?
+  var pendingCloudBackup: (account: Account, addToCurrentBackup: Bool)?
+}
+
+@Observable private final class SettingsWalletCreationState {
+  var showingNewWalletGroup = false
+  var newWalletGroupID: UUID?
+  var newWalletEmoji: String?
+  var newWalletColor: Int?
+  var showingNewWalletBackup = false
+  var pendingNewWalletManualBackup: Account?
+  var walletCreationError: String?
+}
+
 struct SettingsSheet: View {
   private let backupGroupID: UUID?
 
@@ -50,38 +107,42 @@ struct SettingsSheet: View {
   }
   init(openAppIcons: Bool) {
     backupGroupID = nil
-    _path = State(initialValue: openAppIcons ? [.appIcon] : [])
+    _navigation = State(initialValue: NavigationState(path: openAppIcons ? [.appIcon] : []))
   }
 
   init(route: SettingsRoute) {
     backupGroupID = nil
+    let initialSecretState = SecretState()
+    let initialCloudState = SettingsCloudBackupState()
     switch route {
     case .root:
       break
-    case .appIcon: _path = State(initialValue: [.appIcon])
-    case .backupSection: _path = State(initialValue: [.backup])
-    case .currency: _path = State(initialValue: [.currency])
-    case .language: _path = State(initialValue: [.language])
-    case .notifications: _path = State(initialValue: [.notifications])
-    case .privacy: _path = State(initialValue: [.privacy])
-    case .support: _path = State(initialValue: [.support])
-    case .supportCategories: _path = State(initialValue: [.supportCategories])
+    case .appIcon: _navigation = State(initialValue: NavigationState(path: [.appIcon]))
+    case .backupSection: _navigation = State(initialValue: NavigationState(path: [.backup]))
+    case .currency: _navigation = State(initialValue: NavigationState(path: [.currency]))
+    case .language: _navigation = State(initialValue: NavigationState(path: [.language]))
+    case .notifications: _navigation = State(initialValue: NavigationState(path: [.notifications]))
+    case .privacy: _navigation = State(initialValue: NavigationState(path: [.privacy]))
+    case .support: _navigation = State(initialValue: NavigationState(path: [.support]))
+    case .supportCategories: _navigation = State(initialValue: NavigationState(path: [.supportCategories]))
     case .backup(let account, let addToCurrentBackup):
-      _path = State(initialValue: [.backup])
-      _pendingCloudBackup = State(initialValue: (account, addToCurrentBackup))
+      _navigation = State(initialValue: NavigationState(path: [.backup]))
+      initialCloudState.pendingCloudBackup = (account, addToCurrentBackup)
     case .walletBackup(let account):
-      _backupAccount = State(initialValue: account)
-      _hasPhrase = State(initialValue: account.groupID != nil)
-      _path = State(initialValue: [.walletBackup])
+      initialSecretState.backupAccount = account
+      initialSecretState.hasPhrase = account.groupID != nil
+      _navigation = State(initialValue: NavigationState(path: [.walletBackup]))
     case .walletNotifications(let account):
-      _path = State(initialValue: [.notificationWallet(account)])
+      _navigation = State(initialValue: NavigationState(path: [.notificationWallet(account)]))
     case .secretWarning(let account):
-      _backupAccount = State(initialValue: account)
-      _hasPhrase = State(initialValue: account.groupID != nil)
-      _secretKind = State(initialValue: account.groupID == nil ? .key : .phrase)
-      _isBackingUp = State(initialValue: true)
-      _path = State(initialValue: [.warning])
+      initialSecretState.backupAccount = account
+      initialSecretState.hasPhrase = account.groupID != nil
+      initialSecretState.secretKind = account.groupID == nil ? .key : .phrase
+      initialSecretState.isBackingUp = true
+      _navigation = State(initialValue: NavigationState(path: [.warning]))
     }
+    _secretState = State(initialValue: initialSecretState)
+    _cloudState = State(initialValue: initialCloudState)
   }
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
@@ -89,47 +150,17 @@ struct SettingsSheet: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.requestReview) private var requestReview
   @Environment(\.openURL) private var openURL
-  @State private var path: [Page] = []
-  @State private var secretKind: SecretKind = .phrase
-  @State private var secret: String?
-  @State private var authenticationError = false
-  @State private var backupAccount: Account?
-  @State private var backupWalletTitle: String?
-  @State private var secretAccount: Account?
-  @State private var hasPhrase = false
-  @State private var isBackingUp = false
-  @State private var iconError = false
-  @State private var restartNotice = false
+  @State private var navigation = NavigationState()
+  @State private var secretState = SecretState()
+  @State private var iconState = SettingsIconState()
+  @State private var developerState = SettingsDeveloperState()
+  @State private var privacyState = SettingsPrivacyState()
   @State private var mailError = false
-  @State private var cloudUnavailable = false
-  @State private var showingCloudBackup = false
-  @State private var selectedCloudBackup: CloudBackupFile?
+  @State private var cloudState = SettingsCloudBackupState()
   @State private var cloudBackupsState = CloudBackupsState.shared
-  @State private var cloudCreating = false
-  @State private var showingCloudManagement = false
-  @State private var confirmingCloudDeletion = false
-  @State private var cloudDeletionComplete = false
-  @State private var showingBackupLearn = false
   private var cloudFiles: [CloudBackupFile] { cloudBackupsState.files }
   private var cloudLoading: Bool { cloudBackupsState.isLoading }
-  @State private var cloudListError: String?
-  @State private var showingNewWalletGroup = false
-  @State private var newWalletGroupID: UUID?
-  @State private var newWalletEmoji: String?
-  @State private var newWalletColor: Int?
-  @State private var showingNewWalletBackup = false
-  @State private var pendingNewWalletManualBackup: Account?
-  @State private var pendingCloudBackup: (account: Account, addToCurrentBackup: Bool)?
-  @State private var cloudBackupAccount: Account?
-  @State private var cloudBackupAddToCurrent = false
-  @State private var cloudBackupError: String?
-  @State private var walletCreationError: String?
-  @State private var selectedIcon = UIApplication.shared.alternateIconName
-  @State private var diagnosticsPresented = false
-  @State private var versionTapCount = 0
-  @State private var versionLastTap: Date?
-  @State private var backupRevision = 0
-  @State private var experimentalRevision = 0
+  @State private var creationState = SettingsWalletCreationState()
   @State private var delegationNetworks = Dictionary(uniqueKeysWithValues: BackendNetworksStore.currentNetworks.map { ($0.id, $0) })
   @AppStorage(.experimental(.delegation)) private var delegationExperimental: Bool
   @AppStorage(.experimental(.languageSettings)) private var languageSettings: Bool
@@ -139,31 +170,31 @@ struct SettingsSheet: View {
   @AppStorage(.theme) private var theme: String
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.colorScheme) private var colorScheme
-  @State private var notificationAuthorization: UNAuthorizationStatus = .notDetermined
-  @State private var notificationRevision = 0
-  @State private var notificationPending: [String: Bool] = [:]
-  @State private var notificationPendingGroup: (readOnly: Bool, enabled: Bool)?
-  @State private var notificationLoadingKey: String?
-  @State private var notificationUpdating = false
-  @State private var notificationError: String?
-  @State private var notificationNetworkMonitor: NWPathMonitor?
-  @State private var notificationOnline = false
+  @State private var notificationState = SettingsNotificationState()
   @AppStorage(.ownerNotifications) private var ownerNotifications: Bool
   @AppStorage(.watcherNotifications) private var watcherNotifications: Bool
   @AppStorage(.experimental(.notifications)) private var notificationsEnabled: Bool
   @AppStorage(.experimental(.profiles)) private var profilesEnabled: Bool
-  @State private var showingPrivacyProfile = false
-  @State private var privacyNFTStore = NFTStore()
-  @State private var updatingShowcase = false
-  @State private var showcaseError: String?
   @AppStorage(.developerEnabled) private var developerEnabled: Bool
 
+  @Observable fileprivate final class SecretState {
+    var secret: String?
+    var secretKind: SecretKind = .phrase
+    var authenticationError = false
+    var backupAccount: Account?
+    var backupWalletTitle: String?
+    var secretAccount: Account?
+    var hasPhrase = false
+    var isBackingUp = false
+    var backupRevision = 0
+  }
   private enum Page: Hashable { case backup, walletBackup, manualBackup, currency, language, warning, secret, privacy, appIcon, developer, support, supportCategories, notifications, notificationWallet(Account), walletDelegations(Account), cloudBackups }
-  private enum SecretKind { case phrase, key }
+  private struct NavigationState { var path: [Page] = [] }
+  fileprivate enum SecretKind { case phrase, key }
   private let itemType = RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .semibold)
 
   var body: some View {
-    NavigationStack(path: $path) {
+    NavigationStack(path: $navigation.path) {
       Group {
         if backupGroupID != nil {
           walletBackup
@@ -171,9 +202,9 @@ struct SettingsSheet: View {
           menu
         }
       }
-        .navigationTitle(backupGroupID == nil ? L.t("settings.label") : (backupAccount?.displayName ?? L.t("wallet.wallet_title")))
+        .navigationTitle(backupGroupID == nil ? L.t("settings.label") : (secretState.backupAccount?.displayName ?? L.t("wallet.wallet_title")))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(path.isEmpty && backupGroupID == nil ? .hidden : .visible, for: .navigationBar)
+        .toolbar(navigation.path.isEmpty && backupGroupID == nil ? .hidden : .visible, for: .navigationBar)
         .toolbar {
           ToolbarItem(placement: .topBarTrailing) {
             Button(L.t("settings.done")) { dismissSettings() }.fontWeight(.semibold).buttonStyle(.plain)
@@ -183,19 +214,19 @@ struct SettingsSheet: View {
           Group {
           switch page {
           case .backup: backup.navigationTitle(L.t("settings.backup"))
-          case .walletBackup: walletBackup.navigationTitle(backupWalletTitle ?? backupAccount?.displayName ?? L.t("wallet.wallet_title"))
+          case .walletBackup: walletBackup.navigationTitle(secretState.backupWalletTitle ?? secretState.backupAccount?.displayName ?? L.t("wallet.wallet_title"))
           case .manualBackup:
-            BackupPrompt(variant: .manual, onDone: { path.removeLast() }, onBackup: {
-              secretKind = .phrase
-              isBackingUp = true
-              path.append(.warning)
+            BackupPrompt(variant: .manual, onDone: { navigation.path.removeLast() }, onBackup: {
+              secretState.secretKind = .phrase
+              secretState.isBackingUp = true
+              navigation.path.append(.warning)
             })
-              .navigationTitle(backupAccount?.displayName ?? L.t("wallet.wallet_title"))
+              .navigationTitle(secretState.backupAccount?.displayName ?? L.t("wallet.wallet_title"))
           case .cloudBackups: cloudBackups.navigationTitle(L.t("back_up.cloud.manage_platform_backups", ["cloudPlatformName": "iCloud"]))
           case .currency: currency.navigationTitle(L.t("settings.currency.title"))
           case .language: language.navigationTitle(L.t("settings.language"))
-          case .warning: warning.navigationTitle(backupAccount?.displayName ?? L.t("wallet.wallet_title"))
-          case .secret: secretView.navigationTitle(backupAccount?.displayName ?? L.t("wallet.wallet_title"))
+          case .warning: warning.navigationTitle(secretState.backupAccount?.displayName ?? L.t("wallet.wallet_title"))
+          case .secret: secretView.navigationTitle(secretState.backupAccount?.displayName ?? L.t("wallet.wallet_title"))
           case .privacy: privacy.navigationTitle(L.t("settings.privacy"))
           case .appIcon: appIcons.navigationTitle(L.t("settings.app_icon"))
           case .developer: developer.navigationTitle(L.t("settings.developer"))
@@ -231,128 +262,124 @@ struct SettingsSheet: View {
         }
     }
     .tint(RColor.Legacy.appleBlue)
-    .presentationDragIndicator(path.isEmpty && backupGroupID == nil ? .hidden : .visible)
-    .sheet(isPresented: $diagnosticsPresented) { WalletDiagnosticsSheet() }
-    .sheet(isPresented: $showingPrivacyProfile) {
+    .presentationDragIndicator(navigation.path.isEmpty && backupGroupID == nil ? .hidden : .visible)
+    .sheet(isPresented: $developerState.diagnosticsPresented) { WalletDiagnosticsSheet() }
+    .sheet(isPresented: $privacyState.showingProfile) {
       if let name = app.account?.ens { ProfileSheet(addressOrName: name, isPreview: false) }
     }
-    .alert(L.t("wallet.new.alert.oops"), isPresented: Binding(get: { showcaseError != nil }, set: { if !$0 { showcaseError = nil } })) {
-      Button(L.t("button.ok"), role: .cancel) { showcaseError = nil }
-    } message: { Text(showcaseError ?? "") }
+    .alert(L.t("wallet.new.alert.oops"), isPresented: Binding(get: { privacyState.showcaseError != nil }, set: { if !$0 { privacyState.showcaseError = nil } })) {
+      Button(L.t("button.ok"), role: .cancel) { privacyState.showcaseError = nil }
+    } message: { Text(privacyState.showcaseError ?? "") }
     .onAppear {
       let monitor = NWPathMonitor()
-      notificationNetworkMonitor = monitor
+      notificationState.networkMonitor = monitor
       monitor.pathUpdateHandler = { path in
-        Task { @MainActor in notificationOnline = path.status == .satisfied }
+        Task { @MainActor in notificationState.online = path.status == .satisfied }
       }
       monitor.start(queue: DispatchQueue(label: "notifications.network"))
     }
     .onDisappear {
-      notificationNetworkMonitor?.cancel()
-      notificationNetworkMonitor = nil
+      notificationState.networkMonitor?.cancel()
+      notificationState.networkMonitor = nil
     }
-    .alert(L.t("settings.notifications_section.error_alert_title"), isPresented: Binding(get: { notificationError != nil }, set: { if !$0 { notificationError = nil } })) {
-      Button(L.t("button.ok"), role: .cancel) { notificationError = nil }
-    } message: { Text(notificationError ?? "") }
-    .sheet(isPresented: $showingCloudBackup, onDismiss: {
-      cloudBackupAccount = nil
-      cloudBackupAddToCurrent = false
+    .alert(L.t("settings.notifications_section.error_alert_title"), isPresented: Binding(get: { notificationState.error != nil }, set: { if !$0 { notificationState.error = nil } })) {
+      Button(L.t("button.ok"), role: .cancel) { notificationState.error = nil }
+    } message: { Text(notificationState.error ?? "") }
+    .sheet(isPresented: $cloudState.showingCloudBackup, onDismiss: {
+      cloudState.cloudBackupAccount = nil
+      cloudState.cloudBackupAddToCurrent = false
       refreshCloudBackups()
     }) {
-      CloudBackupCreateSheet(account: cloudBackupAccount, addToCurrentBackup: cloudBackupAddToCurrent)
+      CloudBackupCreateSheet(account: cloudState.cloudBackupAccount, addToCurrentBackup: cloudState.cloudBackupAddToCurrent)
     }
-    .sheet(item: $selectedCloudBackup, onDismiss: refreshCloudBackups) { file in
+    .sheet(item: $cloudState.selectedCloudBackup, onDismiss: refreshCloudBackups) { file in
       NavigationStack {
-        RestorePasswordStep(file: file) { selectedCloudBackup = nil }
+        RestorePasswordStep(file: file) { cloudState.selectedCloudBackup = nil }
       }
     }
-    .confirmationDialog(L.t("settings.manage_backups", ["cloudPlatformOrEmail": "iCloud"]), isPresented: $showingCloudManagement) {
-      Button(L.t("settings.delete_backups", ["cloudPlatform": "iCloud"]), role: .destructive) { confirmingCloudDeletion = true }
+    .confirmationDialog(L.t("settings.manage_backups", ["cloudPlatformOrEmail": "iCloud"]), isPresented: $cloudState.showingCloudManagement) {
+      Button(L.t("settings.delete_backups", ["cloudPlatform": "iCloud"]), role: .destructive) { cloudState.confirmingCloudDeletion = true }
       Button(L.t("button.cancel"), role: .cancel) {}
     }
-    .alert(L.t("settings.confirm_delete_backups"), isPresented: $confirmingCloudDeletion) {
+    .alert(L.t("settings.confirm_delete_backups"), isPresented: $cloudState.confirmingCloudDeletion) {
       Button(L.t("settings.confirm_delete_backups"), role: .destructive) { deleteCloudBackups() }
       Button(L.t("button.cancel"), role: .cancel) {}
     } message: {
       Text(L.t("settings.confirm_delete_backups_description", ["cloudPlatform": "iCloud"]))
     }
-    .alert(L.t("back_up.backup_deleted_successfully"), isPresented: $cloudDeletionComplete) {
+    .alert(L.t("back_up.backup_deleted_successfully"), isPresented: $cloudState.cloudDeletionComplete) {
       Button(L.t("button.ok"), role: .cancel) {}
     }
-    .sheet(isPresented: $showingBackupLearn) {
+    .sheet(isPresented: $cloudState.showingBackupLearn) {
       LearnWebViewScreen(url: URL(string: "https://learn.rainbow.me/the-importance-of-backups")!)
     }
-    .sheet(isPresented: $showingNewWalletBackup, onDismiss: {
+    .sheet(isPresented: $creationState.showingNewWalletBackup, onDismiss: {
       BackupsStore.recordPromptDismissal()
-      if let account = pendingNewWalletManualBackup {
-        pendingNewWalletManualBackup = nil
-        backupAccount = account
-        backupWalletTitle = nil
-        secretAccount = nil
-        hasPhrase = account.groupID != nil
-        secretKind = account.groupID == nil ? .key : .phrase
-        isBackingUp = true
-        path.append(.warning)
+      if let account = creationState.pendingNewWalletManualBackup {
+        creationState.pendingNewWalletManualBackup = nil
+        secretState.backupAccount = account
+        secretState.backupWalletTitle = nil
+        secretState.secretAccount = nil
+        secretState.hasPhrase = account.groupID != nil
+        secretState.secretKind = account.groupID == nil ? .key : .phrase
+        secretState.isBackingUp = true
+        navigation.path.append(.warning)
       }
     }) {
       BackupPrompt(variant: BackupsStore.backupProvider == .cloud ? .cloud : .manual, onDone: {
-        showingNewWalletBackup = false
+        creationState.showingNewWalletBackup = false
       }, onBackup: {
         guard let account = app.account else { return }
-        pendingNewWalletManualBackup = account
-        showingNewWalletBackup = false
+        creationState.pendingNewWalletManualBackup = account
+        creationState.showingNewWalletBackup = false
       })
     }
     .overlay {
-      if showingNewWalletGroup {
+      if creationState.showingNewWalletGroup {
         WalletProfileModal(address: "", initialName: "",
                            submitTitle: L.t("wallet.action.create_wallet_group"),
                            placeholder: L.t("wallet.action.create_wallet_group_placeholder", ["numWalletGroups": Set(app.wallets.compactMap(\.groupID)).count + 1]),
                            showsAvatar: false, onAvatarChange: { _, _ in }) { name in
-          showingNewWalletGroup = false
-          do {
-            let count = Set(app.wallets.compactMap(\.groupID)).count + 1
-            try app.createWallet()
-            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            app.account?.groupName = trimmed.isEmpty ? L.t("wallet.action.create_wallet_group_placeholder", ["numWalletGroups": count]) : trimmed
-            showingNewWalletBackup = true
-          } catch { walletCreationError = error.localizedDescription }
-        } onCancel: { showingNewWalletGroup = false }
-      }
-      if let groupID = newWalletGroupID {
-        WalletProfileModal(address: "", initialName: "", submitTitle: L.t("wallet.new.create_wallet"),
-                           onAvatarChange: { emoji, color in
-          newWalletEmoji = emoji
-          newWalletColor = color
-        }) { name in
-          newWalletGroupID = nil
+          creationState.showingNewWalletGroup = false
           Task {
             do {
-              try await app.createAccount(inGroup: groupID)
-              if let account = app.account, !name.isEmpty { app.rename(account, label: name) }
-              if let emoji = newWalletEmoji { app.account?.emoji = emoji }
-              if let color = newWalletColor { app.account?.colorIndex = color }
-              newWalletEmoji = nil
-              newWalletColor = nil
-            } catch { walletCreationError = error.localizedDescription }
+              try await WalletCreation.group(app: app, name: name)
+              creationState.showingNewWalletBackup = true
+            } catch { creationState.walletCreationError = error.localizedDescription }
+          }
+        } onCancel: { creationState.showingNewWalletGroup = false }
+      }
+      if let groupID = creationState.newWalletGroupID {
+        WalletProfileModal(address: "", initialName: "", submitTitle: L.t("wallet.new.create_wallet"),
+                           onAvatarChange: { emoji, color in
+          creationState.newWalletEmoji = emoji
+          creationState.newWalletColor = color
+        }) { name in
+          creationState.newWalletGroupID = nil
+          Task {
+            do {
+              try await WalletCreation.account(app: app, groupID: groupID, name: name, emoji: creationState.newWalletEmoji, color: creationState.newWalletColor)
+              creationState.newWalletEmoji = nil
+              creationState.newWalletColor = nil
+            } catch { creationState.walletCreationError = error.localizedDescription }
           }
         } onCancel: {
-          newWalletGroupID = nil
-          newWalletEmoji = nil
-          newWalletColor = nil
+          creationState.newWalletGroupID = nil
+          creationState.newWalletEmoji = nil
+          creationState.newWalletColor = nil
         }
       }
     }
-    .alert(L.t("wallet.new.alert.oops"), isPresented: Binding(get: { walletCreationError != nil }, set: { if !$0 { walletCreationError = nil } })) {
-      Button(L.t("button.ok"), role: .cancel) { walletCreationError = nil }
-    } message: { Text(walletCreationError ?? "") }
-    .alert(L.t("back_up.cloud.failed_to_fetch_backups"), isPresented: Binding(get: { cloudListError != nil }, set: { if !$0 { cloudListError = nil } })) {
-      Button(L.t("button.ok"), role: .cancel) { cloudListError = nil }
-    } message: { Text(cloudListError ?? "") }
-    .alert(L.t("back_up.cloud.backup_failed"), isPresented: Binding(get: { cloudBackupError != nil }, set: { if !$0 { cloudBackupError = nil } })) {
+    .alert(L.t("wallet.new.alert.oops"), isPresented: Binding(get: { creationState.walletCreationError != nil }, set: { if !$0 { creationState.walletCreationError = nil } })) {
+      Button(L.t("button.ok"), role: .cancel) { creationState.walletCreationError = nil }
+    } message: { Text(creationState.walletCreationError ?? "") }
+    .alert(L.t("back_up.cloud.failed_to_fetch_backups"), isPresented: Binding(get: { cloudState.cloudListError != nil }, set: { if !$0 { cloudState.cloudListError = nil } })) {
+      Button(L.t("button.ok"), role: .cancel) { cloudState.cloudListError = nil }
+    } message: { Text(cloudState.cloudListError ?? "") }
+    .alert(L.t("back_up.cloud.backup_failed"), isPresented: Binding(get: { cloudState.cloudBackupError != nil }, set: { if !$0 { cloudState.cloudBackupError = nil } })) {
       Button(L.t("button.ok"), role: .cancel) {}
-    } message: { Text(cloudBackupError ?? "") }
-    .alert(L.t("modal.back_up.alerts.cloud_not_enabled.label"), isPresented: $cloudUnavailable) {
+    } message: { Text(cloudState.cloudBackupError ?? "") }
+    .alert(L.t("modal.back_up.alerts.cloud_not_enabled.label"), isPresented: $cloudState.cloudUnavailable) {
       Button(L.t("modal.back_up.alerts.cloud_not_enabled.show_me")) { open("https://support.apple.com/en-us/HT204025") }
       Button(L.t("modal.back_up.alerts.cloud_not_enabled.no_thanks"), role: .cancel) {}
     } message: {
@@ -360,16 +387,16 @@ struct SettingsSheet: View {
     }
     .onAppear {
       guard let backupGroupID, let account = app.wallets.first(where: { $0.id == backupGroupID }) else { return }
-      backupAccount = account
-      hasPhrase = account.groupID != nil
+      secretState.backupAccount = account
+      secretState.hasPhrase = account.groupID != nil
     }
     .onChange(of: app.dismissModalsToWallet) { _, _ in dismiss() }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active { Task { await refreshNotificationAuthorization() } }
-      if phase != .active { secret = nil; if path.last == .secret { path.removeLast() } }
+      if phase != .active { secretState.secret = nil; if navigation.path.last == .secret { navigation.path.removeLast() } }
     }
-    .alert("Unable to change app icon", isPresented: $iconError) { Button(L.t("button.ok"), role: .cancel) {} }
-    .alert(L.t("error_boundary.restart_rainbow"), isPresented: $restartNotice) {
+    .alert("Unable to change app icon", isPresented: $iconState.error) { Button(L.t("button.ok"), role: .cancel) {} }
+    .alert(L.t("error_boundary.restart_rainbow"), isPresented: $developerState.restartNotice) {
       Button(L.t("button.ok"), role: .cancel) {}
     } message: { Text("Close and reopen Rainbow for this change to take effect.") }
     .alert(L.t("send_feedback.email_error.title"), isPresented: $mailError) {
@@ -382,9 +409,9 @@ struct SettingsSheet: View {
     switch page {
     case .backup: L.t("settings.backup")
     case .cloudBackups: L.t("back_up.cloud.manage_platform_backups", ["cloudPlatformName": "iCloud"])
-    case .walletBackup: backupWalletTitle ?? backupAccount?.displayName ?? L.t("wallet.wallet_title")
-    case .manualBackup: backupAccount?.displayName ?? L.t("wallet.wallet_title")
-    case .warning, .secret: (secretAccount ?? backupAccount)?.displayName ?? L.t("wallet.wallet_title")
+    case .walletBackup: secretState.backupWalletTitle ?? secretState.backupAccount?.displayName ?? L.t("wallet.wallet_title")
+    case .manualBackup: secretState.backupAccount?.displayName ?? L.t("wallet.wallet_title")
+    case .warning, .secret: (secretState.secretAccount ?? secretState.backupAccount)?.displayName ?? L.t("wallet.wallet_title")
     case .currency: L.t("settings.currency.title")
     case .language: L.t("settings.language")
     case .privacy: L.t("settings.privacy")
@@ -401,7 +428,7 @@ struct SettingsSheet: View {
     ZStack {
       RText(pageTitle(page), itemType, weight: .heavy)
       HStack {
-        Button { path.removeLast() } label: {
+        Button { navigation.path.removeLast() } label: {
           Image(systemName: "chevron.left")
             .font(.system(size: 20, weight: .medium))
             .foregroundStyle(RColor.Legacy.appleBlue)
@@ -422,7 +449,7 @@ struct SettingsSheet: View {
   }
 
   private func dismissSettings() {
-    if backupGroupID == nil && router.sheet == .settings {
+    if backupGroupID == nil && router.sheet == .settings(.root) {
       router.sheet = nil
     } else {
       dismiss()
@@ -436,14 +463,14 @@ struct SettingsSheet: View {
         VStack(spacing: 0) {
       VStack(spacing: 36) {
         group {
-          row(L.t("settings.backup"), image: "WalletsAndBackup", warning: hasUnbackedWallets, arrow: true, height: 60) { path.append(.backup) }
+          row(L.t("settings.backup"), image: "WalletsAndBackup", warning: hasUnbackedWallets, arrow: true, height: 60) { navigation.path.append(.backup) }
             .accessibilityIdentifier("backup-section")
           if notificationsEnabled {
             separator
-            row(L.t("settings.notifications"), image: colorScheme == .dark ? "settingsNotificationsDark" : "settingsNotifications", arrow: true, height: 60) { path.append(.notifications) }
+            row(L.t("settings.notifications"), image: colorScheme == .dark ? "settingsNotificationsDark" : "settingsNotifications", arrow: true, height: 60) { navigation.path.append(.notifications) }
           }
           separator
-          row(L.t("settings.currency.title"), image: colorScheme == .dark ? "settingsCurrencyDark" : "settingsCurrency", selection: currencyCode, arrow: true, height: 60) { path.append(.currency) }
+          row(L.t("settings.currency.title"), image: colorScheme == .dark ? "settingsCurrencyDark" : "settingsCurrency", selection: currencyCode, arrow: true, height: 60) { navigation.path.append(.currency) }
             .accessibilityIdentifier("currency-section")
           separator
           Menu {
@@ -458,17 +485,17 @@ struct SettingsSheet: View {
           .accessibilityIdentifier("choose-theme-section-\(colorScheme == .dark ? "dark" : "light")")
           if app.account?.isReadOnly == false {
             separator
-            row(L.t("settings.privacy"), image: colorScheme == .dark ? "settingsPrivacyDark" : "settingsPrivacy", arrow: true, height: 60) { path.append(.privacy) }
+            row(L.t("settings.privacy"), image: colorScheme == .dark ? "settingsPrivacyDark" : "settingsPrivacy", arrow: true, height: 60) { navigation.path.append(.privacy) }
           }
           if languageSettings {
             separator
-            row(L.t("settings.language"), image: colorScheme == .dark ? "settingsLanguageDark" : "settingsLanguage", selection: L.languages.first(where: { $0.code == L.shared.language })?.label ?? "", arrow: true, height: 60) { path.append(.language) }
+            row(L.t("settings.language"), image: colorScheme == .dark ? "settingsLanguageDark" : "settingsLanguage", selection: L.languages.first(where: { $0.code == L.shared.language })?.label ?? "", arrow: true, height: 60) { navigation.path.append(.language) }
           }
           separator
-          row(L.t("settings.app_icon"), image: colorScheme == .dark ? "settingsAppIconDark" : "settingsAppIcon", arrow: true, height: 60) { path.append(.appIcon) }
+          row(L.t("settings.app_icon"), image: colorScheme == .dark ? "settingsAppIconDark" : "settingsAppIcon", arrow: true, height: 60) { navigation.path.append(.appIcon) }
         }
         group {
-          row(L.t("settings.support.title"), emoji: "💬", arrow: true, height: 52) { path.append(.support) }
+          row(L.t("settings.support.title"), emoji: "💬", arrow: true, height: 52) { navigation.path.append(.support) }
           separator
           ShareLink(item: "\(L.t("settings.hey_friend_message")) https://rainbow.me") {
             rowContents(L.t("settings.share_rainbow"), emoji: "🌈", height: 52)
@@ -490,7 +517,7 @@ struct SettingsSheet: View {
           }
           if developerEnabled {
             separator
-            row(L.t("settings.developer"), emoji: "🚧", height: 52) { path.append(.developer) }
+            row(L.t("settings.developer"), emoji: "🚧", height: 52) { navigation.path.append(.developer) }
           }
         }
       }
@@ -498,16 +525,16 @@ struct SettingsSheet: View {
       .padding(.top, 12)
       Button {
         let now = Date()
-        if let start = versionLastTap, now.timeIntervalSince(start) <= 3 {
-          versionTapCount += 1
+        if let start = developerState.versionLastTap, now.timeIntervalSince(start) <= 3 {
+          developerState.versionTapCount += 1
         } else {
-          versionTapCount = 1
+          developerState.versionTapCount = 1
         }
-        versionLastTap = now
-        if versionTapCount == 15 {
-          versionTapCount = 0
-          versionLastTap = nil
-          diagnosticsPresented = true
+        developerState.versionLastTap = now
+        if developerState.versionTapCount == 15 {
+          developerState.versionTapCount = 0
+          developerState.versionLastTap = nil
+          developerState.diagnosticsPresented = true
         }
       } label: {
         RText("\(Self.appVersion) · \(Self.installType)", .deprecated14, weight: .bold, resolvedColor: { [self] mode, contextAccent in RForeground.secondary60.resolve(mode: mode, accent: contextAccent).opacity(0.5) })
@@ -555,40 +582,40 @@ struct SettingsSheet: View {
   }
 
   private func notificationValue(_ account: Account, _ setting: String) -> Bool {
-    _ = notificationRevision
-    return NotificationSubscriptions.value(account, setting, overrides: notificationPending)
+    _ = notificationState.revision
+    return NotificationSubscriptions.value(account, setting, overrides: notificationState.pending)
   }
 
   private func updateNotifications(_ updates: [String: Bool], group: (readOnly: Bool, enabled: Bool)? = nil, loadingKey: String) {
-    guard !notificationUpdating else { return }
-    guard notificationOnline else {
-      notificationError = L.t("settings.notifications_section.offline_alert_content")
+    guard !notificationState.updating else { return }
+    guard notificationState.online else {
+      notificationState.error = L.t("settings.notifications_section.offline_alert_content")
       return
     }
-    notificationUpdating = true
-    notificationPending = updates
-    notificationPendingGroup = group
-    notificationLoadingKey = loadingKey
+    notificationState.updating = true
+    notificationState.pending = updates
+    notificationState.pendingGroup = group
+    notificationState.loadingKey = loadingKey
     let wallets = app.wallets
     let payload = NotificationSubscriptions.payload(wallets: wallets, overrides: updates)
     Task {
       defer {
-        notificationPending = [:]
-        notificationPendingGroup = nil
-        notificationLoadingKey = nil
-        notificationUpdating = false
+        notificationState.pending = [:]
+        notificationState.pendingGroup = nil
+        notificationState.loadingKey = nil
+        notificationState.updating = false
       }
       do {
         try await NotificationSubscriptions.publish(wallets: payload)
         for (key, value) in updates { UserDefaults.standard.set(value, forKey: key) }
-        notificationRevision += 1
+        notificationState.revision += 1
         if let group {
           if group.readOnly { watcherNotifications = group.enabled } else { ownerNotifications = group.enabled }
         } else if let changed = wallets.first(where: { updates[NotificationSubscriptions.key($0, "enabled")] != nil }) {
           let enabled = wallets.filter { $0.isReadOnly == changed.isReadOnly }.contains { notificationValue($0, "enabled") }
           if changed.isReadOnly { watcherNotifications = enabled } else { ownerNotifications = enabled }
         }
-      } catch { notificationError = L.t("settings.notifications_section.error_alert_content") }
+      } catch { notificationState.error = L.t("settings.notifications_section.error_alert_content") }
     }
   }
 
@@ -603,23 +630,24 @@ struct SettingsSheet: View {
 
 
   @MainActor private func refreshNotificationAuthorization() async {
-    notificationAuthorization = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    notificationState.authorization = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
   }
 
   private var notifications: some View {
     ScrollView {
       VStack(spacing: 36) {
-        if notificationAuthorization == .notDetermined || notificationAuthorization == .denied {
+        if notificationState.authorization == .notDetermined || notificationState.authorization == .denied {
           VStack(alignment: .leading, spacing: 17) {
             group {
               Button {
-                if notificationAuthorization == .notDetermined {
+                if notificationState.authorization == .notDetermined {
                   Task {
                     let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
                     await refreshNotificationAuthorization()
                     if granted {
                       UIApplication.shared.registerForRemoteNotifications()
-                      try? await NotificationSubscriptions.republish(wallets: app.wallets)
+                      do { try await NotificationSubscriptions.republish(wallets: app.wallets) }
+                      catch { Log.error("[notifications] Failed to republish: \(error.localizedDescription)") }
                     }
                     if !granted, let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                   }
@@ -628,15 +656,15 @@ struct SettingsSheet: View {
                 }
               } label: {
                 HStack(spacing: 12) {
-                  RText(notificationAuthorization == .notDetermined ? "􀝖" : "􀍟",
+                  RText(notificationState.authorization == .notDetermined ? "􀝖" : "􀍟",
                         RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .semibold), token: .action)
                     .frame(width: 28)
-                  RText(L.t(notificationAuthorization == .notDetermined ? "settings.notifications_section.first_time_allow_notifications" : "settings.notifications_section.open_system_settings"), itemType, weight: .bold, token: .action)
+                  RText(L.t(notificationState.authorization == .notDetermined ? "settings.notifications_section.first_time_allow_notifications" : "settings.notifications_section.open_system_settings"), itemType, weight: .bold, token: .action)
                   Spacer()
                 }.padding(.horizontal, 16).frame(height: 52).contentShape(Rectangle())
               }.buttonStyle(.pressAnimation(scaleTo: 0.96))
             }
-            RText(L.t(notificationAuthorization == .notDetermined ? "settings.notifications_section.no_first_time_permissions" : "settings.notifications_section.no_permissions"), .deprecated14, token: .secondary60)
+            RText(L.t(notificationState.authorization == .notDetermined ? "settings.notifications_section.no_first_time_permissions" : "settings.notifications_section.no_permissions"), .deprecated14, token: .secondary60)
               .padding(.horizontal, 16)
           }
         }
@@ -650,21 +678,21 @@ struct SettingsSheet: View {
 
   private func notificationGroup(readOnly: Bool) -> some View {
     let wallets = app.wallets.filter { $0.isReadOnly == readOnly }
-    let enabled = notificationPendingGroup?.readOnly == readOnly ? notificationPendingGroup!.enabled : (readOnly ? watcherNotifications : ownerNotifications)
+    let enabled = notificationState.pendingGroup?.readOnly == readOnly ? notificationState.pendingGroup!.enabled : (readOnly ? watcherNotifications : ownerNotifications)
     return VStack(alignment: .leading, spacing: 17) {
       group {
         HStack {
           RText(L.t(readOnly ? "settings.notifications_section.watched_wallets" : "settings.notifications_section.my_wallets"), itemType, weight: .bold)
           Spacer()
-          if notificationLoadingKey == "group.\(readOnly)" { ProgressView().padding(.trailing, 8) }
+          if notificationState.loadingKey == "group.\(readOnly)" { ProgressView().padding(.trailing, 8) }
           Toggle("", isOn: Binding(get: { enabled }, set: { value in
             updateNotifications(walletNotificationUpdates(wallets, enabled: value), group: (readOnly, value), loadingKey: "group.\(readOnly)")
           }))
-          .labelsHidden().disabled(wallets.isEmpty || notificationUpdating)
+          .labelsHidden().disabled(wallets.isEmpty || notificationState.updating)
         }.padding(.horizontal, 16).frame(height: 52)
         ForEach(wallets) { wallet in
           separator
-          Button { path.append(.notificationWallet(wallet)) } label: {
+          Button { navigation.path.append(.notificationWallet(wallet)) } label: {
             HStack(spacing: 0) {
               Group {
                 if let url = wallet.avatarURL {
@@ -686,7 +714,7 @@ struct SettingsSheet: View {
               Image("SettingsCaret").resizable().renderingMode(.template).foregroundStyle(RColor.secondary60).frame(width: 7, height: 16)
             }.padding(.horizontal, 16).frame(height: 52).contentShape(Rectangle())
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))
-            .disabled(notificationLoadingKey == "group.\(readOnly)")
+            .disabled(notificationState.loadingKey == "group.\(readOnly)")
         }
       }
       if wallets.isEmpty {
@@ -715,10 +743,10 @@ struct SettingsSheet: View {
           HStack {
             RText(L.t("settings.notifications_section.allow_notifications"), itemType, weight: .bold)
             Spacer()
-            if notificationLoadingKey == NotificationSubscriptions.key(account, "enabled") { ProgressView().padding(.trailing, 8) }
+            if notificationState.loadingKey == NotificationSubscriptions.key(account, "enabled") { ProgressView().padding(.trailing, 8) }
             Toggle("", isOn: Binding(get: { enabled }, set: { value in
               updateNotifications(walletNotificationUpdates([account], enabled: value), loadingKey: NotificationSubscriptions.key(account, "enabled"))
-            })).labelsHidden().disabled(notificationUpdating)
+            })).labelsHidden().disabled(notificationState.updating)
           }.padding(.horizontal, 16).frame(height: 52)
         }
         if enabled {
@@ -730,8 +758,8 @@ struct SettingsSheet: View {
                   .frame(width: 34)
                 RText(L.t("settings.notifications_section.\(topic.key)"), itemType)
                 Spacer()
-                if notificationLoadingKey == NotificationSubscriptions.key(account, topic.key) { ProgressView().padding(.trailing, 8) }
-                Toggle("", isOn: Binding(get: { notificationValue(account, topic.key) }, set: { updateNotifications([NotificationSubscriptions.key(account, topic.key): $0], loadingKey: NotificationSubscriptions.key(account, topic.key)) })).labelsHidden().disabled(notificationUpdating)
+                if notificationState.loadingKey == NotificationSubscriptions.key(account, topic.key) { ProgressView().padding(.trailing, 8) }
+                Toggle("", isOn: Binding(get: { notificationValue(account, topic.key) }, set: { updateNotifications([NotificationSubscriptions.key(account, topic.key): $0], loadingKey: NotificationSubscriptions.key(account, topic.key)) })).labelsHidden().disabled(notificationState.updating)
               }.padding(.horizontal, 16).frame(height: 52)
             }
           }
@@ -751,8 +779,8 @@ struct SettingsSheet: View {
               Image(BackupsStore.backupProvider == .cloud ? (hasUnbackedWallets ? "CloudBackupWarning" : "BackedUpCloud") : "WalletsAndBackup")
                 .resizable().frame(width: 72, height: 72)
               RText(L.t("wallet.back_ups.cloud_backup_title"), itemType, weight: .heavy, align: .center)
-              let statusKey = !CloudBackupService.available ? "not_enabled" : (cloudLoading || cloudCreating ? "syncing" : (hasUnbackedWallets ? "out_of_date" : "up_to_date"))
-              let statusColor: Color = !CloudBackupService.available ? RColor.secondary60 : (cloudLoading || cloudCreating ? RColor.Legacy.yellow : (hasUnbackedWallets ? RColor.Legacy.brightRed : RColor.Legacy.green))
+              let statusKey = !cloudBackupsState.isAvailable ? "not_enabled" : (cloudLoading || cloudState.cloudCreating ? "syncing" : (hasUnbackedWallets ? "out_of_date" : "up_to_date"))
+              let statusColor: Color = !cloudBackupsState.isAvailable ? RColor.secondary60 : (cloudLoading || cloudState.cloudCreating ? RColor.Legacy.yellow : (hasUnbackedWallets ? RColor.Legacy.brightRed : RColor.Legacy.green))
               RText(L.t("back_up.cloud.statuses.\(statusKey)"), .caption14, weight: .bold, color: statusColor)
                 .padding(8)
                 .background(statusColor.opacity(0.2), in: Capsule())
@@ -763,7 +791,7 @@ struct SettingsSheet: View {
                 .multilineTextAlignment(.center)
                 .environment(\.openURL, OpenURLAction { url in
                   guard url == URL(string: "rainbow-settings://backup-learn")! else { return .systemAction }
-                  showingBackupLearn = true
+                  cloudState.showingBackupLearn = true
                   return .handled
                 })
             }.frame(maxWidth: .infinity).padding(.horizontal, 32).padding(.top, 8).padding(.bottom, 24)
@@ -798,11 +826,11 @@ struct SettingsSheet: View {
             : L.t("back_up.wallet_group_title_plural", ["walletGroupNumber": String(ordinal)])
           group {
             Button {
-              backupAccount = account
-              backupWalletTitle = account.groupID == nil ? account.displayName : title
-              secretAccount = nil
-              hasPhrase = account.groupID != nil
-              path.append(.walletBackup)
+              secretState.backupAccount = account
+              secretState.backupWalletTitle = account.groupID == nil ? account.displayName : title
+              secretState.secretAccount = nil
+              secretState.hasPhrase = account.groupID != nil
+              navigation.path.append(.walletBackup)
             } label: {
                 HStack(spacing: 0) {
                   RText(isBackedUp(account) ? "􀢶" : "􀡝", RainbowType(size: 18, lineHeight: 24, tracking: 0, weight: .bold), color: isBackedUp(account) ? RColor.secondary60 : .red50)
@@ -837,14 +865,14 @@ struct SettingsSheet: View {
           }
         }
         group {
-          backupAction(L.t("back_up.manual.create_new_secret_phrase"), icon: "􀁍") { showingNewWalletGroup = true }
+          backupAction(L.t("back_up.manual.create_new_secret_phrase"), icon: "􀁍") { creationState.showingNewWalletGroup = true }
         }
         if BackupsStore.backupProvider == .manual {
           VStack(alignment: .leading, spacing: 12) {
             cloudBackupButton
             RText(L.t("wallet.back_ups.cloud_backup_description", ["cloudPlatform": "iCloud"]), .caption14, token: .secondary60)
               .padding(.horizontal, 16)
-            Button { showingBackupLearn = true } label: {
+            Button { cloudState.showingBackupLearn = true } label: {
               Text(L.t("wallet.back_ups.cloud_backup_link"))
                 .font(.custom(RainbowWeight.medium.rawValue, size: 14)).foregroundStyle(RColor.Legacy.appleBlue)
             }.padding(.horizontal, 16)
@@ -853,11 +881,11 @@ struct SettingsSheet: View {
         if BackupsStore.backupProvider == .cloud {
           group {
             backupAction(L.t("back_up.cloud.manage_platform_backups", ["cloudPlatformName": "iCloud"]), icon: "􀣔") {
-              path.append(.cloudBackups)
+              navigation.path.append(.cloudBackups)
             }
             separator
             backupAction(L.t("back_up.cloud.cloud_platform_backup_settings", ["cloudPlatformName": "iCloud"]), icon: "􀍡") {
-              showingCloudManagement = true
+              cloudState.showingCloudManagement = true
             }
           }
         }
@@ -867,6 +895,7 @@ struct SettingsSheet: View {
     .onAppear {
       startPendingCloudBackup()
     }
+    .task { await cloudBackupsState.refreshAvailability() }
   }
   private var cloudBackups: some View {
     ScrollView {
@@ -888,7 +917,7 @@ struct SettingsSheet: View {
           if let latest = cloudFiles.first {
             VStack(alignment: .leading, spacing: 12) {
               group {
-                backupAction(L.t("back_up.cloud.most_recent_backup"), icon: "􀣔") { selectedCloudBackup = latest }
+                backupAction(L.t("back_up.cloud.most_recent_backup"), icon: "􀣔") { cloudState.selectedCloudBackup = latest }
               }
               RText(L.t("back_up.cloud.latest_backup", ["date": backupDate(latest.lastModified ?? latest.date, format: "M/d/yy 'at' h:mm a")]), .caption14, token: .secondary60).padding(.horizontal, 16)
             }
@@ -900,7 +929,7 @@ struct SettingsSheet: View {
             } else {
               ForEach(Array(cloudFiles.dropFirst().enumerated()), id: \.element.id) { index, file in
                 if index > 0 { separator }
-                Button { selectedCloudBackup = file } label: {
+                Button { cloudState.selectedCloudBackup = file } label: {
                   HStack {
                     RText(L.t("back_up.cloud.older_backups_title", ["date": backupDate(file.date, format: "M/d/yy"), "time": backupDate(file.date, format: "h:mm a")]), itemType, token: .action, numberOfLines: 1)
                     Spacer(minLength: 0)
@@ -928,13 +957,13 @@ struct SettingsSheet: View {
         let context = try await WalletService.authenticateUser() ?? LAContext()
         try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: L.t("wallet.authenticate.please"))
         app.clearBackupStatus()
-        backupRevision += 1
+        secretState.backupRevision += 1
         try await Task.detached {
           for file in try CloudBackupService.list() { try CloudBackupService.delete(file) }
         }.value
         cloudBackupsState.clear()
-        cloudDeletionComplete = true
-      } catch { cloudBackupError = error.localizedDescription }
+        cloudState.cloudDeletionComplete = true
+      } catch { cloudState.cloudBackupError = error.localizedDescription }
     }
   }
 
@@ -954,61 +983,57 @@ struct SettingsSheet: View {
   }
 
   private func startPendingCloudBackup() {
-    guard let pending = pendingCloudBackup else { return }
-    pendingCloudBackup = nil
+    guard let pending = cloudState.pendingCloudBackup else { return }
+    cloudState.pendingCloudBackup = nil
     beginCloudBackup(account: pending.account, addToCurrentBackup: pending.addToCurrentBackup)
   }
 
   private func beginCloudBackup(account: Account?, addToCurrentBackup: Bool) {
-    guard !cloudCreating else { return }
-    guard CloudBackupService.available else { cloudUnavailable = true; return }
-    do {
-      if let password = try LocalBackupPassword.load(), !password.isEmpty {
-        cloudCreating = true
-        Task { @MainActor in
-          do {
-            try await CloudBackupService.createBackup(app: app, account: account, password: password, addToCurrentBackup: addToCurrentBackup)
-            cloudCreating = false
-            refreshCloudBackups()
-          } catch {
-            cloudCreating = false
-            cloudBackupError = error.localizedDescription
-          }
+    guard !cloudState.cloudCreating else { return }
+    cloudState.cloudCreating = true
+    Task { @MainActor in
+      defer { cloudState.cloudCreating = false }
+      guard await CloudBackupService.isAvailable() else { cloudState.cloudUnavailable = true; return }
+      do {
+        if let password = try LocalBackupPassword.load(), !password.isEmpty {
+          try await CloudBackupService.createBackup(app: app, account: account, password: password, addToCurrentBackup: addToCurrentBackup)
+          refreshCloudBackups()
+        } else {
+          cloudState.cloudBackupAccount = account
+          cloudState.cloudBackupAddToCurrent = addToCurrentBackup
+          cloudState.showingCloudBackup = true
         }
-      } else {
-        cloudBackupAccount = account
-        cloudBackupAddToCurrent = addToCurrentBackup
-        showingCloudBackup = true
+      } catch {
+        cloudState.cloudBackupError = error.localizedDescription
       }
-    } catch {
-      cloudBackupError = error.localizedDescription
     }
   }
 
   private var cloudBackupButton: some View {
     group {
-      backupAction(L.t(BackupsStore.backupProvider == .cloud ? "back_up.cloud.backup_to_cloud_now" : "back_up.cloud.enable_cloud_backups", ["cloudPlatformName": "iCloud"]), icon: BackupsStore.backupProvider == .cloud ? "􀎽" : "􀊯", muted: BackupsStore.backupProvider == .manual && !CloudBackupService.available) {
+      backupAction(L.t(BackupsStore.backupProvider == .cloud ? "back_up.cloud.backup_to_cloud_now" : "back_up.cloud.enable_cloud_backups", ["cloudPlatformName": "iCloud"]), icon: BackupsStore.backupProvider == .cloud ? "􀎽" : "􀊯", muted: BackupsStore.backupProvider == .manual && !cloudBackupsState.isAvailable) {
         beginCloudBackup(account: nil, addToCurrentBackup: false)
       }
-      .disabled(cloudLoading || cloudCreating || (BackupsStore.backupProvider == .manual && !CloudBackupService.available))
+      .disabled(cloudLoading || cloudState.cloudCreating || (BackupsStore.backupProvider == .manual && !cloudBackupsState.isAvailable))
         .accessibilityIdentifier("backup-now-button")
     }
   }
 
   private func refreshCloudBackups() {
     Task {
+      await cloudBackupsState.refreshAvailability()
       do { try await cloudBackupsState.refresh() }
-      catch { cloudListError = error.localizedDescription }
+      catch { cloudState.cloudListError = error.localizedDescription }
     }
   }
 
   private var walletBackup: some View {
     ScrollView {
-      if let account = backupAccount {
+      if let account = secretState.backupAccount {
         if !account.isReadOnly {
           let backedUp = isBackedUp(account)
           let backupType = app.wallets.first(where: { $0.id == account.id })?.backupType
-          let kind = L.t(hasPhrase ? "back_up.secret.secret_phrase_title" : "back_up.secret.private_key_title")
+          let kind = L.t(secretState.hasPhrase ? "back_up.secret.secret_phrase_title" : "back_up.secret.private_key_title")
           group {
             VStack(spacing: 0) {
               if backedUp {
@@ -1028,17 +1053,17 @@ struct SettingsSheet: View {
               backupAction(L.t("back_up.cloud.back_up_all_wallets_to_cloud", ["cloudPlatformName": "iCloud"]), icon: "􀎽") {
                 beginCloudBackup(account: account, addToCurrentBackup: false)
               }
-              .disabled(cloudLoading || cloudCreating)
+              .disabled(cloudLoading || cloudState.cloudCreating)
               if !isBackedUp(account) {
                 separator
                 backupAction(L.t("back_up.manual.backup_manually"), icon: "􀈊") {
-                  secretAccount = nil
-                  if hasPhrase {
-                    path.append(.manualBackup)
+                  secretState.secretAccount = nil
+                  if secretState.hasPhrase {
+                    navigation.path.append(.manualBackup)
                   } else {
-                    secretKind = .key
-                    isBackingUp = true
-                    path.append(.warning)
+                    secretState.secretKind = .key
+                    secretState.isBackingUp = true
+                    navigation.path.append(.warning)
                   }
                 }
                 .accessibilityIdentifier("back-up-manually")
@@ -1052,10 +1077,10 @@ struct SettingsSheet: View {
         }
         if !account.isReadOnly {
           group {
-            if hasPhrase {
-              backupAction(L.t("wallet.back_ups.view_secret_phrase"), icon: "􀉆") { secretAccount = nil; isBackingUp = false; secretKind = .phrase; path.append(.warning) }
+            if secretState.hasPhrase {
+              backupAction(L.t("wallet.back_ups.view_secret_phrase"), icon: "􀉆") { secretState.secretAccount = nil; secretState.isBackingUp = false; secretState.secretKind = .phrase; navigation.path.append(.warning) }
             } else {
-              backupAction(L.t("wallet.back_ups.view_private_key"), icon: "􀟖") { secretAccount = nil; isBackingUp = false; secretKind = .key; path.append(.warning) }
+              backupAction(L.t("wallet.back_ups.view_private_key"), icon: "􀟖") { secretState.secretAccount = nil; secretState.isBackingUp = false; secretState.secretKind = .key; navigation.path.append(.warning) }
             }
           }.padding(.horizontal, 19).padding(.top, 36)
         }
@@ -1065,14 +1090,14 @@ struct SettingsSheet: View {
             Menu {
               if delegationExperimental || remoteConfig.bool("delegation_enabled") {
               Button {
-                path.append(.walletDelegations(member))
+                navigation.path.append(.walletDelegations(member))
               } label: {
                 Label(L.t("wallet.back_ups.edit_smart_wallet"), systemImage: "gearshape")
               }
               }
               if !account.isReadOnly {
                 Button {
-                  secretAccount = member; isBackingUp = false; secretKind = .key; path.append(.warning)
+                  secretState.secretAccount = member; secretState.isBackingUp = false; secretState.secretKind = .key; navigation.path.append(.warning)
                 } label: {
                   Label(L.t("wallet.back_ups.view_private_key"), systemImage: "key")
                 }
@@ -1099,7 +1124,7 @@ struct SettingsSheet: View {
           VStack(alignment: .leading, spacing: 12) {
             group {
               backupAction(L.t("wallet.back_ups.create_new_wallet"), icon: "􀁍") {
-                newWalletGroupID = groupID
+                creationState.newWalletGroupID = groupID
               }
             }
             RText(L.t("wallet.back_ups.create_new_wallet_description"), .caption14, token: .secondary60)
@@ -1161,13 +1186,9 @@ struct SettingsSheet: View {
   }
 
   private func isBackedUp(_ account: Account) -> Bool {
-    _ = backupRevision
+    _ = secretState.backupRevision
     if app.wallets.first(where: { $0.id == account.id })?.backedUp == true { return true }
-    return Preference<Bool>.manualBackup(account.groupID ?? account.id).value
-      || app.wallets.contains { wallet in
-        wallet.groupID != nil && wallet.groupID == account.groupID
-          && Preference<Bool>.manualBackup(wallet.id).value
-      }
+    return BackupsStore.isManuallyBackedUp(account, wallets: app.wallets)
   }
 
   private var hasUnbackedWallets: Bool {
@@ -1189,20 +1210,20 @@ struct SettingsSheet: View {
           .padding(.horizontal, 16)
         VStack(alignment: .leading, spacing: 12) {
           group {
-            Toggle(isOn: Binding(get: { !privacyNFTStore.showcaseTokens.isEmpty }, set: { _ in Task { await togglePublicShowcase() } })) {
+            Toggle(isOn: Binding(get: { !privacyState.nftStore.showcaseTokens.isEmpty }, set: { _ in Task { await togglePublicShowcase() } })) {
               HStack(spacing: 0) {
                 RText("􀏅", RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .semibold), token: .action).frame(width: 28).frame(width: 34)
                 RText(L.t("settings.privacy_section.public_showcase"), itemType, token: .primary)
               }
             }
-            .tint(.green).disabled(updatingShowcase).padding(.horizontal, 16).frame(height: 52)
+            .tint(.green).disabled(privacyState.updatingShowcase).padding(.horizontal, 16).frame(height: 52)
             .accessibilityIdentifier("public-showcase")
           }
           RText(L.t("settings.privacy_section.when_public"), .caption13, token: .labelSecondary).padding(.horizontal, 16)
         }.padding(.top, 24)
         if profilesEnabled, app.account?.ens != nil {
           group {
-            Button { showingPrivacyProfile = true } label: {
+            Button { privacyState.showingProfile = true } label: {
               HStack(spacing: 0) {
                 RText("􀉭", RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .semibold), token: .action).frame(width: 28).frame(width: 34)
                 RText(L.t("settings.privacy_section.view_profile"), itemType, token: .action)
@@ -1214,19 +1235,19 @@ struct SettingsSheet: View {
       }.padding(.horizontal, 19).padding(.top, 12)
     }.background(RColor.surfacePrimary)
       .task(id: app.account?.address) {
-        if let address = app.account?.address { await privacyNFTStore.load(address: address) }
+        if let address = app.account?.address { await privacyState.nftStore.load(address: address) }
       }
   }
 
   private func togglePublicShowcase() async {
-    guard let account = app.account, !updatingShowcase else { return }
-    updatingShowcase = true
-    defer { updatingShowcase = false }
+    guard let account = app.account, !privacyState.updatingShowcase else { return }
+    privacyState.updatingShowcase = true
+    defer { privacyState.updatingShowcase = false }
     let preferences = RainbowPreferences.shared
     let address = account.address
     do {
       let success: Bool
-      if !privacyNFTStore.showcaseTokens.isEmpty {
+      if !privacyState.nftStore.showcaseTokens.isEmpty {
         async let showcase = preferences.set(.wipe, .showcase, address: address, ids: [])
         async let profile = preferences.setProfile(.wipe, address: address, profile: nil)
         let results = try await (showcase, profile)
@@ -1236,15 +1257,15 @@ struct SettingsSheet: View {
         UIColor(account.accentColor).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
         let color = String(format: "#%02X%02X%02X", Int(red * 255), Int(green * 255), Int(blue * 255))
         let profileValue = RainbowPreferences.Profile(accountColor: color, accountSymbol: account.emoji.isEmpty ? nil : account.emoji)
-        async let showcase = preferences.set(.`init`, .showcase, address: address, ids: privacyNFTStore.showcaseTokens)
-        async let hidden = preferences.set(.`init`, .hidden, address: address, ids: privacyNFTStore.hiddenTokens)
+        async let showcase = preferences.set(.`init`, .showcase, address: address, ids: privacyState.nftStore.showcaseTokens)
+        async let hidden = preferences.set(.`init`, .hidden, address: address, ids: privacyState.nftStore.hiddenTokens)
         async let profile = preferences.setProfile(.`init`, address: address, profile: profileValue)
         let results = try await (showcase, hidden, profile)
         success = results.0 && results.1 && results.2
       }
       if !success { throw URLError(.badServerResponse) }
-      await privacyNFTStore.load(address: address, staleTime: 0)
-    } catch { showcaseError = error.localizedDescription }
+      await privacyState.nftStore.load(address: address, staleTime: 0)
+    } catch { privacyState.showcaseError = error.localizedDescription }
   }
 
   private var appIcons: some View {
@@ -1253,11 +1274,11 @@ struct SettingsSheet: View {
         ForEach(Array(SettingsAppIcon.all.filter(\.unlocked).enumerated()), id: \.element.id) { index, icon in
           if index > 0 { separator }
           Button {
-            guard UIApplication.shared.supportsAlternateIcons else { iconError = true; return }
+            guard UIApplication.shared.supportsAlternateIcons else { iconState.error = true; return }
             UIApplication.shared.setAlternateIconName(icon.id == "og" ? nil : icon.id) { error in
               DispatchQueue.main.async {
-                if error != nil { iconError = true }
-                else { selectedIcon = UIApplication.shared.alternateIconName }
+                if error != nil { iconState.error = true }
+                else { iconState.selected = UIApplication.shared.alternateIconName }
               }
             }
           } label: {
@@ -1268,7 +1289,7 @@ struct SettingsSheet: View {
               }
               RText(icon.name, itemType, token: .primary)
               Spacer()
-              if (selectedIcon ?? "og") == icon.id {
+              if (iconState.selected ?? "og") == icon.id {
                 SettingsCheckmarkCircled()
                   .shadow(color: (colorScheme == .dark ? Color.black : RColor.Legacy.appleBlue).opacity(0.4), radius: 6, y: 4)
               }
@@ -1280,7 +1301,7 @@ struct SettingsSheet: View {
   }
 
   private var developer: some View {
-    let _ = experimentalRevision
+    let _ = developerState.experimentalRevision
     return ScrollView {
       VStack(alignment: .leading, spacing: 24) {
         group {
@@ -1292,7 +1313,7 @@ struct SettingsSheet: View {
           separator
           row(L.t("developer_settings.reset_experimental_config"), emoji: "🤷", height: 52) {
             for flag in ExperimentalFlags.Flag.allCases { UserDefaults.standard.removeObject(forKey: flag.key) }
-            experimentalRevision += 1
+            developerState.experimentalRevision += 1
           }
           if SandboxDiagnosticsOverlay.isAvailable {
             separator
@@ -1308,8 +1329,8 @@ struct SettingsSheet: View {
           if index > 0 { separator }
           Button {
             ExperimentalFlags.set(flag, to: !ExperimentalFlags.isOn(flag))
-            experimentalRevision += 1
-            if flag.needsRestart { restartNotice = true }
+            developerState.experimentalRevision += 1
+            if flag.needsRestart { developerState.restartNotice = true }
           } label: {
             HStack {
               RText(flag.rawValue, itemType, token: .primary)
@@ -1329,7 +1350,7 @@ struct SettingsSheet: View {
   private var support: some View {
     ScrollView {
       VStack(spacing: 24) {
-        Button { path.append(.supportCategories) } label: {
+        Button { navigation.path.append(.supportCategories) } label: {
           VStack(spacing: 16) {
             HStack(spacing: 10) {
               Text("🙋").font(.system(size: 20))
@@ -1422,15 +1443,15 @@ struct SettingsSheet: View {
     openURL(url) { accepted in if !accepted { mailError = true } }
   }
 
-  private var kindName: String { L.t(secretKind == .phrase ? "back_up.secret.secret_phrase_title" : "back_up.secret.private_key_title") }
+  private var kindName: String { L.t(secretState.secretKind == .phrase ? "back_up.secret.secret_phrase_title" : "back_up.secret.private_key_title") }
 
   private var warning: some View {
     VStack {
       ScrollView {
         VStack(spacing: 44) {
           VStack(spacing: 20) {
-            RText(isBackingUp ? "􀇿" : "􀉆", RainbowType(size: 34, lineHeight: 40, tracking: 0, weight: .bold), color: .orange50, align: .center)
-            RText(isBackingUp ? L.t("back_up.warning.before_you_proceed") : L.t("back_up.warning.title", ["typeName": kindName]), .title20, align: .center)
+            RText(secretState.isBackingUp ? "􀇿" : "􀉆", RainbowType(size: 34, lineHeight: 40, tracking: 0, weight: .bold), color: .orange50, align: .center)
+            RText(secretState.isBackingUp ? L.t("back_up.warning.before_you_proceed") : L.t("back_up.warning.title", ["typeName": kindName]), .title20, align: .center)
           }
           VStack(spacing: 36) {
             warningRow("􀇿", color: .orange50, text: L.t("back_up.warning.never_share", ["typeName": kindName]))
@@ -1450,7 +1471,7 @@ struct SettingsSheet: View {
         .accessibilityIdentifier("show-secret-button")
     }
     .background(RColor.surfacePrimary)
-    .alert(L.t("back_up.secret.for_your_eyes_only"), isPresented: $authenticationError) {
+    .alert(L.t("back_up.secret.for_your_eyes_only"), isPresented: $secretState.authenticationError) {
       Button(L.t("button.ok"), role: .cancel) { }
     } message: {
       Text(L.t("back_up.secret.you_need_to_authenticate", ["typeName": kindName]))
@@ -1465,42 +1486,42 @@ struct SettingsSheet: View {
   }
 
   @MainActor private func reveal() async {
-    guard let account = secretAccount ?? backupAccount, !account.isReadOnly else { return }
+    guard let account = secretState.secretAccount ?? secretState.backupAccount, !account.isReadOnly else { return }
     do {
       let service = app.walletService.accountWallet(for: account)
       guard try service.ethereumAddress().lowercased() == account.address.lowercased() else {
-        authenticationError = true
+        secretState.authenticationError = true
         return
       }
-      if secretKind == .phrase {
+      if secretState.secretKind == .phrase {
         guard case .mnemonic(let phrase) = try await service.authenticatedSecret() else {
-          authenticationError = true
+          secretState.authenticationError = true
           return
         }
-        secret = phrase
+        secretState.secret = phrase
       } else {
-        secret = "0x" + (try await service.signingKey().data.hexString)
+        secretState.secret = "0x" + (try await service.signingKey().data.hexString)
       }
-      path.append(.secret)
-    } catch { authenticationError = true }
+      navigation.path.append(.secret)
+    } catch { secretState.authenticationError = true }
   }
 
   private var secretView: some View {
     ScrollView {
-      if let secret {
+      if let secret = secretState.secret {
         VStack(spacing: 20) {
-          if isBackingUp {
+          if secretState.isBackingUp {
             Image("ManuallyBackedUp").resizable().scaledToFill().frame(width: 72, height: 72).clipped().padding(.bottom, -12)
           } else {
-            RText(secretKind == .phrase ? "􀉆" : "􀟖", RainbowType(size: 34, lineHeight: 40, tracking: 0, weight: .bold), color: .orange50, align: .center)
+            RText(secretState.secretKind == .phrase ? "􀉆" : "􀟖", RainbowType(size: 34, lineHeight: 40, tracking: 0, weight: .bold), color: .orange50, align: .center)
           }
-          RText(L.t(isBackingUp ? "back_up.manual.label" : "back_up.manual.with_your_label", ["typeName": kindName]), .title20, align: .center)
-          RText(L.t(secretKind == .phrase ? "back_up.manual.seed.description" : "back_up.manual.pkey.description"), .sub15Semibold, token: .labelTertiary, align: .center)
+          RText(L.t(secretState.isBackingUp ? "back_up.manual.label" : "back_up.manual.with_your_label", ["typeName": kindName]), .title20, align: .center)
+          RText(L.t(secretState.secretKind == .phrase ? "back_up.manual.seed.description" : "back_up.manual.pkey.description"), .sub15Semibold, token: .labelTertiary, align: .center)
           Button { UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: secret]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(60)]) } label: {
             RText("􀐅 " + L.t("back_up.secret.copy_to_clipboard"), .deprecated16, weight: .bold, token: .action)
           }.buttonStyle(.pressAnimation(scaleTo: 0.96)).padding(.top, 16).padding(.bottom, 10)
           Group {
-            if secretKind == .phrase {
+            if secretState.secretKind == .phrase {
               let words = secret.split(separator: " ").map(String.init)
               HStack(alignment: .top, spacing: 20) {
                 wordColumn(words, start: 0, end: words.count / 2)
@@ -1518,7 +1539,7 @@ struct SettingsSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
           }
-          .frame(maxWidth: .infinity).frame(height: secretKind == .phrase ? 240 : 120)
+          .frame(maxWidth: .infinity).frame(height: secretState.secretKind == .phrase ? 240 : 120)
           .padding(.horizontal, 24)
           .background(RoundedRectangle(cornerRadius: 25).fill(RColor.surfaceSecondaryElevated))
           .rainbowBackgroundMode(.card)
@@ -1526,18 +1547,18 @@ struct SettingsSheet: View {
       }
     }.background(RColor.surfacePrimary)
       .safeAreaInset(edge: .bottom) {
-        if isBackingUp {
-          TintButton(title: L.t(secretKind == .phrase ? "back_up.manual.seed.confirm_save" : "back_up.manual.pkey.confirm_save"), accent: Color(hex: 0x0000FF), height: 46, style: .solid) {
-            guard let account = backupAccount else { return }
-            Preference<Bool>.manualBackup(account.groupID ?? account.id).set(true)
+        if secretState.isBackingUp {
+          TintButton(title: L.t(secretState.secretKind == .phrase ? "back_up.manual.seed.confirm_save" : "back_up.manual.pkey.confirm_save"), accent: Color(hex: 0x0000FF), height: 46, style: .solid) {
+            guard let account = secretState.backupAccount else { return }
+            BackupsStore.markManualBackup(account)
             let ids = Set(app.wallets.filter { ($0.groupID ?? $0.id) == (account.groupID ?? account.id) }.map(\.id))
             app.markBackedUp(ids, type: .manual, date: Date(), file: nil)
             BackupsStore.backupProvider = .manual
-            backupRevision += 1
-            self.secret = nil
-            isBackingUp = false
-            if let index = path.lastIndex(of: .backup) {
-              path.removeSubrange((index + 1)..<path.endIndex)
+            secretState.backupRevision += 1
+            secretState.secret = nil
+            secretState.isBackingUp = false
+            if let index = navigation.path.lastIndex(of: .backup) {
+              navigation.path.removeSubrange((index + 1)..<navigation.path.endIndex)
             } else {
               dismiss()
             }
@@ -1546,7 +1567,7 @@ struct SettingsSheet: View {
           .padding(.horizontal, 24).padding(.bottom, 31)
         }
       }
-      .onDisappear { secret = nil }
+      .onDisappear { secretState.secret = nil }
   }
 
   private func wordColumn(_ words: [String], start: Int, end: Int) -> some View {

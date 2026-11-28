@@ -1,6 +1,58 @@
 import Foundation
 import Observation
 
+struct PersistedToken: Codable {
+  struct Price: Codable { let value: Double?; let relativeChange24h: Double? }
+  struct Colors: Codable { let primary: String?; let fallback: String?; let shadow: String? }
+  struct Network: Codable { let address: String; let decimals: Int }
+  struct Bridging: Codable {
+    let isBridgeable: Bool?
+    let bridgeable: Bool?
+    let networks: [String: Bool]?
+  }
+  let address: String
+  let chainId: Int
+  let name: String
+  let symbol: String
+  let iconURL: String?
+  let decimals: Int
+  let type: String?
+  let price: Price?
+  let colors: Colors?
+  let isVerified: Bool
+  let highLiquidity: Bool
+  let isRainbowCurated: Bool
+  let isNativeAsset: Bool
+  let marketCap: Double?
+  let networks: [String: Network]?
+  let bridging: Bridging?
+
+  init(_ token: DiscoverToken) {
+    address = token.address; chainId = token.chainId; name = token.name; symbol = token.symbol
+    iconURL = token.iconURL; decimals = token.decimals; type = token.type
+    price = token.price.map { Price(value: $0.value, relativeChange24h: $0.relative_change_24h) }
+    colors = token.colors.map { Colors(primary: $0.primary, fallback: $0.fallback, shadow: $0.shadow) }
+    isVerified = token.isVerified; highLiquidity = token.highLiquidity
+    isRainbowCurated = token.isRainbowCurated; isNativeAsset = token.isNativeAsset
+    marketCap = token.market?.market_cap?.value
+    networks = token.networks?.mapValues { Network(address: $0.address, decimals: $0.decimals) }
+    bridging = token.bridging.map { Bridging(isBridgeable: $0.isBridgeable, bridgeable: $0.bridgeable, networks: $0.networks?.mapValues(\.bridgeable)) }
+  }
+
+  var token: DiscoverToken {
+    DiscoverToken(address: address, chainId: chainId, name: name, symbol: symbol, iconURL: iconURL,
+      decimals: decimals, type: type,
+      price: price.map { DiscoverToken.Price(value: $0.value, relative_change_24h: $0.relativeChange24h) },
+      colors: colors.map { DiscoverToken.Colors(primary: $0.primary, fallback: $0.fallback, shadow: $0.shadow) },
+      isVerified: isVerified, highLiquidity: highLiquidity, isRainbowCurated: isRainbowCurated,
+      isNativeAsset: isNativeAsset,
+      market: marketCap.map { DiscoverToken.Market(market_cap: .init(value: $0)) },
+      networks: networks?.mapValues { DiscoverToken.Network(address: $0.address, decimals: $0.decimals) },
+      bridging: bridging.map { DiscoverToken.Bridging(isBridgeable: $0.isBridgeable, bridgeable: $0.bridgeable,
+        networks: $0.networks?.mapValues { DiscoverToken.Bridging.Chain(bridgeable: $0) }) })
+  }
+}
+
 @MainActor @Observable final class FavoritesStore {
   static let shared = FavoritesStore()
   private static let key = "favoritedTokens"
@@ -30,8 +82,8 @@ import Observation
     let defaults = UserDefaults.standard
     changedDuringLoad = Set(defaults.stringArray(forKey: Self.changedKey) ?? [])
     if let data = defaults.data(forKey: Self.key),
-       let saved = try? JSONDecoder().decode([String: DiscoverToken].self, from: data) {
-      tokens = saved
+       let saved = try? JSONDecoder().decode([String: PersistedToken].self, from: data) {
+      tokens = saved.mapValues(\.token)
       // RN resources/favorites.ts:24-26,121 includes and reloads WETH in tests.
       needsDefaults = defaults.bool(forKey: Self.incompleteKey) || (AppEnvironment.isTest && saved["1:\(Self.weth)"] == nil)
     } else if let data = defaults.data(forKey: Self.legacyKey),
@@ -39,7 +91,7 @@ import Observation
       tokens = Dictionary(saved.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
       order = saved.map(\.id)
       needsDefaults = false
-      if let migrated = try? JSONEncoder().encode(tokens) {
+      if let migrated = try? JSONEncoder().encode(tokens.mapValues(PersistedToken.init)) {
         defaults.set(migrated, forKey: Self.key)
         defaults.removeObject(forKey: Self.legacyKey)
       }
@@ -151,8 +203,14 @@ import Observation
   private static func fetchMetadata(address: String, chainId: Int) async -> DiscoverToken? {
     let query = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { colors { fallback primary shadow } decimals iconUrl name networks transferable price { relativeChange24h value } symbol type } }"
     do {
-      guard var token = (try? await ExternalTokenCache.fetch(address: address, chainID: chainId, currency: "USD", query: query))
-        ?? ExternalTokenCache.cached(address: address, chainID: chainId, currency: "USD", query: query) else { return nil }
+      let tokenData: [String: Any]?
+      do {
+        tokenData = try await ExternalTokenCache.fetch(address: address, chainID: chainId, currency: "USD", query: query)
+      } catch {
+        NSLog("Failed to refresh favorites: %@", String(describing: error))
+        tokenData = ExternalTokenCache.cached(address: address, chainID: chainId, currency: "USD", query: query)
+      }
+      guard var token = tokenData else { return nil }
       token["address"] = address
       token["chainId"] = chainId
       token["icon_url"] = token["iconUrl"]
@@ -164,11 +222,14 @@ import Observation
       }
       let encoded = try JSONSerialization.data(withJSONObject: token)
       return try JSONDecoder().decode(DiscoverToken.self, from: encoded)
-    } catch { return nil }
+    } catch {
+      NSLog("Failed to refresh favorites: %@", String(describing: error))
+      return nil
+    }
   }
 
   private func persist() {
-    if let data = try? JSONEncoder().encode(tokens) { UserDefaults.standard.set(data, forKey: Self.key) }
+    if let data = try? JSONEncoder().encode(tokens.mapValues(PersistedToken.init)) { UserDefaults.standard.set(data, forKey: Self.key) }
     UserDefaults.standard.set(order, forKey: Self.orderKey)
   }
 }

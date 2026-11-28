@@ -21,12 +21,20 @@ struct AvatarBuilder: View {
     ("symbols", "EmojiSymbols", 79), ("flags", "EmojiFlags", 57)
   ]
   private static let emojis: [String: [String]] = {
-    guard let url = Bundle.main.url(forResource: "emojisByCategory", withExtension: "json"),
-          let data = try? Data(contentsOf: url),
-          let categories = try? JSONDecoder().decode([String: [String]].self, from: data),
-          (0..<8).allSatisfy({ categories[String($0)] != nil })
-    else { return [:] }
-    return categories
+    guard let url = Bundle.main.url(forResource: "emojisByCategory", withExtension: "json") else {
+      Log.error("[avatar] Emoji resource is missing")
+      return [:]
+    }
+    do {
+      let categories = try JSONDecoder().decode([String: [String]].self, from: Data(contentsOf: url))
+      if !(0..<8).allSatisfy({ categories[String($0)] != nil }) {
+        Log.error("[avatar] Emoji resource is missing categories")
+      }
+      return categories
+    } catch {
+      Log.error("[avatar] Failed to load emoji resource: \(error.localizedDescription)")
+      return [:]
+    }
   }()
 
   var body: some View {

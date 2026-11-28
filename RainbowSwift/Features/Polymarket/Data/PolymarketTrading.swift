@@ -246,22 +246,7 @@ enum PolymarketTrading {
         client: client, orderID: response.orderID, market: order.conditionID, secondsDelay: order.secondsDelay
       )
     }
-    let window = Double(order.secondsDelay) + PolymarketConfig.fillVisibilityGrace
-    let fill: PolymarketOrderFill? = try await withCheckedThrowingContinuation { continuation in
-      let gate = PolymarketResumeGate()
-      Task {
-        do {
-          let value = try await pendingFill.value
-          if gate.claim() { continuation.resume(returning: value) }
-        } catch {
-          if gate.claim() { continuation.resume(throwing: error) }
-        }
-      }
-      Task {
-        try? await Task.sleep(for: .seconds(window))
-        if gate.claim() { continuation.resume(returning: nil) }
-      }
-    }
+    let fill = try await PolymarketOrderReconciler.visibleFill(pendingFill, secondsDelay: order.secondsDelay)
 
     var updated = response
     updated.status = fill == nil ? "delayed" : "matched"
@@ -280,6 +265,30 @@ final class PolymarketResumeGate: @unchecked Sendable {
     if claimed { return false }
     claimed = true
     return true
+  }
+}
+
+extension PolymarketOrderReconciler {
+  static func visibleFill(_ pendingFill: Task<PolymarketOrderFill, Error>, secondsDelay: Int) async throws -> PolymarketOrderFill? {
+    try await withCheckedThrowingContinuation { continuation in
+      let gate = PolymarketResumeGate()
+      Task {
+        do {
+          let value = try await pendingFill.value
+          if gate.claim() { continuation.resume(returning: value) }
+        } catch {
+          if gate.claim() { continuation.resume(throwing: error) }
+        }
+      }
+      Task {
+        do {
+          try await Task.sleep(for: .seconds(Double(secondsDelay) + PolymarketConfig.fillVisibilityGrace))
+          if gate.claim() { continuation.resume(returning: nil) }
+        } catch {
+          if gate.claim() { continuation.resume(throwing: error) }
+        }
+      }
+    }
   }
 }
 
@@ -540,9 +549,6 @@ enum PolymarketOrderReconciler {
 
   // MARK: Rainbow fee
 
-  private static let feeRateCap = Decimal(string: "0.03") ?? 0
-  private static let feeTaperMultiplier = Decimal(string: "0.14") ?? 0
-
   private static func truncate(_ value: Decimal, scale: Int) -> Decimal {
     var input = value
     var result = Decimal()
@@ -550,19 +556,6 @@ enum PolymarketOrderReconciler {
     return result
   }
 
-  /// polymarketTradeFee.ts calculateTradeFeeUsd.
-  static func tradeFeeUsd(notionalUsd: Decimal, price: Decimal) -> Decimal {
-    let taperDistance = 1 - price
-    let rate = taperDistance > 0 ? min(feeTaperMultiplier * taperDistance, feeRateCap) : 0
-    return truncate(notionalUsd * rate, scale: PolymarketConfig.pusdDecimals)
-  }
-
-  /// polymarketTradeFee.ts calculateFeeToCollectUsd: the executed fee, capped by the quoted reservation.
-  static func feeToCollectUsd(matched: PolymarketOrderAmounts, quotedFeeUsd: Decimal) -> Decimal {
-    guard quotedFeeUsd > 0 else { return 0 }
-    let fee = matched.tokens > 0 && matched.usd > 0 ? tradeFeeUsd(notionalUsd: matched.usd, price: matched.usd / matched.tokens) : 0
-    return fee < quotedFeeUsd ? fee : quotedFeeUsd
-  }
 
   /// collectPolymarketTradeFee.ts: unwraps the fee to USDC.e and sends it to Rainbow's recipient from the proxy wallet.
   /// Returns nil when collection remains uncertain so the fee stays reserved.
@@ -571,7 +564,14 @@ enum PolymarketOrderReconciler {
   ) async -> Decimal? {
     var submissionAttempted = false
     do {
-      let feeUsd = feeToCollectUsd(matched: matched, quotedFeeUsd: quotedFeeUsd)
+      let feeString = try PolymarketTradeFee.calculateFeeToCollectUsd(
+        tokens: AmountFormatting.plainString(matched.tokens),
+        usd: AmountFormatting.plainString(matched.usd),
+        quotedFeeUsd: AmountFormatting.plainString(quotedFeeUsd)
+      )
+      guard let feeUsd = Decimal(string: feeString, locale: Locale(identifier: "en_US_POSIX")) else {
+        throw PolymarketError.failure("Invalid Polymarket trade fee")
+      }
       // getTradeFeeAmount: pUSD base units (6 decimals), truncated.
       let units = truncate(feeUsd * 1_000_000, scale: 0)
       if units <= 0 { return 0 }
@@ -592,5 +592,35 @@ enum PolymarketOrderReconciler {
   private static func isTransactionFailure(_ error: Error) -> Bool {
     if case PolymarketError.transactionFailed(_) = error { return true }
     return false
+  }
+}
+
+enum PolymarketTradeFee {
+  private static let feeRateCap = "0.03"
+  private static let feeTaperMultiplier = "0.14"
+
+  /// RN `calculateTradeFeeUsd`: the Rainbow trade fee for one executed notional at one price (USD string, 6 dp truncated).
+  static func calculateTradeFeeUsd(notionalUsd: String, price: String) throws -> String {
+    SafeMath.trimTrailingZeros(try SafeMath.truncateToDecimals(try SafeMath.mul(notionalUsd, try calculateFeeRate(price)), PolymarketConfig.pusdDecimals))
+  }
+
+  /// RN `calculateFeeToCollectUsd` with `PolymarketOrderAmounts` flattened to `tokens`/`usd` strings.
+  static func calculateFeeToCollectUsd(tokens: String, usd: String, quotedFeeUsd: String) throws -> String {
+    if try !SafeMath.greaterThan(quotedFeeUsd, "0") { return "0" }
+    let fee = try calculateMatchedTradeFeeUsd(tokens: tokens, usd: usd)
+    return try SafeMath.lessThan(fee, quotedFeeUsd) ? fee : quotedFeeUsd
+  }
+
+  private static func calculateFeeRate(_ price: String) throws -> String {
+    let taperDistance = try SafeMath.sub("1", price)
+    if try !SafeMath.greaterThan(taperDistance, "0") { return "0" }
+
+    let taperRate = try SafeMath.mul(feeTaperMultiplier, taperDistance)
+    return try SafeMath.lessThan(taperRate, feeRateCap) ? taperRate : feeRateCap
+  }
+
+  private static func calculateMatchedTradeFeeUsd(tokens: String, usd: String) throws -> String {
+    if try !SafeMath.greaterThan(tokens, "0") || !SafeMath.greaterThan(usd, "0") { return "0" }
+    return try calculateTradeFeeUsd(notionalUsd: usd, price: SafeMath.div(usd, tokens))
   }
 }

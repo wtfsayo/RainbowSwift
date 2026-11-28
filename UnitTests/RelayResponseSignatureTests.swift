@@ -183,7 +183,7 @@ final class RelayResponseSignatureTests: XCTestCase {
     defer { service.clear() }
     let owner = "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf"
     let target = "0x612373d7003d694220f7800eeaf8e3924c0951d3"
-    let authorization = try await service.signAuthorization(account: owner, chainId: 1, contract: target, nonce: 0)
+    let authorization = try await DelegationSigner(wallet: service).signAuthorization(account: owner, chainId: 1, contract: target, nonce: 0)
     let targetBytes = try XCTUnwrap(Data(hexString: String(target.dropFirst(2))))
     let digest = Hash.keccak256(data: Data([0x05, 0xd7, 0x01, 0x94]) + targetBytes + Data([0x80]))
     let r = try XCTUnwrap(Data(hexString: String(authorization.r.dropFirst(2))))

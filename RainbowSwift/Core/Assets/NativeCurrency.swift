@@ -7,17 +7,19 @@ struct NativeCurrency: Hashable, Identifiable {
   let decimals: Int
   let emoji: String
   let label: String
+  var trimsTrailingZeros = false
+  var symbolFollowsAmount = false
   var id: String { code }
 
   static let all: [NativeCurrency] = [
-    .init(code: "ETH", symbol: "Ξ", decimals: 18, emoji: "🔷", label: "Ethereum"),
+    .init(code: "ETH", symbol: "Ξ", decimals: 18, emoji: "🔷", label: "Ethereum", trimsTrailingZeros: true),
     .init(code: "USD", symbol: "$", decimals: 2, emoji: "🇺🇸", label: "United States Dollar"),
     .init(code: "EUR", symbol: "€", decimals: 2, emoji: "🇪🇺", label: "Euro"),
     .init(code: "GBP", symbol: "£", decimals: 2, emoji: "🇬🇧", label: "British Pound"),
     .init(code: "AUD", symbol: "A$", decimals: 2, emoji: "🇦🇺", label: "Australian Dollar"),
     .init(code: "CNY", symbol: "¥", decimals: 2, emoji: "🇨🇳", label: "Chinese Yuan"),
     .init(code: "KRW", symbol: "₩", decimals: 0, emoji: "🇰🇷", label: "South Korean Won"),
-    .init(code: "RUB", symbol: "₽", decimals: 2, emoji: "🇷🇺", label: "Russian Ruble"),
+    .init(code: "RUB", symbol: "₽", decimals: 2, emoji: "🇷🇺", label: "Russian Ruble", symbolFollowsAmount: true),
     .init(code: "INR", symbol: "₹", decimals: 2, emoji: "🇮🇳", label: "Indian Rupee"),
     .init(code: "JPY", symbol: "¥", decimals: 0, emoji: "🇯🇵", label: "Japanese Yen"),
     .init(code: "TRY", symbol: "₺", decimals: 2, emoji: "🇹🇷", label: "Turkish Lira"),

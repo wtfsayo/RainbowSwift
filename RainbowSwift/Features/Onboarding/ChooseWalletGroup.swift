@@ -22,6 +22,7 @@ struct ChooseWalletGroup: View {
   @State private var isCreating = false
   @State private var profileEmoji: String?
   @State private var profileColor: Int?
+  @State private var pendingName: String?
 
   private var groups: [[Account]] {
     var result: [[Account]] = []
@@ -121,7 +122,8 @@ struct ChooseWalletGroup: View {
           profileColor = color
         }) { name in
           showingName = false
-          Task { await create(name: name) }
+          pendingName = name
+          isCreating = true
         } onCancel: {
           showingName = false
         }
@@ -149,6 +151,11 @@ struct ChooseWalletGroup: View {
           .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .zIndex(1)
+        .task {
+          guard let name = pendingName else { return }
+          pendingName = nil
+          await create(name: name)
+        }
       }
     }
     .sheet(isPresented: $showingBackup, onDismiss: {
@@ -178,23 +185,14 @@ struct ChooseWalletGroup: View {
   }
 
   private func create(name: String) async {
-    guard !isCreating else { return }
-    isCreating = true
     defer { isCreating = false }
-    try? await Task.sleep(for: .milliseconds(17))
     do {
       if creatingNew {
-        let defaultName = L.t("wallet.action.create_wallet_group_placeholder", ["numWalletGroups": groups.count + 1])
-        try await app.addSigningWallet(.create, imported: false)
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        app.account?.groupName = trimmed.isEmpty ? defaultName : trimmed
+        try await WalletCreation.group(app: app, name: name)
         backupGroup = app.account?.groupID
         showingBackup = backupGroup != nil
       } else if let selectedGroup {
-        try await app.createAccount(inGroup: selectedGroup)
-        if let account = app.account, !name.isEmpty { app.rename(account, label: name) }
-        if let emoji = profileEmoji { app.account?.emoji = emoji }
-        if let color = profileColor { app.account?.colorIndex = color }
+        try await WalletCreation.account(app: app, groupID: selectedGroup, name: name, emoji: profileEmoji, color: profileColor)
         profileEmoji = nil
         profileColor = nil
         onComplete()

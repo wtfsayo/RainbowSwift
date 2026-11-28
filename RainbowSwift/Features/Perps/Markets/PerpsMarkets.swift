@@ -576,13 +576,10 @@ private struct PerpsNewTriggerSheet: View {
     .presentationDragIndicator(.visible)
     .onAppear {
       guard current > 0 else { return }
-      let ideal = current * (above ? 1.05 : 0.95)
-      var initial = ideal
-      if !isProfit, let liquidation, liquidation > 0 {
-        let boundary = NSDecimalNumber(decimal: liquidation).doubleValue
-        let buffer = boundary * (isLong ? 1.1 : 0.9)
-        if isLong ? ideal < buffer : ideal > buffer { initial = (current + boundary) / 2 }
-      }
+      let initial = PerpsRules.initialTrigger(current: current,
+        liquidation: liquidation.map { NSDecimalNumber(decimal: $0).doubleValue }, isLong: isLong, takeProfit: isProfit,
+        upper: 1.05, lower: 0.95, upperBuffer: 1.1, lowerBuffer: 0.9,
+        midpoint: { ($0 + $1) / 2 })
       target = PerpsRules.formatTriggerInput(AmountFormatting.plainString(Decimal(initial)), sizeDecimals: market.asset.szDecimals)
       focused = true
     }

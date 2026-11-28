@@ -14,9 +14,6 @@ extension Preference where Value == Double {
   static var browserScreenshotLastCleanup: Self { Self(key: "browserScreenshotLastCleanup", defaultValue: 0) }
 }
 
-extension Preference where Value == [String: String] {
-  static var browserPanelAddresses: Self { Self(key: "browserPanelAddresses", defaultValue: [:]) }
-}
 
 enum BrowserSearch {
   static func url(for query: String) -> URL? {
@@ -38,6 +35,34 @@ enum BrowserIdentity {
     else { return fallback }
     let name = parts[index]
     return name.prefix(1).uppercased() + name.dropFirst()
+  }
+
+  static func favoriteName(for url: String) -> String {
+    var formatted = url
+    if let host = URL(string: url)?.host {
+      formatted = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    } else if formatted.hasSuffix("/") {
+      formatted.removeLast()
+    }
+    return favoriteName(formatted, fallback: url)
+  }
+
+  static func favorite(for url: URL, favicon: String?) -> BrowserSite {
+    let host = url.host ?? url.absoluteString
+    let formatted = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    return BrowserSite(name: favoriteName(formatted, fallback: formatted), url: formatted,
+      image: favicon ?? "https://\(formatted)/apple-touch-icon.png")
+  }
+
+  static func standardizedFavoriteURL(_ url: String, stripPath: Bool = false) -> String {
+    var value = url.trimmingCharacters(in: .whitespacesAndNewlines)
+    if value.hasPrefix("https://") { value.removeFirst(8) }
+    else if value.hasPrefix("http://") { value.removeFirst(7) }
+    if value.hasPrefix("www.") { value.removeFirst(4) }
+    if value.hasSuffix("/") { value.removeLast() }
+    if let query = value.firstIndex(of: "?") { value = String(value[..<query]) }
+    if stripPath, let slash = value.firstIndex(of: "/") { value = String(value[..<slash]) }
+    return value
   }
 }
 
@@ -101,36 +126,6 @@ final class BrowserStore {
   var featured: BrowserFeaturedResult?
   let requestQueue = DappProvider.shared.queue
   var requestedURL: URL?
-  private var panelAddresses: [String: String] {
-    get { Preference<[String: String]>.browserPanelAddresses.value }
-    set { Preference<[String: String]>.browserPanelAddresses.set(newValue) }
-  }
-
-  private func panelKey(for origin: URL?) -> String {
-    guard let origin, var host = origin.host?.lowercased(), !host.isEmpty else { return "RAINBOW_HOME" }
-    if host.hasPrefix("www.") { host.removeFirst(4) }
-    if let port = origin.port,
-       !((origin.scheme?.lowercased() == "http" && port == 80) || (origin.scheme?.lowercased() == "https" && port == 443)) {
-      host += ":\(port)"
-    }
-    return host
-  }
-
-  func panelAddress(for origin: URL?) -> String? {
-    panelAddresses[panelKey(for: origin)]
-  }
-
-  func setPanelAddress(_ address: String, for origin: URL?) {
-    var addresses = panelAddresses
-    addresses[panelKey(for: origin)] = address
-    panelAddresses = addresses
-  }
-
-  func removePanelAddress(for origin: URL?) {
-    var addresses = panelAddresses
-    addresses.removeValue(forKey: panelKey(for: origin))
-    panelAddresses = addresses
-  }
 
   init() {
     let tab = BrowserTab()
@@ -284,22 +279,12 @@ final class BrowserStore {
     } catch { searchableAppsError = error.localizedDescription }
   }
 
-  private static func standardizedFavoriteURL(_ url: String, stripPath: Bool = false) -> String {
-    var value = url.trimmingCharacters(in: .whitespacesAndNewlines)
-    if value.hasPrefix("https://") { value.removeFirst(8) }
-    else if value.hasPrefix("http://") { value.removeFirst(7) }
-    if value.hasPrefix("www.") { value.removeFirst(4) }
-    if value.hasSuffix("/") { value.removeLast() }
-    if let query = value.firstIndex(of: "?") { value = String(value[..<query]) }
-    if stripPath, let slash = value.firstIndex(of: "/") { value = String(value[..<slash]) }
-    return value
-  }
 
   private func favoriteIndex(for url: String) -> Int? {
-    let standardized = Self.standardizedFavoriteURL(url)
-    if let index = favorites.firstIndex(where: { Self.standardizedFavoriteURL($0.url) == standardized }) { return index }
-    let base = Self.standardizedFavoriteURL(url, stripPath: true)
-    return favorites.firstIndex { Self.standardizedFavoriteURL($0.url).hasPrefix(base) }
+    let standardized = BrowserIdentity.standardizedFavoriteURL(url)
+    if let index = favorites.firstIndex(where: { BrowserIdentity.standardizedFavoriteURL($0.url) == standardized }) { return index }
+    let base = BrowserIdentity.standardizedFavoriteURL(url, stripPath: true)
+    return favorites.firstIndex { BrowserIdentity.standardizedFavoriteURL($0.url).hasPrefix(base) }
   }
 
   func isFavorite(_ url: String) -> Bool { favoriteIndex(for: url) != nil }

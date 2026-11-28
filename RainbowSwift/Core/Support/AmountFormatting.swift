@@ -39,11 +39,11 @@ enum AmountFormatting {
   static func nativeDisplay(_ value: Decimal, currency: NativeCurrency = .selected) -> String {
     let decimals = min(currency.decimals, 6)
     var number = grouped(round(value, places: decimals), fractionDigits: decimals)
-    if currency.code == "ETH", number.contains(".") {
+    if currency.trimsTrailingZeros, number.contains(".") {
       while number.last == "0" { number.removeLast() }
       if number.last == "." { number.removeLast() }
     }
-    return currency.code == "RUB" ? number + currency.symbol : currency.symbol + number
+    return currency.symbolFollowsAmount ? number + currency.symbol : currency.symbol + number
   }
 
   /// toSignificantDigits({ value, significantDigits: 3, minDecimalPlaces, minRepresentable })
@@ -67,6 +67,12 @@ enum AmountFormatting {
     let digits = significantDigits(Decimal(percent), minDecimalPlaces: 2, minRepresentable: 0.01)
     let spaced = digits.replacingOccurrences(of: "-", with: "- ")
     return spaced.hasSuffix("%") ? spaced : spaced + "%"
+  }
+
+  static func candlestickPrice(_ value: Double, currency: NativeCurrency) -> String {
+    let digits = abs(value) >= 1 ? 2 : min(10, max(2, Int(-floor(log10(max(abs(value), 0.000000001)))) + 3))
+    let number = abs(value).formatted(.number.grouping(.automatic).precision(.fractionLength(2...digits)))
+    return currency.symbol + (value < 0 ? "-" : "") + number
   }
 
   static func chartPrice(_ price: Double, currency: NativeCurrency) -> String {
@@ -104,6 +110,36 @@ enum AmountFormatting {
     let zeroCount = String(zeros).compactMap(\.wholeNumberValue).map { String(subscriptDigits[$0]) }.joined()
     return "\(symbol)\(sign)0.0\(zeroCount)\(significant)"
   }
+  static func sportsPortfolioCurrency(_ value: Decimal, currency: NativeCurrency = .selected) -> String {
+    let string = plainString(value)
+    let parts = string.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+    let whole = String(parts[0])
+    if value >= 1 && whole.count <= 6 {
+      let display = nativeDisplay(value, currency: currency)
+      return currency.code == "RUB" ? currency.symbol + String(display.dropLast(currency.symbol.count)) : display
+    }
+    let suffixes: [(Decimal, String)] = [(1_000_000_000_000, "T"), (1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")]
+    if let (divisor, suffix) = suffixes.first(where: { abs(value) >= $0.0 }) {
+      return currency.symbol + grouped(value / divisor, fractionDigits: currency.decimals) + suffix
+    }
+    let fraction = parts.count > 1 ? String(parts[1]) : ""
+    let leadingZeros = fraction.prefix(while: { $0 == "0" }).count
+    let significant = String(fraction.dropFirst(leadingZeros).prefix(2))
+    let formattedFraction: String
+    if significant.isEmpty {
+      formattedFraction = "00"
+    } else {
+      let digits = significant.padding(toLength: 2, withPad: "0", startingAt: 0)
+      if leadingZeros >= 4 {
+        let subscripts = Array("₀₁₂₃₄₅₆₇₈₉")
+        formattedFraction = "0" + String(String(leadingZeros).compactMap { $0.wholeNumberValue.map { subscripts[$0] } }) + digits
+      } else {
+        formattedFraction = String(repeating: "0", count: leadingZeros) + digits
+      }
+    }
+    return currency.symbol + whole + "." + formattedFraction
+  }
+
   // MARK: - Decimal helpers
 
   /// Round half away from zero to `places` (negative places round to tens, hundreds...).

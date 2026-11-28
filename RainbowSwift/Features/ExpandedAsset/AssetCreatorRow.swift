@@ -1,6 +1,23 @@
 // Port of src/screens/expandedAssetSheet/components/sections/shared/CreatorInfoRow.tsx
 import SwiftUI
 
+enum AssetIdentity {
+  static func resolve(address: String, includeAvatar: Bool = true) async -> (name: String?, avatar: URL?) {
+    let resolver = EnsResolver()
+    guard let name = try? await resolver.name(forAddress: address), !Task.isCancelled else { return (nil, nil) }
+    guard includeAvatar, let record = try? await resolver.text(forName: name, key: "avatar"),
+          let avatar = try? await resolver.imageURL(record: record), !Task.isCancelled else { return (name, nil) }
+    return (name, avatar)
+  }
+
+  static func displayName(_ name: String?, address: String) -> String {
+    guard let name else { return AccountProfile.abbreviateAddress(address, truncationLength: 4, firstSectionLength: 6) }
+    let parts = name.split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count > 1, let first = parts.first, first.count > 22 else { return name }
+    return "\(first.prefix(16))...\(first.suffix(4)).\(parts.dropFirst().joined(separator: "."))"
+  }
+}
+
 struct AssetCreatorRow: View {
   let address: String
   let label: String
@@ -46,15 +63,10 @@ struct AssetCreatorRow: View {
       avatarResolved = false
       name = nil
       avatar = nil
-      let resolver = EnsResolver()
-      if let resolved = try? await resolver.name(forAddress: address) {
-        guard !Task.isCancelled else { return }
-        name = resolved
-        if let record = try? await resolver.text(forName: resolved, key: "avatar") {
-          avatar = try? await resolver.imageURL(record: record)
-        }
-      }
+      let identity = await AssetIdentity.resolve(address: address)
       guard !Task.isCancelled else { return }
+      name = identity.name
+      avatar = identity.avatar
       avatarResolved = true
       loading = false
     }

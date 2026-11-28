@@ -22,7 +22,7 @@ struct SpotPnlSheet: View {
   @State private var ensAvatar: URL?
   @State private var liveTokens = LiveTokenStore()
   private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
-  private var usdToNativeRate: Decimal { conversionStore.rate(for: currencyCode) }
+  private var usdToNativeRate: Decimal { conversionStore.rate(for: currencyCode) ?? 1 }
   private var priceUSD: Decimal {
     let fallback = Decimal(asset.priceUSD ?? 0)
     guard let quote = liveTokens.quote, let time = quote.updateTime,
@@ -62,7 +62,7 @@ struct SpotPnlSheet: View {
                 .background(account?.accentColor ?? RColor.avatarPalette[AccountProfile.addressHashedColorIndex(wallet)], in: Circle())
             }
           }.frame(width: 18, height: 18)
-          RText(abbreviatedName(account?.ens ?? ensName) ?? AccountProfile.abbreviateAddress(wallet, truncationLength: 4, firstSectionLength: 6), .caption13, weight: .bold, token: .labelSecondary, numberOfLines: 1)
+          RText(AssetIdentity.displayName(account?.ens ?? ensName, address: wallet), .caption13, weight: .bold, token: .labelSecondary, numberOfLines: 1)
         }
         .padding(.leading, 6).padding(.trailing, 12).padding(.vertical, 10)
         .background(cardFill, in: RoundedRectangle(cornerRadius: 22))
@@ -85,11 +85,10 @@ struct SpotPnlSheet: View {
     .presentationDetents([.medium, .large])
     .sheet(isPresented: $showExcluded) { SpotPnlExcludedTokensSheet() }
     .task(id: wallet) {
-      ensName = try? await EnsResolver().name(forAddress: wallet)
-      if account?.avatarURL == nil, let name = ensName,
-         let record = try? await EnsResolver().text(forName: name, key: "avatar") {
-        ensAvatar = try? await EnsResolver().imageURL(record: record)
-      }
+      let identity = await AssetIdentity.resolve(address: wallet, includeAvatar: account?.avatarURL == nil)
+      guard !Task.isCancelled else { return }
+      ensName = identity.name
+      ensAvatar = identity.avatar
     }
     .task(id: wallet) {
       trade = isOwnWallet ? nil : initialTrade
@@ -213,12 +212,6 @@ struct SpotPnlSheet: View {
   }
   private func signedDisplay(_ value: Decimal) -> String {
     (value == 0 ? "" : value > 0 ? "+" : "-") + nativeDisplay(abs(value))
-  }
-  private func abbreviatedName(_ name: String?) -> String? {
-    guard let name else { return nil }
-    let parts = name.split(separator: ".", omittingEmptySubsequences: false)
-    guard parts.count > 1, let first = parts.first, first.count > 22 else { return name }
-    return "\(first.prefix(16))...\(first.suffix(4)).\(parts.dropFirst().joined(separator: "."))"
   }
   private func nativeDisplay(_ value: Decimal) -> String {
     AmountFormatting.nativeDisplay(value * usdToNativeRate, currency: currency)

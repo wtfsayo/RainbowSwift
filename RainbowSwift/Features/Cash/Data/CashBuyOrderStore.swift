@@ -1,6 +1,7 @@
 // Port of src/features/cash/stores/cashBuyOrderStore.ts
 import Foundation
 import Observation
+import os
 
 // Port of src/features/cash/stores/cashBuyOrderStore.ts:103-355 and constants.ts:11-18.
 @MainActor
@@ -72,8 +73,13 @@ import Observation
   private let session: URLSession = .shared
 
   private init() {
-    if let data = Preference<Data?>.cashPendingOrder.value, let persisted = try? JSONDecoder().decode(Persisted.self, from: data) {
-      state = persisted.polling ? .polling(persisted.spec) : .paused(persisted.spec)
+    if let data = Preference<Data?>.cashPendingOrder.value {
+      do {
+        let persisted = try JSONDecoder().decode(Persisted.self, from: data)
+        state = persisted.polling ? .polling(persisted.spec) : .paused(persisted.spec)
+      } catch {
+        Logger(subsystem: "me.rainbow", category: "Cash").error("Unable to decode pending cash order: \(error.localizedDescription, privacy: .public)")
+      }
     }
   }
   private var serverNow: Date {
@@ -85,8 +91,11 @@ import Observation
     if serverClock == nil || date > serverNow { serverClock = (date, ProcessInfo.processInfo.systemUptime) }
   }
   private func save(_ spec: Spec, polling: Bool) {
-    if let data = try? JSONEncoder().encode(Persisted(spec: spec, polling: polling)) {
+    do {
+      let data = try JSONEncoder().encode(Persisted(spec: spec, polling: polling))
       Preference<Data?>.cashPendingOrder.set(data)
+    } catch {
+      Logger(subsystem: "me.rainbow", category: "Cash").error("Unable to encode pending cash order: \(error.localizedDescription, privacy: .public)")
     }
   }
   private func clear() { Preference<Data?>.cashPendingOrder.remove() }
@@ -246,19 +255,15 @@ import Observation
         if let hash = order.transactionHash, !hash.isEmpty,
            let address = order.walletAddress, AddressValidation.isValidWallet(address),
            let amount = order.cryptoAmount, amount.asset.asset == "CRYPTO_ASSET_USDC",
-           let quantity = Decimal(string: amount.amount), quantity > 0 {
-          let chainID: Int?
-          switch amount.asset.network {
-          case "NETWORK_BASE": chainID = 8453
-          case "NETWORK_ARBITRUM_TESTNET": chainID = 421614
-          default: chainID = nil
-          }
-          if let chainID {
-            let purchase = PendingCashPurchase(hash: hash, walletAddress: address, cryptoAmount: amount.amount,
-                                               fiatAmount: order.fiatAmount?.amount, fiatCurrency: order.fiatAmount?.currency,
-                                               chainID: chainID, createdAt: Date(), resolution: nil, resolvedAt: nil)
-            PendingCashPurchaseStore.save(purchase)
-          }
+           let quantity = Decimal(string: amount.amount), quantity > 0,
+           let chainID = CashPurchaseNetwork(wireName: amount.asset.network)?.chainID {
+          let purchase = PendingCashPurchase(hash: hash, walletAddress: address, cryptoAmount: amount.amount,
+                                             fiatAmount: order.fiatAmount?.amount, fiatCurrency: order.fiatAmount?.currency,
+                                             chainID: chainID, createdAt: Date(), resolution: nil, resolvedAt: nil)
+          PendingCashPurchaseStore.save(purchase)
+        } else {
+          // RN cashBuyOrderStore.ts:131-143 logs an enqueue failure but still completes the order.
+          Logger(subsystem: "me.rainbow", category: "Cash").error("Unable to enqueue completed cash purchase")
         }
         state = .success; clear()
       case "ORDER_STATUS_FAILED": state = .failed(paymentRejected: result.order.failureReason == "ORDER_FAILURE_REASON_PAYMENT_REJECTED"); clear()

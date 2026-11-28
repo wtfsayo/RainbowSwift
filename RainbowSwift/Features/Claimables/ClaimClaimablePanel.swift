@@ -21,7 +21,7 @@ private struct ClaimOutputToken {
 private struct ClaimSwapRecovery: Codable {
   let outputSymbol: String
   let outputChain: Int
-  let sequence: SwapSigner.SequentialState
+  let sequence: ClaimSequence.SequentialState
 }
 
 private struct DirectClaimRecovery: Codable {
@@ -63,7 +63,7 @@ struct ClaimClaimablePanel: View {
   @State private var quote: SwapQuote?
   @State private var quoteError: String?
   @State private var quoteNativeValue: String?
-  @State private var sequence: SwapSigner.SequentialState?
+  @State private var sequence: ClaimSequence.SequentialState?
   @State private var gasFeeDisplay: String?
   @State private var error: String?
   @State private var swapFailed = false
@@ -144,7 +144,7 @@ struct ClaimClaimablePanel: View {
     }
   }
 
-  private func saveRecovery(_ state: SwapSigner.SequentialState) {
+  private func saveRecovery(_ state: ClaimSequence.SequentialState) {
     guard let outputSymbol, let outputChain else { return }
     if state.completed == 0 && state.pendingHash == nil {
       UserDefaults.standard.removeObject(forKey: recoveryKey)
@@ -426,8 +426,7 @@ struct ClaimClaimablePanel: View {
       let source = input.asset
       let sourceNative = source.assetCode.lowercased() == "eth" || source.assetCode.lowercased() == SwapSigner.native ||
         networks.first(where: { $0.id == claimable.network })?.nativeAsset?.address.lowercased() == source.assetCode.lowercased()
-      let configured = (remoteConfig.value("default_slippage_bips_chainId") as? [String: Any])?[String(claimable.network)] as? Int
-      let bips = (configured ?? 0) > 0 ? configured! : (claimable.network == 1 ? 100 : [56, 137].contains(claimable.network) ? 200 : 500)
+      let bips = SwapSlippage.defaultBips(chainId: claimable.network, remoteConfig: remoteConfig)
       let request = SwapQuoteRequest(chainId: claimable.network, toChainId: chain, fromAddress: address,
         sellTokenAddress: sourceNative ? SwapSigner.native : source.assetCode,
         buyTokenAddress: output.native ? SwapSigner.native : destination,
@@ -496,7 +495,7 @@ struct ClaimClaimablePanel: View {
       let allCalls: [SwapSigner.Call]
       if requiresSwap {
         guard let quote else { throw SwapExecutionError.invalidQuote }
-        let prepared = try await SwapSigner.prepareSequential(claims: claimCalls, quote: quote, owner: address, network: network)
+        let prepared = try await ClaimSequence.prepareSequential(claims: claimCalls, quote: quote, owner: address, network: network)
         guard !Task.isCancelled, outputKey == key, !busy, !submitted, !swapFailed,
               (sequence?.completed ?? 0) == 0, sequence?.pendingHash == nil else { return }
         sequence = prepared
@@ -521,9 +520,9 @@ struct ClaimClaimablePanel: View {
         } else if requiresSwap, index >= claimCalls.count, let quote {
           let call = allCalls[index]
           if index == allCalls.count - 1 {
-            gas += Decimal(try await SwapSigner.estimateClaimSwapGasLimit(quote, call: call, owner: address,
+            gas += Decimal(try await ClaimSequence.estimateClaimSwapGasLimit(quote, call: call, owner: address,
               network: network, networks: networks,
-              approval: allCalls.count > claimCalls.count + 1 ? allCalls[claimCalls.count] : nil))
+              approval: allCalls.count > claimCalls.count + 1 ? allCalls[claimCalls.count] : nil).gas)
           } else {
             var data = call.data
             data.replaceSubrange((data.count - 32)..<data.count, with: Data(repeating: 0xff, count: 32))
@@ -585,7 +584,7 @@ struct ClaimClaimablePanel: View {
       if requiresSwap {
         guard var running = sequence else { throw SwapExecutionError.invalidQuote }
         do {
-          try await SwapSigner.executeSequential(&running, owner: address, network: network) { progress in
+          try await ClaimSequence.executeSequential(&running, owner: address, network: network) { progress in
             sequence = progress
             saveRecovery(progress)
           }
@@ -660,7 +659,7 @@ struct ClaimClaimablePanel: View {
               pendingAccepted = true
               saveDirectRecovery()
             } else {
-              if firstAttempt && SwapSigner.isDefinitiveBroadcastRejection(reason) {
+              if firstAttempt && ClaimSequence.isDefinitiveBroadcastRejection(reason) {
                 pendingHash = nil
                 pendingSigned = nil
                 pendingNonce = nil

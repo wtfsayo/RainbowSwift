@@ -130,8 +130,11 @@ struct RestoreSheet: View {
 
   private func refresh() async {
     phase = .loading
+    guard await CloudBackupService.isAvailable() else {
+      phase = .failed(CloudBackupError.unavailable.localizedDescription)
+      return
+    }
     let result = await Task.detached { () -> Result<[CloudBackupFile], Error> in
-      guard CloudBackupService.available else { return .failure(CloudBackupError.unavailable) }
       return Result { try CloudBackupService.list() }
     }.value
     switch result {
@@ -165,6 +168,7 @@ struct RestorePasswordStep: View {
     self.onRestored = onRestored
   }
   @Environment(AppModel.self) private var app
+  @Environment(\.onboardingNotificationHandoff) private var notificationHandoff
   @State private var password = ""
   @State private var incorrectPassword = false
   @State private var isRestoring = false
@@ -254,7 +258,7 @@ struct RestorePasswordStep: View {
         app.markBackedUp(previousManual, type: .manual, date: file.date, file: file.name)
         BackupsStore.backupProvider = .cloud
         // RestoreCloudStep.tsx:122-126: first wallets continue onboarding; otherwise return to the wallet screen.
-        if !hadWallets { await app.navigateAfterOnboarding() }
+        if !hadWallets, await app.navigateAfterOnboarding() { notificationHandoff() }
         onRestored()
       } catch CloudBackupError.decryptionFailed {
         incorrectPassword = true

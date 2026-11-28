@@ -5,7 +5,13 @@
 // Search mode: 80pt header, 40pt round input + Done.
 import SwiftUI
 
+@Observable
+final class DiscoverSearchIntent {
+  var requested = false
+}
+
 struct DiscoverScreen: View {
+  let searchIntent: DiscoverSearchIntent
   @Environment(AppModel.self) private var app
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.colorMode) private var colorMode
@@ -103,9 +109,9 @@ struct DiscoverScreen: View {
       visitedTabs.insert(activeTab)
     }
     .onChange(of: activeTab) { _, tab in visitedTabs.insert(tab) }
-    .onChange(of: router.discoverSearchRequest, initial: true) { _, request in
-      guard request > 0 else { return }
-      router.discoverSearchRequest = 0
+    .onChange(of: searchIntent.requested, initial: true) { _, requested in
+      guard requested else { return }
+      searchIntent.requested = false
       searching = true
       searchFocused = true
     }
@@ -116,7 +122,7 @@ struct DiscoverScreen: View {
       _ = await (networks, favorites, discover)
     }
     .expandedAssetSheet(item: $selectedAsset) { asset in
-      ExpandedAssetSheet(asset: asset) { selectedAsset = nil; router.present(.send) }
+      ExpandedAssetSheet(asset: asset) { selectedAsset = nil; router.presentSend(nil) }
     }
   }
 

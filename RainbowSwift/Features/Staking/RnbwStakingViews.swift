@@ -412,25 +412,20 @@ struct RnbwUnstakeSheet: View {
         review = nil
       }
       guard model.account?.address == address else { return }
-      let hash: String
-      if let review, let account = model.account {
-        hash = try await store.executeSponsoredUnstake(review, account: account, remoteConfig: remoteConfig)
-      } else {
-        hash = try await store.unstake(address: address)
-      }
-      dismiss()
-      // RnbwUnstakeSheet.tsx:187-191 dismisses after submission and observes confirmation in the background.
-      Task {
-        do {
-          if review != nil {
-            try await store.waitForSponsoredUnstake(executionID: hash, address: address, remoteConfig: remoteConfig)
-          } else {
-            try await store.waitForUnstake(hash: hash, address: address)
-          }
-          await onConfirmed(address)
-          await model.refreshUserAssets()
-        } catch {
+      guard let account = model.account else { return }
+      var submitted = false
+      do {
+        try await store.unstake(account: account, review: review, remoteConfig: remoteConfig) {
+          submitted = true
+          dismiss()
+        }
+        await onConfirmed(address)
+        await model.refreshUserAssets()
+      } catch {
+        if submitted {
           NSLog("Unstake confirmation failed: %@", error.localizedDescription)
+        } else {
+          throw error
         }
       }
     }

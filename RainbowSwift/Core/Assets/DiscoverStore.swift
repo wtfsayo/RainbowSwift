@@ -57,7 +57,7 @@ struct DiscoverToken: Codable, Identifiable {
     DiscoverToken(address: EthereumAssetMetadata.address, chainId: EthereumAssetMetadata.chainID, name: EthereumAssetMetadata.name, symbol: EthereumAssetMetadata.symbol, iconURL: EthereumAssetMetadata.iconURL, decimals: EthereumAssetMetadata.decimals, type: type, price: price, colors: colors, isVerified: true, highLiquidity: highLiquidity, isRainbowCurated: isRainbowCurated, isNativeAsset: true, market: market, networks: nil, bridging: nil)
   }
 
-  private init(address: String, chainId: Int, name: String, symbol: String, iconURL: String?, decimals: Int, type: String?, price: Price?, colors: Colors?,
+  init(address: String, chainId: Int, name: String, symbol: String, iconURL: String?, decimals: Int, type: String?, price: Price?, colors: Colors?,
                isVerified: Bool, highLiquidity: Bool, isRainbowCurated: Bool, isNativeAsset: Bool, market: Market?,
                networks: [String: Network]?, bridging: Bridging?) {
     self.address = address; self.chainId = chainId; self.name = name; self.symbol = symbol
@@ -120,6 +120,8 @@ struct DiscoverToken: Codable, Identifiable {
   var tokens: [DiscoverToken] = []
   var isLoading = false
   var error: String?
+  private(set) var networkRefreshError: String?
+  private(set) var tokenLookupError: String?
   private var requestGeneration = 0
   let favoritesStore = FavoritesStore.shared
   var favorites: [DiscoverToken] { Array(favoritesStore.tokens.values) }
@@ -129,8 +131,13 @@ struct DiscoverToken: Codable, Identifiable {
   var selectedChain: Int?
 
   func loadNetworks() async {
-    if let result = try? await BackendNetworksClient().fetchNetworks() {
+    do {
+      let result = try await BackendNetworksClient().fetchNetworks()
+      guard !Task.isCancelled else { return }
       networks = Dictionary(uniqueKeysWithValues: result.map { ($0.id, $0) })
+      networkRefreshError = nil
+    } catch {
+      if !Task.isCancelled { networkRefreshError = error.localizedDescription }
     }
   }
 
@@ -151,26 +158,23 @@ struct DiscoverToken: Codable, Identifiable {
     let generation = requestGeneration
     isLoading = true
     error = nil
+    tokenLookupError = nil
     defer { if generation == requestGeneration { isLoading = false } }
     do {
-      var components = URLComponents(string: Env.tokenSearchURL + "/v3/tokens" + (query.isEmpty ? "/1/" : "/"))
-      components?.queryItems = query.isEmpty
-        ? [URLQueryItem(name: "list", value: "verifiedAssets"), URLQueryItem(name: "query", value: "")]
-        : [URLQueryItem(name: "query", value: query)]
-      guard let url = components?.url else { throw URLError(.badURL) }
-      var request = URLRequest(url: url)
-      request.setValue("application/json", forHTTPHeaderField: "Accept")
-      struct Response: Decodable { let data: [DiscoverToken] }
-      let response: Response = try await decodeSuccessfulResponse(request)
+      let response = try await TokenSearchClient().search(query)
       var seenAddresses = Set<String>()
-      var results = response.data.compactMap { token -> DiscoverToken? in
+      var results = response.compactMap { token -> DiscoverToken? in
         guard networks[token.chainId]?.enabledServices?.tokenSearch?.enabled == true else { return nil }
         let chain = token.networks?["1"] != nil ? 1 : (token.networks?.keys.compactMap(Int.init).min() ?? token.chainId)
         let result = token.onNetwork(chain) ?? token
         return seenAddresses.insert(result.address.lowercased()).inserted ? result : nil
       }
-      if results.isEmpty && AddressValidation.isValidAddress(query), let imported = await importedToken(query) {
-        results = [imported]
+      if results.isEmpty && AddressValidation.isValidAddress(query) {
+        do {
+          if let imported = try await importedToken(query) { results = [imported] }
+        } catch {
+          if !Task.isCancelled, generation == requestGeneration { tokenLookupError = error.localizedDescription }
+        }
       }
       try Task.checkCancellation()
       guard generation == requestGeneration else { return }
@@ -197,8 +201,7 @@ struct DiscoverToken: Codable, Identifiable {
     }
   }
 
-  private func importedToken(_ address: String) async -> DiscoverToken? {
-    do {
+  private func importedToken(_ address: String) async throws -> DiscoverToken? {
       async let name = EthereumRPC.mainnetReadOnly.ethCall(to: address, data: "0x06fdde03")
       async let symbol = EthereumRPC.mainnetReadOnly.ethCall(to: address, data: "0x95d89b41")
       async let decimals = EthereumRPC.mainnetReadOnly.ethCall(to: address, data: "0x313ce567")
@@ -208,7 +211,6 @@ struct DiscoverToken: Codable, Identifiable {
             number >= 0, number <= 255 else { return nil }
       return DiscoverToken(address: AddressValidation.checksumAddress(address), chainId: 1,
         name: name, symbol: symbol, decimals: NSDecimalNumber(decimal: number).intValue)
-    } catch { return nil }
   }
 
   private func abiString(_ hex: String) -> String? {

@@ -46,7 +46,7 @@ struct PerpsFeatureCard: View {
             RText("\u{100184}", RainbowType(size: 12, lineHeight: 12, tracking: 0, weight: .black), weight: .black, token: .labelQuaternary).frame(width: 24, height: 24).background(accent.opacity(0.08), in: Circle())
           }.buttonStyle(.pressAnimation(scaleTo: 0.8)).padding(16)
         }
-      }.rainbowAccentColor(accent).sheet(isPresented: $showingPerps) { PerpsNavigator() }
+      }.rainbowAccentColor(accent).sheet(isPresented: $showingPerps) { PerpsNavigator(destination: nil) }
     }
   }
 }

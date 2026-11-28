@@ -16,13 +16,15 @@ struct LedgerEthereum {
   }
 
   func signTransaction(_ transaction: LedgerTransaction) async throws -> LedgerSignature {
-    if let resolution = await LedgerResolution.attempt(operation: { try await LedgerResolution.resolve(transaction) }) {
+    let resolution = await LedgerResolution.attempt(operation: { try await LedgerResolution.resolve(transaction) })
+    try Task.checkCancellation()
+    if let resolution {
       for plugin in resolution.plugins { try await provision(0x16, plugin, ignored: [0x6a80, 0x6984, 0x6d00]) }
       for plugin in resolution.externalPlugins { try await provision(0x12, plugin, ignored: [0x6a80, 0x6984, 0x6d00]) }
       for nft in resolution.nfts { try await provision(0x14, nft, ignored: []) }
       for token in resolution.tokens { try await provision(0x0a, token, ignored: [0x6d00]) }
     }
-    return try await sign(LedgerAPDU.chunks(path: path, payload: transaction.unsigned, instruction: 0x04, legacySignatureOffset: transaction.legacySignatureOffset))
+    return try await sign(LedgerAPDU.transactionChunks(path: path, encoding: transaction.encoding))
   }
 
   private func provision(_ instruction: UInt8, _ payload: Data, ignored: Set<UInt16>) async throws {

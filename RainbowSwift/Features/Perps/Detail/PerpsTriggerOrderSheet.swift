@@ -100,11 +100,11 @@ struct PerpsTriggerOrderSheet: View {
     }
       .onAppear {
         guard price.isEmpty, current > 0 else { return }
-        var initial = current * (shouldBeAbove ? Decimal(string: "1.05")! : Decimal(string: "0.95")!)
-        if !takeProfit, let liquidation = position.liquidationPx.flatMap({ Decimal(string: $0) }), liquidation > 0 {
-          let buffer = liquidation * (isLong ? Decimal(string: "1.1")! : Decimal(string: "0.9")!)
-          if isLong ? initial < buffer : initial > buffer { initial = (current + liquidation) / 2 }
-        }
+        let initial = PerpsRules.initialTrigger(current: current,
+          liquidation: position.liquidationPx.flatMap { Decimal(string: $0) }, isLong: isLong, takeProfit: takeProfit,
+          upper: Decimal(string: "1.05")!, lower: Decimal(string: "0.95")!,
+          upperBuffer: Decimal(string: "1.1")!, lowerBuffer: Decimal(string: "0.9")!,
+          midpoint: { ($0 + $1) / 2 })
         price = PerpsRules.formatTriggerInput(AmountFormatting.plainString(initial), sizeDecimals: market.asset.szDecimals)
       }
       .alert(L.t("perps.common.error_submitting_order"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {

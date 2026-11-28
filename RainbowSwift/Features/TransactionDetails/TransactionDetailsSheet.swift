@@ -28,6 +28,66 @@ import Observation
   func cancel() { task?.cancel() }
 }
 
+private enum TransactionDetailsStatus {
+  static func token(_ status: String?) -> RForeground {
+    status == "failed" ? .red : status == "pending" ? .labelSecondary : .blue
+  }
+  static func gradient(_ status: String?) -> Color {
+    status == "failed" ? RColor.Legacy.red : status == "pending" ? RColor.Legacy.blueGreyDark : RColor.Legacy.appleBlue
+  }
+}
+
+private struct TransactionHashAction: View {
+  let hash: String
+  let display: String
+  let feedback: TransactionCopyFeedback
+
+  var body: some View {
+    Button { feedback.copy(hash, message: L.t("transaction_details.hash_copied")) } label: {
+      HStack(spacing: 10) {
+        RText("􀆃", .title20, weight: .bold, token: .label).frame(width: 40)
+        RText(L.t("transaction_details.hash"), .body17, weight: .semibold, token: .label)
+        Spacer()
+        RText(display, .body17, weight: .medium, token: .labelTertiary, numberOfLines: 1)
+      }.padding(.vertical, 12).contentShape(Rectangle())
+    }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+  }
+}
+
+private struct TransactionExplorerActions: View {
+  let url: URL
+  let feedback: TransactionCopyFeedback
+  @Environment(\.openURL) private var openURL
+  @Environment(\.colorScheme) private var colorScheme
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Button { feedback.copy(url.absoluteString, message: L.t("transaction_details.link_copied")) } label: {
+        RText("􀐅 " + L.t("transaction_details.copy_link"), RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), color: RColor.Legacy.appleBlue).frame(maxWidth: .infinity).frame(height: 46)
+          .background(RColor.Legacy.appleBlue.opacity(0.1), in: Capsule())
+      }
+      Button { openURL(url) } label: {
+        RText(L.t("transaction_details.view_details"), RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), color: .white).frame(maxWidth: .infinity).frame(height: 46)
+          .background(RColor.Legacy.appleBlue, in: Capsule())
+          .rainbowShadow([
+            ShadowLayer(x: 0, y: 10, blur: 30, color: RColor.Legacy.shadow, opacity: 0.15),
+            ShadowLayer(x: 0, y: 5, blur: 15, color: colorScheme == .dark ? RColor.Legacy.shadow : RColor.Legacy.appleBlue, opacity: 0.3),
+          ])
+      }.accessibilityIdentifier("view-details-action-button")
+    }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+  }
+}
+
+private struct TransactionRetryButton: View {
+  let action: () -> Void
+  var body: some View {
+    Button(action: action) {
+      RText(L.t("transaction_details.try_again"), RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), color: RColor.Legacy.appleBlue)
+        .frame(maxWidth: .infinity).frame(height: 46)
+    }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+  }
+}
+
 private func transactionDetailsDate(_ date: Date) -> String {
   let formatter = DateFormatter()
   formatter.locale = Locale(identifier: L.shared.language)
@@ -55,8 +115,6 @@ private struct PlatformTransactionDetailsSheet: View {
   let row: PlatformActivityRowModel
   let onRetrySwap: () -> Void
   @Environment(AppModel.self) private var app
-  @Environment(\.openURL) private var openURL
-  @Environment(\.colorScheme) private var colorScheme
   @State private var copyFeedback = TransactionCopyFeedback()
   @State private var replacement: ReplacementKind?
   @State private var delegation: DelegationStatus?
@@ -65,12 +123,8 @@ private struct PlatformTransactionDetailsSheet: View {
   private var transaction: PlatformTransaction { row.transaction }
   // getIconColorAndGradientForTransactionStatus.ts: icon/title use the 'labelSecondary' / 'red' / 'blue' foreground tokens;
   // the gradient uses legacy colors.gradients.transparentToLightGrey / transparentToRed / transparentToAppleBlue.
-  private var statusToken: RForeground {
-    transaction.status == "failed" ? .red : transaction.status == "pending" ? .labelSecondary : .blue
-  }
-  private var statusGradientColor: Color {
-    transaction.status == "failed" ? RColor.Legacy.red : transaction.status == "pending" ? RColor.Legacy.blueGreyDark : RColor.Legacy.appleBlue
-  }
+  private var statusToken: RForeground { TransactionDetailsStatus.token(transaction.status) }
+  private var statusGradientColor: Color { TransactionDetailsStatus.gradient(transaction.status) }
   private var explorerURL: URL? {
     if let value = transaction.meta?.explorerUrl, let url = URL(string: value), url.scheme == "https" { return url }
     guard let base = row.network?.defaultExplorer?.url, let url = URL(string: base), url.scheme == "https" else { return nil }
@@ -288,40 +342,13 @@ private struct PlatformTransactionDetailsSheet: View {
 
   private var hashActions: some View {
     VStack(spacing: 20) {
-      Button { copyFeedback.copy(transaction.hash, message: L.t("transaction_details.hash_copied")) } label: {
-        HStack(spacing: 10) {
-          // TransactionDetailsSymbol.tsx: 20pt bold label glyph in a 40pt-wide box.
-          RText("􀆃", .title20, weight: .bold, token: .label).frame(width: 40)
-          RText(L.t("transaction_details.hash"), .body17, weight: .semibold, token: .label)
-          Spacer()
-          RText("\(transaction.hash.prefix(6))...\(transaction.hash.suffix(6))", .body17, weight: .medium, token: .labelTertiary, numberOfLines: 1)
-        }.padding(.vertical, 12)
-      }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+      TransactionHashAction(hash: transaction.hash, display: "\(transaction.hash.prefix(6))...\(transaction.hash.suffix(6))", feedback: copyFeedback)
       if transaction.status == "failed", app.account?.isReadOnly == false,
          PendingSendStore.hasSwapMetadata(hash: transaction.hash, chainID: transaction.chainId.value) {
-        Button(action: onRetrySwap) {
-          RText(L.t("transaction_details.try_again"), RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), color: RColor.Legacy.appleBlue)
-            .frame(maxWidth: .infinity).frame(height: 46)
-        }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+        TransactionRetryButton(action: onRetrySwap)
       }
       if let url = explorerURL {
-        HStack(spacing: 8) {
-        // SheetActionButton.tsx:52,83,113-127: default height 46, borderRadius 52; Copy Link is transparent (no shadow),
-        // View Details uses lightShadows [0,10,30,shadow,0.15] + [0,5,15, dark ? shadow : appleBlue, 0.3].
-          Button { copyFeedback.copy(url.absoluteString, message: L.t("transaction_details.link_copied")) } label: {
-            RText("􀐅 " + L.t("transaction_details.copy_link"), RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), color: RColor.Legacy.appleBlue).frame(maxWidth: .infinity).frame(height: 46)
-              .background(RColor.Legacy.appleBlue.opacity(0.1), in: Capsule())
-          }.buttonStyle(.pressAnimation(scaleTo: 0.96))
-          Button { openURL(url) } label: {
-            RText(L.t("transaction_details.view_details"), RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), color: .white).frame(maxWidth: .infinity).frame(height: 46)
-              .background(RColor.Legacy.appleBlue, in: Capsule())
-              .rainbowShadow([
-                ShadowLayer(x: 0, y: 10, blur: 30, color: RColor.Legacy.shadow, opacity: 0.15),
-                ShadowLayer(x: 0, y: 5, blur: 15, color: colorScheme == .dark ? RColor.Legacy.shadow : RColor.Legacy.appleBlue, opacity: 0.3),
-              ])
-          .accessibilityIdentifier("view-details-action-button")
-          }.buttonStyle(.pressAnimation(scaleTo: 0.96))
-        }
+        TransactionExplorerActions(url: url, feedback: copyFeedback)
       }
     }
   }
@@ -684,10 +711,9 @@ private struct PendingTransactionDetailsSheet: View {
   let onRetrySwap: () -> Void
   @Environment(AppModel.self) private var app
   @Environment(\.panModalDismiss) private var dismiss
-  @Environment(\.openURL) private var openURL
-  @Environment(\.colorScheme) private var colorScheme
-  @State private var network: BackendNetwork?
-  @State private var networks: [BackendNetwork] = []
+  @State private var networkStore = BackendNetworksStore.shared
+  private var networks: [BackendNetwork] { networkStore.networks }
+  private var network: BackendNetwork? { networks.first { $0.id == pending.chainID } }
   @State private var replacement: ReplacementKind?
 
   var body: some View {
@@ -733,40 +759,15 @@ private struct PendingTransactionDetailsSheet: View {
           Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
         }
         if pending.relayExecutionID == nil || pending.hash != pending.relayExecutionID {
-          Button { copyFeedback.copy(pending.hash, message: L.t("transaction_details.hash_copied")) } label: {
-            HStack(spacing: 10) {
-              RText("􀆃", .title20, weight: .bold, token: .label).frame(width: 40)
-              RText(L.t("transaction_details.hash"), .body17, weight: .semibold, token: .label)
-              Spacer()
-              RText(AccountProfile.abbreviateAddress(pending.hash, truncationLength: 6, firstSectionLength: 6), .body17, weight: .medium, token: .labelTertiary)
-            }.padding(.vertical, 12).contentShape(Rectangle())
-          }.buttonStyle(.pressAnimation(scaleTo: 0.96)).padding(.top, 8).padding(.bottom, 20)
+          TransactionHashAction(hash: pending.hash, display: AccountProfile.abbreviateAddress(pending.hash, truncationLength: 6, firstSectionLength: 6), feedback: copyFeedback)
+            .padding(.top, 8).padding(.bottom, 20)
         }
         if pending.resolution == "failed", pending.action == "swap", pending.swapOutput != nil,
            app.account?.isReadOnly == false {
-          Button(action: onRetrySwap) {
-            RText(L.t("transaction_details.try_again"), RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), color: RColor.Legacy.appleBlue)
-              .frame(maxWidth: .infinity).frame(height: 46)
-          }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+          TransactionRetryButton(action: onRetrySwap)
         }
         if let url = explorerURL {
-          HStack(spacing: 8) {
-            Button {
-              copyFeedback.copy(url.absoluteString, message: L.t("transaction_details.link_copied"))
-            } label: {
-              RText("􀐅 " + L.t("transaction_details.copy_link"), RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), color: RColor.Legacy.appleBlue).frame(maxWidth: .infinity).frame(height: 46)
-                .background(RColor.Legacy.appleBlue.opacity(0.1), in: Capsule())
-            }
-            Button { openURL(url) } label: {
-              RText(L.t("transaction_details.view_details"), RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), color: .white).frame(maxWidth: .infinity).frame(height: 46)
-                .background(RColor.Legacy.appleBlue, in: Capsule())
-                .rainbowShadow([
-                  ShadowLayer(x: 0, y: 10, blur: 30, color: RColor.Legacy.shadow, opacity: 0.15),
-                  ShadowLayer(x: 0, y: 5, blur: 15, color: colorScheme == .dark ? RColor.Legacy.shadow : RColor.Legacy.appleBlue, opacity: 0.3),
-                ])
-            }
-            .accessibilityIdentifier("view-details-action-button")
-          }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+          TransactionExplorerActions(url: url, feedback: copyFeedback)
         }
       }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, 20).padding(.bottom, 20)
         .panModalContent()
@@ -778,10 +779,6 @@ private struct PendingTransactionDetailsSheet: View {
     }, longFormHeight: .content, topOffset: 0, backdropOpacity: 0.6,
        background: RColor.surfacePrimary, showsHandle: false, transitionDuration: 0.5) { ReplacementSheet(pending: pending, kind: $0) }
     .overlay { Toast(text: copyFeedback.message ?? "", isVisible: copyFeedback.message != nil) }
-    .task {
-      networks = (try? await BackendNetworksClient().fetchNetworks()) ?? []
-      network = networks.first { $0.id == pending.chainID }
-    }
     .onDisappear { copyFeedback.cancel() }
   }
 
@@ -800,12 +797,11 @@ private struct PendingTransactionDetailsSheet: View {
 
   @State private var copyFeedback = TransactionCopyFeedback()
 
-  private var statusToken: RForeground {
-    pending.resolution == nil ? .labelSecondary : pending.resolution == "failed" ? .red : .blue
+  private var presentationStatus: String? {
+    pending.resolution == nil ? nil : pending.resolution == "failed" ? "failed" : "confirmed"
   }
-  private var statusGradientColor: Color {
-    pending.resolution == nil ? RColor.Legacy.blueGreyDark : pending.resolution == "failed" ? RColor.Legacy.red : RColor.Legacy.appleBlue
-  }
+  private var statusToken: RForeground { TransactionDetailsStatus.token(presentationStatus) }
+  private var statusGradientColor: Color { TransactionDetailsStatus.gradient(presentationStatus) }
 
   private var explorerURL: URL? {
     guard pending.relayExecutionID == nil || pending.hash != pending.relayExecutionID,

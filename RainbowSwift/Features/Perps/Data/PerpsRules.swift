@@ -22,6 +22,16 @@ enum PerpsRules {
 
   enum TriggerKind { case takeProfit, stopLoss }
 
+  static func initialTrigger<T: Numeric & Comparable>(
+    current: T, liquidation: T?, isLong: Bool, takeProfit: Bool,
+    upper: T, lower: T, upperBuffer: T, lowerBuffer: T, midpoint: (T, T) -> T
+  ) -> T {
+    let ideal = current * (isLong == takeProfit ? upper : lower)
+    guard !takeProfit, let liquidation, liquidation > .zero else { return ideal }
+    let buffer = liquidation * (isLong ? upperBuffer : lowerBuffer)
+    return (isLong ? ideal < buffer : ideal > buffer) ? midpoint(current, liquidation) : ideal
+  }
+
   static func triggerKind(_ orderType: String, knownOnly: Bool = false) -> TriggerKind? {
     if knownOnly {
       switch orderType {

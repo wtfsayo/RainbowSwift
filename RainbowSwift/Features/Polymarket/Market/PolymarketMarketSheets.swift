@@ -953,3 +953,38 @@ struct PolymarketExplainSheet: View {
       .rainbowColorMode(.dark)
   }
 }
+
+struct PolymarketTradeEntry: Identifiable {
+  let id = UUID()
+  let eventID: String?
+  let marketID: String?
+  let outcomeIndex: Int?
+  let tokenID: String?
+}
+
+struct PolymarketTradeEntrySheet: View {
+  let entry: PolymarketTradeEntry
+  @State private var store = PolymarketStore()
+  @State private var attempt = 0
+
+  var body: some View {
+    Group {
+      if let event = store.event, let market = event.markets?.first(where: { $0.id == entry.marketID }),
+         let index = entry.outcomeIndex, index >= 0, index < market.outcomeNames.count,
+         let token = entry.tokenID, !token.isEmpty {
+        PolymarketTradeSheet(market: market, event: event, outcomeIndex: index, tokenID: token)
+      } else if store.isLoading {
+        ProgressView()
+      } else {
+        VStack(spacing: 20) {
+          RText(L.t("sports.entry_error"), .body17, weight: .bold, token: .labelSecondary, align: .center)
+          Button(L.t("sports.retry")) { attempt += 1 }
+        }.padding(32)
+      }
+    }
+    .task(id: attempt) {
+      guard let eventID = entry.eventID else { return }
+      await store.load(eventId: eventID)
+    }
+  }
+}

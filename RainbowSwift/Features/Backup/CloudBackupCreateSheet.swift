@@ -121,7 +121,7 @@ struct CloudBackupCreateSheet: View {
     let password = password
     Task { @MainActor in
       defer { isBackingUp = false }
-      guard await Task.detached(operation: { CloudBackupService.available }).value else {
+      guard await CloudBackupService.isAvailable() else {
         cloudUnavailable = true
         return
       }

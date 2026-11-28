@@ -23,7 +23,7 @@ struct ActivityScreen: View {
   @State private var showChangeWallet = false
   @State private var scrollOffset: CGFloat = 0
   @State private var sheetDragStartedAtTop: Bool?
-  @State private var retrySwapGeneration: Int?
+  @State private var retrySwap: (generation: Int, prefill: SwapPrefill)?
 
   var body: some View {
     VStack(spacing: 0) {
@@ -132,13 +132,14 @@ struct ActivityScreen: View {
     .fullScreenCover(isPresented: $showChangeWallet) { ChangeWalletSheet().presentationBackground(.clear) }
     .panModalSheet(item: $selectedTransaction, onDismiss: {
       if let address = app.account?.address { Task { await store.refresh(address: address) } }
-      if let generation = retrySwapGeneration {
-        retrySwapGeneration = nil
-        router.retrySwap(after: generation)
+      if let retry = retrySwap {
+        retrySwap = nil
+        router.retrySwap(after: retry.generation, prefill: retry.prefill)
       }
     }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7, background: RColor.surfacePrimaryElevated, handleStyle: .slackBlur) { row in
-      TransactionDetailsSheet(row: store.rows.first(where: { $0.id == row.id }) ?? row) {
-        retrySwapGeneration = router.notificationGeneration
+      let current = store.rows.first(where: { $0.id == row.id }) ?? row
+      TransactionDetailsSheet(row: current) {
+        retrySwap = (router.notificationOverlay.generation, current.swapRetryPrefill(assets: app.userAssets ?? []))
         selectedTransaction = nil
       }
         .accessibilityElement(children: .contain)

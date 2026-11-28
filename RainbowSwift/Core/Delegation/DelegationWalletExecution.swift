@@ -11,6 +11,17 @@ enum DelegationCallsResult {
   case wallet(DelegationWalletReceipt)
 }
 
+enum DelegationGasEstimate {
+  case estimated(Int)
+  case fallback(Int, Error)
+
+  var gas: Int {
+    switch self {
+    case .estimated(let gas), .fallback(let gas, _): return gas
+    }
+  }
+}
+
 struct DelegationWalletReview {
   fileprivate let account: String
   fileprivate let chainId: Int
@@ -18,7 +29,7 @@ struct DelegationWalletReview {
   let to: String
   let data: Data
   let value: String
-  let estimatedGas: Int
+  let gasEstimate: DelegationGasEstimate
   var requiresDelegationAuthorization: Bool { authorizationTarget != nil }
 }
 
@@ -59,15 +70,15 @@ extension DelegationExecutionService {
       data = bytes
     }
     var tx: [String: Any] = ["from": address, "to": to, "value": try DelegationTransaction.quantity(batch.value), "data": "0x" + data.hexString]
-    let gas: Int
+    let gas: DelegationGasEstimate
     if let target {
       let nonce = try await rpc.pendingNonce(account: address)
       tx["authorizationList"] = [["address": target, "chainId": "0x" + String(chainId, radix: 16), "nonce": "0x" + String(nonce, radix: 16)]]
-      do { gas = try await rpc.estimate(tx) }
-      catch { try Task.checkCancellation(); gas = 100_000 }
-    } else { gas = try await rpc.estimate(tx) }
+      do { gas = .estimated(try await rpc.estimate(tx)) }
+      catch { try Task.checkCancellation(); gas = .fallback(100_000, error) }
+    } else { gas = .estimated(try await rpc.estimate(tx)) }
     return .wallet(DelegationWalletReview(account: address, chainId: chainId, authorizationTarget: target, to: to,
-      data: data, value: batch.value, estimatedGas: gas))
+      data: data, value: batch.value, gasEstimate: gas))
   }
 
   @MainActor
@@ -76,7 +87,7 @@ extension DelegationExecutionService {
     case .managed(let prepared): return .managed(try await execute(prepared, wallet: wallet))
     case .wallet(let prepared):
       guard DelegationStatusClient.enabled(remoteConfig: remoteConfig), Self.isEnabled(address: prepared.account),
-            wallet.canSignDelegation(account: prepared.account), let network = TransferNetwork.broadcasting(chainId: prepared.chainId) else { throw Failure.unavailable }
+            DelegationSigner(wallet: wallet).canSign(account: prepared.account), let network = TransferNetwork.broadcasting(chainId: prepared.chainId) else { throw Failure.unavailable }
       let rpc = DelegationRPC(network: network)
       let maxFee: String
       let priorityFee: String
@@ -96,7 +107,7 @@ extension DelegationExecutionService {
   @MainActor
   func revoke(account: Account, chainId: Int, maxFeePerGas: String, maxPriorityFeePerGas: String, wallet: WalletService) async throws -> String {
     // Revocation must still work after the user has disabled delegation.
-    guard !account.isReadOnly, account.ledgerDeviceID == nil, wallet.canSignDelegation(account: account.address),
+    guard !account.isReadOnly, account.ledgerDeviceID == nil, DelegationSigner(wallet: wallet).canSign(account: account.address),
           chainId > 0, let network = TransferNetwork.broadcasting(chainId: chainId) else { throw Failure.unavailable }
     let receipt = try await submit(account: account.address, to: account.address, data: Data(), value: "0",
       target: DelegationTransaction.zeroAddress, rpc: DelegationRPC(network: network), maxFee: maxFeePerGas,
@@ -112,9 +123,9 @@ extension DelegationExecutionService {
     let fees = try (DelegationTransaction.quantity(maxFee), DelegationTransaction.quantity(priorityFee))
     let amount = try DelegationTransaction.quantity(value)
     var tx: [String: Any] = ["from": account, "to": to, "data": "0x" + data.hexString, "value": amount]
-    var auth: WalletService.Authorization?
+    var auth: DelegationSigner.Authorization?
     if let target {
-      let signed = try await wallet.signAuthorization(account: account, chainId: chain, contract: target, nonce: nonce + 1)
+      let signed = try await DelegationSigner(wallet: wallet).signAuthorization(account: account, chainId: chain, contract: target, nonce: nonce + 1)
       func compact(_ hex: String) -> String {
         let digits = hex.dropFirst(2).drop(while: { $0 == "0" }); return digits.isEmpty ? "0x0" : "0x" + digits
       }
@@ -137,12 +148,12 @@ extension DelegationExecutionService {
     _ = try await rpc.call("eth_call", [tx, "latest"])
     let signed: String
     if let auth {
-      signed = try await wallet.signDelegationTransaction(.init(account: account, chainId: chain, nonce: nonce, gas: gas,
+      signed = try await DelegationSigner(wallet: wallet).signTransaction(.init(account: account, chainId: chain, nonce: nonce, gas: gas,
         priorityFee: priorityFee, maxFee: maxFee, value: value, data: data, authorization: auth))
     } else {
       let input = try TransferSigner.contractCallInput(to: to, valueWei: value, data: data,
         fee: .eip1559(maxFee: maxFee, priorityFee: priorityFee), gasLimit: gas, nonce: nonce, chainId: chain)
-      signed = try await wallet.signDelegationCall(input, account: account)
+      signed = try await DelegationSigner(wallet: wallet).signCall(input, account: account)
     }
     let hash = try await rpc.call("eth_sendRawTransaction", ["0x" + signed])
     if let target { await DelegationStatusClient.record(address: account, chainId: chain, contract: target == DelegationTransaction.zeroAddress ? nil : target) }
@@ -160,7 +171,7 @@ extension DelegationRPC {
     let gas = try await estimate(["from": account, "to": call.to, "data": call.data, "value": try DelegationTransaction.quantity(call.value)])
     let input = try TransferSigner.contractCallInput(to: call.to, valueWei: call.value, data: data,
       fee: fee, gasLimit: gas, nonce: nonce, chainId: network.chainID)
-    let signed = try await wallet.signDelegationCall(input, account: account)
+    let signed = try await DelegationSigner(wallet: wallet).signCall(input, account: account)
     return try await self.call("eth_sendRawTransaction", ["0x" + signed])
   }
 }

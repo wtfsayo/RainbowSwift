@@ -296,6 +296,8 @@ final class RevokeDelegationModel {
   /// `pendingDelegationsRef`: shrinks to the failed ones after a partial failure so "Try Again" only retries those.
   private(set) var pending: [DelegationToRevoke]
   private(set) var latestGas: (chainId: Int, quote: DelegationGasQuote)?
+  private var activeChainId: Int?
+  @ObservationIgnored private var gasWaiters: [UUID: AsyncStream<(chainId: Int, quote: DelegationGasQuote)>.Continuation] = [:]
   @ObservationIgnored private let service: any DelegationRevokeService
   @ObservationIgnored private let gas: any DelegationGasSource
 
@@ -306,23 +308,30 @@ final class RevokeDelegationModel {
     pending = request.delegationsToRevoke
   }
 
-  var chainId: Int? { pending.first?.chainId }
+  var chainId: Int? { activeChainId ?? pending.first?.chainId }
 
   /// useEffect: start polling for the current chain, stop on change / unmount (:158-165). Call from `.task(id: chainId)`.
   func observeGas(chainId: Int) async {
     for await quote in gas.quotes(chainId: chainId) {
       if Task.isCancelled { return }
       latestGas = (chainId, quote)
+      for waiter in gasWaiters.values { waiter.yield((chainId, quote)) }
     }
   }
 
   /// waitForRevokeGasOptions (:133-178).
   private func waitForGasOptions(chainId: Int) async throws -> (maxFeePerGas: Decimal, maxPriorityFeePerGas: Decimal) {
     if let latestGas, latestGas.chainId == chainId, let options = latestGas.quote.eip1559 { return options }
-    let stream = gas.quotes(chainId: chainId)
+    let id = UUID()
+    let stream = AsyncStream<(chainId: Int, quote: DelegationGasQuote)> { continuation in
+      gasWaiters[id] = continuation
+      continuation.onTermination = { [weak self] _ in
+        Task { @MainActor in self?.gasWaiters[id] = nil }
+      }
+    }
     return try await withThrowingTaskGroup(of: (maxFeePerGas: Decimal, maxPriorityFeePerGas: Decimal).self) { group in
       group.addTask {
-        for await quote in stream {
+        for await (observedChain, quote) in stream where observedChain == chainId {
           if let options = quote.eip1559 { return options }
         }
         throw DelegationRevokeError.gasOptionsTimeout
@@ -353,6 +362,7 @@ final class RevokeDelegationModel {
     var failed: [DelegationToRevoke] = []
     for item in snapshot {
       do {
+        activeChainId = item.chainId
         let options = try await waitForGasOptions(chainId: item.chainId)
         let hash = try await service.revoke(
           account: request.account, chainId: item.chainId,
@@ -363,6 +373,7 @@ final class RevokeDelegationModel {
         Log.error("Failed to revoke delegation chainId=\(item.chainId) message=\(error.localizedDescription)")
       }
     }
+    activeChainId = nil
 
     if !failed.isEmpty {
       pending = failed

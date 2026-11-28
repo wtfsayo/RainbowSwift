@@ -3,6 +3,7 @@
 import Foundation
 
 struct PerpsDepositExecution {
+  // constants.ts:19 uses a pseudo chain ID; 1337 is also Anvil's EVM chain ID.
   static let hypercoreChainID = 1337
   static let hypercoreUSDC = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
 

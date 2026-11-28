@@ -3,9 +3,19 @@ import SwiftUI
 import ReownWalletKit
 
 struct WalletConnectApprovalSheet: View {
-  var proposal: WalletConnectService.Proposal? = nil
-  var request: DappRequest? = nil
-  var queue: DappRequestQueue? = nil
+  enum Input {
+    case proposal(WalletConnectService.Proposal)
+    case request(DappRequest, DappRequestQueue)
+  }
+  let input: Input
+  private var proposal: WalletConnectService.Proposal? {
+    if case let .proposal(proposal) = input { return proposal }
+    return nil
+  }
+  private var request: DappRequest? {
+    if case let .request(request, _) = input { return request }
+    return nil
+  }
   @Environment(AppModel.self) private var app
   @Environment(\.colorScheme) private var colorScheme
   @State private var submitting = false
@@ -145,7 +155,7 @@ struct WalletConnectApprovalSheet: View {
     .background(Color.black.opacity(0.7))
     .interactiveDismissDisabled()
     .onAppear {
-      if let address = request?.proposedAddress,
+      if case let .connect(address?) = request?.kind,
          let account = app.wallets.first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame }) {
         approvalAccount = account
       } else if case .switchNetwork(let address) = request?.kind {
@@ -175,7 +185,8 @@ struct WalletConnectApprovalSheet: View {
     submitting = true
     defer { submitting = false }
     do {
-      if let request, let queue {
+      switch input {
+      case let .request(request, queue):
         if approved {
           if case .connect = request.kind, let account = approvalAccount {
             try await queue.approve(request, with: .connection(account: account, chainID: request.chainID))
@@ -183,7 +194,7 @@ struct WalletConnectApprovalSheet: View {
             try await queue.approve(request, with: .standard)
           }
         } else { queue.reject(request) }
-      } else if let proposal {
+      case let .proposal(proposal):
         if approved {
           guard let account = approvalAccount else { throw WalletConnectService.ServiceError.invalidAccount }
           try await WalletConnectService.shared.approve(proposal, address: account.address)

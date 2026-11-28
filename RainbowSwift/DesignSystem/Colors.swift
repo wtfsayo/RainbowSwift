@@ -271,6 +271,21 @@ enum RColorMode {
   var isDark: Bool { self == .dark || self == .darkTinted }
 }
 
+enum ColorContrast {
+  static let tintThreshold = 2.125
+
+  static func luminance(red: Double, green: Double, blue: Double, cutoff: Double = 0.04045) -> Double {
+    func linear(_ channel: Double) -> Double {
+      channel <= cutoff ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+  }
+
+  static func whiteContrast(luminance: Double) -> Double {
+    1.05 / (luminance + 0.05)
+  }
+}
+
 struct RAccentColor {
   let color: Color
   let mode: RColorMode
@@ -279,13 +294,10 @@ struct RAccentColor {
   init(_ color: Color) {
     self.color = color
     let (r, g, b, _) = color.p3Components
-    func linear(_ channel: Double) -> Double {
-      channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
-    }
-    let luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
-    let contrast = 1.05 / (luminance + 0.05)
+    let luminance = ColorContrast.luminance(red: r, green: g, blue: b)
+    let contrast = ColorContrast.whiteContrast(luminance: luminance)
     contrastWithWhite = contrast
-    mode = contrast > 2.125 ? .darkTinted : .lightTinted
+    mode = contrast > ColorContrast.tintThreshold ? .darkTinted : .lightTinted
   }
 }
 

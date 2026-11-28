@@ -22,14 +22,17 @@ struct RegisterENSFlow: View {
   private var externalAvatarURL: URL? = nil
   private var initialFocusKey: String? = nil
   private var onPrimarySet: (() -> Void)? = nil
+  private var afterDismiss: ((@escaping () -> Void) -> Void)?
 
-  init(initialName: String? = nil) {
+  init(initialName: String? = nil, afterDismiss: ((@escaping () -> Void) -> Void)? = nil) {
     self.initialName = initialName
+    self.afterDismiss = afterDismiss
   }
 
-  init(editing name: String, focus key: String? = nil) {
+  init(editing name: String, focus key: String? = nil, afterDismiss: ((@escaping () -> Void) -> Void)? = nil) {
     self.editName = name
     self.initialFocusKey = key
+    self.afterDismiss = afterDismiss
   }
 
   init(settingPrimary name: String, avatarURL: URL?, onComplete: @escaping () -> Void) {
@@ -38,10 +41,11 @@ struct RegisterENSFlow: View {
     self.onPrimarySet = onComplete
   }
 
-  init(renewing name: String, expiry: Date?, avatarURL: URL?) {
+  init(renewing name: String, expiry: Date?, avatarURL: URL?, afterDismiss: ((@escaping () -> Void) -> Void)? = nil) {
     self.renewName = name
     self.renewExpiry = expiry
     self.externalAvatarURL = avatarURL
+    self.afterDismiss = afterDismiss
   }
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
@@ -84,7 +88,6 @@ struct RegisterENSFlow: View {
   @State private var commitment: ENSCommitment?
   @State private var waitingSince: Date?
   @State private var error: String?
-  @State private var finishAfterDisappear = false
   @State private var recordsLoading = false
   @State private var uploading: Set<String> = []
   @State private var nftPreviews: [String: URL] = [:]
@@ -165,13 +168,11 @@ struct RegisterENSFlow: View {
       if value == .complete { finishRegistration() }
     }
     .onChange(of: app.dismissModalsToWallet) { _, _ in dismiss() }
-    .onDisappear {
-      guard finishAfterDisappear else { return }
-      finishAfterDisappear = false
-      finishNavigation()
-    }
     .onChange(of: setReverseRecord) { _, value in
-      if let commitment { commitment.reverseRecord = value }
+      if let current = commitment {
+        do { commitment = try service.updateFlowState(current, reverseRecord: value) }
+        catch { self.error = error.localizedDescription }
+      }
     }
     .task(id: app.account?.address) {
       if let editName {
@@ -183,7 +184,7 @@ struct RegisterENSFlow: View {
       suggestedProfileExists = false
       guard let name = suggestedName else { return }
       do {
-        let records = try await ENSRecordsService.profileRecords(name: name, textKeys: ENSRecordField.editorTextKeys, resolver: EnsResolver(rpc: TransferNetwork.mainnet.rpc))
+        let records = try await ENSRecordsService.profileRecords(name: name, textKeys: ENSRecordField.editorTextKeys)
         guard !Task.isCancelled else { return }
         suggestedProfileExists = records.values.contains { !$0.isEmpty }
       } catch is CancellationError {
@@ -799,10 +800,10 @@ struct RegisterENSFlow: View {
 
   private func finishRegistration() {
     app.nftRefreshRequest += 1
-    if router.sheet != nil {
-      router.dismissThen { finishNavigation() }
+    if let afterDismiss {
+      afterDismiss { finishNavigation() }
     } else {
-      finishAfterDisappear = true
+      router.dismissThen { finishNavigation() }
     }
     dismiss()
   }
@@ -1104,7 +1105,7 @@ struct RegisterENSFlow: View {
     recordsLoading = true
     page = .assign
     do {
-      let fetched = try await ENSRecordsService.profileRecords(name: name, textKeys: ENSRecordField.editorTextKeys, resolver: EnsResolver(rpc: TransferNetwork.mainnet.rpc))
+      let fetched = try await ENSRecordsService.profileRecords(name: name, textKeys: ENSRecordField.editorTextKeys)
       initialRecords = fetched
       let migrated = ENSRecordsService.migratedEditRecords(fetched)
       records = migrated
@@ -1174,7 +1175,7 @@ struct RegisterENSFlow: View {
   private func resume(_ item: ENSCommitment) async {
     commitment = item
     waitingSince = nil
-    setReverseRecord = item.reverseRecord
+    setReverseRecord = item.reverseRecord ?? false
     query = item.name.replacingOccurrences(of: ".eth", with: "")
     records = item.records
     nftPreviews = [:]
@@ -1221,7 +1222,7 @@ struct RegisterENSFlow: View {
             try service.discard(item)
             confirmation = .complete
           }
-        } else if item.recordsApplied {
+        } else if item.recordsApplied == true {
           if setReverseRecord { confirmation = .primary }
           else {
             try service.discard(item)
@@ -1246,7 +1247,7 @@ struct RegisterENSFlow: View {
     do {
       let values = records.filter { !$0.value.isEmpty }
       commitment = try await service.commit(name: fullName, owner: owner, duration: years * yearSeconds, records: values)
-      if let commitment { commitment.reverseRecord = setReverseRecord }
+      if let current = commitment { commitment = try service.updateFlowState(current, reverseRecord: setReverseRecord) }
       if let commitment { await watchCommitment(commitment) }
       refreshPending()
     } catch {
@@ -1262,7 +1263,7 @@ struct RegisterENSFlow: View {
         if let confirmedAt {
           waitingSince = confirmedAt
           if commitment?.commitConfirmedAt != confirmedAt {
-            commitment = try service.rememberConfirmation(item, at: confirmedAt)
+            commitment = try service.rememberConfirmation(commitment ?? item, at: confirmedAt)
           }
           confirmation = ready ? .register : .waiting
         } else {
@@ -1305,7 +1306,7 @@ struct RegisterENSFlow: View {
       else { recordsNonce = try await TransferNetwork.mainnet.rpc.nonce(address: commitment.owner) }
       _ = try await service.setRecords(name: commitment.name, records: commitment.records,
                                        waitForReceipts: false, nonce: recordsNonce, afterRegistration: afterRegistration)
-      commitment.recordsApplied = true
+      self.commitment = try service.updateFlowState(commitment, recordsApplied: true)
       if setReverseRecord { await writePrimary(nonce: recordsNonce + 1, afterRegistration: afterRegistration) }
       else { confirmation = .complete }
     } catch {

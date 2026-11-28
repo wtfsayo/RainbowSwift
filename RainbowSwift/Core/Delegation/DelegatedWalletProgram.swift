@@ -26,7 +26,7 @@ struct DelegatedWalletProgram {
     }
   }
   enum Result {
-    case authorization(WalletService.Authorization)
+    case authorization(DelegationSigner.Authorization)
     case signature(String)
     case transactionHash(String)
   }
@@ -73,19 +73,19 @@ struct DelegatedWalletProgram {
   @MainActor
   static func signExecutionDigest(_ digest: String, account: String, wallet: WalletService) async throws -> String {
     guard digest.hasPrefix("0x"), let bytes = Data(hexString: digest), bytes.count == 32 else { throw Failure.invalidInput }
-    return try await wallet.signRelayMessage(bytes, account: account)
+    return try await DelegationSigner(wallet: wallet).signMessage(bytes, account: account)
   }
 
   @MainActor
   static func sign(_ request: Request, account: String, chainId: Int, wallet: WalletService) async throws -> Result {
     switch request {
     case .signAuthorization(let chainId, let address, let nonce):
-      return .authorization(try await wallet.signAuthorization(account: account, chainId: chainId, contract: address, nonce: nonce))
+      return .authorization(try await DelegationSigner(wallet: wallet).signAuthorization(account: account, chainId: chainId, contract: address, nonce: nonce))
     case .signMessage(let raw):
       guard let data = Data(hexString: raw) else { throw Failure.invalidInput }
-      return .signature(try await wallet.signRelayMessage(data, account: account))
+      return .signature(try await DelegationSigner(wallet: wallet).signMessage(data, account: account))
     case .signText(let text):
-      return .signature(try await wallet.signRelayMessage(Data(text.utf8), account: account))
+      return .signature(try await DelegationSigner(wallet: wallet).signMessage(Data(text.utf8), account: account))
     case .sendTransaction(let chain, let call):
       guard chain == chainId, let network = TransferNetwork.broadcasting(chainId: chainId) else { throw Failure.invalidInput }
       return .transactionHash(try await DelegationRPC(network: network).broadcastRelayTransaction(call, account: account, wallet: wallet))
@@ -100,7 +100,7 @@ struct DelegatedWalletProgram {
       guard let json = String(data: try JSONSerialization.data(withJSONObject: document), encoding: .utf8) else {
         throw Failure.invalidInput
       }
-      return .signature(try await wallet.signRelayTypedData(json, account: account))
+      return .signature(try await DelegationSigner(wallet: wallet).signTypedData(json, account: account))
     }
   }
 

@@ -4,13 +4,24 @@ import Observation
 @Observable final class L {
   static let shared = L()
 
-  static let languages: [(code: String, label: String)] = [
-    ("en_US", "English"), ("zh_CN", "中文"), ("hi_IN", "हिंदी"),
-    ("es_419", "Español"), ("fr_FR", "Français"), ("ar_AR", "العربية"),
-    ("pt_BR", "Português brasileiro"), ("ru_RU", "Русский"),
-    ("id_ID", "Bahasa Indonesia"), ("ja_JP", "日本語"),
-    ("tr_TR", "Türkçe"), ("ko_KR", "한국어"), ("th_TH", "ภาษาไทย")
-  ]
+  static let languages: [(code: String, label: String)] = {
+    let labels: [(String, String)] = [
+      ("en_US", "English"), ("zh_CN", "中文"), ("hi_IN", "हिंदी"),
+      ("es_419", "Español"), ("fr_FR", "Français"), ("ar_AR", "العربية"),
+      ("pt_BR", "Português brasileiro"), ("ru_RU", "Русский"),
+      ("id_ID", "Bahasa Indonesia"), ("ja_JP", "日本語"),
+      ("tr_TR", "Türkçe"), ("ko_KR", "한국어"), ("th_TH", "ภาษาไทย")
+    ]
+    let codes = Set((Bundle.main.urls(forResourcesWithExtension: "json", subdirectory: nil) ?? [])
+      .map { $0.deletingPathExtension().lastPathComponent }
+      .filter { $0.range(of: #"^[a-z]{2}_(?:[A-Z]{2}|[0-9]{3})$"#, options: .regularExpression) != nil })
+    let known = labels.filter { codes.contains($0.0) }.map { (code: $0.0, label: $0.1) }
+    let knownCodes = Set(labels.map { $0.0 })
+    let additional = codes.subtracting(knownCodes).sorted().map { code in
+      (code: code, label: Locale(identifier: code).localizedString(forIdentifier: code) ?? code)
+    }
+    return known + additional
+  }()
 
   var language: String {
     didSet { Preference<String>.language.set(language) }

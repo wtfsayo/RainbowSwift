@@ -59,7 +59,7 @@ struct PositionSheet: View {
     .rainbowBackgroundMode(.surfaceSecondary)
     .background(RColor.surfaceSecondaryElevated.ignoresSafeArea())
     .expandedAssetSheet(item: $selectedAsset) { asset in
-      ExpandedAssetSheet(asset: asset) { selectedAsset = nil; router.present(.send) }
+      ExpandedAssetSheet(asset: asset) { selectedAsset = nil; router.presentSend(nil) }
     }
     .task { if let fetched = try? await BackendNetworksClient().fetchNetworks() { networks = fetched } }
   }

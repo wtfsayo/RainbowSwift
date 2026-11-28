@@ -67,7 +67,7 @@ struct RainbowToastDisplay: View {
   @AppStorage(.experimental(.rainbowToasts)) private var experimental: Bool
   @State private var store = RainbowToastStore.shared
   @State private var selected: PendingSend?
-  @State private var retrySwapGeneration: Int?
+  @State private var retrySwap: (generation: Int, prefill: SwapPrefill)?
   @State private var verticalOffset: CGFloat = 0
   @State private var verticalOpacity = 1.0
   @State private var verticalGestureActive = false
@@ -96,8 +96,9 @@ struct RainbowToastDisplay: View {
         }
         group.addTask { @MainActor in
           for await purchase in purchases {
-            guard purchase.walletAddress.caseInsensitiveCompare(address) == .orderedSame else { continue }
-            store.handleTransaction(purchase.toastTransaction)
+            guard purchase.walletAddress.caseInsensitiveCompare(address) == .orderedSame,
+                  let transaction = purchase.toastTransaction else { continue }
+            store.handleTransaction(transaction)
           }
         }
       }
@@ -106,14 +107,15 @@ struct RainbowToastDisplay: View {
     .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.toasts.map(\.id))
     .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.expanded)
     .sheet(item: $selected, onDismiss: {
-      if let generation = retrySwapGeneration {
-        retrySwapGeneration = nil
-        router.retrySwap(after: generation)
+      if let retry = retrySwap {
+        retrySwap = nil
+        router.retrySwap(after: retry.generation, prefill: retry.prefill)
       }
     }) { transaction in
       let row = ActivityRowModel(source: .pending(transaction))
-      TransactionDetailsSheet(row: activity.rows.first(where: { $0.id == row.id }) ?? row) {
-        retrySwapGeneration = router.notificationGeneration
+      let current = activity.rows.first(where: { $0.id == row.id }) ?? row
+      TransactionDetailsSheet(row: current) {
+        retrySwap = (router.notificationOverlay.generation, current.swapRetryPrefill(assets: app.userAssets ?? []))
         selected = nil
       }
     }

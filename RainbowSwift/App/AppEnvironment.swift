@@ -5,7 +5,7 @@ extension Preference where Value == Bool {
 }
 
 enum AppEnvironment {
-  static let isTest = Preference<Bool>.isTest.value
+  static let isTest = TestLaunch.isTest
 
   /// RN env.ts IS_STORE_INSTALL + ios/AppInstallInfo.swift: dev builds, simulators and builds carrying an
   /// embedded.mobileprovision (local/ad-hoc) are never store installs; otherwise TestFlight's sandboxReceipt is not.

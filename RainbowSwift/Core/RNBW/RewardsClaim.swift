@@ -28,15 +28,18 @@ enum RewardsClaim {
     return Prepared(address: address, intentID: intent.intentId, signature: signature)
   }
 
-  @discardableResult static func submit(address: String, currency: String, toStaking: Bool = false) async throws -> ClaimResult {
-    try await submit(prepared: prepare(address: address), currency: currency, toStaking: toStaking)
+  @discardableResult static func submit(prepared: Prepared, currency: String) async throws -> ClaimResult {
+    try await execute(prepared: prepared, currency: currency, endpoint: "/rewards/ClaimRewards", statusEndpoint: "/rewards/GetClaimStatus")
   }
 
-  @discardableResult static func submit(prepared: Prepared, currency: String, toStaking: Bool = false) async throws -> ClaimResult {
+  @discardableResult static func stakeRewards(address: String, currency: String) async throws -> ClaimResult {
+    try await execute(prepared: prepare(address: address), currency: currency, endpoint: "/staking/StakeRewards", statusEndpoint: "/staking/GetStakeStatus")
+  }
+
+  private static func execute(prepared: Prepared, currency: String, endpoint: String, statusEndpoint: String) async throws -> ClaimResult {
     let client = PlatformClient()
     let address = prepared.address
     guard try WalletService.shared.ethereumAddress().lowercased() == address.lowercased() else { throw WalletError.invalidAddress }
-    let endpoint = toStaking ? "/staking/StakeRewards" : "/rewards/ClaimRewards"
     let response: RewardsResponse<ClaimResult> = try await client.post(endpoint, body: [
       "chainId": "8453", "currency": currency, "walletAddress": address,
       "intentId": prepared.intentID, "intentSignature": prepared.signature,
@@ -44,7 +47,7 @@ enum RewardsClaim {
     let claim = response.result
     guard !claim.claimId.isEmpty else { throw URLError(.badServerResponse) }
     return try await RnbwClaimPolling.wait {
-      let status: RewardsResponse<ClaimResult> = try await client.get(toStaking ? "/staking/GetStakeStatus" : "/rewards/GetClaimStatus", query: [
+      let status: RewardsResponse<ClaimResult> = try await client.get(statusEndpoint, query: [
         URLQueryItem(name: "claimId", value: claim.claimId), URLQueryItem(name: "walletAddress", value: address),
         URLQueryItem(name: "chainId", value: "8453"), URLQueryItem(name: "currency", value: currency),
       ])

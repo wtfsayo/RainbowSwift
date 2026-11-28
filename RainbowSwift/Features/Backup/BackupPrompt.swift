@@ -17,7 +17,7 @@ struct BackupPrompt: View {
   let onBackup: (() -> Void)?
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
-  @State private var latestBackup: Date?
+  @State private var latestBackup: Result<Date?, Error>?
 
   init(variant: BackupPromptVariant, onDone: @escaping () -> Void) {
     self.variant = variant
@@ -84,8 +84,8 @@ struct BackupPrompt: View {
               .frame(maxWidth: .infinity).padding(.vertical, 24).contentShape(Rectangle())
           }.buttonStyle(.pressAnimation(scaleTo: 0.95))
           RColor.separatorSecondary.frame(height: 1).padding(.horizontal, -24)
-          if let latestBackup {
-            RText(L.t("back_up.cloud.latest_backup", ["date": Self.formatBackupDate(latestBackup)]), .sub15, weight: .medium, token: .labelTertiary)
+          if case .success(let date?)? = latestBackup {
+            RText(L.t("back_up.cloud.latest_backup", ["date": Self.formatBackupDate(date)]), .sub15, weight: .medium, token: .labelTertiary)
               .frame(maxWidth: .infinity).padding(.vertical, 24)
           }
         }
@@ -96,9 +96,13 @@ struct BackupPrompt: View {
     .rainbowBackgroundMode(.surfaceSecondary)
     .task {
       guard case .cloud = variant else { return }
-      latestBackup = await Task.detached {
-        (try? CloudBackupService.list())?.compactMap(\.lastModified).max()
+      let result = await Task.detached {
+        Result { try CloudBackupService.list().compactMap(\.lastModified).max() }
       }.value
+      latestBackup = result
+      if case .failure(let error) = result {
+        Log.error("[backup] Failed to list backups: \(error.localizedDescription)")
+      }
     }
   }
 

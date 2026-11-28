@@ -18,6 +18,7 @@ import Observation
   }
 
   private var entries: [String: Entry]
+  private(set) var refreshErrors: [String: String] = [:]
 
   private init() {
     let data = Preference<Data?>.currencyConversion.value
@@ -25,9 +26,9 @@ import Observation
     entries = saved.filter { Date().timeIntervalSince($0.value.fetchedAt) < Self.cacheTime && $0.value.rate > 0 }
   }
 
-  func rate(for currency: String) -> Decimal {
+  func rate(for currency: String) -> Decimal? {
     let code = currency.uppercased()
-    return code == "USD" ? 1 : entries[code]?.rate ?? 1
+    return code == "USD" ? 1 : entries[code]?.rate
   }
 
   func refresh(currency: String) async {
@@ -47,11 +48,13 @@ import Observation
       }
       guard !Task.isCancelled else { return }
       entries[code] = Entry(rate: rate, fetchedAt: Date())
+      refreshErrors[code] = nil
       if let data = try? JSONEncoder().encode(entries) {
         Preference<Data?>.currencyConversion.set(data)
       }
     } catch {
-      // Retain the last valid rate until a subsequent refresh succeeds.
+      guard !Task.isCancelled else { return }
+      refreshErrors[code] = error.localizedDescription
     }
   }
 }

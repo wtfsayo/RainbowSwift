@@ -1,6 +1,5 @@
 import Foundation
 import WalletCore
-import Security
 import LocalAuthentication
 
 /// Holds the active signing key: an HD wallet (Rainbow's default EVM path) or an imported private key.
@@ -13,12 +12,7 @@ final class WalletService {
   static let evmDerivationPath = evmDerivationPath(index: 0)
   static func evmDerivationPath(index: Int) -> String { "m/44'/60'/0'/0/\(index)" }
 
-  private enum Secret {
-    case hd(HDWallet, Int)
-    case privateKey(PrivateKey)
-  }
-
-  private var secret: Secret?
+  private let secretSession = WalletSecretSession()
   private var selectedID: UUID?
   private var selectedIndex = 0
   private var selectedAddress: String?
@@ -47,40 +41,16 @@ final class WalletService {
 
   func saveSelectedSecret(for id: UUID) throws {
     let payload: String
-    switch secret {
+    switch secretSession.secret {
     case .hd(let wallet, _): payload = "mnemonic:" + wallet.mnemonic
     case .privateKey(let key): payload = "privateKey:" + key.data.hexString
     case nil: throw WalletError.noWallet
     }
-    let query: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: keychainService,
-      kSecAttrAccount as String: id.uuidString,
-    ]
-    let data = Data(payload.utf8)
-    let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-    if status == errSecItemNotFound {
-      var attributes = query
-      attributes[kSecValueData as String] = data
-      // keychain.ts:486-501 + RNKeychainManager.m:226-245: private items always carry USER_PRESENCE access control,
-      // and saving is rejected when the device cannot evaluate owner authentication (no passcode).
-      var authError: NSError?
-      guard LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: &authError) else {
-        throw authError ?? WalletError.keychain
-      }
-      var accessError: Unmanaged<CFError>?
-      guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, .userPresence, &accessError) else {
-        throw WalletError.keychain
-      }
-      attributes[kSecAttrAccessControl as String] = access
-      guard SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess else { throw WalletError.keychain }
-    } else if status != errSecSuccess {
-      throw WalletError.keychain
-    }
+    try WalletKeychain.save(payload, for: id, service: keychainService)
   }
 
   func selectAccount(_ account: Account?) {
-    secret = nil
+    secretSession.secret = nil
     selectedID = account?.isReadOnly == false ? account?.id : nil
     selectedIndex = account?.derivationIndex ?? 0
     selectedAddress = account?.address
@@ -95,22 +65,12 @@ final class WalletService {
   }
 
   private func loadSelectedSecret(context: LAContext?) async throws {
-    if secret != nil { return }
+    if secretSession.secret != nil { return }
     guard let id = selectedID else { throw WalletError.noWallet }
     let index = selectedIndex
     let service = keychainService
-    let loaded: Secret = try await Task.detached {
-      var query: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: service,
-        kSecAttrAccount as String: id.uuidString,
-        kSecReturnData as String: true,
-        kSecMatchLimit as String: kSecMatchLimitOne,
-      ]
-      if let context { query[kSecUseAuthenticationContext as String] = context }
-      var result: CFTypeRef?
-      guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-            let data = result as? Data, let payload = String(data: data, encoding: .utf8) else { throw WalletError.keychain }
+    let loaded: WalletSecretSession.Secret = try await Task.detached {
+      let payload = try WalletKeychain.load(for: id, service: service, context: context)
       if payload.hasPrefix("mnemonic:"),
          let wallet = HDWallet(mnemonic: String(payload.dropFirst("mnemonic:".count)), passphrase: "", check: false) {
         return .hd(wallet, index)
@@ -123,37 +83,20 @@ final class WalletService {
       throw WalletError.noWallet
     }.value
     guard selectedID == id, selectedIndex == index else { throw WalletError.noWallet }
-    secret = loaded
+    secretSession.secret = loaded
     let isHD: Bool
     if case .hd = loaded { isHD = true } else { isHD = false }
     if let onSecretLoaded { DispatchQueue.main.async { onSecretLoaded(id, isHD) } }
   }
 
   func removeSecret(for id: UUID) throws {
-    let query: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: keychainService,
-      kSecAttrAccount as String: id.uuidString,
-    ]
-    let status = SecItemDelete(query as CFDictionary)
-    guard status == errSecSuccess || status == errSecItemNotFound else { throw WalletError.keychain }
+    try WalletKeychain.remove(for: id, service: keychainService)
   }
 
   /// Whether the Keychain holds a secret for `id` (the wallet group id), without reading it.
   /// Throws `WalletError.keychain` when the Keychain itself fails, so callers can tell "missing" from "unreadable".
   func hasSecret(for id: UUID) throws -> Bool {
-    let query: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: keychainService,
-      kSecAttrAccount as String: id.uuidString,
-      kSecReturnAttributes as String: true,
-      kSecMatchLimit as String: kSecMatchLimitOne,
-    ]
-    switch SecItemCopyMatching(query as CFDictionary, nil) {
-    case errSecSuccess: return true
-    case errSecItemNotFound: return false
-    default: throw WalletError.keychain
-    }
+    try WalletKeychain.contains(for: id, service: keychainService)
   }
 
   /// RN walletKeychain.ts:352-380 checkWalletsDamagedState (iOS checks key existence): a keychain wallet is damaged when
@@ -173,7 +116,7 @@ final class WalletService {
     selectedAddress = nil
     ledgerDeviceID = nil
     ledgerPath = nil
-    secret = .hd(wallet, 0)
+    secretSession.secret = .hd(wallet, 0)
   }
 
   /// utils/wallet.ts:82-101 + walletDerivation.ts:41-51: once past the import sheet's checksum validation
@@ -187,7 +130,7 @@ final class WalletService {
     selectedAddress = nil
     ledgerDeviceID = nil
     ledgerPath = nil
-    secret = .hd(wallet, 0)
+    secretSession.secret = .hd(wallet, 0)
   }
 
   func importPrivateKey(hex: String) throws {
@@ -198,7 +141,7 @@ final class WalletService {
     selectedAddress = nil
     ledgerDeviceID = nil
     ledgerPath = nil
-    secret = .privateKey(key)
+    secretSession.secret = .privateKey(key)
   }
 
   enum PendingSecret: Sendable {
@@ -221,7 +164,7 @@ final class WalletService {
       switch source {
       case .create:
         try wallet.createWallet()
-        guard case .hd(let hd, _) = wallet.secret else { throw WalletError.noWallet }
+        guard case .hd(let hd, _) = wallet.secretSession.secret else { throw WalletError.noWallet }
         preparedSource = .mnemonic(hd.mnemonic)
       case .mnemonic(let phrase):
         try wallet.importWallet(mnemonic: phrase)
@@ -248,7 +191,7 @@ final class WalletService {
   }
 
   func clear() {
-    secret = nil
+    secretSession.secret = nil
     selectedID = nil
     selectedAddress = nil
     ledgerDeviceID = nil
@@ -256,7 +199,7 @@ final class WalletService {
   }
 
   var hasMnemonic: Bool {
-    if case .hd = secret { return true }
+    if case .hd = secretSession.secret { return true }
     return false
   }
 
@@ -270,10 +213,10 @@ final class WalletService {
     let index = selectedIndex
     let context = try await authenticate()
     guard selectedID == id, selectedIndex == index else { throw WalletError.noWallet }
-    defer { if id != nil && selectedID == id && selectedIndex == index { secret = nil } }
+    defer { if id != nil && selectedID == id && selectedIndex == index { secretSession.secret = nil } }
     try await loadSelectedSecret(context: context)
     try validateSelectedAddress()
-    switch secret {
+    switch secretSession.secret {
     case .hd(let wallet, _): return .mnemonic(wallet.mnemonic)
     case .privateKey(let key): return .privateKey(key)
     case nil: throw WalletError.noWallet
@@ -288,7 +231,7 @@ final class WalletService {
     let index = selectedIndex
     let context = try await authenticate()
     guard selectedID == id, selectedIndex == index else { throw WalletError.noWallet }
-    defer { if id != nil && selectedID == id && selectedIndex == index { secret = nil } }
+    defer { if id != nil && selectedID == id && selectedIndex == index { secretSession.secret = nil } }
     try await loadSelectedSecret(context: context)
     try validateSelectedAddress()
     return try unprotectedSigningKey()
@@ -301,7 +244,7 @@ final class WalletService {
   }
 
   private func unprotectedSigningKey() throws -> PrivateKey {
-    switch secret {
+    switch secretSession.secret {
     case .hd(let wallet, let index): wallet.getKey(coin: .ethereum, derivationPath: Self.evmDerivationPath(index: index))
     case .privateKey(let key): key
     case nil: throw WalletError.noWallet
@@ -315,7 +258,7 @@ final class WalletService {
     selectedIndex = index
     let context = try await authenticate()
     try await loadSelectedSecret(context: context)
-    guard case .hd = secret else { throw WalletError.noWallet }
+    guard case .hd = secretSession.secret else { throw WalletError.noWallet }
     return try ethereumAddress()
   }
 
@@ -323,6 +266,9 @@ final class WalletService {
     if let selectedAddress { return selectedAddress }
     return CoinType.ethereum.deriveAddress(privateKey: try unprotectedSigningKey())
   }
+  var isHardwareWallet: Bool { ledgerDeviceID != nil }
+  var hasSoftwareSigningSecret: Bool { ledgerDeviceID == nil && (selectedID != nil || secretSession.secret != nil) }
+
 
   // MARK: Signing
 
@@ -336,85 +282,10 @@ final class WalletService {
         return try transaction.signed(signature).hexString
       }
     }
-    return try await sign(input, with: signingKey())
+    return try await EthereumTransactionSigner.sign(input, with: signingKey())
   }
 
-  @MainActor
-  func signDelegationCall(_ input: EthereumSigningInput, account: String) async throws -> String {
-    try await sign(input, with: delegationKey(for: account))
-  }
 
-  private func sign(_ input: EthereumSigningInput, with key: PrivateKey) throws -> String {
-    var keyed = input
-    keyed.privateKey = key.data
-    let output: EthereumSigningOutput = AnySigner.sign(input: keyed, coin: .ethereum)
-    guard output.error == .ok else { throw WalletError.signingFailed(output.errorMessage) }
-    return output.encoded.hexString
-  }
-
-  // Port of @rainbow-me/sdk dist/index.js:11558-11623 and EIP-7702 authorization signing.
-  struct Authorization: Codable {
-    let address: String
-    let chainId: Int
-    let nonce: Int
-    let yParity: UInt8
-    let r: String
-    let s: String
-  }
-
-  @MainActor
-  func signAuthorization(account: String, chainId: Int, contract: String, nonce: Int) async throws -> Authorization {
-    guard ledgerDeviceID == nil else { throw WalletError.signingFailed("EIP-7702 is not supported for hardware wallets") }
-    guard chainId >= 0, nonce >= 0, AddressValidation.isValidAddress(account),
-          AddressValidation.isValidAddress(contract), let address = Data(hexString: String(contract.dropFirst(2))) else {
-      throw WalletError.invalidAddress
-    }
-    let key = try await delegationKey(for: account)
-    func rlp(_ bytes: Data) -> Data {
-      if bytes.count == 1, let first = bytes.first, first < 0x80 { return bytes }
-      return Data([0x80 + UInt8(bytes.count)]) + bytes
-    }
-    let payload = rlp(Data.bigEndianInt(chainId)) + rlp(address) + rlp(Data.bigEndianInt(nonce))
-    let digest = Hash.keccak256(data: Data([0x05, 0xc0 + UInt8(payload.count)]) + payload)
-    guard let signature = key.sign(digest: digest, curve: .secp256k1), signature.count == 65, signature[64] <= 1 else {
-      throw WalletError.signingFailed("Invalid authorization signature")
-    }
-    return Authorization(address: contract, chainId: chainId, nonce: nonce, yParity: signature[64],
-                         r: "0x" + signature.prefix(32).hexString, s: "0x" + signature.dropFirst(32).prefix(32).hexString)
-  }
-
-  @MainActor
-  private func delegationKey(for account: String) async throws -> PrivateKey {
-    guard canSignDelegation(account: account) else { throw WalletError.invalidAddress }
-    let key = try await signingKey()
-    guard CoinType.ethereum.deriveAddress(privateKey: key).caseInsensitiveCompare(account) == .orderedSame else { throw WalletError.invalidAddress }
-    return key
-  }
-
-  @MainActor
-  func signRelayMessage(_ message: Data, account: String) async throws -> String {
-    return try await DappMessageSigner.personal(message, key: delegationKey(for: account))
-  }
-
-  @MainActor
-  func signRelayTypedData(_ json: String, account: String) async throws -> String {
-    try await DappMessageSigner.typedData(json, key: delegationKey(for: account))
-  }
-
-  func canSignDelegation(account: String) -> Bool {
-    ledgerDeviceID == nil && (selectedID != nil || secret != nil) &&
-      (try? ethereumAddress().caseInsensitiveCompare(account)) == .orderedSame
-  }
-
-  @MainActor
-  func signDelegationTransaction(_ transaction: DelegationTransaction) async throws -> String {
-    let key = try await delegationKey(for: transaction.account)
-    let encoded = try transaction.fields()
-    let unsigned = Data([0x04]) + DelegationTransaction.list(encoded)
-    guard let signature = key.sign(digest: Hash.keccak256(data: unsigned), curve: .secp256k1),
-          signature.count == 65, signature[64] <= 1 else { throw WalletError.signingFailed("Invalid transaction signature") }
-    return transaction.signed(fields: encoded, signature: signature).hexString
-  }
 
   @MainActor
   func signPersonalMessage(_ message: Data) async throws -> String {
@@ -447,56 +318,17 @@ final class WalletService {
 
   @MainActor
   private func withLedger<T>(_ operation: (LedgerEthereum) async throws -> T) async throws -> T {
-    guard !LedgerSigningState.shared.presented else { throw LedgerError.busy }
     let accountID = selectedID
-    LedgerSigningState.shared.begin()
-    defer { LedgerSigningState.shared.finish() }
-    while true {
-      guard LedgerSigningState.shared.presented else { throw LedgerError.disconnected }
-      do {
-        let ledger = try await selectedLedger()
-        LedgerSigningState.shared.ready()
-        let result = try await operation(ledger)
-        guard selectedID == accountID else { throw WalletError.noWallet }
-        return result
-      } catch LedgerError.status(0x6985) {
-        guard await LedgerSigningState.shared.waitForRetry() else { throw LedgerError.status(0x6985) }
-      } catch LedgerError.status(0x6a80) {
-        LedgerSigningState.shared.phase = .blindSigning
-        throw LedgerError.status(0x6a80)
-      } catch LedgerError.status(0x6511) {
-        LedgerSigningState.shared.phase = .openApp
-        try await Task.sleep(nanoseconds: 1_000_000_000)
-      } catch LedgerError.status(0x6b0c) {
-        LedgerSigningState.shared.phase = .unlock
-        try await Task.sleep(nanoseconds: 1_000_000_000)
-      } catch LedgerError.disconnected {
-        guard LedgerSigningState.shared.presented, selectedID == accountID else { throw LedgerError.disconnected }
-        LedgerSigningState.shared.phase = .connecting
-        try await Task.sleep(nanoseconds: 3_000_000_000)
-      } catch where LedgerBluetooth.shared.state == .failed {
-        guard LedgerSigningState.shared.presented, selectedID == accountID else { throw error }
-        LedgerSigningState.shared.phase = .connecting
-        try await Task.sleep(nanoseconds: 3_000_000_000)
-      } catch {
-        throw error
-      }
-    }
+    return try await LedgerSession(state: .shared, transport: .shared).run(
+      account: {
+        guard let id = self.ledgerDeviceID, let path = self.ledgerPath, let address = self.selectedAddress else { return nil }
+        return LedgerSession.Account(deviceID: id, path: path, address: address)
+      },
+      isCurrent: { self.selectedID == accountID },
+      operation: operation
+    )
   }
 
-  @MainActor
-  private func selectedLedger() async throws -> LedgerEthereum {
-    guard let id = ledgerDeviceID, let path = ledgerPath, let expectedAddress = selectedAddress else {
-      throw WalletError.noWallet
-    }
-    try await LedgerBluetooth.shared.connect(deviceID: id)
-    guard ledgerDeviceID == id, ledgerPath == path, selectedAddress == expectedAddress else { throw WalletError.noWallet }
-    let ledger = LedgerEthereum(path: path)
-    let address = try await ledger.address()
-    guard ledgerDeviceID == id, ledgerPath == path, selectedAddress == expectedAddress,
-          address.caseInsensitiveCompare(expectedAddress) == .orderedSame else { throw WalletError.invalidAddress }
-    return ledger
-  }
 
   private func joinedLedgerSignature(_ signature: LedgerSignature) throws -> String {
     let v = signature.v < 27 ? signature.v + 27 : signature.v

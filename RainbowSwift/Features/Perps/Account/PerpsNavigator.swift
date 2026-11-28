@@ -8,51 +8,35 @@ import SwiftUI
 
 struct PerpsNavigator: View {
   @Environment(AppModel.self) private var app
-  @Environment(AppRouter.self) private var router
+  let destination: AppRouter.PerpsDestination?
   @Environment(\.scenePhase) private var scenePhase
-  @State private var initialMarket: PerpsMarket?
-  @State private var initialSearch = false
-  @State private var initialSearchChoosePosition = false
-  @State private var initialDeposit = false
-  @State private var initialWithdrawal = false
-  @State private var initialHistory = false
-  @State private var initialExplain = false
+  @State private var initialDestination: AppRouter.PerpsDestination?
   @State private var store = PerpsStore.shared
   @State private var polling = PerpsPollingState()
+
+  private func isDestination(_ matches: @escaping (AppRouter.PerpsDestination) -> Bool) -> Binding<Bool> {
+    Binding(get: { initialDestination.map(matches) ?? false }, set: { if !$0 { initialDestination = nil } })
+  }
 
   var body: some View {
     NavigationStack {
       PerpsPager()
       .background(perpsBackground.ignoresSafeArea())
       .toolbar(.hidden, for: .navigationBar)
-      .navigationDestination(isPresented: $initialSearch) { PerpsSearchScreen(choosePosition: initialSearchChoosePosition) }
-      .navigationDestination(isPresented: $initialDeposit) { PerpsDepositScreen() }
-      .navigationDestination(isPresented: $initialWithdrawal) { PerpsWithdrawalScreen() }
-      .navigationDestination(isPresented: $initialHistory) { PerpsTradeHistoryScreen() }
-      .sheet(isPresented: $initialExplain) { PerpsExplainSheet() }
-      .navigationDestination(isPresented: Binding(get: { initialMarket != nil }, set: { if !$0 { initialMarket = nil } })) {
-        if let initialMarket { PerpsDetailScreen(symbol: initialMarket.symbol, initialMarket: initialMarket) }
+      .navigationDestination(isPresented: isDestination { if case .search = $0 { true } else if case .searchNewPosition = $0 { true } else { false } }) {
+        PerpsSearchScreen(choosePosition: { if case .searchNewPosition = initialDestination { true } else { false } }())
+      }
+      .navigationDestination(isPresented: isDestination { if case .deposit = $0 { true } else { false } }) { PerpsDepositScreen() }
+      .navigationDestination(isPresented: isDestination { if case .withdrawal = $0 { true } else { false } }) { PerpsWithdrawalScreen() }
+      .navigationDestination(isPresented: isDestination { if case .history = $0 { true } else { false } }) { PerpsTradeHistoryScreen() }
+      .sheet(isPresented: isDestination { if case .explain = $0 { true } else { false } }) { PerpsExplainSheet() }
+      .navigationDestination(isPresented: isDestination { if case .market = $0 { true } else { false } }) {
+        if case .market(let market) = initialDestination { PerpsDetailScreen(symbol: market.symbol, initialMarket: market) }
       }
     }
     .environment(store)
     .environment(polling)
-    .onAppear {
-      switch router.perpsDestination {
-      case .search:
-        initialSearchChoosePosition = false
-        initialSearch = true
-      case .searchNewPosition:
-        initialSearchChoosePosition = true
-        initialSearch = true
-      case .deposit: initialDeposit = true
-      case .withdrawal: initialWithdrawal = true
-      case .history: initialHistory = true
-      case .explain: initialExplain = true
-      case .market(let market): initialMarket = market
-      case nil: break
-      }
-      router.perpsDestination = nil
-    }
+    .onAppear { initialDestination = destination }
     .task(id: app.account?.address) {
       if let address = app.account?.address { await store.refresh(address: address) }
     }

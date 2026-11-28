@@ -30,6 +30,14 @@ struct AssetChart: View {
     asset.nativePrice.map { NSDecimalNumber(decimal: $0).doubleValue } ?? asset.priceUSD
   }
 
+  private var stablecoinDomain: ClosedRange<Double>? {
+    let data = AssetChartLine(points: points).interpolated
+    guard !data.isEmpty,
+          Double(data.filter({ abs($0.value - 1) < 0.01 }).count) / Double(data.count) > 0.95,
+          let low = data.map(\.value).min(), let high = data.map(\.value).max() else { return nil }
+    return low.rounded()...high.rounded()
+  }
+
   var body: some View {
     chart
     .task(id: "\(asset.id)-\(period.rawValue)-\(currencyCode)") {
@@ -39,7 +47,7 @@ struct AssetChart: View {
         do {
           let result = try await AssetChartAPI.chart(asset: asset, period: period, currency: currencyCode)
           guard !Task.isCancelled else { return }
-          points = result
+          if !result.isEmpty { points = result }
         } catch {
           guard !Task.isCancelled else { return }
           NSLog("Asset chart refresh failed: %@", String(describing: error))
@@ -109,7 +117,7 @@ struct AssetChart: View {
         AssetLineChart(points: points, color: accent, background: background,
                        valueFormatter: priceDisplay, emptyText: "􀋪  " + L.t("expanded_state.chart.no_chart_data"),
                        spinnerImage: "DiscoverSearchSpinner", selectedPoint: $selectedPoint,
-                       loading: chartLoading && points.isEmpty)
+                       loading: chartLoading && points.isEmpty, valueDomain: stablecoinDomain)
         .frame(height: 234)
         .padding(.top, 20)
         .padding(.bottom, 32)

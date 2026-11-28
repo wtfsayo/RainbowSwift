@@ -60,7 +60,15 @@ enum LedgerAPDU {
     return try command(0x0c, data: self.path(path) + domain + message)
   }
 
-  static func chunks(path: String, payload: Data, instruction: UInt8, legacySignatureOffset: Int? = nil) throws -> [Data] {
+  static func transactionChunks(path: String, encoding: LedgerTransaction.Encoding) throws -> [Data] {
+    try chunks(path: path, payload: encoding.payload, instruction: 0x04, finalChunkStart: encoding.finalChunkStart)
+  }
+
+  static func chunks(path: String, payload: Data, instruction: UInt8) throws -> [Data] {
+    try chunks(path: path, payload: payload, instruction: instruction, finalChunkStart: nil)
+  }
+
+  private static func chunks(path: String, payload: Data, instruction: UInt8, finalChunkStart: Int?) throws -> [Data] {
     guard instruction == 0x04 || instruction == 0x08, !payload.isEmpty,
           payload.count <= Int(UInt32.max) else { throw LedgerError.invalidData }
     var prefix = try self.path(path)
@@ -71,7 +79,7 @@ enum LedgerAPDU {
     while offset < payload.count {
       let first = offset == 0
       var count = min(payload.count - offset, 150 - (first ? prefix.count : 0))
-      if let marker = legacySignatureOffset, offset + count >= marker {
+      if let marker = finalChunkStart, offset + count >= marker {
         count = payload.count - offset
       }
       let part = payload.subdata(in: offset..<(offset + count))

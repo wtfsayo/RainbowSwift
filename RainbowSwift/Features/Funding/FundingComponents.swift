@@ -9,9 +9,10 @@ import UIKit
 
 enum FundingAssetColor {
   /// `minifiedAsset.highContrastColor` resolved for the mode; '#999999' when no asset (DepositAmountInput.tsx:53-55).
-  static func assetColor(hex: String?, dark: Bool) -> Color {
+  static func assetColor(hex: String?, dark: Bool, isNativeETH: Bool = false, fallback: Color? = nil) -> Color {
+    if isNativeETH { return Color(hex: dark ? 0x677483 : 0x25292E) }
     guard let value = hex?.trimmingCharacters(in: CharacterSet(charactersIn: "#")), value.count == 6, let rgb = UInt32(value, radix: 16) else {
-      return Color(hex: 0x999999)
+      return fallback ?? Color(hex: 0x999999)
     }
     if rgb == 0x25292E { return Color(hex: dark ? 0x677483 : rgb) }
     let color = Color(hex: rgb)
@@ -227,15 +228,23 @@ struct FundingDepositSlider: View {
 /// Shared swap keypad with its source-specific repeat timing.
 struct FundingNumberPad: View {
   let onKey: (String) -> Void
+  @Environment(\.colorMode) private var colorMode
+  @Environment(\.colorScheme) private var scheme
 
   var body: some View {
-    NumberPad(style: NumberPadStyle(showsSeparator: true, height: 209, repeatDelay: 200_000_000, repeatInterval: 69_000_000)) { key in
-      switch key {
-      case .digit(let digit): onKey(String(digit))
-      case .decimal: onKey(".")
-      case .backspace: onKey("delete")
+    VStack(spacing: 6) {
+      Color(hex: (colorMode?.isDark ?? (scheme == .dark)) ? 0xF5F8FF : 0x09111F)
+        .opacity(0.03)
+        .frame(height: 1)
+      NumberPad(style: NumberPadStyle(height: 202, repeatDelay: 200_000_000, repeatInterval: 69_000_000)) { key in
+        switch key {
+        case .digit(let digit): onKey(String(digit))
+        case .decimal: onKey(".")
+        case .backspace: onKey("delete")
+        }
       }
     }
+    .frame(height: 209, alignment: .top)
   }
 }
 

@@ -113,7 +113,7 @@ struct BrowserHomepage: View {
               let isFavorite = store.isFavorite(site.url)
               Button(L.t(isFavorite ? "dapp_browser.menus.undo_favorite" : "dapp_browser.menus.favorite"), systemImage: isFavorite ? "star.slash" : "star") {
                 var favorite = site
-                if !isFavorite { favorite.name = favoriteName(for: site.url) }
+                if !isFavorite { favorite.name = BrowserIdentity.favoriteName(for: site.url) }
                 store.toggleFavorite(favorite)
               }
               Button(L.t("dapp_browser.menus.remove"), systemImage: "trash") { store.recents.removeAll { $0.url == site.url } }
@@ -169,15 +169,6 @@ struct BrowserHomepage: View {
     .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
   }
 
-  private func favoriteName(for url: String) -> String {
-    var formatted = url
-    if let host = URL(string: url)?.host {
-      formatted = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-    } else if formatted.hasSuffix("/") {
-      formatted.removeLast()
-    }
-    return BrowserIdentity.favoriteName(formatted, fallback: url)
-  }
 
   private func siteIcon(_ site: BrowserSite, size: CGFloat) -> some View {
     ZStack {

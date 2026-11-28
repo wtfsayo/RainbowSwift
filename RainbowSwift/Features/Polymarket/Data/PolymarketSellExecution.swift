@@ -60,17 +60,7 @@ enum PolymarketSellExecution {
     if result.status?.lowercased() == "delayed" {
       let fill = Task { try await PolymarketOrderReconciler.waitForDelayedOrder(client: client, orderID: result.orderID, market: order.conditionID, secondsDelay: order.secondsDelay) }
       pending = fill
-      let visible: PolymarketOrderFill? = try await withCheckedThrowingContinuation { continuation in
-        let gate = PolymarketResumeGate()
-        Task {
-          do { let value = try await fill.value; if gate.claim() { continuation.resume(returning: value) } }
-          catch { if gate.claim() { continuation.resume(throwing: error) } }
-        }
-        Task {
-          try? await Task.sleep(for: .seconds(Double(order.secondsDelay) + PolymarketConfig.fillVisibilityGrace))
-          if gate.claim() { continuation.resume(returning: nil) }
-        }
-      }
+      let visible = try await PolymarketOrderReconciler.visibleFill(fill, secondsDelay: order.secondsDelay)
       response.status = visible == nil ? "delayed" : "matched"
     }
     let accepted = PolymarketAcceptedOrder(response: response, pendingFill: pending)

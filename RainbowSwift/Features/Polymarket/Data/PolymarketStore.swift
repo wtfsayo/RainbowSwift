@@ -272,9 +272,18 @@ enum PolymarketTeamsAPI {
     guard let url = components.url else { return nil }
     var request = URLRequest(url: url)
     request.timeoutInterval = 15
-    guard let (data, response) = try? await URLSession.shared.data(for: request),
-          let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
-    return try? JSONDecoder().decode(type, from: data)
+    do {
+      let (data, response) = try await URLSession.shared.data(for: request)
+      guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+        throw URLError(.badServerResponse)
+      }
+      return try JSONDecoder().decode(type, from: data)
+    } catch {
+      if path == "/teams", query.contains(where: { $0.0 == "name" }), !Task.isCancelled {
+        Log.warn("[Polymarket] Error fetching teams info: \(error.localizedDescription)")
+      }
+      return nil
+    }
   }
 }
 
@@ -395,7 +404,7 @@ enum PolymarketWalletCache {
     restoreWallet(owner: owner)
     walletRequestID = requestID
     do {
-      let address = try await Self.resolveWallet(owner: owner)
+      let address = try await PolymarketWalletResolver.resolveStoreWallet(owner: owner)
       guard walletRequestID == requestID else { return }
       if walletAddress?.caseInsensitiveCompare(address) != .orderedSame {
         walletAddress = address
@@ -432,51 +441,6 @@ enum PolymarketWalletCache {
   }
 
 
-  private static func resolveWallet(owner: String) async throws -> String {
-    guard AddressValidation.looksLikeAddress(owner), let ownerData = Data(hexString: String(owner.dropFirst(2))), ownerData.count == 20 else { throw URLError(.badURL) }
-    let safeFactory = Data(hexString: String(PolymarketConfig.safeFactory.dropFirst(2)))!
-    let depositFactory = Data(hexString: String(PolymarketConfig.depositWalletFactory.dropFirst(2)))!
-    let paddedOwner = Data(repeating: 0, count: 12) + ownerData
-    let safeSalt = Hash.keccak256(data: paddedOwner)
-    let safe = create2(factory: safeFactory, salt: safeSalt, codeHash: Data(hexString: "2bce2127ff07fb632d16c8347c4ebf501f4841168bed00d9e6ef715ddb6fcecf")!)
-    if try await deployed(safe) { return safe }
-    let args = Data(repeating: 0, count: 12) + depositFactory + paddedOwner
-    let salt = Hash.keccak256(data: args)
-    let implementation = Data(hexString: String(PolymarketConfig.depositWalletImplementation.dropFirst(2)))!
-    let uupsCode = Data(hexString: "61007d3d8160233d3973")! + implementation + Data(hexString: "6009")!
-      + Data(hexString: "5155f3363d3d373d3d363d7f360894a13ba1a3210667c828492db98dca3e2076")!
-      + Data(hexString: "cc3735a920a3ca505d382bbc545af43d6000803e6038573d6000fd5b3d6000f3")! + args
-    let uups = create2(factory: depositFactory, salt: salt, codeHash: Hash.keccak256(data: uupsCode))
-    let rpc = EthereumRPC(endpoint: URL(string: "https://polygon-bor-rpc.publicnode.com")!)
-    let beaconResult = try await rpc.ethCall(to: "0x" + depositFactory.hexString, data: "0x49493a4d")
-    guard beaconResult.hasPrefix("0x"), let beaconData = Data(hexString: String(beaconResult.dropFirst(2))), beaconData.count >= 20 else { throw URLError(.cannotParseResponse) }
-    let beacon = Data(beaconData.suffix(20))
-    if beacon.allSatisfy({ $0 == 0 }) { return uups }
-    if try await deployed(uups) { return uups }
-    let code = Data(hexString: "6100923d8160233d3973")! + beacon
-      + Data(hexString: "60195155f3363d3d373d3d363d602036600436635c60da")!
-      + Data(hexString: "1b60e01b36527fa3f0ad74e5423aebfd80d3ef4346578335a9a72aeaee59ff6c")!
-      + Data(hexString: "b3582b35133d50545afa5036515af43d6000803e604d573d6000fd5b3d6000f3")! + args
-    return create2(factory: depositFactory, salt: salt, codeHash: Hash.keccak256(data: code))
-  }
-
-  private static func create2(factory: Data, salt: Data, codeHash: Data) -> String {
-    let hash = Hash.keccak256(data: Data([0xff]) + factory + salt + codeHash)
-    return "0x" + Data(hash.suffix(20)).hexString
-  }
-
-  private static func deployed(_ address: String) async throws -> Bool {
-    let url = URL(string: "https://polygon-bor-rpc.publicnode.com")!
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "method": "eth_getCode", "params": [address, "latest"]])
-    let (data, response) = try await URLSession.shared.data(for: request)
-    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-          let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let code = object["result"] as? String else { throw URLError(.badServerResponse) }
-    return code != "0x"
-  }
 
   func load(eventId: String) async {
     let requestID = UUID()

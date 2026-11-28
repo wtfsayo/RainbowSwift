@@ -13,7 +13,7 @@ struct DelegationTransaction {
   let maxFee: String
   let value: String
   let data: Data
-  let authorization: WalletService.Authorization
+  let authorization: DelegationSigner.Authorization
 
   static func quantity(_ decimal: String) throws -> String {
     let value = try decimalBytes(decimal).hexString.drop(while: { $0 == "0" })
@@ -22,11 +22,8 @@ struct DelegationTransaction {
 
   private static func decimalBytes(_ decimal: String) throws -> Data {
     guard !decimal.isEmpty, decimal.utf8.allSatisfy({ (48...57).contains($0) }) else { throw TransferError.invalidAmount }
-    let digits = decimal.drop(while: { $0 == "0" })
-    guard digits.count <= 78 else { throw TransferError.invalidAmount }
-    let bytes = Data.bigEndianDecimal(String(digits))
-    guard bytes.count <= 32 else { throw TransferError.invalidAmount }
-    return bytes
+    do { return Data.bigEndianDecimal(try DelegatedWalletProgram.decimalValue(decimal)) }
+    catch { throw TransferError.invalidAmount }
   }
 
   func fields() throws -> Data {

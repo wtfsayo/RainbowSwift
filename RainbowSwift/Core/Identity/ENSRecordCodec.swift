@@ -1,6 +1,19 @@
 import Foundation
 import WalletCore
 
+enum ENSRecordError: LocalizedError {
+  case invalidName, invalidOwner, invalidResponse, unsupportedRecord(String)
+
+  var errorDescription: String? {
+    switch self {
+    case .invalidName: return "Invalid ENS name."
+    case .invalidOwner: return "Invalid registration owner."
+    case .invalidResponse: return "Invalid response from ENS."
+    case .unsupportedRecord(let key): return "Unsupported ENS record: \(key)."
+    }
+  }
+}
+
 enum ENSCoinRecord {
   static let types: [String: Int] = ["BTC": 0, "LTC": 2, "DOGE": 3, "ETH": 60]
 
@@ -16,12 +29,12 @@ enum ENSCoinRecord {
   static func encode(key: String, value: String) throws -> Data {
     if value.isEmpty { return Data() }
     if key == "ETH" {
-      guard AddressValidation.isValidAddress(value), let data = Data(hexString: String(value.dropFirst(2))) else { throw ENSRegistrationError.invalidOwner }
+      guard AddressValidation.isValidAddress(value), let data = Data(hexString: String(value.dropFirst(2))) else { throw ENSRecordError.invalidOwner }
       return data
     }
-    guard let coin = coin(key), AnyAddress.isValid(string: value, coin: coin) else { throw ENSRegistrationError.unsupportedRecord(key) }
+    guard let coin = coin(key), AnyAddress.isValid(string: value, coin: coin) else { throw ENSRecordError.unsupportedRecord(key) }
     let data = BitcoinScript.lockScriptForAddress(address: value, coin: coin).data
-    guard !data.isEmpty else { throw ENSRegistrationError.unsupportedRecord(key) }
+    guard !data.isEmpty else { throw ENSRecordError.unsupportedRecord(key) }
     return data
   }
 
@@ -82,38 +95,38 @@ enum ENSContenthash {
       identifier = String(value[range.upperBound...])
     } else if value.hasPrefix("/ipfs/") || value.hasPrefix("/ipns/") {
       let parts = value.split(separator: "/", omittingEmptySubsequences: true)
-      guard parts.count == 2 else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+      guard parts.count == 2 else { throw ENSRecordError.unsupportedRecord("contenthash") }
       protocolName = String(parts[0])
       identifier = String(parts[1])
     } else {
-      throw ENSRegistrationError.unsupportedRecord("contenthash")
+      throw ENSRecordError.unsupportedRecord("contenthash")
     }
-    guard identifier.count <= 256 else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+    guard identifier.count <= 256 else { throw ENSRecordError.unsupportedRecord("contenthash") }
     if protocolName == "bzz" {
-      guard identifier.count == 64, let digest = Data(hexString: identifier), digest.count == 32 else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+      guard identifier.count == 64, let digest = Data(hexString: identifier), digest.count == 32 else { throw ENSRecordError.unsupportedRecord("contenthash") }
       return Data([0xe4, 0x01, 0x01, 0x70, 0x1b, 0x20]) + digest
     }
-    guard protocolName == "ipfs" || protocolName == "ipns" else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+    guard protocolName == "ipfs" || protocolName == "ipns" else { throw ENSRecordError.unsupportedRecord("contenthash") }
     let raw: Data
     if identifier.hasPrefix("Qm") {
-      guard let decoded = Base58.decodeNoCheck(string: identifier), decoded.count == 34, decoded[0] == 0x12, decoded[1] == 0x20 else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+      guard let decoded = Base58.decodeNoCheck(string: identifier), decoded.count == 34, decoded[0] == 0x12, decoded[1] == 0x20 else { throw ENSRecordError.unsupportedRecord("contenthash") }
       raw = Data([1, 0x70]) + decoded
     } else if identifier.first == "b" || identifier.first == "B" {
       raw = try decodeBase32(String(identifier.dropFirst()))
     } else if identifier.first == "k" || identifier.first == "K" {
       raw = try decodeBase36(String(identifier.dropFirst()))
     } else {
-      throw ENSRegistrationError.unsupportedRecord("contenthash")
+      throw ENSRecordError.unsupportedRecord("contenthash")
     }
     var offset = 0
-    guard try readVarint(raw, offset: &offset) == 1 else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+    guard try readVarint(raw, offset: &offset) == 1 else { throw ENSRecordError.unsupportedRecord("contenthash") }
     _ = try readVarint(raw, offset: &offset)
     let multihash = raw.dropFirst(offset)
     let algorithm = try readVarint(raw, offset: &offset)
     let length = try readVarint(raw, offset: &offset)
-    guard length > 0, length == raw.count - offset else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+    guard length > 0, length == raw.count - offset else { throw ENSRecordError.unsupportedRecord("contenthash") }
     if protocolName == "ipns" {
-      guard algorithm != 0 || length >= 36 else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+      guard algorithm != 0 || length >= 36 else { throw ENSRecordError.unsupportedRecord("contenthash") }
       return Data([0xe5, 0x01, 0x01, 0x72]) + multihash
     }
     return Data([0xe3, 0x01]) + raw
@@ -126,12 +139,12 @@ enum ENSContenthash {
       let byte = data[offset]
       offset += 1
       let part = Int(byte & 0x7f)
-      guard part <= (Int.max >> shift) else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+      guard part <= (Int.max >> shift) else { throw ENSRecordError.unsupportedRecord("contenthash") }
       value |= part << shift
       if byte & 0x80 == 0 { return value }
       shift += 7
     }
-    throw ENSRegistrationError.unsupportedRecord("contenthash")
+    throw ENSRecordError.unsupportedRecord("contenthash")
   }
 
   private static func decodeBase32(_ value: String) throws -> Data {
@@ -139,7 +152,7 @@ enum ENSContenthash {
     var accumulator = 0, bits = 0
     var result = Data()
     for char in value.lowercased() {
-      guard let digit = alphabet.firstIndex(of: char) else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+      guard let digit = alphabet.firstIndex(of: char) else { throw ENSRecordError.unsupportedRecord("contenthash") }
       accumulator = (accumulator << 5) | digit
       bits += 5
       if bits >= 8 {
@@ -148,7 +161,7 @@ enum ENSContenthash {
         accumulator &= (1 << bits) - 1
       }
     }
-    guard accumulator == 0 else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+    guard accumulator == 0 else { throw ENSRecordError.unsupportedRecord("contenthash") }
     return result
   }
 
@@ -156,7 +169,7 @@ enum ENSContenthash {
     let alphabet = Array("0123456789abcdefghijklmnopqrstuvwxyz")
     var bytes: [UInt8] = [0]
     for char in value.lowercased() {
-      guard let digit = alphabet.firstIndex(of: char) else { throw ENSRegistrationError.unsupportedRecord("contenthash") }
+      guard let digit = alphabet.firstIndex(of: char) else { throw ENSRecordError.unsupportedRecord("contenthash") }
       var carry = digit
       for index in bytes.indices.reversed() {
         carry += Int(bytes[index]) * 36

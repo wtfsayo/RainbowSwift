@@ -34,6 +34,8 @@ struct RelayFeeDerivation {
   }
 
   func hash() throws -> String {
+    let word = RelayABI.word
+    let string = RelayABI.string
     let encodedKind = string(kind)
     let encodedSource = string(sourceId)
     let encodedAdjustment = string(adjustmentKind)
@@ -62,20 +64,7 @@ struct RelayFeeDerivation {
   }
 
   private func uint(_ text: String) throws -> Data {
-    guard !text.isEmpty, text.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }) else { throw Failure.invalidValue }
-    let digits = String(text.drop(while: { $0 == "0" }))
-    guard digits.count <= 78 else { throw Failure.invalidValue }
-    let bytes = Data.bigEndianDecimal(digits)
-    guard bytes.count <= 32 else { throw Failure.invalidValue }
-    return Data(repeating: 0, count: 32 - bytes.count) + bytes
-  }
-  private func word(_ value: Int) -> Data {
-    let bytes = Data.bigEndianInt(value)
-    return Data(repeating: 0, count: 32 - bytes.count) + bytes
-  }
-  private func string(_ value: String) -> Data {
-    let bytes = Data(value.utf8)
-    return word(bytes.count) + bytes + Data(repeating: 0, count: (32 - bytes.count % 32) % 32)
+    do { return try RelayABI.uint(text) } catch { throw Failure.invalidValue }
   }
 
   struct Natural: Equatable, Comparable {
@@ -91,11 +80,10 @@ struct RelayFeeDerivation {
     }
     init(_ value: String) throws {
       guard !value.isEmpty, value.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }) else { throw Failure.invalidValue }
-      let trimmed = value.drop(while: { $0 == "0" })
-      guard trimmed.count <= 78 else { throw Failure.invalidValue }
-      let bytes = Data.bigEndianDecimal(String(trimmed))
-      guard bytes.count <= 32 else { throw Failure.invalidValue }
-      self.init(digits: trimmed.isEmpty ? [0] : trimmed.utf8.reversed().map { $0 - 48 })
+      let normalized: String
+      do { normalized = try DelegatedWalletProgram.decimalValue(value) }
+      catch { throw Failure.invalidValue }
+      self.init(digits: normalized.utf8.reversed().map { $0 - 48 })
     }
     static func < (lhs: Natural, rhs: Natural) -> Bool {
       if lhs.digits.count != rhs.digits.count { return lhs.digits.count < rhs.digits.count }

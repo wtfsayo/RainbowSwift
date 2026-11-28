@@ -10,10 +10,10 @@ struct SmartWalletActivationCallout: View {
   let wallet: Account?
   let chainId: Int
   /// `useWillDelegate`: `DelegationExecutionService(remoteConfig:).willDelegate(account:chainId:)`.
-  let willDelegate: (Account, Int) async -> Bool
+  let willDelegate: (Account, Int) async -> Bool?
 
   @Environment(RemoteConfigStore.self) private var remoteConfig
-  @State private var sdkWillDelegate = false
+  @State private var sdkWillDelegate: Bool?
 
   private static let refreshInterval: Duration = .seconds(15)
 
@@ -25,7 +25,7 @@ struct SmartWalletActivationCallout: View {
 
   var body: some View {
     let enabled = DelegationStatusClient.enabled(remoteConfig: remoteConfig)
-    let visible = DelegationGates.willExecuteDelegation(delegationEnabled: enabled, wallet: wallet, sdkWillDelegate: sdkWillDelegate)
+    let visible = DelegationGates.willExecuteDelegation(delegationEnabled: enabled, wallet: wallet, sdkWillDelegate: sdkWillDelegate ?? false)
     Group {
       if visible {
         RText(L.t("wallet.delegations.will_delegate_callout"), .mini11, weight: .heavy, token: .labelQuinary, align: .center)

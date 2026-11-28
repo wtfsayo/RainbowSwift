@@ -6,6 +6,7 @@
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+import OSLog
 
 struct ChangeWalletSheet: View {
   var currentAccountAddress: String? = nil
@@ -482,8 +483,13 @@ struct ChangeWalletSheet: View {
     }
     for wallet in wallets {
       guard !Task.isCancelled else { return }
-      if let total = try? await WalletSummaryClient().balance(address: wallet.address, addresses: wallets.map(\.address), currency: NativeCurrency.selected.code) {
-        balances[wallet.id] = AmountFormatting.nativeDisplay(total)
+      do {
+        if let total = try await WalletSummaryClient().balance(address: wallet.address, addresses: wallets.map(\.address), currency: NativeCurrency.selected.code) {
+          balances[wallet.id] = AmountFormatting.nativeDisplay(total)
+        }
+      } catch {
+        if Task.isCancelled { return }
+        Logger().error("[ChangeWallet] Balance refresh failed: \(error.localizedDescription, privacy: .public)")
       }
     }
   }
@@ -517,7 +523,12 @@ private struct WalletDelegationBadge: View {
     }
       .task(id: address) {
         while !Task.isCancelled {
-          if let result = try? await WalletDelegation.loadActive(address: address) { delegations = result }
+          do {
+            delegations = try await WalletDelegation.loadActive(address: address)
+          } catch {
+            if Task.isCancelled { return }
+            Logger().error("[ChangeWallet] Delegation refresh failed: \(error.localizedDescription, privacy: .public)")
+          }
           do { try await Task.sleep(for: .seconds(30)) } catch { return }
         }
       }

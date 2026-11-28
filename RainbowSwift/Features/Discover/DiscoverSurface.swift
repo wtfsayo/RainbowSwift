@@ -66,15 +66,45 @@ struct DiscoverMarketToken: Identifiable, Sendable {
   }
 }
 
+private enum DiscoverTabPolicy {
+  // discoverSurfaceTransforms.ts removes the retired Sports tab, including cached surfaces.
+  static func includes(_ tab: DiscoverSurfaceNode) -> Bool {
+    tab.id != "sports" && !(tab.items ?? []).isEmpty
+  }
+}
+
+private enum DiscoverPlacementKind {
+  case market, prediction, other
+
+  init(_ display: String?) {
+    switch display {
+    case "market_cell.list", "market_pill.carousel", "market_tile.carousel", "market_tile.grid":
+      self = .market
+    case "prediction_tile_widget.carousel", "prediction_tile.carousel", "prediction_tile.grid",
+         "prediction_event_card.carousel", "prediction_event_card.list":
+      self = .prediction
+    default:
+      self = .other
+    }
+  }
+}
+
+enum DiscoverLoadState {
+  case idle, loading, loaded, invalid
+  case failed(String)
+}
+
 @MainActor @Observable final class DiscoverSurfaceStore {
   var tabs: [DiscoverSurfaceNode] = {
     guard let data = Preference<Data?>.discoverSurface.value else { return [] }
-    return (try? JSONDecoder().decode([DiscoverSurfaceNode].self, from: data)) ?? []
+    return ((try? JSONDecoder().decode([DiscoverSurfaceNode].self, from: data)) ?? []).filter(DiscoverTabPolicy.includes)
   }()
   var tokens: [String: [DiscoverMarketToken]] = [:]
   var perps: [String: [PerpsMarket]] = [:]
   var predictions: [String: [PolymarketEvent]] = [:]
   var placementSources: [String: String] = [:]
+  private(set) var surfaceState: DiscoverLoadState = .idle
+  private(set) var placementStates: [String: DiscoverLoadState] = [:]
   @ObservationIgnored private var nonemptyPerpsPlacements: Set<String> = []
   @ObservationIgnored private var loadingTask: Task<Void, Never>?
 
@@ -109,13 +139,21 @@ struct DiscoverMarketToken: Identifiable, Sendable {
   }
 
   private func fetchContent(force: Bool = false) async {
-    if let fields = try? await FirestoreClient().document("surfaces/discover", force: force),
-       let nodes = fields["items"] as? [[String: Any]] {
-      let fetched = nodes.compactMap(DiscoverSurfaceNode.init).filter { $0.id != "sports" && !($0.items ?? []).isEmpty }
-      tabs = fetched
-      if let data = try? JSONEncoder().encode(fetched) {
-        Preference<Data?>.discoverSurface.set(data)
+    surfaceState = .loading
+    do {
+      let fields = try await FirestoreClient().document("surfaces/discover", force: force)
+      if let nodes = fields["items"] as? [[String: Any]] {
+        let fetched = nodes.compactMap(DiscoverSurfaceNode.init).filter(DiscoverTabPolicy.includes)
+        tabs = fetched
+        if let data = try? JSONEncoder().encode(fetched) {
+          Preference<Data?>.discoverSurface.set(data)
+        }
+        surfaceState = .loaded
+      } else {
+        surfaceState = .invalid
       }
+    } catch {
+      surfaceState = .failed(String(describing: error))
     }
     let sections = tabs.flatMap { $0.items ?? [] }
     await withTaskGroup(of: Void.self) { group in
@@ -128,22 +166,33 @@ struct DiscoverMarketToken: Identifiable, Sendable {
   }
 
   private func loadPlacement(_ section: DiscoverSurfaceNode, force: Bool) async {
+    guard let placement = section.placement else { return }
+    placementStates[placement] = .loading
     defer {
       if let placement = section.placement {
-        if ["market_cell.list", "market_pill.carousel", "market_tile.carousel", "market_tile.grid"].contains(section.display ?? ""),
+        if DiscoverPlacementKind(section.display) == .market,
            tokens[placement] == nil, perps[placement] == nil {
           if placementSources[placement] == "hyperliquid" { perps[placement] = [] }
           else { tokens[placement] = [] }
-        } else if ["prediction_tile_widget.carousel", "prediction_tile.carousel", "prediction_tile.grid", "prediction_event_card.carousel", "prediction_event_card.list"].contains(section.display ?? ""), predictions[placement] == nil {
+        } else if DiscoverPlacementKind(section.display) == .prediction, predictions[placement] == nil {
           predictions[placement] = []
         }
       }
     }
-    guard let placement = section.placement,
-          let fields = try? await FirestoreClient().document("placements/\(placement)", force: force),
-          fields["version"] as? Int == 2,
+    let fields: [String: Any]
+    do {
+      fields = try await FirestoreClient().document("placements/\(placement)", force: force)
+    } catch {
+      placementStates[placement] = .failed(String(describing: error))
+      return
+    }
+    guard fields["version"] as? Int == 2,
           let source = fields["source"] as? String,
-          let items = fields["items"] as? [[String: Any]] else { return }
+          let items = fields["items"] as? [[String: Any]] else {
+      placementStates[placement] = .invalid
+      return
+    }
+    placementStates[placement] = .loaded
     placementSources[placement] = source
     if source == "hyperliquid" && !items.isEmpty {
       nonemptyPerpsPlacements.insert(placement)
@@ -153,7 +202,7 @@ struct DiscoverMarketToken: Identifiable, Sendable {
     let refs = items.compactMap { $0["id"] as? String }
 
     if source == "rainbow", fields["type"] as? String == "token",
-       ["market_cell.list", "market_pill.carousel", "market_tile.carousel", "market_tile.grid"].contains(section.display ?? "") {
+       DiscoverPlacementKind(section.display) == .market {
       perps.removeValue(forKey: placement)
       var seen = Set<String>()
       let unique = refs.filter { seen.insert($0).inserted }
@@ -178,7 +227,7 @@ struct DiscoverMarketToken: Identifiable, Sendable {
         if values.isEmpty { tokens[placement] = [] }
       }
     } else if source == "hyperliquid",
-              ["market_pill.carousel", "market_tile.carousel", "market_tile.grid", "market_cell.list"].contains(section.display ?? "") {
+              DiscoverPlacementKind(section.display) == .market {
       guard RemoteConfigStore.shared.bool("perps_enabled") else { return }
       tokens.removeValue(forKey: placement)
       var snapshots: [String: PerpsMarketSnapshot] = [:]
@@ -201,13 +250,29 @@ struct DiscoverMarketToken: Identifiable, Sendable {
         PerpsMarket(dex: market.dex, asset: market.asset, context: market.context,
                     metadata: response?.result[market.symbol.lowercased() + ":1337"])
       }
-    } else if source == "polymarket", ["prediction_tile_widget.carousel", "prediction_tile.carousel", "prediction_tile.grid", "prediction_event_card.carousel", "prediction_event_card.list"].contains(section.display ?? "") {
+    } else if source == "polymarket", DiscoverPlacementKind(section.display) == .prediction {
       var components = URLComponents(string: "https://gamma-api.polymarket.com/events")
       components?.queryItems = [URLQueryItem(name: "version", value: "v1"), URLQueryItem(name: "version", value: "v2"), URLQueryItem(name: "limit", value: String(refs.count))] + refs.map { URLQueryItem(name: "id", value: $0) }
-      guard let url = components?.url,
-            let (data, response) = try? await URLSession.shared.data(from: url),
-            (response as? HTTPURLResponse)?.statusCode == 200,
-            let events = try? JSONDecoder().decode([PolymarketEvent].self, from: data) else { return }
+      guard let url = components?.url else {
+        placementStates[placement] = .invalid
+        return
+      }
+      let data: Data
+      do {
+        let (responseData, response) = try await URLSession.shared.data(from: url)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+          placementStates[placement] = .failed("HTTP request failed")
+          return
+        }
+        data = responseData
+      } catch {
+        placementStates[placement] = .failed(String(describing: error))
+        return
+      }
+      guard let events = try? JSONDecoder().decode([PolymarketEvent].self, from: data) else {
+        placementStates[placement] = .invalid
+        return
+      }
       let byID = Dictionary(events.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
       predictions[placement] = refs.compactMap { byID[$0] }.filter {
         $0.closed != true && $0.ended != true && ($0.markets ?? []).contains {
@@ -215,6 +280,8 @@ struct DiscoverMarketToken: Identifiable, Sendable {
           return $0.active != false && $0.closed != true && resolution != "resolved" && resolution != "inactive"
         }
       }
+    } else {
+      placementStates[placement] = .invalid
     }
   }
 

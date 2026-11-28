@@ -12,6 +12,7 @@ struct PairHardwareWalletSheet: View {
   @Environment(\.openURL) private var openURL
   @Environment(\.colorScheme) private var colorScheme
   @Environment(AppModel.self) private var app
+  @Environment(\.onboardingNotificationHandoff) private var notificationHandoff
   @AppStorage(.experimental(.profiles)) private var profilesEnabled: Bool
   @ObservedObject private var ledger = LedgerBluetooth.shared
   @State private var searching = false
@@ -120,6 +121,7 @@ struct PairHardwareWalletSheet: View {
        transitionDuration: 0.2, springDamping: 1) {
       LedgerDeviceError(openApp: deviceError ?? false).frame(height: 534).panModalContent()
     }
+    // useLedgerConnect.ts:73-91 polls and reconnects every three seconds.
     .task(id: deviceError) {
       guard deviceError != nil, let id = errorDeviceID else { return }
       while !Task.isCancelled {
@@ -146,7 +148,7 @@ struct PairHardwareWalletSheet: View {
         // useImportingWallet.ts:323-327 (PairHardwareWalletSigningSheet passes flowContext): dismiss the add-wallet
         // stack, then onboarding imports route through navigateAfterOnboarding (notification permission or wallet).
         dismiss()
-        if wasOnboarding { Task { await app.navigateAfterOnboarding() } }
+        if wasOnboarding { Task { if await app.navigateAfterOnboarding() { notificationHandoff() } } }
       }
     }) { profile in
       WalletProfileModal(address: profile.address, initialName: profile.name, initialAvatarURL: profile.avatarURL, additionalKeyboardPadding: true, onAvatarChange: { emoji, color in
@@ -155,13 +157,7 @@ struct PairHardwareWalletSheet: View {
         do {
           try app.importLedger(address: profile.address, deviceID: profile.deviceID, path: profile.path)
           if !name.isEmpty { app.account?.label = name }
-          if let pendingAvatar {
-            app.account?.emoji = pendingAvatar.emoji
-            app.account?.colorIndex = pendingAvatar.colorIndex
-            app.account?.avatarURL = nil
-          } else {
-            app.account?.avatarURL = profilesEnabled ? profile.avatarURL : nil
-          }
+          ImportedAccountProfile.apply(to: app, avatar: pendingAvatar, avatarURL: profile.avatarURL, profilesEnabled: profilesEnabled)
           completedImport = true
           self.profile = nil
         } catch {
@@ -207,11 +203,8 @@ struct PairHardwareWalletSheet: View {
         let path = WalletService.evmDerivationPath
         try await ledger.connect(deviceID: deviceID)
         let address = try await LedgerEthereum(path: path).address()
-        let name = (try? await EnsResolver().name(forAddress: address)) ?? ""
-        var avatarURL: URL?
-        if profilesEnabled, !name.isEmpty, let record = try? await EnsResolver().text(forName: name, key: "avatar") {
-          avatarURL = try? await EnsResolver().imageURL(record: record)
-        }
+        let name = await ImportedAccountProfile.name(for: address)
+        let avatarURL = await ImportedAccountProfile.avatarURL(for: name, profilesEnabled: profilesEnabled)
         profile = LedgerProfile(address: address, deviceID: deviceID, path: path, name: name, avatarURL: avatarURL)
       } catch LedgerError.status(0x6511) {
         errorDeviceID = deviceID

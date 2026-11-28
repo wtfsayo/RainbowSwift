@@ -28,7 +28,7 @@ struct AddWalletSheet: View {
                   description: L.t("wallet.new.add_wallet_sheet.options.cloud.description_restore_sheet", ["cloudPlatform": "iCloud"]),
                   descriptionToken: .blue) {
           Task {
-            let available = await Task.detached { CloudBackupService.available }.value
+            let available = await CloudBackupService.isAvailable()
             if available { showRestore = true } else { cloudUnavailable = true }
           }
         }

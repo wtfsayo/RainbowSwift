@@ -13,6 +13,10 @@ struct PolymarketNavigator: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
+  private let initialPage: AppRouter.PolymarketPage
+  private let destination: AppRouter.PolymarketDestination?
+  private let initialCategory: String?
+  private let initialSportsScope: String?
   @State private var store = PolymarketBrowseStore()
   @State private var livePrices = PolymarketLivePrices()
   @State private var eventColors: [String: PolymarketThemeColor] = [:]
@@ -30,6 +34,13 @@ struct PolymarketNavigator: View {
   @State private var selectedEvent: EventLink?
   @State private var selectedPosition: PolymarketPosition?
   @State private var showLostPositions = false
+
+  init(page: AppRouter.PolymarketPage, destination: AppRouter.PolymarketDestination?, category: String?, sportsScope: String?) {
+    initialPage = page
+    self.destination = destination
+    initialCategory = category
+    initialSportsScope = sportsScope
+  }
 
   private enum Page { case browse, portfolio, search }
   private struct EventLink: Identifiable, Hashable { let id: String }
@@ -88,40 +99,31 @@ struct PolymarketNavigator: View {
     .onAppear {
       guard !hasConsumedInitialPage else { return }
       hasConsumedInitialPage = true
-      switch router.polymarketInitialPage {
+      switch initialPage {
       case .browse: page = .browse
       case .portfolio: page = .portfolio
       case .search: page = .search
       }
-      router.polymarketInitialPage = .browse
-      switch router.polymarketDestination {
+      switch destination {
       case .deposit: showingDeposit = true
       case .withdrawal: showingWithdrawal = true
       case .event(let id): selectedEvent = EventLink(id: id)
       case .explain: showingExplain = true
       case nil: break
       }
-      router.polymarketDestination = nil
     }
     .task {
-      if let requested = router.polymarketCategory, categories.contains(where: { $0.id == requested }) {
+      if let requested = initialCategory, categories.contains(where: { $0.id == requested }) {
         category = requested
       }
-      sportsScope = router.polymarketSportsScope ?? "live"
-      router.polymarketCategory = nil
-      router.polymarketSportsScope = nil
+      sportsScope = initialSportsScope ?? "live"
       await store.selectCategory(category)
     }
-    .task(id: wallet.walletAddress) { await positions.loadPositions(address: wallet.walletAddress) }
     .task(id: "\(visibleEventTokens.values.flatMap { $0 }.sorted().joined(separator: ",")):\(scenePhase):\(page)") {
       guard scenePhase == .active && page != .portfolio else { return }
       await livePrices.poll(tokenIDs: visibleEventTokens.values.flatMap { $0 }, interval: .seconds(5), includeBuy: false)
     }
-    .task(id: "\(positions.positions.filter { !$0.redeemable }.map(\.tokenId).sorted().joined(separator: ",")):\(scenePhase):\(page)") {
-      guard scenePhase == .active && page == .portfolio else { return }
-      await positions.positionPrices.poll(tokenIDs: positions.positions.filter { !$0.redeemable }.map(\.tokenId), interval: .seconds(5))
-    }
-    .task(id: app.account?.address) { await refreshBalance() }
+    .modifier(PolymarketHostLifecycle(wallet: wallet, positions: positions, active: true, pollPrices: page == .portfolio))
     .sheet(isPresented: $showingDeposit) {
       PolymarketDepositScreen(refreshBalance: { await refreshBalance() })
     }
@@ -140,9 +142,6 @@ struct PolymarketNavigator: View {
       } else {
         PolymarketSellPositionSheet(position: position)
       }
-    }
-    .onReceive(PolymarketPositionRefresh.publisher) { proxy in
-      refreshPositionChange(proxy)
     }
     .task(id: searchText) {
       guard page == .search else { return }
@@ -329,10 +328,6 @@ struct PolymarketNavigator: View {
                           onAction: { selectedPosition = position })
   }
 
-  private func refreshPositionChange(_ proxy: String) {
-    guard wallet.walletAddress?.caseInsensitiveCompare(proxy) == .orderedSame else { return }
-    Task { await PolymarketRefresh.positionsAndBalance(proxy: proxy, wallet: wallet, positions: positions) }
-  }
 
   // PolymarketAccountBalanceCard.tsx:20–115.
   private var balanceCard: some View {
@@ -558,5 +553,36 @@ struct PolymarketPositionRow: View {
       RText(title, .sub15, weight: .bold, token: .labelQuaternary)
       RText(value, .sub15, weight: .bold, token: .labelSecondary)
     }
+  }
+}
+
+struct PolymarketHostLifecycle: ViewModifier {
+  @Environment(AppModel.self) private var app
+  @Environment(\.scenePhase) private var scenePhase
+  let wallet: PolymarketStore
+  let positions: PolymarketBrowseStore
+  let active: Bool
+  let pollPrices: Bool
+
+  func body(content: Content) -> some View {
+    let tokens = positions.positions.filter { !$0.redeemable }.map(\.tokenId).sorted()
+    content
+      .task(id: app.account?.address) {
+        guard active else { return }
+        guard let address = app.account?.address else { wallet.clearWallet(); return }
+        await wallet.loadWallet(owner: address)
+      }
+      .task(id: wallet.walletAddress) {
+        guard active else { return }
+        await positions.loadPositions(address: wallet.walletAddress)
+      }
+      .task(id: "\(tokens.joined(separator: ",")):\(scenePhase):\(pollPrices)") {
+        guard active, pollPrices, scenePhase == .active else { return }
+        await positions.positionPrices.poll(tokenIDs: tokens, interval: .seconds(5))
+      }
+      .onReceive(PolymarketPositionRefresh.publisher) { proxy in
+        guard active, wallet.walletAddress?.caseInsensitiveCompare(proxy) == .orderedSame else { return }
+        Task { await PolymarketRefresh.positionsAndBalance(proxy: proxy, wallet: wallet, positions: positions) }
+      }
   }
 }

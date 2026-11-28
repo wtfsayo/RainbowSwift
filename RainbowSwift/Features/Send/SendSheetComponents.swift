@@ -9,6 +9,26 @@ import LocalAuthentication
 import UIKit
 
 
+enum SendAssetColor {
+  static func rgb(for asset: WalletAsset?, fallbackColor: String? = nil, isDark: Bool) async -> RGB {
+    if isDark, asset?.address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "eth" {
+      return RGB(31, 135, 255).darkAdjusted
+    }
+    return await AssetColor.rgb(for: asset, fallbackColor: fallbackColor, isDark: isDark)
+  }
+
+  static func gasChillColor(for asset: WalletAsset?, nftImageURL: URL?, fallbackColor: String?, isDark: Bool) async -> Color {
+    let nftFallback: String?
+    if let nftImageURL {
+      nftFallback = await AssetColor.persistentRGB(imageURL: nftImageURL)?.hex
+    } else {
+      nftFallback = nil
+    }
+    return await rgb(for: asset, fallbackColor: nftFallback ?? fallbackColor, isDark: isDark)
+      .chilled(background: RGB(0, 0, 0)).color
+  }
+}
+
 struct SendGasButton: View {
   let suggestions: GasSuggestions?
   @Binding var speed: GasSpeed
@@ -326,7 +346,7 @@ struct CustomGasSheet: View {
       let urls = nft.map { NFTImageURLs(images: $0.images, imageCDNEnabled: remoteConfig.bool("image_cdn_enabled")) }
       let nftColor = await urls?.dominantColor()
       let imageURL = nftColor == nil ? nil : urls?.lowRes.flatMap(URL.init(string:))
-      let color = await AssetColor.gasChillColor(for: asset, nftImageURL: imageURL, fallbackColor: nftFallback, isDark: colorScheme == .dark)
+      let color = await SendAssetColor.gasChillColor(for: asset, nftImageURL: imageURL, fallbackColor: nftFallback, isDark: colorScheme == .dark)
       if !Task.isCancelled { doneColor = color }
     }
     .task(id: chainId) {
@@ -525,11 +545,8 @@ struct SendConfirmation: View {
   let networkName: String
   var gasEstimating = false
   var insufficientGas = false
-  var ensAvailableOptions: Set<ENSTransferOption> = []
-  @Binding var ensOptions: Set<ENSTransferOption>
-  var ensEstimating = false
-  var isENS = false
-  var ensGasContent: AnyView?
+  var detailsContent: AnyView?
+  var footerContent: AnyView?
   let send: () -> Void
   @Environment(AppModel.self) private var app
   @Environment(\.openURL) private var openURL
@@ -540,11 +557,15 @@ struct SendConfirmation: View {
   @State private var shimmer = false
   @State private var biometry: LABiometryType = .none
   @State private var explanation: ExplainType?
-  @State private var interactionCounts: (total: Int, chain: Int)?
+  private enum InteractionHistory {
+    case loading
+    case loaded(total: Int, chain: Int)
+    case failed
+  }
+  @State private var interactionHistory: InteractionHistory = .loading
   @State private var recipientAvatarURL: URL?
   @State private var contacts = ContactsStore.shared
   @AppStorage(.experimental(.profiles)) private var profilesEnabled: Bool
-  @State private var historyLoading = false
   @State private var supportsNetwork = false
   @State private var tokenColor: Color = RColor.Legacy.blueGreyDark
   @State private var networks = BackendNetworksStore.currentNetworks
@@ -554,10 +575,13 @@ struct SendConfirmation: View {
   }
 
   private var requiresNetworkCheck: Bool {
-    isL2 && !isOwnWallet && (interactionCounts?.chain ?? 0) < 3
+    guard isL2 && !isOwnWallet else { return false }
+    if case let .loaded(_, chain) = interactionHistory { return chain < 3 }
+    // SendConfirmationSheet.tsx:358 treats unavailable interaction counts as requiring the check.
+    return true
   }
 
-  private var canSend: Bool { !sending && !gasEstimating && !ensEstimating && !insufficientGas && (!requiresNetworkCheck || supportsNetwork) }
+  private var canSend: Bool { !sending && !gasEstimating && !insufficientGas && (!requiresNetworkCheck || supportsNetwork) }
   private var tapToSend: Bool { biometry == .none || biometry == .faceID }
   private var sendLabel: String {
     if requiresNetworkCheck && !supportsNetwork { return "􀄨 " + L.t("wallet.transaction.complete_check") }
@@ -600,10 +624,9 @@ struct SendConfirmation: View {
     self.networkName = networkName
     self.send = send
     self.gasEstimating = gasEstimating
-    self._ensOptions = .constant([])
   }
 
-  init(nft: UniqueToken, chainId: Int, badgeURL: URL?, recipient: String, recipientAddress: String, fromAddress: String, isOwnWallet: Bool, fee: String, insufficientGas: Bool = false, sending: Bool, networkName: String, ensAvailableOptions: Set<ENSTransferOption> = [], ensOptions: Binding<Set<ENSTransferOption>> = .constant([]), ensEstimating: Bool = false, isENS: Bool = false, ensGasContent: AnyView? = nil, send: @escaping () -> Void) {
+  init(nft: UniqueToken, chainId: Int, badgeURL: URL?, recipient: String, recipientAddress: String, fromAddress: String, isOwnWallet: Bool, fee: String, insufficientGas: Bool = false, sending: Bool, networkName: String, gasEstimating: Bool = false, detailsContent: AnyView? = nil, footerContent: AnyView? = nil, send: @escaping () -> Void) {
     self.asset = nil
     self.nft = nft
     self.nftChainId = chainId
@@ -618,11 +641,9 @@ struct SendConfirmation: View {
     self.sending = sending
     self.networkName = networkName
     self.send = send
-    self.ensAvailableOptions = ensAvailableOptions
-    self._ensOptions = ensOptions
-    self.ensEstimating = ensEstimating
-    self.isENS = isENS
-    self.ensGasContent = ensGasContent
+    self.gasEstimating = gasEstimating
+    self.detailsContent = detailsContent
+    self.footerContent = footerContent
   }
 
   var body: some View {
@@ -680,10 +701,10 @@ struct SendConfirmation: View {
           }
           if isOwnWallet {
             RText(L.t("wallet.transaction.you_own_this_wallet"), .deprecated16, weight: .bold, token: .secondary60)
-          } else if historyLoading {
+          } else if case .loading = interactionHistory {
             Skeleton { FakeText(width: 140, height: 18) }.frame(width: 140, height: 18)
-          } else if let counts = interactionCounts {
-            RText(counts.total == 0 ? L.t("wallet.transaction.first_time_send") : L.t(counts.total == 1 ? "wallet.transaction.previous_send" : "wallet.transaction.previous_sends", ["number": counts.total]),
+          } else if case let .loaded(total, _) = interactionHistory {
+            RText(total == 0 ? L.t("wallet.transaction.first_time_send") : L.t(total == 1 ? "wallet.transaction.previous_send" : "wallet.transaction.previous_sends", ["number": total]),
                   .deprecated16, weight: .bold, token: .secondary60)
           }
         }
@@ -718,55 +739,7 @@ struct SendConfirmation: View {
         .buttonStyle(.pressAnimation(scaleTo: 0.95))
         .padding(.bottom, 30)
       }
-      if !ensAvailableOptions.isEmpty {
-        Button { explanation = .ensConfiguration } label: {
-          HStack {
-            Text("􀅵")
-            RText(L.t("wallet.transaction.ens_configuration_options"), .sub15, weight: .bold, token: .secondary80)
-            Spacer()
-            RText("􀅵", .deprecated14, weight: .heavy, token: .secondary60)
-          }.padding(10).background(RColor.fill, in: RoundedRectangle(cornerRadius: 16))
-        }
-        .buttonStyle(.pressAnimation(scaleTo: 0.95))
-        .padding(.bottom, 19)
-        VStack(alignment: .leading, spacing: 16) {
-          ForEach(ENSTransferOption.allCases.filter { ensAvailableOptions.contains($0) }) { option in
-            Button {
-              if ensOptions.contains(option) { ensOptions.remove(option) } else { ensOptions.insert(option) }
-            } label: {
-              HStack(spacing: 8) {
-                RoundedRectangle(cornerRadius: 7)
-                  .fill(ensOptions.contains(option) ? assetColor : .clear)
-                  .frame(width: 20, height: 20)
-                  .overlay(RoundedRectangle(cornerRadius: 7).stroke(ensOptions.contains(option) ? assetColor : RColor.secondary60, lineWidth: 2))
-                  .overlay {
-                    if ensOptions.contains(option) {
-                      RText("􀆅", RainbowType(size: 12, lineHeight: 14, tracking: 0.6, weight: .bold), weight: .bold, color: .white)
-                    }
-                  }
-                RText(option.label, .sub15, weight: .bold, token: .secondary80)
-                Spacer()
-              }.contentShape(Rectangle()).frame(minHeight: 44)
-            }
-            .buttonStyle(.pressAnimation(scaleTo: 0.925))
-            .accessibilityIdentifier(option.rawValue)
-            .accessibilityAddTraits(ensOptions.contains(option) ? .isSelected : [])
-          }
-        }
-        .padding(.bottom, 24)
-      }
-      if isENS {
-        HStack {
-          RText(L.t("gas.network_fee"), .sub15, weight: .bold, token: .secondary60)
-          Spacer()
-          if ensEstimating {
-            ProgressView()
-          } else {
-            RText("\(fee) ETH", .sub15, weight: .bold, token: .secondary60)
-          }
-        }
-        .padding(.bottom, 24)
-      }
+      detailsContent
       if requiresNetworkCheck {
         Button { supportsNetwork.toggle() } label: {
           HStack(spacing: 8) {
@@ -785,7 +758,7 @@ struct SendConfirmation: View {
         .padding(.bottom, 24)
       }
       sendButton
-      if isENS, let ensGasContent { ensGasContent.padding(.top, 19) }
+      if let footerContent { footerContent.padding(.top, 19) }
     }
     .padding(.horizontal, 24)
     .padding(.bottom, bottomInset + 19)
@@ -811,8 +784,7 @@ struct SendConfirmation: View {
   }
   @MainActor private func loadInteractionHistory() async {
     guard !isOwnWallet, !fromAddress.isEmpty else { return }
-    historyLoading = true
-    defer { historyLoading = false }
+    interactionHistory = .loading
     do {
       struct NetworksResponse: Decodable {
         struct Payload: Decodable {
@@ -862,9 +834,9 @@ struct SendConfirmation: View {
       let total = interactions.payload.transactions.count
       let chain = interactions.payload.transactions.filter { $0.chain_id.value == chainId }.count
       guard !Task.isCancelled else { return }
-      interactionCounts = (total, chain)
+      interactionHistory = .loaded(total: total, chain: chain)
     } catch {
-      if !Task.isCancelled { interactionCounts = nil }
+      if !Task.isCancelled { interactionHistory = .failed }
     }
   }
 

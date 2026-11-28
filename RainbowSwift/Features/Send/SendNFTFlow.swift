@@ -190,7 +190,16 @@ struct SendNFTFlow: View {
     .task(id: network?.id) {
       guard let id = network?.id, let network = TransferNetwork.broadcasting(chainId: id) else { return }
       while !Task.isCancelled {
-        suggestions = try? await GasSuggestions.fetch(network: network)
+        do {
+          let refreshed = try await GasSuggestions.fetch(network: network)
+          if !Task.isCancelled { suggestions = refreshed }
+        } catch {
+          if !Task.isCancelled {
+            // redux/gas.ts:446-467 logs polling failures without showing an error.
+            NSLog("NFT gas refresh failed: %@", String(describing: error))
+            suggestions = nil
+          }
+        }
         try? await Task.sleep(for: .seconds(15))
       }
     }
@@ -215,14 +224,17 @@ struct SendNFTFlow: View {
                        fee: AmountFormatting.plainString((maxFee(quote) * Decimal(quote.gasLimit + ensCalls.reduce(0) { $0 + $1.gasLimit }) + quote.l1Fee) / pow(10, 18)),
                        insufficientGas: gasBalance.map { $0 < maxFee(quote) * Decimal(quote.gasLimit + ensCalls.reduce(0) { $0 + $1.gasLimit }) + quote.l1Fee } ?? false,
                        sending: sending, networkName: network?.label ?? quote.network.name,
-                       ensAvailableOptions: ensAvailableOptions,
-                       ensOptions: Binding(get: { ensOptions }, set: { ensOptions = $0; ensEstimating = true }),
-                       ensEstimating: isENS && (ensEstimating || estimatedENSOptions != ensOptions || estimatedID != ensEstimateID), isENS: isENS,
-                       ensGasContent: AnyView(SendGasButton(suggestions: suggestions,
+                       gasEstimating: isENS && (ensEstimating || estimatedENSOptions != ensOptions || estimatedID != ensEstimateID),
+                       detailsContent: isENS ? AnyView(ENSTransferConfirmationDetails(
+                         ensAvailableOptions: ensAvailableOptions,
+                         ensOptions: Binding(get: { ensOptions }, set: { ensOptions = $0; ensEstimating = true }),
+                         ensEstimating: ensEstimating || estimatedENSOptions != ensOptions || estimatedID != ensEstimateID,
+                         fee: AmountFormatting.plainString((maxFee(quote) * Decimal(quote.gasLimit + ensCalls.reduce(0) { $0 + $1.gasLimit }) + quote.l1Fee) / pow(10, 18)))) : nil,
+                       footerContent: isENS ? AnyView(SendGasButton(suggestions: suggestions,
                          speed: Binding(get: { speed }, set: { if speed != $0 { speed = $0; ensEstimating = true } }),
                          gasLimit: quote.gasLimit + ensCalls.reduce(0) { $0 + $1.gasLimit }, customFee: customFee,
                          ethPrice: app.nativeAssetPrice(chainId: quote.network.chainID), l1Fee: quote.l1Fee,
-                         chainId: quote.network.chainID) { confirmationGas = true })) {
+                         chainId: quote.network.chainID) { confirmationGas = true }) : nil) {
         Task { await broadcast(quote) }
       }
       .task(id: "\(isENS)|\(ensEstimateID)") {
@@ -396,7 +408,7 @@ struct SendNFTFlow: View {
                                         decimals: 0, createdAt: Date(), action: "send",
                                         maxFee: AmountFormatting.plainString(selectedFee), priorityFee: AmountFormatting.plainString(selectedPriority), gasPricingType: isEIP1559 ? "eip1559" : "legacy", legacyGasPrice: isEIP1559 ? nil : AmountFormatting.plainString(selectedFee),
                                         call: PendingSend.Call(to: contract, value: "0", data: quote.data), assetType: "nft"))
-      NFTStore.didSend(token, from: quote.owner)
+      NFTInvalidation.shared.didSend(token, from: quote.owner)
       dismissAfterSend = true
       self.quote = nil
     } catch { self.quote = nil; self.error = error.localizedDescription }

@@ -30,5 +30,24 @@ enum GasPolicy {
     chainID == 42161 ? 735_000 : 21_000
   }
 
+  enum Estimate {
+    case measured(Int)
+    case fallback(limit: Int, error: Error)
+
+    var limit: Int {
+      switch self {
+      case .measured(let limit), .fallback(let limit, _): return limit
+      }
+    }
+  }
+
+  static func estimate(previous: Int?, chainID: Int, operation: () async throws -> Int) async -> Estimate {
+    do {
+      return .measured(try await operation())
+    } catch {
+      return .fallback(limit: previous ?? defaultGasLimit(chainID: chainID), error: error)
+    }
+  }
+
   static func supportsL1Fee(chainID: Int) -> Bool { chainID == 8453 }
 }

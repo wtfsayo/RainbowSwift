@@ -37,14 +37,18 @@ struct LedgerTransaction {
     }
   }
 
-  var unsigned: Data {
-    if typed { return Data([2]) + Self.list(fields.map(Self.bytes) + [Data([0xc0])]) }
-    return Self.list((fields + [Self.integer(chainID), Data(), Data()]).map(Self.bytes))
+  struct Encoding {
+    let payload: Data
+    let finalChunkStart: Int?
   }
 
-  var legacySignatureOffset: Int? {
-    guard !typed else { return nil }
-    return unsigned.count - Self.bytes(Self.integer(chainID)).count - 2
+  var encoding: Encoding {
+    if typed {
+      return Encoding(payload: Data([2]) + Self.list(fields.map(Self.bytes) + [Data([0xc0])]), finalChunkStart: nil)
+    }
+    let chain = Self.bytes(Self.integer(chainID))
+    let payload = Self.list((fields + [Self.integer(chainID), Data(), Data()]).map(Self.bytes))
+    return Encoding(payload: payload, finalChunkStart: payload.count - chain.count - 2)
   }
 
   func signed(_ signature: LedgerSignature) throws -> Data {

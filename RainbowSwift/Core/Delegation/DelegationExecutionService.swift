@@ -50,9 +50,9 @@ struct DelegationExecutionService {
     return DelegationStatusClient.enabled(remoteConfig: remoteConfig) && Self.isEnabled(address: account.address)
   }
 
-  func willDelegate(account: Account, chainId: Int) async -> Bool {
-    guard canUseDelegatedExecution(account: account),
-          let status = try? await DelegationStatusClient().network(address: account.address, chainId: chainId) else { return false }
+  func willDelegate(account: Account, chainId: Int) async -> Bool? {
+    guard canUseDelegatedExecution(account: account) else { return false }
+    guard let status = try? await DelegationStatusClient().network(address: account.address, chainId: chainId) else { return nil }
     // useWillDelegate selects the backend decision without the runtime check used at preparation.
     return Self.authority(status: status, chainId: chainId, onchain: nil)?.code == 2
   }
@@ -82,13 +82,13 @@ struct DelegationExecutionService {
   func execute(_ review: SponsoredCallsReview, wallet: WalletService) async throws -> ManagedExecutionStatus {
     let expected = review.expected
     guard DelegationStatusClient.enabled(remoteConfig: remoteConfig), Self.isEnabled(address: expected.account),
-          wallet.canSignDelegation(account: expected.account) else { throw Failure.unavailable }
+          DelegationSigner(wallet: wallet).canSign(account: expected.account) else { throw Failure.unavailable }
     let status: ManagedExecutionStatus
     do {
       let update = try await review.client.execute(review.prepared, expected: expected, wallet: wallet, attempt: review.attempt)
       status = try ManagedExecutionStatus(executionId: review.executionId, update: update)
     } catch RainbowRelayClient.ExecutionFailure.submissionPending {
-      status = ManagedExecutionStatus(pending: review.executionId)
+      status = RelaySettlement.pending(executionId: review.executionId)
     }
     if let failure = status.failureMessage {
       let refreshed = try? await review.client.request(.status(review.executionId))
@@ -115,14 +115,14 @@ struct DelegationExecutionService {
   func waitForConfirmation(executionId: String) async throws {
     let clock = ContinuousClock()
     let start = clock.now
-    var lastStatus: String?, lastError: String?
-    while start.duration(to: clock.now) <= .seconds(120) {
+    var lastStatus: String?, lastError: RelaySettlement.StatusFailure?
+    while start.duration(to: clock.now) <= RelaySettlement.confirmationTimeout {
       let update: ManagedExecutionStatus
       do { update = try await status(executionId: executionId) }
       catch {
         try Task.checkCancellation()
-        lastError = error.localizedDescription
-        try await Task.sleep(for: .seconds(2)); continue
+        lastError = RelaySettlement.StatusFailure(error)
+        try await Task.sleep(for: RelaySettlement.interval); continue
       }
       lastStatus = update.status
       lastError = nil
@@ -130,9 +130,9 @@ struct DelegationExecutionService {
       if let failure = update.failureMessage {
         throw Failure.terminalExecution(status: update.status, code: update.errorCode, message: failure)
       }
-      try await Task.sleep(for: .seconds(2))
+      try await Task.sleep(for: RelaySettlement.interval)
     }
-    let detail = lastError.map { ", last error: \($0)" } ?? ""
+    let detail = lastError.map { ", last error: \($0.message)" } ?? ""
     throw Failure.execution("Timed out waiting for managed relay confirmation (\(executionId), last status: \(lastStatus ?? "unknown")\(detail))")
   }
 }

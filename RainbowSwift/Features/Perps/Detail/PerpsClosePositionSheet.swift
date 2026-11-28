@@ -74,14 +74,28 @@ struct PerpsClosePositionSheet: View {
       let orderID = try await HyperliquidExchangeClient.shared.closePosition(market: market, positionIsLong: (Decimal(string: position.szi) ?? 0) > 0,
         size: AmountFormatting.plainString(size * Decimal(fraction)), leverage: position.leverage.value, address: account.address)
       if let orderID {
-        // src/features/perps/utils/waitForTradeByOrderId.ts uses a five-second deadline and 500ms polling.
+        if let trade = perpsTrades(store).first(where: { $0.fill.oid == orderID && $0.fill.coin == position.coin }) {
+          selectedTrade = trade
+          return
+        }
+        // waitForTradeByOrderId.ts:25-56 polls order status before fetching fills.
         let deadline = Date().addingTimeInterval(5)
+        var filled = false
         while Date() < deadline {
+          if try await store.isOrderFilled(address: account.address, orderID: orderID) {
+            filled = true
+            break
+          }
+          guard Date().addingTimeInterval(0.5) < deadline else { break }
+          try await Task.sleep(for: .milliseconds(500))
+        }
+        while filled && Date() < deadline {
           try await store.refreshHistory(address: account.address)
           if let trade = perpsTrades(store).first(where: { $0.fill.oid == orderID && $0.fill.coin == position.coin }) {
             selectedTrade = trade
             return
           }
+          guard Date().addingTimeInterval(0.5) < deadline else { break }
           try await Task.sleep(for: .milliseconds(500))
         }
       }

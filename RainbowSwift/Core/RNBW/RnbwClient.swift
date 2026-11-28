@@ -1,4 +1,28 @@
 import Foundation
+enum MembershipTierLevel: String {
+  case basic = "STAKING_TIER_LEVEL_BASIC"
+  case silver = "STAKING_TIER_LEVEL_SILVER"
+  case gold = "STAKING_TIER_LEVEL_GOLD"
+  case diamond = "STAKING_TIER_LEVEL_DIAMOND"
+  case black = "STAKING_TIER_LEVEL_BLACK"
+}
+
+struct MembershipTier: Decodable, Identifiable {
+  let level: String
+  let name: String
+  let minStakeAmount: String
+  let cashbackBps: Int
+  var id: String { level }
+  var appearance: MembershipTierLevel { MembershipTierLevel(rawValue: level) ?? .basic }
+
+  static let fallback: [MembershipTier] = [
+    .init(level: MembershipTierLevel.basic.rawValue, name: "Basic", minStakeAmount: "0", cashbackBps: 1000),
+    .init(level: MembershipTierLevel.silver.rawValue, name: "Silver", minStakeAmount: "5000000000000000000000", cashbackBps: 2500),
+    .init(level: MembershipTierLevel.gold.rawValue, name: "Gold", minStakeAmount: "10000000000000000000000", cashbackBps: 5000),
+    .init(level: MembershipTierLevel.diamond.rawValue, name: "Diamond", minStakeAmount: "15000000000000000000000", cashbackBps: 7500),
+    .init(level: MembershipTierLevel.black.rawValue, name: "Black", minStakeAmount: "20000000000000000000000", cashbackBps: 10000),
+  ]
+}
 
 struct RnbwAirdropResponse: Decodable {
   struct Balance: Decodable {

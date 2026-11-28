@@ -11,7 +11,10 @@ enum WalletDataCache {
   }
   private static let writes = DispatchQueue(label: "rainbow.wallet-cache.writes")
   private static var pending: [String: DispatchWorkItem] = [:]
-  private static let tokenLimit = 512
+  struct EvictionPolicy {
+    let prefix: String
+    let limit: Int
+  }
 
   private static var directory: URL? {
     FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
@@ -25,7 +28,7 @@ enum WalletDataCache {
     return directory.appendingPathComponent(key + ".json")
   }
 
-  static func load<Value: Codable>(_ type: Value.Type, name: String, address: String, currency: String? = nil, version: Int, maxAge: TimeInterval? = nil) -> Value? {
+  static func load<Value: Codable>(_ type: Value.Type, name: String, address: String, currency: String? = nil, version: Int, maxAge: TimeInterval? = nil, eviction: EvictionPolicy? = nil) -> Value? {
     guard let url = url(name, address: address, currency: currency),
           let data = try? Data(contentsOf: url) else { return nil }
     guard let entry = try? JSONDecoder().decode(Entry<Value>.self, from: data),
@@ -34,21 +37,24 @@ enum WalletDataCache {
       try? FileManager.default.removeItem(at: url)
       return nil
     }
-    if name.hasPrefix("external-token-") {
+    if eviction != nil {
       try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
     }
     return entry.value
   }
 
-  static func save<Value: Codable>(_ value: Value, name: String, address: String, currency: String? = nil, version: Int) {
-    guard let url = url(name, address: address, currency: currency),
-          let data = try? JSONEncoder().encode(Entry(version: version, savedAt: Date(), value: value)) else { return }
+  @discardableResult
+  static func save<Value: Codable>(_ value: Value, name: String, address: String, currency: String? = nil, version: Int, eviction: EvictionPolicy? = nil) -> Result<Void, Error> {
+    guard let url = url(name, address: address, currency: currency) else { return .failure(CocoaError(.fileWriteInvalidFileName)) }
     do {
+      let data = try JSONEncoder().encode(Entry(version: version, savedAt: Date(), value: value))
       try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
       try data.write(to: url, options: .atomic)
-      if name.hasPrefix("external-token-") { pruneTokens(in: url.deletingLastPathComponent()) }
+      if let eviction { prune(in: url.deletingLastPathComponent(), policy: eviction) }
+      return .success(())
     } catch {
       NSLog("Unable to save wallet cache: %@", error.localizedDescription)
+      return .failure(error)
     }
   }
 
@@ -92,16 +98,16 @@ enum WalletDataCache {
     }
   }
 
-  private static func pruneTokens(in directory: URL) {
+  private static func prune(in directory: URL, policy: EvictionPolicy) {
     let files = ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
-      .filter { $0.lastPathComponent.hasPrefix("external-token-") }
-    guard files.count > tokenLimit else { return }
+      .filter { $0.lastPathComponent.hasPrefix(policy.prefix) }
+    guard files.count > policy.limit else { return }
     let oldest = files.sorted {
       let left = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
       let right = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
       return left < right
     }
-    for file in oldest.prefix(files.count - tokenLimit) { try? FileManager.default.removeItem(at: file) }
+    for file in oldest.prefix(files.count - policy.limit) { try? FileManager.default.removeItem(at: file) }
   }
 
   static var selectedAddress: String? {

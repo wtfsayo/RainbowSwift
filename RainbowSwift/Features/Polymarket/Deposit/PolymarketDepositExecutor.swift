@@ -202,6 +202,7 @@ enum PolymarketDepositFinalizer {
         if let receipt = try await rpc.transactionReceipt(hash: hash) { return receipt.status }
       } catch {
         Log.warn("[polymarket] Deposit receipt read failed: \(error.localizedDescription)")
+        return false
       }
       do { try await Task.sleep(for: .seconds(2)) } catch { return false }
     }
@@ -213,12 +214,8 @@ enum PolymarketDepositFinalizer {
   private static func waitForBalanceIncrease(of address: String, above baseline: Decimal) async throws -> Decimal {
     let deadline = ContinuousClock.now + pollTimeout
     while ContinuousClock.now < deadline {
-      do {
-        let balance = try await usdcBalance(of: address)
-        if balance > baseline { return balance }
-      } catch {
-        Log.warn("[polymarket] Deposit balance read failed: \(error.localizedDescription)")
-      }
+      let balance = try await usdcBalance(of: address)
+      if balance > baseline { return balance }
       try await Task.sleep(for: balancePollInterval)
     }
     throw PolymarketDepositError.timedOut

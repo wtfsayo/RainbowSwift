@@ -6,9 +6,6 @@ extension Preference where Value == Data? {
   static var recentSwaps: Self { Self(key: "recentSwaps", defaultValue: nil) }
 }
 
-extension Preference where Value == Int {
-  static var preferredSwapNetwork: Self { Self(key: "swaps.preferredNetwork", defaultValue: 0) }
-}
 
 extension Preference where Value == Bool {
   static var swapDegenMode: Self { Self(key: "swaps.degenMode", defaultValue: true) }
@@ -24,7 +21,7 @@ enum SwapRefreshPolicy {
 
   private init() {
     byChain = Preference<Data?>.recentSwaps.value.flatMap {
-      try? JSONDecoder().decode([Int: [DiscoverToken]].self, from: $0)
+      try? JSONDecoder().decode([Int: [PersistedToken]].self, from: $0).mapValues { $0.map(\.token) }
     } ?? [:]
   }
 
@@ -34,6 +31,6 @@ enum SwapRefreshPolicy {
     items.removeAll { $0.id == token.id }
     items.insert(token, at: 0)
     byChain[asset.chainId] = Array(items.prefix(3))
-    if let data = try? JSONEncoder().encode(byChain) { Preference<Data?>.recentSwaps.set(data) }
+    if let data = try? JSONEncoder().encode(byChain.mapValues { $0.map(PersistedToken.init) }) { Preference<Data?>.recentSwaps.set(data) }
   }
 }

@@ -9,6 +9,32 @@ enum BackupProvider: String {
 enum BackupsStore {
   private static let providerKey = "backupProvider"
 
+  static func isManuallyBackedUp(_ account: Account, wallets: [Account], defaults: UserDefaults = .standard) -> Bool {
+    Preference<Bool>.manualBackup(account.groupID ?? account.id).value(in: defaults)
+      || wallets.contains { wallet in
+        wallet.groupID != nil && wallet.groupID == account.groupID
+          && Preference<Bool>.manualBackup(wallet.id).value(in: defaults)
+      }
+  }
+
+  static func markManualBackup(_ account: Account) {
+    Preference<Bool>.manualBackup(account.groupID ?? account.id).set(true)
+  }
+
+  static func clearManualBackup(_ account: Account, defaults: UserDefaults = .standard) {
+    Preference<Bool>.manualBackup(account.id).remove(in: defaults)
+    if let groupID = account.groupID { Preference<Bool>.manualBackup(groupID).remove(in: defaults) }
+  }
+
+  static func shouldPrompt(account: Account, isDamaged: Bool, now: Date = Date()) -> Bool {
+    let lastPrompt = Preference<Double>.lastBackupPromptAt.value
+    let count = Preference<Int>.timesPromptedForBackup.value
+    let cooldown = 7.0 * 24 * 60 * 60 * 1000 * Double(count + 1)
+    return !account.isReadOnly && account.ledgerDeviceID == nil && account.imported != true && !isDamaged
+      && account.backedUp != true && !Preference<Bool>.manualBackup(account.groupID ?? account.id).value
+      && (lastPrompt == 0 || now.timeIntervalSince1970 * 1000 - lastPrompt >= cooldown)
+  }
+
   static var backupProvider: BackupProvider? {
     get { UserDefaults.standard.string(forKey: providerKey).flatMap(BackupProvider.init(rawValue:)) }
     set { UserDefaults.standard.set(newValue?.rawValue, forKey: providerKey) }
@@ -28,26 +54,16 @@ enum CloudBackupStatus {
   case success
 }
 
-private final class CloudBackupListing: @unchecked Sendable {
-  private let lock = NSLock()
-  private var continuation: CheckedContinuation<[CloudBackupFile], Error>?
-
-  init(_ continuation: CheckedContinuation<[CloudBackupFile], Error>) {
-    self.continuation = continuation
-  }
-
-  func finish(_ result: Result<[CloudBackupFile], Error>) {
-    lock.lock()
-    let continuation = self.continuation
-    self.continuation = nil
-    lock.unlock()
-    continuation?.resume(with: result)
-  }
-}
 
 @MainActor @Observable
 final class CloudBackupsState {
   static let shared = CloudBackupsState()
+
+  private(set) var isAvailable = false
+
+  func refreshAvailability() async {
+    isAvailable = await CloudBackupService.isAvailable()
+  }
 
   private(set) var files: [CloudBackupFile] = []
   private(set) var status: CloudBackupStatus = .initializing
@@ -96,39 +112,24 @@ final class CloudBackupsState {
         status = .fetching
         refreshPending = false
         let publishedAtStart = lastPublishedListing
-        for attempt in 0...3 {
-          listingSequence += 1
-          let sequence = listingSequence
-          do {
-            _ = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[CloudBackupFile], Error>) in
-              let listing = CloudBackupListing(continuation)
-              DispatchQueue.global().async {
-                let result = Result { try CloudBackupService.list() }
-                Task { @MainActor in
-                  if case .success(let fetched) = result {
-                    self.publish(fetched, sequence: sequence)
-                  }
-                  listing.finish(result)
-                }
-              }
-              DispatchQueue.global().asyncAfter(deadline: .now() + 10) {
-                listing.finish(.failure(URLError(.timedOut)))
-              }
-            }
-            lastError = nil
-            break
-          } catch CloudBackupError.unavailable {
-            lastPublishedListing = sequence
-            files = []
-            BackupsStore.backupProvider = nil
-            status = .notAvailable
-            lastError = CloudBackupError.unavailable
-            break
-          } catch {
-            lastError = error
-            if attempt == 3 && lastPublishedListing == publishedAtStart {
-              status = .failedToInitialize(error.localizedDescription)
-            }
+        do {
+          try await CloudBackupService.listWithRetry(nextSequence: {
+            self.listingSequence += 1
+            return self.listingSequence
+          }, onSuccess: { fetched, sequence in
+            self.publish(fetched, sequence: sequence)
+          })
+          lastError = nil
+        } catch CloudBackupError.unavailable {
+          lastPublishedListing = listingSequence
+          files = []
+          BackupsStore.backupProvider = nil
+          status = .notAvailable
+          lastError = CloudBackupError.unavailable
+        } catch {
+          lastError = error
+          if lastPublishedListing == publishedAtStart {
+            status = .failedToInitialize(error.localizedDescription)
           }
         }
       } while refreshPending

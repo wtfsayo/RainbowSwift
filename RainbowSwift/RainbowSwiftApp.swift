@@ -4,7 +4,7 @@ import SwiftUI
 struct RainbowSwiftApp: App {
   @UIApplicationDelegateAdaptor(NotificationAppDelegate.self) private var notificationAppDelegate
   @State private var app: AppModel
-  @State private var router = AppRouter()
+  @State private var router: AppRouter
   @State private var activity = ActivityStore()
   @State private var remoteConfig = RemoteConfigStore.shared
   @State private var walletConnect = WalletConnectService.shared
@@ -15,21 +15,9 @@ struct RainbowSwiftApp: App {
   init() {
     _ = KeyboardFrameTracker.shared
     let model = AppModel()
-    // UI tests: `-UITestFreshInstall YES` starts from a clean install (RN e2e reinstalls the app per test);
-    // `-UITestWatchAddress 0x…` then lands in the wallet watching that address.
-    let defaults = UserDefaults.standard
-    if defaults.bool(forKey: "UITestFreshInstall") {
-      for wallet in model.wallets {
-        do { try model.remove(wallet) }
-        catch { Log.error("[test launch] Failed to remove wallet: \(error.localizedDescription)") }
-      }
-      if let domain = Bundle.main.bundleIdentifier { defaults.removePersistentDomain(forName: domain) }
-      if let address = defaults.string(forKey: "UITestWatchAddress") {
-        model.watch(address: address)
-        model.completeOnboarding()
-      }
-    }
+    TestLaunch.prepare(model)
     _app = State(initialValue: model)
+    _router = State(initialValue: AppRouter(app: model))
   }
 
   var body: some Scene {
@@ -44,14 +32,19 @@ struct RainbowSwiftApp: App {
         }
         .modifier(RainbowToastMount(app: app, router: router, activity: activity, config: remoteConfig, theme: theme))
         .background(LedgerSigningWindowInstaller(theme: theme).frame(width: 0, height: 0))
-        .background(NotificationActivityWindowInstaller(app: app, router: router, activity: activity, config: remoteConfig, theme: theme).frame(width: 0, height: 0))
+        .background(OverlayWindowInstaller(theme: theme, makeWindow: { scene in
+          let window = NotificationActivityWindow(windowScene: scene)
+          window.router = router
+          return window
+        }, content: AnyView(NotificationActivityWindowContent()
+          .environment(app).environment(router).environment(activity).environment(remoteConfig))).frame(width: 0, height: 0))
         .onOpenURL { url in
           Task { @MainActor in
             do {
               if let uri = DeepLinks.walletConnectURI(from: url) {
                 try await WalletConnectService.shared.pair(uri: uri)
               } else {
-                try DeepLinks.handleTestURL(url, app: app, router: router)
+                try TestDeepLinkHandler.handle(url, app: app, router: router)
               }
             } catch { deepLinkError = error.localizedDescription }
           }
@@ -74,7 +67,7 @@ struct RainbowSwiftApp: App {
         }
         .onChange(of: app.onboardingComplete) { _, _ in NotificationHandler.shared.walletReadinessChanged() }
         .sheet(item: Binding(get: { walletConnect.proposals.first }, set: { _ in })) { proposal in
-          WalletConnectApprovalSheet(proposal: proposal).environment(app)
+          WalletConnectApprovalSheet(input: .proposal(proposal)).environment(app)
         }
         .sheet(item: Binding(get: { walletConnect.requestQueue.current }, set: { _ in })) { request in
           DappRequestPresenter(request: request, queue: walletConnect.requestQueue).environment(app)
@@ -104,92 +97,36 @@ struct RainbowSwiftApp: App {
   }
 }
 
-private struct NotificationActivityWindowInstaller: UIViewRepresentable {
-  let app: AppModel
-  let router: AppRouter
-  let activity: ActivityStore
-  let config: RemoteConfigStore
-  let theme: String
-
-  func makeCoordinator() -> Coordinator { Coordinator() }
-
-  func makeUIView(context: Context) -> Anchor {
-    let view = Anchor()
-    view.isUserInteractionEnabled = false
-    view.onWindowChange = { [weak view, weak coordinator = context.coordinator] in
-      guard let scene = view?.window?.windowScene else { return }
-      coordinator?.install(scene: scene, app: app, router: router, activity: activity, config: config, theme: theme)
-    }
-    return view
-  }
-
-  func updateUIView(_ view: Anchor, context: Context) {
-    if let scene = view.window?.windowScene {
-      context.coordinator.install(scene: scene, app: app, router: router, activity: activity, config: config, theme: theme)
-    }
-  }
-
-  static func dismantleUIView(_ view: Anchor, coordinator: Coordinator) {
-    coordinator.window?.isHidden = true
-    coordinator.window = nil
-  }
-
-  final class Anchor: UIView {
-    var onWindowChange: (() -> Void)?
-    override func didMoveToWindow() { super.didMoveToWindow(); onWindowChange?() }
-  }
-
-  @MainActor final class Coordinator {
-    var window: NotificationActivityWindow?
-
-    func install(scene: UIWindowScene, app: AppModel, router: AppRouter, activity: ActivityStore, config: RemoteConfigStore, theme: String) {
-      if window?.windowScene !== scene {
-        window?.isHidden = true
-        let next = NotificationActivityWindow(windowScene: scene)
-        next.router = router
-        next.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
-        next.backgroundColor = .clear
-        let host = UIHostingController(rootView: NotificationActivityWindowContent()
-          .environment(app).environment(router).environment(activity).environment(config))
-        host.view.backgroundColor = .clear
-        host.view.isOpaque = false
-        next.rootViewController = host
-        next.isHidden = false
-        window = next
-      }
-      window?.overrideUserInterfaceStyle = theme == "dark" ? .dark : theme == "light" ? .light : .unspecified
-    }
-  }
-}
 
 private final class NotificationActivityWindow: UIWindow {
   weak var router: AppRouter?
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    guard router?.notificationActivityPresented == true || router?.notificationTransaction != nil else { return nil }
+    guard router?.notificationOverlay.activityPresented == true || router?.notificationOverlay.transaction != nil else { return nil }
     return super.hitTest(point, with: event)
   }
 }
 
 private struct NotificationActivityWindowContent: View {
   @Environment(AppRouter.self) private var router
-  @State private var retrySwapGeneration: Int?
+  @Environment(AppModel.self) private var app
+  @State private var retrySwap: (generation: Int, prefill: SwapPrefill)?
 
   var body: some View {
     ActivityOverlay(isPresented: Binding(
-      get: { router.notificationActivityPresented },
-      set: { router.notificationActivityPresented = $0 }
+      get: { router.notificationOverlay.activityPresented },
+      set: { router.notificationOverlay.activityPresented = $0 }
     ))
-    .panModalSheet(item: Binding(get: { router.notificationTransaction }, set: { router.notificationTransaction = $0 }), onDismiss: {
-      if let generation = retrySwapGeneration {
-        retrySwapGeneration = nil
-        router.retrySwap(after: generation)
+    .panModalSheet(item: Binding(get: { router.notificationOverlay.transaction }, set: { router.notificationOverlay.transaction = $0 }), onDismiss: {
+      if let retry = retrySwap {
+        retrySwap = nil
+        router.retrySwap(after: retry.generation, prefill: retry.prefill)
       }
     }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7,
        background: RColor.surfacePrimaryElevated, handleStyle: .slackBlur) { row in
       TransactionDetailsSheet(row: row) {
-        retrySwapGeneration = router.notificationGeneration
-        router.notificationTransaction = nil
+        retrySwap = (router.notificationOverlay.generation, row.swapRetryPrefill(assets: app.userAssets ?? []))
+        router.notificationOverlay.transaction = nil
       }
       .accessibilityIdentifier("transaction-details-sheet")
     }
@@ -246,7 +183,7 @@ struct RootView: View {
   @State private var revokeRequest: RevokeDelegationRequest?
   @State private var delegationNetworks = Dictionary(uniqueKeysWithValues: BackendNetworksStore.currentNetworks.map { ($0.id, $0) })
   @AppStorage(.connectedToAnvil) private var connectedToAnvil: Bool
-  @AppStorage(.notificationPending) private var notificationPending: Bool
+  @State private var notificationPending = false
 
   var body: some View {
     Group {
@@ -256,6 +193,7 @@ struct RootView: View {
         OnboardingFlow()
       }
     }
+    .environment(\.onboardingNotificationHandoff, { notificationPending = true })
     .overlay {
       if notificationPending {
         GeometryReader { geometry in
@@ -339,6 +277,7 @@ struct MainTabView: View {
   @Environment(\.colorScheme) private var colorScheme
   @AppStorage(.experimental(.rnbwMembership)) private var membership: Bool
   @AppStorage(.experimental(.rnbwRewards)) private var rewards: Bool
+  @State private var discoverSearch = DiscoverSearchIntent()
 
   var body: some View {
     ZStack(alignment: .bottom) {
@@ -348,7 +287,7 @@ struct MainTabView: View {
         case .wallet:
           WalletView(onOpenActivity: { router.present(.activity) })
         case .discover:
-          DiscoverScreen()
+          DiscoverScreen(searchIntent: discoverSearch)
         case .browser:
           // The browser toolbar sits above the floating tab bar (TAB_BAR_HEIGHT above the safe area).
           DappBrowserScreen()
@@ -367,7 +306,7 @@ struct MainTabView: View {
       }
       .transaction { $0.animation = nil } // animationEnabled: false
 
-      SwipeNavigatorTabBar(accent: app.accentColor)
+      SwipeNavigatorTabBar(accent: app.accentColor, discoverSearch: discoverSearch)
       .onChange(of: membership || rewards || remoteConfig.bool("rnbw_membership_enabled") || remoteConfig.bool("rnbw_rewards_enabled")) { _, enabled in
         if !RainbowTab.showsRnbw && router.selectedTab == .rnbw { router.selectedTab = .wallet }
       }
@@ -383,7 +322,7 @@ struct MainTabView: View {
     }
     .onChange(of: router.sheet) { old, sheet in
       // The activity overlay and the swap pan modal aren't `.sheet`s, so their dismissal runs the handoff here.
-      if sheet == nil, old == .activity || old == .swap { router.sheetDidDismiss() }
+      if sheet == nil, old == .activity || old == .swap(nil) { router.sheetDidDismiss() }
     }
     .background(router.selectedTab.backgroundColor(isDark: colorScheme == .dark).ignoresSafeArea())
     // AppRouter.presentAfterDismiss: RN goBack → navigate handoffs present the next route once this one is gone.
@@ -393,51 +332,50 @@ struct MainTabView: View {
     .panModalSheet(isPresented: swapPresented, longFormHeight: .full, topOffset: 0, cornerRadius: 0,
                    backdropOpacity: 0.9, background: .clear, showsHandle: false,
                    transitionDuration: 0.3, springDamping: 1) {
-      present(.swap)
-    }
-    .onAppear { router.isReadOnlyWallet = app.account?.isReadOnly == true }
-    .onChange(of: app.account?.isReadOnly) { _, isReadOnly in
-      router.isReadOnlyWallet = isReadOnly == true
+      if case .some(.swap(let prefill)) = router.sheet { present(.swap(prefill)) }
     }
     .watchingModeAlert(inSheet: false)
   }
 
   /// Router binding filtered by presentation style, so one `router.sheet` drives both sheets and full-screen routes.
   private func route(fullScreen: Bool) -> Binding<AppRouter.Sheet?> {
-    Binding(get: { router.sheet.flatMap { $0 != .activity && $0 != .swap && $0.isFullScreen == fullScreen ? $0 : nil } }, set: { router.sheet = $0 })
+    Binding(get: { router.sheet.flatMap { $0 != .activity && $0 != .swap(nil) && $0.isFullScreen == fullScreen ? $0 : nil } }, set: { router.sheet = $0 })
   }
 
   private var swapPresented: Binding<Bool> {
-    Binding(get: { router.sheet == .swap }, set: { if !$0 && router.sheet == .swap { router.sheet = nil } })
+    Binding(get: { router.sheet == .swap(nil) }, set: { if !$0 && router.sheet == .swap(nil) { router.sheet = nil } })
   }
 
   private func present(_ sheet: AppRouter.Sheet) -> some View {
     Group {
       switch sheet {
-      case .send: SendSheet()
+      case .send(let prefill): SendSheet(prefill: prefill)
       case .receive: ReceiveModal()
       case .changeWallet: ChangeWalletSheet().presentationBackground(.clear)
-      case .settings: SettingsSheet(route: router.settingsRoute)
+      case .settings(let route): SettingsSheet(route: route)
       case .activity: EmptyView()
-      case .swap: SwapScreen()
-      case .perps: PerpsNavigator()
-      case .polymarket: PolymarketNavigator()
+      case .swap(let prefill): SwapScreen(prefill: prefill)
+      case .perps(let destination): PerpsNavigator(destination: destination)
+      case .polymarket(let page, let destination, let category, let sportsScope):
+        PolymarketNavigator(page: page, destination: destination, category: category, sportsScope: sportsScope)
       case .rewards: RewardsScreen()
-      case .membership: MembershipScreen()
+      case .membership(let destination): MembershipScreen(destination: destination)
+      case .iconUnlock(let icon):
+        AppIconUnlockSheet(icon: icon) { router.presentSettingsAfterPrompt(.appIcon) }
       case .staking: RnbwStakingScreen()
       case .airdrops: AirdropsSheet()
       case .rnbwAirdrop: RnbwAirdropScreen()
-      case .registerENS:
-        switch (router.notificationENSMode, router.notificationENSName) {
-        case ("EDIT", let name?): RegisterENSFlow(editing: name, focus: router.notificationENSFocus)
-        case ("RENEW", let name?): RegisterENSFlow(renewing: name, expiry: nil, avatarURL: router.notificationENSAvatar)
-        case ("SET_NAME", let name?): RegisterENSFlow(settingPrimary: name, avatarURL: router.notificationENSAvatar) {
+      case .registerENS(let mode, let name, let focus, let avatar):
+        switch (mode, name) {
+        case ("EDIT", let name?): RegisterENSFlow(editing: name, focus: focus)
+        case ("RENEW", let name?): RegisterENSFlow(renewing: name, expiry: nil, avatarURL: avatar)
+        case ("SET_NAME", let name?): RegisterENSFlow(settingPrimary: name, avatarURL: avatar) {
           Task { await app.refreshUserAssets() }
         }
-        case ("SEARCH", _): RegisterENSFlow(initialName: router.notificationENSName ?? "")
+        case ("SEARCH", _): RegisterENSFlow(initialName: name ?? "")
         default: RegisterENSFlow()
         }
-      case .rewardsEstimate: RewardsEstimateSheet(estimatedAmount: router.rewardsEstimatedAmount)
+      case .rewardsEstimate(let amount): RewardsEstimateSheet(estimatedAmount: amount)
       case .restore: RestoreSheet()
       case .notificationPermission:
         GeometryReader { geometry in
@@ -445,33 +383,30 @@ struct MainTabView: View {
         }
       case .walletError:
         WalletErrorSheet { router.presentAfterDismiss(.restore) }
-      case .polymarketDescription:
-        PolymarketMarketDescriptionSheet(description: router.polymarketDescription)
-      case .profile:
-        ProfileSheet(addressOrName: router.notificationProfileAddress, isPreview: router.notificationProfilePreview)
+      case .polymarketDescription(let description):
+        PolymarketMarketDescriptionSheet(description: description)
+      case .profile(let address, let isPreview):
+        ProfileSheet(addressOrName: address, isPreview: isPreview)
       case .addWallet:
         AddWalletNavigator(isFirstWallet: false, onImported: { _ in router.sheet = nil }, onGroupCreated: { router.sheet = nil })
       case .chooseWalletGroup:
         ChooseWalletGroup { router.sheet = nil }
       case .pairHardware:
         PairHardwareWalletSheet()
-      case .learn:
-        if let url = router.learnURL { LearnWebViewScreen(url: url) }
+      case .learn(let url):
+        LearnWebViewScreen(url: url)
       case .spotExcluded:
         SpotPnlExcludedTokensSheet()
-      case .externalLink:
-        if let url = router.learnURL {
-          ExternalLinkWarningSheet(url: url) { UIApplication.shared.open(url) }
-        }
-      case .wcNotice:
-        if let notice = router.notificationWCNotice { WalletConnectNoticeSheet(notice: notice) }
-      case .cash:
+      case .externalLink(let url):
+        ExternalLinkWarningSheet(url: url) { UIApplication.shared.open(url) }
+      case .wcNotice(let notice):
+        WalletConnectNoticeSheet(notice: notice)
+      case .cash(let initialScreen, let showPaymentMethods):
         if let account = app.account {
           CashFlowScreen(walletAddress: account.address, walletService: app.walletService,
                          signupEnabled: remoteConfig.bool("cash_signup_enabled"),
                          isHardwareWallet: account.ledgerDeviceID != nil,
-                         reviewDelay: ((remoteConfig.value("cash_kyc_review_delay_ms") as? NSNumber)?.doubleValue ?? 60000) / 1000,
-                         initialScreen: router.cashInitialScreen, showPaymentMethods: router.cashShowPaymentMethods,
+                         initialScreen: initialScreen, showPaymentMethods: showPaymentMethods,
                          onClose: { router.sheet = nil })
             .presentationBackground(.clear)
         }
@@ -488,8 +423,8 @@ struct MainTabView: View {
           .presentationDragIndicator(.hidden)
       case .noNeedWC:
         NoNeedWCSheet()
-      case .importWallet:
-        ImportOrWatchWalletSheet(type: router.importWalletWatch ? .watch : .import) { _ in router.sheet = nil }
+      case .importWallet(let watch):
+        ImportOrWatchWalletSheet(type: watch ? .watch : .import) { _ in router.sheet = nil }
           .overlay(alignment: .top) {
             Capsule().fill(RColor.Legacy.blueGreyDark30).frame(width: 36, height: 5)
               .padding(.top, 6).allowsHitTesting(false).accessibilityHidden(true)
@@ -520,9 +455,9 @@ private struct WatchingModeAlert: ViewModifier {
         Button(L.t("wallet.alert.finish_importing")) {
           if inSheet {
             dismiss()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { router.present(.importWallet) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { router.present(.importWallet(watch: false)) }
           } else {
-            router.present(.importWallet)
+            router.present(.importWallet(watch: false))
           }
         }
         Button(L.t("wallet.alert.nevermind"), role: .cancel) {}

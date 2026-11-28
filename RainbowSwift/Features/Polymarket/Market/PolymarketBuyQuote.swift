@@ -349,35 +349,6 @@ enum PolymarketFees {
   }
 }
 
-enum PolymarketTradeFee {
-  private static let feeRateCap = "0.03"
-  private static let feeTaperMultiplier = "0.14"
-
-  /// RN `calculateTradeFeeUsd`: the Rainbow trade fee for one executed notional at one price (USD string, 6 dp truncated).
-  static func calculateTradeFeeUsd(notionalUsd: String, price: String) throws -> String {
-    SafeMath.trimTrailingZeros(try SafeMath.truncateToDecimals(try SafeMath.mul(notionalUsd, try calculateFeeRate(price)), PolymarketFees.pusdDecimals))
-  }
-
-  /// RN `calculateFeeToCollectUsd` with `PolymarketOrderAmounts` flattened to `tokens`/`usd` strings.
-  static func calculateFeeToCollectUsd(tokens: String, usd: String, quotedFeeUsd: String) throws -> String {
-    if try !SafeMath.greaterThan(quotedFeeUsd, "0") { return "0" }
-    let fee = try calculateMatchedTradeFeeUsd(tokens: tokens, usd: usd)
-    return try SafeMath.lessThan(fee, quotedFeeUsd) ? fee : quotedFeeUsd
-  }
-
-  private static func calculateFeeRate(_ price: String) throws -> String {
-    let taperDistance = try SafeMath.sub("1", price)
-    if try !SafeMath.greaterThan(taperDistance, "0") { return "0" }
-
-    let taperRate = try SafeMath.mul(feeTaperMultiplier, taperDistance)
-    return try SafeMath.lessThan(taperRate, feeRateCap) ? taperRate : feeRateCap
-  }
-
-  private static func calculateMatchedTradeFeeUsd(tokens: String, usd: String) throws -> String {
-    if try !SafeMath.greaterThan(tokens, "0") || !SafeMath.greaterThan(usd, "0") { return "0" }
-    return try calculateTradeFeeUsd(notionalUsd: usd, price: SafeMath.div(usd, tokens))
-  }
-}
 
 // MARK: - Market fee info fetching (RN polymarketFeeInfoStore.ts)
 
@@ -550,9 +521,9 @@ private enum JSMath {
 
 private struct SafeMathError: Error {}
 
-private enum SafeMath {
+enum SafeMath {
   static let internalPrecision = 20
-  static let scaleFactor = BigInt(BigUInt.pow10(internalPrecision))
+  fileprivate static let scaleFactor = BigInt(BigUInt.pow10(internalPrecision))
 
   // MARK: parsing (isNumberStringWorklet / toStringWorklet / removeDecimalWorklet / scaleUpWorklet)
 
@@ -597,7 +568,7 @@ private enum SafeMath {
     Double(s) == 0
   }
 
-  static func removeDecimal(_ num: String) throws -> (BigInt, Int) {
+  fileprivate static func removeDecimal(_ num: String) throws -> (BigInt, Int) {
     var base = num
     var exp = 0
     var hasExponent = false
@@ -622,19 +593,19 @@ private enum SafeMath {
     return (BigInt(negative: negative, magnitude: magnitude), baseDecimalPlaces - exp)
   }
 
-  static func scaleUp(_ value: BigInt, _ decimalPlaces: Int) -> BigInt {
+  fileprivate static func scaleUp(_ value: BigInt, _ decimalPlaces: Int) -> BigInt {
     decimalPlaces >= 0
       ? (value * scaleFactor) / BigInt(BigUInt.pow10(decimalPlaces))
       : value * scaleFactor * BigInt(BigUInt.pow10(-decimalPlaces))
   }
 
-  static func scaled(_ s: String) throws -> BigInt {
+  fileprivate static func scaled(_ s: String) throws -> BigInt {
     let (value, places) = try removeDecimal(s)
     return scaleUp(value, places)
   }
 
   /// `formatResultWorklet`.
-  static func format(_ result: BigInt) -> String {
+  fileprivate static func format(_ result: BigInt) -> String {
     let absolute = result.magnitude.decimalString().leftPadded(to: internalPrecision + 1)
     let integerPart = String(absolute.dropLast(internalPrecision))
     let fractionalPart = String(absolute.suffix(internalPrecision)).trimmingTrailingZeros()

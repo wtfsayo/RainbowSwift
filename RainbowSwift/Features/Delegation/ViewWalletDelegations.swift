@@ -27,13 +27,12 @@ struct ViewWalletDelegations: View {
   let refreshChainData: ((String, Int) async throws -> String)?
 
   @Environment(\.openURL) private var openURL
-  @State private var delegations: [WalletDelegation] = []
+  @State private var snapshot = DelegationStatusClient.WalletSnapshot()
+  private var delegations: [WalletDelegation] { snapshot.delegations }
   @State private var isSmartWalletDisabled: Bool
   @State private var revokeRequest: RevokeDelegationRequest?
   @State private var reloadToken = 0
   @State private var devAlert: DevAlert?
-
-  private static let emptyDelegationsRefresh: Duration = .seconds(30)
 
   init(
     account: Account,
@@ -99,9 +98,9 @@ struct ViewWalletDelegations: View {
       .padding(.bottom, 12)
     }
     .task(id: ReloadKey(address: address, token: reloadToken)) { @MainActor in
-      while !Task.isCancelled {
-        if let result = try? await loadDelegations(address), !Task.isCancelled { delegations = result }
-        do { try await Task.sleep(for: Self.emptyDelegationsRefresh) } catch { return }
+      for await update in DelegationStatusClient.walletSnapshots(address: address, initial: snapshot, load: loadDelegations) {
+        guard !Task.isCancelled else { return }
+        snapshot = update
       }
     }
     .onAppear { isSmartWalletDisabled = !isEnabled(address) }
@@ -299,6 +298,9 @@ struct ViewWalletDelegations: View {
       return
     }
 
+    if let error = snapshot.refreshError {
+      Log.warn("Delegation refresh failed; using the last revoke snapshot: \(error.localizedDescription)")
+    }
     let toRevoke = rainbowDelegations.map { DelegationToRevoke(chainId: $0.chainId) }
     if toRevoke.isEmpty {
       setEnabled(false, address)

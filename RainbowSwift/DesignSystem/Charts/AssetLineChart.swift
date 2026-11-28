@@ -423,10 +423,9 @@ struct AssetChartLine {
     let data = interpolated
     guard let low = data.map(\.value).min(), let high = data.map(\.value).max(),
           let first = data.first, let last = data.last, last.timestamp > first.timestamp else { return [] }
-    let stable = Double(data.filter { abs($0.value - 1) < 0.01 }.count) / Double(data.count) > 0.95
     let padding = max((high - low) * 0.005, low * 0.005)
-    let lower = valueDomain?.lowerBound ?? (stable ? low.rounded() : low - padding)
-    let upper = valueDomain?.upperBound ?? (stable ? high.rounded() : high + padding)
+    let lower = valueDomain?.lowerBound ?? low - padding
+    let upper = valueDomain?.upperBound ?? high + padding
     let start = timeDomain?.lowerBound ?? first.timestamp
     let end = timeDomain?.upperBound ?? last.timestamp
     return data.map { point in

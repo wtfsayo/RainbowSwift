@@ -317,9 +317,7 @@ struct CandlestickChart: View {
   }
 
   private func price(_ value: Double) -> String {
-    let digits = abs(value) >= 1 ? 2 : min(10, max(2, Int(-floor(log10(max(abs(value), 0.000000001)))) + 3))
-    let number = abs(value).formatted(.number.grouping(.automatic).precision(.fractionLength(2...digits)))
-    return (currency ?? .selected).symbol + (value < 0 ? "-" : "") + number
+    AmountFormatting.candlestickPrice(value, currency: currency ?? .selected)
   }
 
 

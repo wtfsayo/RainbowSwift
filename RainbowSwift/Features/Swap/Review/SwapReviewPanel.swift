@@ -6,6 +6,30 @@
 import SwiftUI
 import UIKit
 
+enum SwapLabColor {
+  static func adjust(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, lightness: CGFloat, saturation: CGFloat) -> (CGFloat, CGFloat, CGFloat) {
+    func linear(_ c: CGFloat) -> CGFloat { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+    let red = linear(r), green = linear(g), blue = linear(b)
+    func lab(_ c: CGFloat) -> CGFloat { c > 0.008856452 ? pow(c, 1 / 3) : c / 0.12841855 + 16 / 116 }
+    let x = lab((red * 0.4124564 + green * 0.3575761 + blue * 0.1804375) / 0.95047)
+    let y = lab(red * 0.2126729 + green * 0.7151522 + blue * 0.0721750)
+    let z = lab((red * 0.0193339 + green * 0.1191920 + blue * 0.9503041) / 1.08883)
+    let a = 500 * (x - y), b = 200 * (y - z)
+    let chroma = hypot(a, b)
+    let factor = chroma > 0 ? (chroma + saturation * 18) / chroma : 1
+    let fy = (116 * y - 16 + lightness * 18 + 16) / 116
+    func xyz(_ c: CGFloat) -> CGFloat { c * c * c > 0.008856452 ? c * c * c : 0.12841855 * (c - 16 / 116) }
+    let nx = 0.95047 * xyz(fy + a * factor / 500), ny = xyz(fy), nz = 1.08883 * xyz(fy - b * factor / 200)
+    func srgb(_ c: CGFloat) -> CGFloat {
+      let value = c <= 0.0031308 ? 12.92 * c : 1.055 * pow(c, 1 / 2.4) - 0.055
+      return min(max(value, 0), 1)
+    }
+    return (srgb(3.2404542 * nx - 1.5371385 * ny - 0.4985314 * nz),
+            srgb(-0.9692660 * nx + 1.8760108 * ny + 0.0415560 * nz),
+            srgb(0.0556434 * nx - 0.2040259 * ny + 1.0572252 * nz))
+  }
+}
+
 struct SwapReviewPanel: View {
   let networkName: String
   let networkIcon: URL?
@@ -354,29 +378,8 @@ private struct SwapHoldProgress: View, Animatable {
     var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, alpha: CGFloat = 0
     UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: isDark ? .dark : .light))
       .getRed(&r, green: &g, blue: &b, alpha: &alpha)
-    func linear(_ c: CGFloat) -> CGFloat { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
-    let red = linear(r), green = linear(g), blue = linear(b)
-    let x = (red * 0.4124564 + green * 0.3575761 + blue * 0.1804375) / 0.95047
-    let y = red * 0.2126729 + green * 0.7151522 + blue * 0.0721750
-    let z = (red * 0.0193339 + green * 0.1191920 + blue * 0.9503041) / 1.08883
-    func lab(_ c: CGFloat) -> CGFloat { c > 0.008856452 ? pow(c, 1.0 / 3.0) : c / 0.12841855 + 16.0 / 116.0 }
-    let fx = lab(x), fy = lab(y), fz = lab(z)
-    let lightness = 116 * fy - 16 + (isDark ? 0.5 : 0.3) * 18
-    let a = 500 * (fx - fy), bLab = 200 * (fy - fz)
-    let chroma = hypot(a, bLab)
-    let factor = chroma > 0 ? (chroma + (isDark ? 0.15 : 0.1) * 18) / chroma : 1
-    let newY = (lightness + 16) / 116
-    func xyz(_ c: CGFloat) -> CGFloat { c * c * c > 0.008856452 ? c * c * c : 0.12841855 * (c - 16.0 / 116.0) }
-    let nx = 0.95047 * xyz(newY + a * factor / 500)
-    let ny = xyz(newY)
-    let nz = 1.08883 * xyz(newY - bLab * factor / 200)
-    func srgb(_ c: CGFloat) -> Double {
-      let value = c <= 0.0031308 ? 12.92 * c : 1.055 * pow(c, 1 / 2.4) - 0.055
-      return Double(min(max(value, 0), 1))
-    }
-    return Color(red: srgb(3.2404542 * nx - 1.5371385 * ny - 0.4985314 * nz),
-                 green: srgb(-0.9692660 * nx + 1.8760108 * ny + 0.0415560 * nz),
-                 blue: srgb(0.0556434 * nx - 0.2040259 * ny + 1.0572252 * nz))
+    let adjusted = SwapLabColor.adjust(r, g, b, lightness: isDark ? 0.5 : 0.3, saturation: isDark ? 0.15 : 0.1)
+    return Color(red: Double(adjusted.0), green: Double(adjusted.1), blue: Double(adjusted.2))
   }
 
   var body: some View {

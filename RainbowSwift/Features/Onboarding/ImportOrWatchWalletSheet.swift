@@ -34,17 +34,7 @@ struct ImportOrWatchWalletSheet: View {
   @State private var hasRefocused = false
   @State private var isVisible = false
   @State private var inputFocused = false
-  @State private var keyboardHeight: CGFloat = {
-    let height = UIScreen.main.bounds.height
-    switch height {
-    case 568, 667: return 216
-    case 736: return 226
-    case 812, 844, 852, 874: return 291
-    case 896: return 301
-    case 956: return 318
-    default: return floor(height / 3)
-    }
-  }()
+  @State private var keyboardHeight: CGFloat = 0
 
   private struct PendingProfile: Identifiable {
     enum Source { case address(String), mnemonic(String), privateKey(String) }
@@ -133,9 +123,9 @@ struct ImportOrWatchWalletSheet: View {
     }
     }
     .ignoresSafeArea(.keyboard)
-    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { notification in
-      if let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect, frame.height > 0 {
-        keyboardHeight = floor(frame.height)
+    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notification in
+      if let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect {
+        keyboardHeight = max(0, UIScreen.main.bounds.maxY - frame.minY)
       }
     }
     .fullScreenCover(item: $profile, onDismiss: {
@@ -143,6 +133,7 @@ struct ImportOrWatchWalletSheet: View {
         self.pendingImport = nil
         finish(pendingImport.profile, name: pendingImport.name)
       }
+      if completion == nil && !busy { inputFocused = true }
     }) { profile in
       WalletProfileModal(address: profile.address, initialName: profile.name, initialAvatarURL: profile.avatarURL, additionalKeyboardPadding: true, onAvatarChange: { emoji, color in
         pendingAvatar = (emoji, color)
@@ -165,17 +156,11 @@ struct ImportOrWatchWalletSheet: View {
     }
     .onAppear {
       isVisible = true
+      if profile == nil && completion == nil && !busy { inputFocused = true }
       if !didCaptureFlowContext {
         wasOnboarding = !app.onboardingComplete
         didCaptureFlowContext = true
       }
-    }
-    .task(id: profile?.id) {
-      guard profile == nil, completion == nil, !busy else { return }
-      do {
-        try await Task.sleep(for: .milliseconds(500))
-        if !busy { inputFocused = true }
-      } catch {}
     }
     .onChange(of: inputFocused) { _, focused in
       if !focused && isVisible && !hasRefocused && !busy && profile == nil && completion == nil {
@@ -204,7 +189,7 @@ struct ImportOrWatchWalletSheet: View {
               showAlert(L.t("wallet.invalid_ens_name"))
               return
             }
-            let avatarURL = await ensAvatarURL(for: value)
+            let avatarURL = await ImportedAccountProfile.avatarURL(for: value, profilesEnabled: profilesEnabled)
             profile = PendingProfile(address: address, name: value, avatarURL: avatarURL, source: .address(address))
           } catch {
             showAlert(L.t("wallet.sorry_cannot_add_ens"))
@@ -221,8 +206,8 @@ struct ImportOrWatchWalletSheet: View {
           }
         }
       } else if AddressValidation.isValidAddress(value) {
-        let name = (try? await EnsResolver().name(forAddress: value)) ?? ""
-        let avatarURL = await ensAvatarURL(for: name)
+        let name = await ImportedAccountProfile.name(for: value)
+        let avatarURL = await ImportedAccountProfile.avatarURL(for: name, profilesEnabled: profilesEnabled)
         profile = PendingProfile(address: value, name: name, avatarURL: avatarURL, source: .address(value))
       } else if AddressValidation.looksLikeAddress(value) {
         showAlert(L.t("wallet.invalid_address_title"), message: L.t("wallet.invalid_address_message"))
@@ -230,15 +215,15 @@ struct ImportOrWatchWalletSheet: View {
                 let wallet = HDWallet(mnemonic: value, passphrase: "", check: true) {
         let key = wallet.getKey(coin: .ethereum, derivationPath: WalletService.evmDerivationPath)
         let address = CoinType.ethereum.deriveAddress(privateKey: key)
-        let name = (try? await EnsResolver().name(forAddress: address)) ?? ""
-        let avatarURL = await ensAvatarURL(for: name)
+        let name = await ImportedAccountProfile.name(for: address)
+        let avatarURL = await ImportedAccountProfile.avatarURL(for: name, profilesEnabled: profilesEnabled)
         profile = PendingProfile(address: address, name: name, avatarURL: avatarURL, source: .mnemonic(value))
       } else if AddressValidation.isValidPrivateKey(value),
                 let data = Data(hexString: value.hasPrefix("0x") ? String(value.dropFirst(2)) : value),
                 let key = PrivateKey(data: data) {
         let address = CoinType.ethereum.deriveAddress(privateKey: key)
-        let name = (try? await EnsResolver().name(forAddress: address)) ?? ""
-        let avatarURL = await ensAvatarURL(for: name)
+        let name = await ImportedAccountProfile.name(for: address)
+        let avatarURL = await ImportedAccountProfile.avatarURL(for: name, profilesEnabled: profilesEnabled)
         profile = PendingProfile(address: address, name: name, avatarURL: avatarURL, source: .privateKey(value))
       } else {
         showAlert(L.t("wallet.new.alert.oops"), message: "Unable to import this wallet.")
@@ -246,14 +231,9 @@ struct ImportOrWatchWalletSheet: View {
     }
   }
 
-  private func ensAvatarURL(for name: String) async -> URL? {
-    guard profilesEnabled, !name.isEmpty, let record = try? await EnsResolver().text(forName: name, key: "avatar") else { return nil }
-    return try? await EnsResolver().imageURL(record: record)
-  }
 
   private func finish(_ profile: PendingProfile, name: String) {
     Task { @MainActor in
-      try? await Task.sleep(for: .milliseconds(17))
       defer { busy = false; importing = false }
       do {
         switch profile.source {
@@ -262,13 +242,7 @@ struct ImportOrWatchWalletSheet: View {
         case .privateKey(let key): try await app.addSigningWallet(.privateKey(key), imported: true)
         }
         if !name.isEmpty { app.account?.label = name }
-        if let pendingAvatar {
-          app.account?.emoji = pendingAvatar.emoji
-          app.account?.colorIndex = pendingAvatar.colorIndex
-          app.account?.avatarURL = nil
-        } else {
-          app.account?.avatarURL = profilesEnabled ? profile.avatarURL : nil
-        }
+        ImportedAccountProfile.apply(to: app, avatar: pendingAvatar, avatarURL: profile.avatarURL, profilesEnabled: profilesEnabled)
         let isSecret: Bool
         switch profile.source {
         case .address: isSecret = false
@@ -301,8 +275,8 @@ private struct ImportWalletInput: UIViewRepresentable {
 
   func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-  func makeUIView(context: Context) -> UITextView {
-    let view = UITextView()
+  func makeUIView(context: Context) -> FocusableTextView {
+    let view = FocusableTextView()
     view.delegate = context.coordinator
     view.backgroundColor = .clear
     let font = UIFont(name: RainbowWeight.semibold.rawValue, size: 17) ?? .systemFont(ofSize: 17, weight: .semibold)
@@ -325,19 +299,32 @@ private struct ImportWalletInput: UIViewRepresentable {
     return view
   }
 
-  func updateUIView(_ view: UITextView, context: Context) {
+  func updateUIView(_ view: FocusableTextView, context: Context) {
     context.coordinator.parent = self
     if view.text != text { view.text = text }
     view.textColor = UIColor(valid ? Color.purple60 : RColor.label)
     view.accessibilityLabel = placeholder
-    if focused && !view.isFirstResponder { view.becomeFirstResponder() }
+    view.wantsFocus = focused
     if !focused && view.isFirstResponder { view.resignFirstResponder() }
   }
 
-  func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+  func sizeThatFits(_ proposal: ProposedViewSize, uiView: FocusableTextView, context: Context) -> CGSize? {
     let width = proposal.width ?? 232
     return CGSize(width: width, height: max(23, uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height))
   }
+  final class FocusableTextView: UITextView {
+    var wantsFocus = false {
+      didSet { focusIfReady() }
+    }
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      focusIfReady()
+    }
+    private func focusIfReady() {
+      if wantsFocus && window != nil && !isFirstResponder { becomeFirstResponder() }
+    }
+  }
+
 
   final class Coordinator: NSObject, UITextViewDelegate {
     var parent: ImportWalletInput

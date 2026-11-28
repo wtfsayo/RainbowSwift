@@ -8,7 +8,6 @@ enum NumberPadKey: Hashable {
 }
 
 struct NumberPadStyle {
-  var showsSeparator = false
   var height: CGFloat = 218
   var repeatDelay: UInt64 = 400_000_000
   var repeatInterval: UInt64 = 100_000_000
@@ -27,17 +26,9 @@ struct NumberPad: View {
     [.decimal, .digit(0), .backspace],
   ]
 
-  @Environment(\.colorMode) private var colorMode
-  @Environment(\.colorScheme) private var scheme
 
   var body: some View {
     VStack(spacing: 6) {
-      if style.showsSeparator {
-        Color(hex: (colorMode?.isDark ?? (scheme == .dark)) ? 0xF5F8FF : 0x09111F)
-          .opacity(0.03)
-          .frame(height: 1)
-          .padding(.horizontal, -6)
-      }
       ForEach(rows.indices, id: \.self) { row in
         HStack(spacing: 6) {
           ForEach(rows[row], id: \.self) { key in

@@ -42,6 +42,30 @@ enum CloudBackupPayload {
   static let privateKeyKey = "rainbowPrivateKey"
   private static let secretVersion = 1
 
+  private struct Schema: Codable {
+    let createdAt: Int64
+    var secrets: [String: String]
+  }
+
+  static func timestamp(_ data: Data) throws -> Int64 {
+    guard let payload = try? JSONDecoder().decode(Schema.self, from: data), payload.createdAt >= 0 else {
+      throw CloudBackupError.invalidBackup
+    }
+    return payload.createdAt
+  }
+
+  static func merge(_ existing: Data, with incoming: Data, now: Date = Date()) throws -> Data {
+    guard var root = try JSONSerialization.jsonObject(with: existing) as? [String: Any],
+          var old = try? JSONDecoder().decode(Schema.self, from: existing),
+          let new = try? JSONDecoder().decode(Schema.self, from: incoming) else {
+      throw CloudBackupError.invalidBackup
+    }
+    old.secrets.merge(new.secrets) { _, new in new }
+    root["secrets"] = old.secrets
+    root["updatedAt"] = Int64((now.timeIntervalSince1970 * 1000).rounded())
+    return try JSONSerialization.data(withJSONObject: root, options: [.sortedKeys, .withoutEscapingSlashes])
+  }
+
   // MARK: Create
 
   private struct MnemonicEntry {
@@ -101,8 +125,9 @@ enum CloudBackupPayload {
     guard !secrets.isEmpty else { throw CloudBackupPayloadError.noWallets }
 
     let createdAt = Int64((now.timeIntervalSince1970 * 1000).rounded())
-    return try JSONSerialization.data(withJSONObject: ["createdAt": createdAt, "secrets": secrets] as [String: Any],
-                                      options: [.sortedKeys, .withoutEscapingSlashes])
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    return try encoder.encode(Schema(createdAt: createdAt, secrets: secrets))
   }
 
   private static func addPrivateKey(_ key: PrivateKey, to secrets: inout [String: String]) throws {

@@ -191,6 +191,15 @@ final class AppModel {
     }
     persist()
     if !wallets.contains(where: { $0.address.caseInsensitiveCompare(wallet.address) == .orderedSame }) {
+      let settingsKeys = (["enabled"] + NotificationSubscriptions.topics).map { NotificationSubscriptions.key(wallet, $0) }
+      if settingsKeys.contains(where: { UserDefaults.standard.object(forKey: $0) != nil }) {
+        for key in settingsKeys { UserDefaults.standard.removeObject(forKey: key) }
+        let remainingWallets = wallets
+        Task {
+          do { try await NotificationSubscriptions.republish(wallets: remainingWallets) }
+          catch { Log.error("[notifications] Failed to republish after wallet removal: \(error.localizedDescription)") }
+        }
+      }
       // RN removes wallet state before best-effort storage cleanup: ChangeWalletSheet.tsx:215-231.
       do { try PolymarketWalletCache.removeWallet(owner: wallet.address) }
       catch { Log.error("[accounts] Failed to remove Polymarket cache: \(error.localizedDescription)") }
@@ -221,10 +230,7 @@ final class AppModel {
 
   func clearBackupStatus() {
     for index in wallets.indices {
-      Preference<Bool>.manualBackup(wallets[index].id).remove(in: defaults)
-      if let groupID = wallets[index].groupID {
-        Preference<Bool>.manualBackup(groupID).remove(in: defaults)
-      }
+      BackupsStore.clearManualBackup(wallets[index], defaults: defaults)
       wallets[index].backedUp = false
       wallets[index].backupType = nil
       wallets[index].backupDate = nil

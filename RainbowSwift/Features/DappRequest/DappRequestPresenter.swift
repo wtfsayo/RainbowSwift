@@ -8,7 +8,7 @@ struct DappRequestPresenter: View {
   var body: some View {
     switch request.kind {
     case .connect, .switchNetwork:
-      WalletConnectApprovalSheet(request: request, queue: queue)
+      WalletConnectApprovalSheet(input: .request(request, queue))
     default:
       DappRequestSheet(request: request, queue: queue)
     }

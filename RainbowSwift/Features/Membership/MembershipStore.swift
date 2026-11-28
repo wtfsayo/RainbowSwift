@@ -2,52 +2,28 @@
 import Foundation
 import Observation
 
-enum MembershipTierLevel: String {
-  case basic = "STAKING_TIER_LEVEL_BASIC"
-  case silver = "STAKING_TIER_LEVEL_SILVER"
-  case gold = "STAKING_TIER_LEVEL_GOLD"
-  case diamond = "STAKING_TIER_LEVEL_DIAMOND"
-  case black = "STAKING_TIER_LEVEL_BLACK"
-}
+private struct MembershipPosition: Decodable {
+  let position: StakingPosition
 
-struct MembershipTier: Decodable, Identifiable {
-  let level: String
-  let name: String
-  let minStakeAmount: String
-  let cashbackBps: Int
-  var id: String { level }
-  var appearance: MembershipTierLevel { MembershipTierLevel(rawValue: level) ?? .basic }
+  private enum CodingKeys: String, CodingKey { case allTiers, tier, pnl }
 
-  static let fallback: [MembershipTier] = [
-    .init(level: MembershipTierLevel.basic.rawValue, name: "Basic", minStakeAmount: "0", cashbackBps: 1000),
-    .init(level: MembershipTierLevel.silver.rawValue, name: "Silver", minStakeAmount: "5000000000000000000000", cashbackBps: 2500),
-    .init(level: MembershipTierLevel.gold.rawValue, name: "Gold", minStakeAmount: "10000000000000000000000", cashbackBps: 5000),
-    .init(level: MembershipTierLevel.diamond.rawValue, name: "Diamond", minStakeAmount: "15000000000000000000000", cashbackBps: 7500),
-    .init(level: MembershipTierLevel.black.rawValue, name: "Black", minStakeAmount: "20000000000000000000000", cashbackBps: 10000),
-  ]
-}
-
-struct MembershipPosition: Decodable {
-  struct Pnl: Decodable {
-    let totalCashbackReceived: String
-    let exchangeRateGain: String
+  init(from decoder: Decoder) throws {
+    position = try StakingPosition(from: decoder)
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    if position.allTiers == nil { _ = try container.decode([MembershipTier].self, forKey: .allTiers) }
+    if position.tier == nil { _ = try container.decode(MembershipTier.self, forKey: .tier) }
+    if position.pnl == nil { _ = try container.decode(StakingPosition.Pnl.self, forKey: .pnl) }
   }
-  let allTiers: [MembershipTier]
-  let decimals: Int
-  let hasPosition: Bool
-  let pnl: Pnl
-  let stakedRnbw: String
-  let poolShares: String?
-  let stakedValueInCurrency: String
-  let tier: MembershipTier
 }
+
+
 
 
 // useRnbwStakingBalance.ts:18-20, useRnbwStakingEarnings.ts:18-20, and
 // useMembershipTierInfo.ts:23-25 derive defaults without replacing missing position data.
 @MainActor @Observable
 final class MembershipStore {
-  private(set) var position: MembershipPosition?
+  private(set) var position: StakingPosition?
   var rewards: RewardsBalance? { rewardsStore.balance }
   private(set) var airdrop: RnbwAirdropResponse.Result?
   private(set) var error: Error?
@@ -62,8 +38,11 @@ final class MembershipStore {
     self.rewardsStore = RewardsStore(client: client)
   }
 
-  var tiers: [MembershipTier] { position?.allTiers.isEmpty == false ? position!.allTiers : MembershipTier.fallback }
-  var tierIndex: Int { tiers.firstIndex(where: { $0.level == position?.tier.level }) ?? 0 }
+  var tiers: [MembershipTier] {
+    guard let tiers = position?.allTiers, !tiers.isEmpty else { return MembershipTier.fallback }
+    return tiers
+  }
+  var tierIndex: Int { tiers.firstIndex(where: { $0.level == position?.tier?.level }) ?? 0 }
   var tier: MembershipTier { tiers[tierIndex] }
   var progress: Double {
     guard tierIndex + 1 < tiers.count else { return 1 }
@@ -92,7 +71,7 @@ final class MembershipStore {
     do {
       let response: MembershipPosition = try await RnbwClient(platform: client).position(address: address, currency: currency)
       guard generation == requestGeneration else { return }
-      position = response
+      position = response.position
     } catch {
       guard generation == requestGeneration else { return }
       self.error = error

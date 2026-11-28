@@ -25,6 +25,47 @@ struct RelayExecutionCommitment {
   let clientRequestId: String
 }
 
+enum RelayABI {
+  enum Failure: Error { case invalidValue }
+
+  static func word(_ value: Int) -> Data {
+    let bytes = Data.bigEndianInt(value)
+    return Data(repeating: 0, count: 32 - bytes.count) + bytes
+  }
+
+  static func uint(_ value: String, hexadecimal: Bool = false) throws -> Data {
+    var input = value
+    if value.hasPrefix("0x") {
+      guard hexadecimal else { throw Failure.invalidValue }
+      let digits = value.dropFirst(2)
+      guard !digits.isEmpty, digits.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }) else {
+        throw Failure.invalidValue
+      }
+      let trimmed = digits.drop(while: { $0 == "0" })
+      input = "0x" + (trimmed.isEmpty ? "0" : String(trimmed))
+    }
+    let bytes: Data
+    do { bytes = Data.bigEndianDecimal(try DelegatedWalletProgram.decimalValue(input)) }
+    catch { throw Failure.invalidValue }
+    return Data(repeating: 0, count: 32 - bytes.count) + bytes
+  }
+
+  static func address(_ value: String) throws -> Data {
+    guard AddressValidation.looksLikeAddress(value), let bytes = Data(hexString: String(value.dropFirst(2))) else { throw Failure.invalidValue }
+    return Data(repeating: 0, count: 12) + bytes
+  }
+
+  static func bytes32(_ value: String) throws -> Data {
+    guard value.hasPrefix("0x"), let bytes = Data(hexString: String(value.dropFirst(2))), bytes.count == 32 else { throw Failure.invalidValue }
+    return bytes
+  }
+
+  static func string(_ value: String) -> Data {
+    let bytes = Data(value.utf8)
+    return word(bytes.count) + bytes + Data(repeating: 0, count: (32 - bytes.count % 32) % 32)
+  }
+}
+
 enum RelayCallHash {
   enum Failure: Error { case invalidCall, invalidValue }
 
@@ -117,47 +158,28 @@ enum RelayCallHash {
     var tails = Data()
     for call in calls {
       guard AddressValidation.looksLikeAddress(call.to),
-            let address = Data(hexString: String(call.to.dropFirst(2))),
             call.data.hasPrefix("0x"), let data = Data(hexString: call.data) else {
         throw Failure.invalidCall
       }
       heads.append(word(calls.count * 32 + tails.count))
       let padding = (32 - data.count % 32) % 32
-      tails.append(try Data(repeating: 0, count: 12) + address + uint(call.value) + word(96)
+      tails.append(try address(call.to) + uint(call.value) + word(96)
                    + word(data.count) + data + Data(repeating: 0, count: padding))
     }
     return word(calls.count) + heads + tails
   }
 
-  private static func word(_ value: Int) -> Data {
-    let bytes = Data.bigEndianInt(value)
-    return Data(repeating: 0, count: 32 - bytes.count) + bytes
-  }
+  private static let word = RelayABI.word
 
   private static func address(_ value: String) throws -> Data {
-    guard AddressValidation.looksLikeAddress(value), let bytes = Data(hexString: String(value.dropFirst(2))) else { throw Failure.invalidCall }
-    return Data(repeating: 0, count: 12) + bytes
+    do { return try RelayABI.address(value) } catch { throw Failure.invalidCall }
   }
 
   private static func bytes32(_ value: String) throws -> Data {
-    guard value.hasPrefix("0x"), let bytes = Data(hexString: String(value.dropFirst(2))), bytes.count == 32 else { throw Failure.invalidValue }
-    return bytes
+    do { return try RelayABI.bytes32(value) } catch { throw Failure.invalidValue }
   }
 
   private static func uint(_ value: String) throws -> Data {
-    let bytes: Data
-    if value.hasPrefix("0x") {
-      let hex = String(value.dropFirst(2))
-      guard !hex.isEmpty, hex.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }),
-            let decoded = Data(hexString: hex.count.isMultiple(of: 2) ? hex : "0" + hex) else { throw Failure.invalidValue }
-      bytes = Data(decoded.drop(while: { $0 == 0 }))
-    } else {
-      guard !value.isEmpty, value.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }) else { throw Failure.invalidValue }
-      let digits = String(value.drop(while: { $0 == "0" }))
-      guard digits.count <= 78 else { throw Failure.invalidValue }
-      bytes = Data.bigEndianDecimal(digits)
-    }
-    guard bytes.count <= 32 else { throw Failure.invalidValue }
-    return Data(repeating: 0, count: 32 - bytes.count) + bytes
+    do { return try RelayABI.uint(value, hexadecimal: true) } catch { throw Failure.invalidValue }
   }
 }

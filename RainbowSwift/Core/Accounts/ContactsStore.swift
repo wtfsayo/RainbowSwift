@@ -12,12 +12,22 @@ struct Contact: Codable, Identifiable, Hashable {
   static let shared = ContactsStore()
 
   private(set) var contacts: [Contact]
+  private(set) var persistenceError: Error?
   private let defaults: UserDefaults
   private let key = "contacts"
 
   init(defaults: UserDefaults = .standard) {
     self.defaults = defaults
-    contacts = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([Contact].self, from: $0) } ?? []
+    if let data = defaults.data(forKey: key) {
+      do { contacts = try JSONDecoder().decode([Contact].self, from: data) }
+      catch {
+        contacts = []
+        persistenceError = error
+        Log.error("[contacts] Failed to decode contacts: \(error.localizedDescription)")
+      }
+    } else {
+      contacts = []
+    }
   }
 
   func contact(for address: String) -> Contact? {
@@ -37,6 +47,12 @@ struct Contact: Codable, Identifiable, Hashable {
   }
 
   private func persist() {
-    if let data = try? JSONEncoder().encode(contacts) { defaults.set(data, forKey: key) }
+    do {
+      defaults.set(try JSONEncoder().encode(contacts), forKey: key)
+      persistenceError = nil
+    } catch {
+      persistenceError = error
+      Log.error("[contacts] Failed to encode contacts: \(error.localizedDescription)")
+    }
   }
 }

@@ -32,6 +32,7 @@ struct ProfileSheet: View {
   @State private var firstTransaction: Date?
   @State private var actionError: String?
   @State private var editingProfile = false
+  @State private var ensDismissCompletion: (() -> Void)?
   @State private var avatarURL: URL?
   @State private var headerURL: URL?
   @State private var contacts = ContactsStore.shared
@@ -209,8 +210,13 @@ struct ProfileSheet: View {
                    transitionDuration: 0.28, springDamping: 1) { token in
       if let address { UniqueTokenExpandedSheet(token: token, ownerAddress: address, store: nftStore, presentingColorScheme: colorScheme) }
     }
-    .sheet(isPresented: $editingProfile, onDismiss: { Task { await load() } }) {
-      if let name { RegisterENSFlow(editing: name) }
+    .sheet(isPresented: $editingProfile, onDismiss: {
+      let completion = ensDismissCompletion
+      ensDismissCompletion = nil
+      completion?()
+      Task { await load() }
+    }) {
+      if let name { RegisterENSFlow(editing: name, afterDismiss: { ensDismissCompletion = $0 }) }
     }
     .accessibilityHidden(showingContactEditor)
     .overlay {
@@ -464,7 +470,7 @@ struct ProfileSheet: View {
         return
       }
       if let name {
-        records = try await ENSRecordsService.profileRecords(name: name, textKeys: Self.keys, resolver: resolver)
+        records = try await ENSRecordsService.profileRecords(name: name, textKeys: Self.keys)
       }
       if address != nil {
         if let avatar = records["avatar"] { avatarURL = try? await resolver.imageURL(record: avatar) }

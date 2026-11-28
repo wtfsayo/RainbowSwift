@@ -19,7 +19,7 @@ enum AssetColor {
 
   private static let persistentColors = UserDefaults(suiteName: "dominant-color-palette") ?? .standard
 
-  private static func persistentRGB(imageURL: URL, measuredURL: URL? = nil) async -> RGB? {
+  static func persistentRGB(imageURL: URL, measuredURL: URL? = nil) async -> RGB? {
     let key = imageURL.absoluteString
     if let hex = persistentColors.string(forKey: key), let cached = RGB(hex: hex) { return cached }
     guard let measured = await dominantColor(url: measuredURL ?? imageURL)?.rounded else { return nil }
@@ -27,28 +27,16 @@ enum AssetColor {
     return measured
   }
 
-  static func color(for asset: WalletAsset, fallbackColor: String? = nil, forceETHColor: Bool = false, isDark: Bool) async -> Color {
-    await rgb(for: asset, fallbackColor: fallbackColor, forceETHColor: forceETHColor, isDark: isDark).color
+  static func color(for asset: WalletAsset, fallbackColor: String? = nil, isDark: Bool) async -> Color {
+    await rgb(for: asset, fallbackColor: fallbackColor, isDark: isDark).color
   }
 
-  /// GasSpeedButton.tsx:179,489 and useColorForAsset.ts:42-67.
-  static func gasChillColor(for asset: WalletAsset?, nftImageURL: URL? = nil, fallbackColor: String? = nil, isDark: Bool) async -> Color {
-    let nftFallback: String?
-    if let nftImageURL {
-      nftFallback = await persistentRGB(imageURL: nftImageURL)?.hex
-    } else {
-      nftFallback = nil
-    }
-    let fallback = nftFallback ?? fallbackColor
-    return await rgb(for: asset, fallbackColor: fallback, forceETHColor: true, isDark: isDark)
-      .chilled(background: RGB(0, 0, 0)).color
-  }
 
-  private static func rgb(for asset: WalletAsset?, fallbackColor: String?, forceETHColor: Bool, isDark: Bool) async -> RGB {
+  static func rgb(for asset: WalletAsset?, fallbackColor: String?, isDark: Bool) async -> RGB {
     let address = asset?.address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
     func adjusted(_ color: RGB) -> RGB { isDark ? color.darkAdjusted : color.lightAdjusted }
     if address == "eth" {
-      let color = isDark ? (forceETHColor ? RGB(31, 135, 255) : RGB(37, 41, 46).brightened()) : RGB(37, 41, 46)
+      let color = isDark ? RGB(37, 41, 46).brightened() : RGB(37, 41, 46)
       return adjusted(color)
     }
     if let primary = asset?.primaryColor.flatMap(RGB.init(hex:)) {
@@ -130,7 +118,7 @@ enum AssetColor {
   }
 }
 
-private struct RGB: Equatable {
+struct RGB: Equatable {
   var r: Double
   var g: Double
   var b: Double
@@ -158,8 +146,7 @@ private struct RGB: Equatable {
   var rounded: RGB { RGB(r.rounded(), g.rounded(), b.rounded()) }
   var hex: String { String(format: "#%02x%02x%02x", Int(r.rounded()), Int(g.rounded()), Int(b.rounded())) }
   var luminance: Double {
-    func linear(_ n: Double) -> Double { let x = n / 255; return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
-    return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+    ColorContrast.luminance(red: r / 255, green: g / 255, blue: b / 255, cutoff: 0.03928)
   }
   func contrast(_ other: RGB) -> Double {
     let a = luminance, b = other.luminance
@@ -169,10 +156,10 @@ private struct RGB: Equatable {
     contrast(RGB(18, 19, 26)) < 1.5 || luminance < 0.11 ? brightened() : self
   }
   var lightAdjusted: RGB {
-    let contrast = 1.05 / (luminance + 0.05)
-    guard contrast < 2.125 else { return self }
+    let contrast = ColorContrast.whiteContrast(luminance: luminance)
+    guard contrast < ColorContrast.tintThreshold else { return self }
     let (l, a, b) = lab
-    let reduction = min(28, max(0, (2.125 - contrast) * (hypot(a, b) < 8 ? 32 : 24)))
+    let reduction = min(28, max(0, (ColorContrast.tintThreshold - contrast) * (hypot(a, b) < 8 ? 32 : 24)))
     return RGB.fromLab(l - reduction, a, b).rounded
   }
   func brightened() -> RGB {

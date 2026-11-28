@@ -75,7 +75,7 @@ final class DelegationExecutionTests: XCTestCase {
 
   func testRevokeEIP7702UnsignedFieldEncoding() throws {
     let zero = DelegationTransaction.zeroAddress
-    let auth = WalletService.Authorization(address: zero, chainId: 1, nonce: 1, yParity: 0, r: "0x" + word("1"), s: "0x" + word("2"))
+    let auth = DelegationSigner.Authorization(address: zero, chainId: 1, nonce: 1, yParity: 0, r: "0x" + word("1"), s: "0x" + word("2"))
     let transaction = DelegationTransaction(account: owner, chainId: 1, nonce: 0, gas: 96_000, priorityFee: "1", maxFee: "2",
       value: "0", data: Data(), authorization: auth)
     let preimage = "04f83c018001028301770094" + owner.dropFirst(2) + "8080c0dbda0194" + zero.dropFirst(2) + "01800102"

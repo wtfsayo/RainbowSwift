@@ -70,6 +70,7 @@ struct WalletView: View {
   @State private var showAvatarPicker = false
   @State private var showProfile = false
   @State private var showRegistration = false
+  @State private var ensDismissCompletion: (() -> Void)?
   @State private var showWalletError = false
   @State private var restoreAfterError = false
   @State private var showRestore = false
@@ -94,7 +95,7 @@ struct WalletView: View {
   @AppStorage(.dismissedRnbwFeatureCard) private var dismissedRnbwCard: Bool
   @State private var perps = PerpsStore.shared
   @State private var conversion = CurrencyConversionStore.shared
-  private var usdToNativeRate: Decimal { conversion.rate(for: currencyCode) }
+  private var usdToNativeRate: Decimal { conversion.rate(for: currencyCode) ?? 1 }
   @State private var polymarket = PolymarketBrowseStore()
   @State private var polymarketWallet = PolymarketStore()
   @State private var closePerpsPosition: PerpsClearinghouse.PositionEntry.Position?
@@ -182,8 +183,12 @@ struct WalletView: View {
     .sheet(isPresented: $showProfile, onDismiss: { scannedProfile = nil }) {
       if let name = scannedProfile ?? app.account?.ens { ProfileSheet(addressOrName: name, isPreview: false) }
     }
-    .sheet(isPresented: $showRegistration) {
-      RegisterENSFlow(initialName: ownsENS ? app.account?.ens : nil)
+    .sheet(isPresented: $showRegistration, onDismiss: {
+      let completion = ensDismissCompletion
+      ensDismissCompletion = nil
+      completion?()
+    }) {
+      RegisterENSFlow(initialName: ownsENS ? app.account?.ens : nil, afterDismiss: { ensDismissCompletion = $0 })
     }
     .sheet(isPresented: $showWalletError, onDismiss: {
       if restoreAfterError {
@@ -612,7 +617,7 @@ struct WalletView: View {
   private var polymarketSection: some View {
     VStack(spacing: 0) {
       if !hasPolymarketContent { Color.clear.frame(height: 8) }
-      Button { router.present(.polymarket) } label: {
+      Button { router.present(.polymarket(page: .browse, destination: nil, category: nil, sportsScope: nil)) } label: {
         HStack(spacing: 8) {
           RText(L.t("account.tab_polymarket"), .heading22, weight: .heavy)
           RText("􀆊", RainbowType(size: 14, lineHeight: 18, tracking: 0, weight: .heavy), color: accent, align: .center)
@@ -625,7 +630,7 @@ struct WalletView: View {
         }.padding(.horizontal, 20).frame(height: 48).contentShape(Rectangle())
       }.buttonStyle(.pressAnimation(scaleTo: 1.05))
       if hasPolymarketContent {
-        WalletAvailableBalanceRow(balance: polymarketWallet.collateralBalance ?? 0) { router.present(.polymarket) }
+        WalletAvailableBalanceRow(balance: polymarketWallet.collateralBalance ?? 0) { router.present(.polymarket(page: .browse, destination: nil, category: nil, sportsScope: nil)) }
       }
       ForEach(polymarket.positions) { position in
         WalletPolymarketPositionRow(position: position) { selectedPolymarketPosition = position }
@@ -636,7 +641,7 @@ struct WalletView: View {
   private var perpsSection: some View {
     VStack(spacing: 0) {
       if !hasPerpsContent { Color.clear.frame(height: 8) }
-      Button { router.present(.perps) } label: {
+      Button { router.present(.perps(nil)) } label: {
         HStack(spacing: 8) {
           RText(L.t("account.tab_perps"), .heading22, weight: .heavy)
           RText("􀆊", RainbowType(size: 14, lineHeight: 18, tracking: 0, weight: .heavy), color: accent, align: .center)
@@ -647,13 +652,12 @@ struct WalletView: View {
         }.padding(.horizontal, 20).frame(height: 48).contentShape(Rectangle())
       }.buttonStyle(.pressAnimation(scaleTo: 1.05))
       if hasPerpsContent {
-        WalletAvailableBalanceRow(balance: perps.availableBalance ?? 0) { router.present(.perps) }
+        WalletAvailableBalanceRow(balance: perps.availableBalance ?? 0) { router.present(.perps(nil)) }
         ForEach(Array(perpsPositions.enumerated()), id: \.offset) { _, entry in
           let position = entry.position
           let symbol = position.coin.contains(":") || entry.dex.isEmpty ? position.coin : "\(entry.dex):\(position.coin)"
           WalletPerpsPositionRow(position: position, market: perps.markets.first { $0.symbol == symbol }) { market in
-            router.perpsDestination = .market(market)
-            router.present(.perps)
+            router.present(.perps(.market(market)))
           } onClose: {
             closePerpsPosition = PerpsClearinghouse.PositionEntry.Position(
               coin: symbol, szi: position.szi, leverage: position.leverage, liquidationPx: position.liquidationPx,
@@ -670,7 +674,7 @@ struct WalletView: View {
     CardRowWrapper {
       ZStack(alignment: .topTrailing) {
         Button {
-          router.present(membershipEnabled || remoteConfig.bool("rnbw_membership_enabled") ? .membership : .rewards)
+          router.present(membershipEnabled || remoteConfig.bool("rnbw_membership_enabled") ? .membership(nil) : .rewards)
         } label: {
           HStack(spacing: 12) {
             Image("RnbwCoin").resizable().frame(width: 52, height: 52)

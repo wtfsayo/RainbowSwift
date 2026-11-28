@@ -11,82 +11,6 @@ import UIKit
 import UniformTypeIdentifiers
 import OSLog
 
-struct ENSRecordField: Identifiable {
-  let key: String
-  let label: String
-  let placeholder: String
-  let limit: Int
-  var id: String { key }
-
-  static var all: [ENSRecordField] { [
-    .init(key: "name", label: L.t("profiles.create.name"), placeholder: L.t("profiles.create.name_placeholder"), limit: 50),
-    .init(key: "description", label: L.t("profiles.create.bio"), placeholder: L.t("profiles.create.bio_placeholder"), limit: 160),
-    .init(key: "url", label: L.t("profiles.create.website"), placeholder: L.t("profiles.create.website_placeholder"), limit: 100),
-    .init(key: "com.twitter", label: L.t("profiles.create.twitter"), placeholder: L.t("profiles.create.username_placeholder"), limit: 16),
-    .init(key: "email", label: L.t("profiles.create.email"), placeholder: L.t("profiles.create.email_placeholder"), limit: 50),
-    .init(key: "com.instagram", label: L.t("profiles.create.instagram"), placeholder: L.t("profiles.create.username_placeholder"), limit: 30),
-    .init(key: "com.discord", label: L.t("profiles.create.discord"), placeholder: L.t("profiles.create.username_placeholder"), limit: 50),
-    .init(key: "com.github", label: L.t("profiles.create.github"), placeholder: L.t("profiles.create.username_placeholder"), limit: 20),
-    .init(key: "BTC", label: L.t("profiles.create.btc"), placeholder: L.t("profiles.create.wallet_placeholder", ["coin": L.t("profiles.create.btc")]), limit: 42),
-    .init(key: "com.snapchat", label: L.t("profiles.create.snapchat"), placeholder: L.t("profiles.create.username_placeholder"), limit: 16),
-    .init(key: "org.telegram", label: L.t("profiles.create.telegram"), placeholder: L.t("profiles.create.username_placeholder"), limit: 30),
-    .init(key: "com.reddit", label: L.t("profiles.create.reddit"), placeholder: L.t("profiles.create.username_placeholder"), limit: 30),
-    .init(key: "notice", label: L.t("profiles.create.notice"), placeholder: L.t("profiles.create.notice_placeholder"), limit: 100),
-    .init(key: "keywords", label: L.t("profiles.create.keywords"), placeholder: L.t("profiles.create.keywords_placeholder"), limit: 100),
-    .init(key: "LTC", label: L.t("profiles.create.ltc"), placeholder: L.t("profiles.create.wallet_placeholder", ["coin": L.t("profiles.create.ltc")]), limit: 64),
-    .init(key: "DOGE", label: L.t("profiles.create.doge"), placeholder: L.t("profiles.create.wallet_placeholder", ["coin": L.t("profiles.create.doge")]), limit: 34),
-    .init(key: "contenthash", label: L.t("profiles.create.content"), placeholder: L.t("profiles.create.content_placeholder"), limit: 256)
-  ] }
-
-  static var editorTextKeys: [String] {
-    all.map(\.key).filter { ENSCoinRecord.types[$0] == nil && $0 != "contenthash" }
-      + ["avatar", "header", "me.rainbow.displayName", "content"]
-  }
-
-  static var profileTextKeys: [String] {
-    all.map(\.key).filter { ENSCoinRecord.types[$0] == nil && $0 != "contenthash" }
-      + ["avatar", "header", "me.rainbow.displayName"]
-  }
-
-  static var profileTags: [String] {
-    all.map(\.key).filter { $0 != "description" && $0 != "contenthash" }
-      .flatMap { $0 == "name" ? [$0, "me.rainbow.displayName"] : [$0] }
-  }
-
-  static let profileLinks = [
-    "com.twitter": "https://x.com/", "com.github": "https://github.com/",
-    "com.instagram": "https://instagram.com/", "com.reddit": "https://reddit.com/",
-    "org.telegram": "https://t.me/"
-  ]
-  static let profileLabels = [
-    "url": "website", "com.twitter": "twitter", "com.github": "github",
-    "com.instagram": "instagram", "com.reddit": "reddit", "org.telegram": "telegram"
-  ]
-  static let profileIcons = [
-    "com.twitter": "X", "com.github": "GitHub", "com.instagram": "Instagram",
-    "com.snapchat": "Snapchat", "com.discord": "Discord", "com.reddit": "Reddit",
-    "org.telegram": "Telegram", "BTC": "BTC", "LTC": "LTC", "DOGE": "DOGE"
-  ]
-
-  func validationError(_ value: String) -> String? {
-    guard !value.isEmpty else { return nil }
-    switch key {
-    case "BTC", "LTC", "DOGE":
-      return (try? ENSCoinRecord.encode(key: key, value: value)) == nil ? L.t("profiles.create.invalid_asset", ["coin": key]) : nil
-    case "contenthash":
-      return (try? ENSContenthash.contenthash(value)) == nil ? L.t("profiles.create.invalid_content_hash") : nil
-    case "email":
-      return value.range(of: #"^\S+@\S+\.\S+$"#, options: .regularExpression) == nil ? L.t("profiles.create.invalid_email") : nil
-    case "url":
-      return value.range(of: #"[-a-zA-Z0-9@:%._+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b([-a-zA-Z0-9()@:%_+.~#?&//=]*)"#, options: .regularExpression) == nil ? L.t("profiles.create.invalid_website") : nil
-    case "com.twitter", "com.instagram", "com.discord", "com.github", "com.snapchat", "org.telegram", "com.reddit":
-      let patterns = ["com.twitter": #"^\w*$"#, "com.instagram": #"^[\w.]*$"#, "com.discord": #"^\w+#[0-9]{4}$"#,
-                      "com.github": #"^[\w.-]*$"#, "com.snapchat": #"^[\w.]*$"#, "org.telegram": #"^[\w#.]*$"#, "com.reddit": #"^[\w#.]*$"#]
-      return value.range(of: patterns[key]!, options: .regularExpression) == nil ? L.t("profiles.create.invalid_username", ["app": label]) : nil
-    default: return nil
-    }
-  }
-}
 
 struct ENSRecordChips: View {
   @Binding var selected: Set<String>
@@ -1208,6 +1132,83 @@ struct ENSCommitHourglass: View {
       .background(Circle().fill(accent.opacity(0.06)))
       .rotationEffect(.degrees(angle))
       .accessibilityHidden(true)
+    }
+  }
+}
+
+struct ENSTransferConfirmationDetails: View {
+  let ensAvailableOptions: Set<ENSTransferOption>
+  @Binding var ensOptions: Set<ENSTransferOption>
+  let ensEstimating: Bool
+  let fee: String
+  private let assetColor = RColor.Legacy.appleBlue
+  @State private var explanation: ExplainType?
+
+  init(ensAvailableOptions: Set<ENSTransferOption>, ensOptions: Binding<Set<ENSTransferOption>>, ensEstimating: Bool, fee: String) {
+    self.ensAvailableOptions = ensAvailableOptions
+    self._ensOptions = ensOptions
+    self.ensEstimating = ensEstimating
+    self.fee = fee
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      ensDetails
+    }
+    .explainSheet(item: $explanation)
+  }
+
+  private var ensDetails: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      if !ensAvailableOptions.isEmpty {
+        Button { explanation = .ensConfiguration } label: {
+          HStack {
+            Text("􀅵")
+            RText(L.t("wallet.transaction.ens_configuration_options"), .sub15, weight: .bold, token: .secondary80)
+            Spacer()
+            RText("􀅵", .deprecated14, weight: .heavy, token: .secondary60)
+          }.padding(10).background(RColor.fill, in: RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.pressAnimation(scaleTo: 0.95))
+        .padding(.bottom, 19)
+        VStack(alignment: .leading, spacing: 16) {
+          ForEach(ENSTransferOption.allCases.filter { ensAvailableOptions.contains($0) }) { option in
+            Button {
+              if ensOptions.contains(option) { ensOptions.remove(option) } else { ensOptions.insert(option) }
+            } label: {
+              HStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 7)
+                  .fill(ensOptions.contains(option) ? assetColor : .clear)
+                  .frame(width: 20, height: 20)
+                  .overlay(RoundedRectangle(cornerRadius: 7).stroke(ensOptions.contains(option) ? assetColor : RColor.secondary60, lineWidth: 2))
+                  .overlay {
+                    if ensOptions.contains(option) {
+                      RText("􀆅", RainbowType(size: 12, lineHeight: 14, tracking: 0.6, weight: .bold), weight: .bold, color: .white)
+                    }
+                  }
+                RText(option.label, .sub15, weight: .bold, token: .secondary80)
+                Spacer()
+              }.contentShape(Rectangle()).frame(minHeight: 44)
+            }
+            .buttonStyle(.pressAnimation(scaleTo: 0.925))
+            .accessibilityIdentifier(option.rawValue)
+            .accessibilityAddTraits(ensOptions.contains(option) ? .isSelected : [])
+          }
+        }
+        .padding(.bottom, 24)
+      }
+      Group {
+        HStack {
+          RText(L.t("gas.network_fee"), .sub15, weight: .bold, token: .secondary60)
+          Spacer()
+          if ensEstimating {
+            ProgressView()
+          } else {
+            RText("\(fee) ETH", .sub15, weight: .bold, token: .secondary60)
+          }
+        }
+        .padding(.bottom, 24)
+      }
     }
   }
 }

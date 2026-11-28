@@ -17,6 +17,11 @@ struct DelegationStatus: Decodable {
 }
 
 struct DelegationStatusClient {
+  struct WalletSnapshot {
+    var delegations: [WalletDelegation] = []
+    var refreshError: Error?
+  }
+
   private struct WalletResponse: Decodable { let result: [String: DelegationStatus] }
   private struct NetworkResponse: Decodable { let result: DelegationStatus? }
   var platform = PlatformClient()
@@ -26,6 +31,31 @@ struct DelegationStatusClient {
     struct Entry { let status: DelegationStatus; let expiry: ContinuousClock.Instant }
     var entries: [String: [Int: Entry]] = [:]
     var cached: [String: [Int: DelegationStatus]] = [:]
+    var observers: [String: [UUID: AsyncStream<Void>.Continuation]] = [:]
+
+    func refreshSignals(address: String) -> AsyncStream<Void> {
+      let address = address.lowercased()
+      let id = UUID()
+      return AsyncStream { continuation in
+        observers[address, default: [:]][id] = continuation
+        continuation.yield(())
+        let timer = Task {
+          while !Task.isCancelled {
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            continuation.yield(())
+          }
+        }
+        continuation.onTermination = { [weak self] _ in
+          timer.cancel()
+          Task { await self?.removeObserver(address: address, id: id) }
+        }
+      }
+    }
+
+    private func removeObserver(address: String, id: UUID) {
+      observers[address]?[id] = nil
+      if observers[address]?.isEmpty == true { observers[address] = nil }
+    }
 
     func set(address: String, chainId: Int, contract: String?) {
       let address = address.lowercased()
@@ -34,6 +64,9 @@ struct DelegationStatusClient {
         updates: contract == nil ? .init(reason: "UPDATE_REASON_RAINBOW_ONBOARDING", latest: cached[address]?[chainId]?.updates?.latest) : nil)
       entries[address, default: [:]][chainId] = Entry(status: status, expiry: .now.advanced(by: .seconds(120)))
       cached[address, default: [:]][chainId] = status
+      for observer in observers[address]?.values ?? Dictionary<UUID, AsyncStream<Void>.Continuation>().values {
+        observer.yield(())
+      }
     }
 
     func merge(address: String, result: [Int: DelegationStatus], chainId: Int? = nil) -> [Int: DelegationStatus] {
@@ -56,6 +89,29 @@ struct DelegationStatusClient {
 
   static func record(address: String, chainId: Int, contract: String?) async {
     await OptimisticUpdates.shared.set(address: address, chainId: chainId, contract: contract)
+  }
+
+  static func walletSnapshots(address: String, initial: WalletSnapshot,
+                              load: @escaping (String) async throws -> [WalletDelegation]) -> AsyncStream<WalletSnapshot> {
+    AsyncStream { continuation in
+      let task = Task {
+        var snapshot = initial
+        let signals = await OptimisticUpdates.shared.refreshSignals(address: address)
+        for await _ in signals {
+          do {
+            let delegations = try await load(address)
+            guard !Task.isCancelled else { break }
+            snapshot = WalletSnapshot(delegations: delegations)
+          } catch {
+            guard !Task.isCancelled else { break }
+            snapshot.refreshError = error
+          }
+          continuation.yield(snapshot)
+        }
+        continuation.finish()
+      }
+      continuation.onTermination = { _ in task.cancel() }
+    }
   }
 
   // SDK src/contract/delegationIndicator.ts:3556-3568.

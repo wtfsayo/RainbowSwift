@@ -61,13 +61,9 @@ extension Preference where Value == [String: Bool] {
 extension Preference where Value == [Double] {
 }
 
-extension Preference where Value == [String: Any] {
-  static var preferredGasSpeed: Self { Self(key: "preferred gas speed", defaultValue: [:]) }
-}
 
 extension Preference where Value == Bool {
   static var hasShownNotificationPermissionScreen: Self { Self(key: "hasShownNotificationPermissionScreen", defaultValue: false) }
-  static var notificationPending: Self { Self(key: "onboarding.notification.pending", defaultValue: false) }
 }
 
 extension AppStorage where Value == String {

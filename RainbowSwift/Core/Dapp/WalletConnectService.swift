@@ -45,6 +45,19 @@ final class WalletConnectService {
   private var subscriptions = Set<AnyCancellable>()
   private var configured = false
 
+  func selectedAddress(for session: WalletConnectSign.Session) -> String? {
+    session.namespaces["eip155"]?.accounts.first?.address
+  }
+
+  private func authorized(topic: String, chain: WalletConnectUtils.Blockchain, method: String, address: String, expiry: UInt64?) -> Bool {
+    guard expiry.map({ $0 > UInt64(Date().timeIntervalSince1970) }) ?? true,
+          let session = WalletKit.instance.getSessions().first(where: { $0.topic == topic }),
+          let namespace = session.namespaces[chain.namespace] else { return false }
+    return namespace.methods.contains(method) && namespace.accounts.contains {
+      $0.blockchain == chain && $0.address.caseInsensitiveCompare(address) == .orderedSame
+    }
+  }
+
   private func enqueueNotice(_ notice: Notice) {
     queuedNotices.append(notice)
     presentNextNotice()
@@ -116,6 +129,7 @@ final class WalletConnectService {
     }
     let namespaces = try namespacesResult.get()
     _ = try await WalletKit.instance.approve(proposalId: proposal.id, namespaces: namespaces)
+    sessions = WalletKit.instance.getSessions()
     proposals.removeAll { $0.id == proposal.id }
     enqueueNotice(.connect)
   }
@@ -148,7 +162,7 @@ final class WalletConnectService {
                 let origin = URL(string: session.peer.url), origin.host != nil else {
             throw JSONRPCError(code: 4100, message: "The requested account is not authorized.")
           }
-          guard request.method != "eth_sign" else {
+          guard !DappProvider.walletConnectRejects(request.method) else {
             notice = .error("eth_sign")
             throw JSONRPCError(code: 4200, message: "Unsupported method.")
           }
@@ -195,8 +209,9 @@ final class WalletConnectService {
             }
           }
           guard let account = namespace.accounts.first(where: { candidate in
-            candidate.blockchain == request.chainId && (requestedAddress.map { $0.caseInsensitiveCompare(candidate.address) == .orderedSame } ?? true)
-          }) else {
+                  candidate.blockchain == request.chainId &&
+                    (requestedAddress.map { $0.caseInsensitiveCompare(candidate.address) == .orderedSame } ?? true)
+                }) else {
             throw JSONRPCError(code: 4100, message: "The requested account is not authorized.")
           }
           if isSigning {
@@ -220,10 +235,7 @@ final class WalletConnectService {
             result = try await requestChainSwitch(topic: request.topic, origin: origin, address: account.address, chain: target, chainID: id, expiry: request.expiryTimestamp, dappName: session.peer.name, dappImageURL: session.peer.icons.first.flatMap(URL.init(string:)))
           } else {
             result = try await DappProvider.shared.handleWalletConnect(method: request.method, params: params, origin: origin, address: account.address, chainID: chainID, queue: requestQueue, dappName: session.peer.name, dappImageURL: session.peer.icons.first.flatMap(URL.init(string:))) {
-              (request.expiryTimestamp.map { $0 > UInt64(Date().timeIntervalSince1970) } ?? true) &&
-                (WalletKit.instance.getSessions().first(where: { $0.topic == request.topic })?.namespaces[request.chainId.namespace].map {
-                  $0.methods.contains(request.method) && $0.accounts.contains(where: { $0.blockchain == request.chainId && $0.address.caseInsensitiveCompare(account.address) == .orderedSame })
-                } ?? false)
+              self.authorized(topic: request.topic, chain: request.chainId, method: request.method, address: account.address, expiry: request.expiryTimestamp)
             }
           }
           if result is NSNull { response = .response(AnyCodable(Optional<String>.none)) }
@@ -250,26 +262,15 @@ final class WalletConnectService {
     }
   }
   private func requestChainSwitch(topic: String, origin: URL, address: String, chain: WalletConnectUtils.Blockchain, chainID: Int, expiry: UInt64?, dappName: String?, dappImageURL: URL?) async throws -> Any {
-    try await withCheckedThrowingContinuation { continuation in
-      requestQueue.enqueue(DappRequest(origin: origin, kind: .switchNetwork(address: address), chainID: chainID, isBrowser: false, dappName: dappName, dappImageURL: dappImageURL, approve: { _ in
-        do {
-          guard expiry.map({ $0 > UInt64(Date().timeIntervalSince1970) }) ?? true,
-                DappProvider.shared.account?.address.caseInsensitiveCompare(address) == .orderedSame,
-                let namespace = WalletKit.instance.getSessions().first(where: { $0.topic == topic })?.namespaces[chain.namespace],
-                namespace.methods.contains("wallet_switchEthereumChain"),
-                namespace.accounts.contains(where: { $0.blockchain == chain && $0.address.caseInsensitiveCompare(address) == .orderedSame }) else {
-            throw JSONRPCError(code: 4100, message: "The requested account is not authorized.")
-          }
-          if namespace.events.contains("chainChanged") {
-            try await WalletKit.instance.emit(topic: topic, event: WalletConnectSign.Session.Event(name: "chainChanged", data: AnyCodable("0x" + String(chainID, radix: 16))), chainId: chain)
-          }
-          continuation.resume(returning: NSNull())
-          return NSNull()
-        } catch {
-          continuation.resume(throwing: error)
-          throw error
-        }
-      }, reject: { continuation.resume(throwing: JSONRPCError(code: 4001, message: "User rejected the request.")) }))
+    try await DappProvider.shared.requestApproval(origin: origin, kind: .switchNetwork(address: address), queue: requestQueue, chainID: chainID, dappName: dappName, dappImageURL: dappImageURL) { _ in
+      guard self.authorized(topic: topic, chain: chain, method: "wallet_switchEthereumChain", address: address, expiry: expiry),
+            let namespace = WalletKit.instance.getSessions().first(where: { $0.topic == topic })?.namespaces[chain.namespace] else {
+        throw JSONRPCError(code: 4100, message: "The requested account is not authorized.")
+      }
+      if namespace.events.contains("chainChanged") {
+        try await WalletKit.instance.emit(topic: topic, event: WalletConnectSign.Session.Event(name: "chainChanged", data: AnyCodable("0x" + String(chainID, radix: 16))), chainId: chain)
+      }
+      return NSNull()
     }
   }
 

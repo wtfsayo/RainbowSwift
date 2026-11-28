@@ -1,5 +1,41 @@
 import Foundation
 import Observation
+/// Swap screen params (RN `navigateToSwaps({ inputAsset, outputAsset })` from the expanded asset sheet and other entry points).
+struct SwapPrefill: Equatable {
+  var inputAsset: WalletAsset?
+  var outputAsset: WalletAsset?
+}
+
+enum TransactionPresentation {
+  static func title(type: String, status: String?) -> String {
+    let normalized = status == "pending" ? "pending" : status == "failed" ? "failed" : "confirmed"
+    return L.t("transactions.type.\(type).\(normalized)")
+  }
+
+  static func icon(type: String) -> String {
+    switch type {
+    case "airdrop": return "􀐚"
+    case "approve", "delegate": return "􀁢"
+    case "contract_interaction": return "􀉆"
+    case "receive", "claim", "borrow", "deployment": return "􀄩"
+    case "send": return "􀈟"
+    case "swap": return "􀖅"
+    case "bid": return "􀑍"
+    case "burn": return "􀙬"
+    case "mint": return "􀫸"
+    case "purchase": return "􀍣"
+    case "sale": return "􀋡"
+    case "wrap", "unwrap": return "􀑉"
+    case "cancel": return "􀁠"
+    case "bridge", "repay": return "􀄹"
+    case "stake", "deposit": return "􀄷"
+    case "unstake", "withdraw": return "􀄲"
+    case "revoke", "revoke_delegation": return "􀁎"
+    case "speed_up", "launch": return "􀓎"
+    default: return ""
+    }
+  }
+}
 
 struct PlatformActivityRowModel: Identifiable {
   let transaction: PlatformTransaction
@@ -18,8 +54,7 @@ struct PlatformActivityRowModel: Identifiable {
     return formatter.date(from: value)
   }
   var title: String {
-    let status = transaction.status == "pending" ? "pending" : transaction.status == "failed" ? "failed" : "confirmed"
-    return L.t("transactions.type.\(type).\(status)")
+    TransactionPresentation.title(type: type, status: transaction.status)
   }
   var changes: [PlatformTransaction.Change] { (transaction.changes ?? []).filter { $0.asset != nil } }
   var asset: PlatformTransaction.ChangeAsset? {
@@ -105,6 +140,39 @@ struct ActivityRowModel: Identifiable {
     case pending(PendingSend)
   }
   let source: Source
+
+  func swapRetryPrefill(assets: [WalletAsset]) -> SwapPrefill {
+    func asset(address: String, chainID: Int, symbol: String, name: String, decimals: Int,
+               iconURL: URL?, isNative: Bool) -> WalletAsset {
+      assets.first { $0.chainId == chainID && $0.address.caseInsensitiveCompare(address) == .orderedSame }
+        ?? WalletAsset(token: address, chainId: chainID, chainName: nil, symbol: symbol, name: name,
+                       decimals: decimals, iconURL: iconURL, primaryColor: nil, isNativeAsset: isNative)
+    }
+    switch source {
+    case .pending(let pending):
+      let address = pending.contract ?? EthereumAssetMetadata.address
+      let input = asset(address: address, chainID: pending.chainID, symbol: pending.symbol, name: pending.assetName,
+                        decimals: pending.decimals, iconURL: pending.iconURL, isNative: pending.contract == nil)
+      let output = pending.swapOutput.map {
+        asset(address: $0.address, chainID: $0.chainID ?? pending.chainID, symbol: $0.symbol, name: $0.name,
+              decimals: $0.decimals, iconURL: $0.iconURL, isNative: $0.address.lowercased() == EthereumAssetMetadata.address)
+      }
+      return SwapPrefill(inputAsset: input, outputAsset: output)
+    case .platform(let row):
+      if row.changes.isEmpty,
+         let pending = PendingSendStore.find(hash: row.transaction.hash, chainID: row.transaction.chainId.value) {
+        return ActivityRowModel(source: .pending(pending)).swapRetryPrefill(assets: assets)
+      }
+      func changedAsset(_ direction: String) -> WalletAsset? {
+        guard let token = row.changes.first(where: { $0.direction == direction })?.asset,
+              let address = token.address else { return nil }
+        return asset(address: address, chainID: token.chainId?.value ?? row.transaction.chainId.value,
+                     symbol: token.symbol ?? "", name: token.name ?? "", decimals: token.decimals ?? 18,
+                     iconURL: token.iconUrl.flatMap(URL.init(string:)), isNative: token.type == "native")
+      }
+      return SwapPrefill(inputAsset: changedAsset("out"), outputAsset: changedAsset("in"))
+    }
+  }
 
   var id: String {
     switch source {

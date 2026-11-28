@@ -284,7 +284,7 @@ struct DappBrowserScreen: View {
       if let url = store.active.url {
         ShareLink(item: url) { Label(L.t("dapp_browser.menus.share"), systemImage: "square.and.arrow.up") }
         if !BrowserSearch.isSearch(url) {
-          let site = menuFavorite(url)
+          let site = BrowserIdentity.favorite(for: url, favicon: store.active.favicon)
           let isFavorite = store.isFavorite(site.url)
           Button(L.t(isFavorite ? "dapp_browser.menus.undo_favorite" : "dapp_browser.menus.favorite"), systemImage: isFavorite ? "star.slash" : "star") {
             store.toggleFavorite(site)
@@ -307,13 +307,6 @@ struct DappBrowserScreen: View {
     }.accessibilityLabel("Site menu")
   }
 
-  private func menuFavorite(_ url: URL) -> BrowserSite {
-    let host = url.host ?? url.absoluteString
-    let formatted = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-    let name = BrowserIdentity.favoriteName(formatted, fallback: formatted)
-    return BrowserSite(name: name, url: formatted,
-      image: store.active.favicon ?? "https://\(formatted)/apple-touch-icon.png")
-  }
 
   private func iconButton(_ label: String, image: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
     Button(action: action) {

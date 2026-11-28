@@ -1,6 +1,38 @@
 // SDK readStatusSnapshot and Rainbow's managedExecutionStatus.ts / managedExecutionFailure.ts.
 import CoreFoundation
 import Foundation
+enum RelaySettlement {
+  static let interval: Duration = .seconds(2)
+  static let recoveryAttempts = 6
+  static let confirmationTimeout: Duration = .seconds(120)
+  enum StatusFailure {
+    case transient(Error)
+    case permanent(Error)
+
+    init(_ error: Error) {
+      if error is URLError {
+        self = .transient(error)
+      } else if case .http(let code, _, _)? = error as? RainbowRelayClient.Failure,
+                code == 408 || code == 429 || code >= 500 {
+        self = .transient(error)
+      } else {
+        self = .permanent(error)
+      }
+    }
+
+    var message: String {
+      switch self {
+      case .transient(let error), .permanent(let error): return error.localizedDescription
+      }
+    }
+  }
+
+
+  static func pending(executionId: String) -> ManagedExecutionStatus {
+    ManagedExecutionStatus(pending: executionId)
+  }
+}
+
 
 struct ManagedExecutionStatus {
   let executionId: String

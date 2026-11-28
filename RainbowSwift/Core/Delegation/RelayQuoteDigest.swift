@@ -65,32 +65,19 @@ enum RelayQuoteDigest {
     return "0x" + Hash.keccak256(data: word(17 * 32) + staticBindings + staticTerms + dynamicDomain).hexString
   }
 
-  private static func word(_ value: Int) -> Data {
-    let bytes = Data.bigEndianInt(value)
-    return Data(repeating: 0, count: 32 - bytes.count) + bytes
-  }
+  private static let word = RelayABI.word
 
   private static func uint(_ value: String) throws -> Data {
-    guard !value.isEmpty, value.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }) else { throw Failure.invalidValue }
-    let digits = String(value.drop(while: { $0 == "0" }))
-    guard digits.count <= 78 else { throw Failure.invalidValue }
-    let bytes = Data.bigEndianDecimal(digits)
-    guard bytes.count <= 32 else { throw Failure.invalidValue }
-    return Data(repeating: 0, count: 32 - bytes.count) + bytes
+    do { return try RelayABI.uint(value) } catch { throw Failure.invalidValue }
   }
 
   private static func bytes32(_ value: String) throws -> Data {
-    guard value.hasPrefix("0x"), let bytes = Data(hexString: String(value.dropFirst(2))), bytes.count == 32 else { throw Failure.invalidValue }
-    return bytes
+    do { return try RelayABI.bytes32(value) } catch { throw Failure.invalidValue }
   }
 
   private static func address(_ value: String) throws -> Data {
-    guard AddressValidation.looksLikeAddress(value), let bytes = Data(hexString: String(value.dropFirst(2))) else { throw Failure.invalidValue }
-    return Data(repeating: 0, count: 12) + bytes
+    do { return try RelayABI.address(value) } catch { throw Failure.invalidValue }
   }
 
-  private static func string(_ value: String) -> Data {
-    let bytes = Data(value.utf8)
-    return word(bytes.count) + bytes + Data(repeating: 0, count: (32 - bytes.count % 32) % 32)
-  }
+  private static let string = RelayABI.string
 }

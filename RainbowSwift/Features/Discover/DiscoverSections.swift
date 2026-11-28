@@ -217,9 +217,9 @@ struct DiscoverSections: View {
     }
     .sheet(isPresented: $showingPerpsExplain, onDismiss: {
       hasSeenPerpsExplainSheet = true
-      router.perpsDestination = pendingPerpsDestination
+      let destination = pendingPerpsDestination
       pendingPerpsDestination = nil
-      router.present(.perps)
+      router.present(.perps(destination))
     }) {
       PerpsExplainSheet()
         .presentationDetents([.large])
@@ -235,9 +235,8 @@ struct DiscoverSections: View {
       case "tokens": onTapSearch()
       case "predictions":
         let segments = Array((section.destination ?? []).dropFirst())
-        router.polymarketCategory = segments.first
-        router.polymarketSportsScope = segments.first == "sports" ? (segments.dropFirst().first ?? "live") : nil
-        router.present(.polymarket)
+        router.present(.polymarket(page: .browse, destination: nil, category: segments.first,
+                                   sportsScope: segments.first == "sports" ? (segments.dropFirst().first ?? "live") : nil))
       default: navigateToPerps((section.destination?.count ?? 0) > 1 ? .search : nil)
       }
     } label: {
@@ -255,8 +254,7 @@ struct DiscoverSections: View {
 
   private func navigateToPerps(_ destination: AppRouter.PerpsDestination? = nil) {
     if hasSeenPerpsExplainSheet {
-      router.perpsDestination = destination
-      router.present(.perps)
+      router.present(.perps(destination))
     } else {
       pendingPerpsDestination = destination
       showingPerpsExplain = true
@@ -676,28 +674,42 @@ private struct DiscoverMarketRow: View {
       let color = await AssetColor.color(for: token.walletAsset(networks: [:]), isDark: colorScheme == .dark)
       if !Task.isCancelled { accent = color }
     }
-    .task(id: "\(token.id)-\(currencyCode)-\(scenePhase)") {
-      guard scenePhase == .active else { return }
-      while !Task.isCancelled {
-        try? await liveTokens.refresh(address: token.address, chainId: token.chainId, currency: currencyCode)
-        do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
-      }
-    }
-    .task(id: "\(token.id)-\(currencyCode)-\(scenePhase)") {
-      chartPoints = nil
-      guard scenePhase == .active else { return }
-      let query = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { priceCharts { day { points } } } }"
-      while !Task.isCancelled {
-        if let result = try? await ExternalTokenCache.fetch(address: token.address, chainID: token.chainId, currency: currencyCode, query: query),
-           !Task.isCancelled,
-           let charts = result["priceCharts"] as? [String: Any],
-           let day = charts["day"] as? [String: Any],
-           let rawPoints = day["points"] as? [[Double]] {
-          chartPoints = rawPoints.compactMap { $0.count >= 2 && $0[1].isFinite ? $0[1] : nil }
+    .modifier(DiscoverTokenPolling(token: token, currency: currencyCode, scenePhase: scenePhase,
+                                   liveTokens: liveTokens, chartPoints: $chartPoints))
+  }
+}
+
+private struct DiscoverTokenPolling: ViewModifier {
+  let token: DiscoverMarketToken
+  let currency: String
+  let scenePhase: ScenePhase
+  let liveTokens: LiveTokenStore
+  @Binding var chartPoints: [Double]?
+
+  func body(content: Content) -> some View {
+    content
+      .task(id: "\(token.id)-\(currency)-\(scenePhase)") {
+        guard scenePhase == .active else { return }
+        while !Task.isCancelled {
+          try? await liveTokens.refresh(address: token.address, chainId: token.chainId, currency: currency)
+          do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
         }
-        do { try await Task.sleep(for: .seconds(120)) } catch { return }
       }
-    }
+      .task(id: "\(token.id)-\(currency)-\(scenePhase)") {
+        chartPoints = nil
+        guard scenePhase == .active else { return }
+        let query = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { priceCharts { day { points } } } }"
+        while !Task.isCancelled {
+          if let result = try? await ExternalTokenCache.fetch(address: token.address, chainID: token.chainId, currency: currency, query: query),
+             !Task.isCancelled,
+             let charts = result["priceCharts"] as? [String: Any],
+             let day = charts["day"] as? [String: Any],
+             let rawPoints = day["points"] as? [[Double]] {
+            chartPoints = rawPoints.compactMap { $0.count >= 2 && $0[1].isFinite ? $0[1] : nil }
+          }
+          do { try await Task.sleep(for: .seconds(120)) } catch { return }
+        }
+      }
   }
 }
 
@@ -956,28 +968,8 @@ private struct DiscoverTokenCard: View {
       let color = await AssetColor.color(for: token.walletAsset(networks: [:]), isDark: colorScheme == .dark)
       if !Task.isCancelled { accent = color }
     }
-    .task(id: "\(token.id)-\(currencyCode)-\(scenePhase)") {
-      guard scenePhase == .active else { return }
-      while !Task.isCancelled {
-        try? await liveTokens.refresh(address: token.address, chainId: token.chainId, currency: currencyCode)
-        do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
-      }
-    }
-    .task(id: "\(token.id)-\(currencyCode)-\(scenePhase)") {
-      chartPoints = nil
-      guard scenePhase == .active else { return }
-      let query = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { priceCharts { day { points } } } }"
-      while !Task.isCancelled {
-        if let result = try? await ExternalTokenCache.fetch(address: token.address, chainID: token.chainId, currency: currencyCode, query: query),
-           !Task.isCancelled,
-           let charts = result["priceCharts"] as? [String: Any],
-           let day = charts["day"] as? [String: Any],
-           let rawPoints = day["points"] as? [[Double]] {
-          chartPoints = rawPoints.compactMap { $0.count >= 2 && $0[1].isFinite ? $0[1] : nil }
-        }
-        do { try await Task.sleep(for: .seconds(120)) } catch { return }
-      }
-    }
+    .modifier(DiscoverTokenPolling(token: token, currency: currencyCode, scenePhase: scenePhase,
+                                   liveTokens: liveTokens, chartPoints: $chartPoints))
   }
 }
 

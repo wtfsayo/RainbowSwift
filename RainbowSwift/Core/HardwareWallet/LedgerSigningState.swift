@@ -8,10 +8,20 @@ final class LedgerSigningState: ObservableObject {
   @Published var presented = false
   @Published var phase: Phase = .connecting
   private var retryContinuation: CheckedContinuation<Bool, Never>?
+  private var onCancel: (() -> Void)?
 
-  func begin() { phase = .connecting; presented = true }
+  func begin(onCancel: @escaping () -> Void) {
+    self.onCancel = onCancel
+    phase = .connecting
+    presented = true
+  }
   func ready() { phase = .confirming }
-  func finish() { if phase != .blindSigning { presented = false } }
+  func finish() {
+    if phase != .blindSigning {
+      presented = false
+      onCancel = nil
+    }
+  }
   func waitForRetry() async -> Bool {
     phase = .rejected
     return await withCheckedContinuation { retryContinuation = $0 }
@@ -25,7 +35,8 @@ final class LedgerSigningState: ObservableObject {
   func cancel() {
     let continuation = retryContinuation
     retryContinuation = nil
-    LedgerBluetooth.shared.disconnect()
+    onCancel?()
+    onCancel = nil
     presented = false
     continuation?.resume(returning: false)
   }

@@ -4,14 +4,15 @@ import CryptoKit
 // externalAssetsQuery.ts:44 and queryClient.ts:58-64: persisterVersion 1, buster 2, four-week maxAge.
 enum ExternalTokenCache {
   private static let maxAge: TimeInterval = 4 * 7 * 24 * 60 * 60
+  private static let eviction = WalletDataCache.EvictionPolicy(prefix: "external-token-", limit: 512)
 
   private static func name(chainID: Int, query: String) -> String {
     let digest = SHA256.hash(data: Data(query.utf8)).map { String(format: "%02x", $0) }.joined()
-    return "external-token-\(chainID)-\(digest)"
+    return "\(eviction.prefix)\(chainID)-\(digest)"
   }
 
   static func cached(address: String, chainID: Int, currency: String, query: String) -> [String: Any]? {
-    guard let data = WalletDataCache.load(Data.self, name: name(chainID: chainID, query: query), address: address, currency: currency, version: 2, maxAge: maxAge) else { return nil }
+    guard let data = WalletDataCache.load(Data.self, name: name(chainID: chainID, query: query), address: address, currency: currency, version: 2, maxAge: maxAge, eviction: eviction) else { return nil }
     return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
   }
 
@@ -28,7 +29,7 @@ enum ExternalTokenCache {
           let payload = envelope["data"] as? [String: Any],
           let token = payload["token"] as? [String: Any] else { throw URLError(.badServerResponse) }
     let encoded = try JSONSerialization.data(withJSONObject: token)
-    WalletDataCache.save(encoded, name: name(chainID: chainID, query: query), address: address, currency: currency, version: 2)
+    WalletDataCache.save(encoded, name: name(chainID: chainID, query: query), address: address, currency: currency, version: 2, eviction: eviction)
     return token
   }
 }

@@ -6,12 +6,20 @@ import WalletCore
 struct StakingPosition: Decodable {
   struct Pnl: Decodable {
     let exchangeRateGain: String
+    let totalCashbackReceived: String
+  }
+  struct SessionPnl: Decodable {
+    let exchangeRateGain: String
   }
   let decimals: Int
   let hasPosition: Bool
   let stakedRnbw: String
   let stakedValueInCurrency: String
-  let sessionPnl: Pnl?
+  let sessionPnl: SessionPnl?
+  let pnl: Pnl?
+  let allTiers: [MembershipTier]?
+  let tier: MembershipTier?
+  let poolShares: String?
 
   func amounts(exitFeeBps: Decimal) -> (balance: Decimal, receive: Decimal, netReturn: Decimal) {
     let raw = Decimal(string: stakedRnbw) ?? 0
@@ -140,7 +148,12 @@ final class StakingStore {
             walletRaw >= requiredRaw else { throw TransferError.invalidAmount }
     }
     if claimable > 0 {
-      try await RewardsClaim.submit(address: address, currency: NativeCurrency.selected.code, toStaking: claimToStaking)
+      if claimToStaking {
+        try await RewardsClaim.stakeRewards(address: address, currency: NativeCurrency.selected.code)
+      } else {
+        let prepared = try await RewardsClaim.prepare(address: address)
+        try await RewardsClaim.submit(prepared: prepared, currency: NativeCurrency.selected.code)
+      }
     }
     let walletStake = claimToStaking ? amount - claimable : amount
     if walletStake == 0 { return }
@@ -185,7 +198,7 @@ final class StakingStore {
     return try await service.prepareSponsoredCalls(account: account, chainId: Self.chainID, calls: [call])
   }
 
-  func executeSponsoredUnstake(_ review: SponsoredCallsReview, account: Account, remoteConfig: RemoteConfigStore) async throws -> String {
+  private func executeSponsoredUnstake(_ review: SponsoredCallsReview, account: Account, remoteConfig: RemoteConfigStore) async throws -> String {
     let callData = "0x" + (try Self.callData("unstakeAll()")).hexString
     guard pendingTransactionHash == nil, review.sourceCalls.count == 1,
           let call = review.sourceCalls.first, call.to.lowercased() == Self.contract.lowercased(),
@@ -199,16 +212,37 @@ final class StakingStore {
     return status.executionId
   }
 
-  func waitForSponsoredUnstake(executionID: String, address: String, remoteConfig: RemoteConfigStore) async throws {
-    defer { pendingTransactionHash = nil }
-    try await DelegationExecutionService(remoteConfig: remoteConfig).waitForConfirmation(executionId: executionID)
-    await load(address: address)
-  }
-
-  func unstake(address: String) async throws -> String {
-    guard pendingTransactionHash == nil, let network = TransferNetwork.broadcasting(chainId: Self.chainID) else { throw RPCError.badResponse }
-    let data = try Self.callData("unstakeAll()")
-    return try await send(to: Self.contract, data: data, address: address, network: network, waitForReceipt: false)
+  func unstake(account: Account, review: SponsoredCallsReview?, remoteConfig: RemoteConfigStore,
+               onSubmitted: () -> Void) async throws {
+    let originalShares = position?.poolShares
+    if let review {
+      let executionID = try await executeSponsoredUnstake(review, account: account, remoteConfig: remoteConfig)
+      onSubmitted()
+      defer { pendingTransactionHash = nil }
+      try await DelegationExecutionService(remoteConfig: remoteConfig).waitForConfirmation(executionId: executionID)
+    } else {
+      guard pendingTransactionHash == nil, let network = TransferNetwork.broadcasting(chainId: Self.chainID) else { throw RPCError.badResponse }
+      let data = try Self.callData("unstakeAll()")
+      let hash = try await send(to: Self.contract, data: data, address: account.address, network: network, waitForReceipt: false)
+      onSubmitted()
+      try await waitForConfirmation(hash: hash, network: network)
+    }
+    await load(address: account.address)
+    // pollForStakingUpdate.ts:6-23 polls indexed shares once per second, at most five times.
+    for attempt in 0..<5 {
+      try Task.checkCancellation()
+      do {
+        let indexed: StakingPosition = try await RnbwClient().position(address: account.address, currency: NativeCurrency.selected.code.lowercased())
+        position = indexed
+        if let originalShares, let currentShares = indexed.poolShares, currentShares != originalShares { break }
+        if !indexed.hasPosition { break }
+      } catch is CancellationError {
+        throw CancellationError()
+      } catch {
+        Log.warn("[staking] position refresh failed: \(error.localizedDescription)")
+      }
+      if attempt < 4 { try await Task.sleep(for: .seconds(1)) }
+    }
   }
 
   @discardableResult private func send(to: String, data: Data, address: String, network: TransferNetwork,
@@ -237,11 +271,6 @@ final class StakingStore {
     return hash
   }
 
-  func waitForUnstake(hash: String, address: String) async throws {
-    guard let network = TransferNetwork.broadcasting(chainId: Self.chainID) else { throw RPCError.badResponse }
-    try await waitForConfirmation(hash: hash, network: network)
-    await load(address: address)
-  }
 
   private func waitForConfirmation(hash: String, network: TransferNetwork) async throws {
     defer { pendingTransactionHash = nil }

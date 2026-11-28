@@ -82,7 +82,7 @@ struct DappControlPanel: View {
     .accessibilityAction(.escape) { dismiss() }
     .onAppear {
       if let origin { connectedAddress = DappProvider.shared.connectedAddress(for: origin) }
-      selectedAddress = connectedAddress ?? browser.panelAddress(for: origin) ?? app.account?.address
+      selectedAddress = connectedAddress ?? DappProvider.shared.panelAddress(for: origin) ?? app.account?.address
       selectedChainID = DappProvider.shared.panelChainID(for: origin)
     }
     .task { if let fetched = try? await BackendNetworksClient().fetchNetworks() { networks = fetched } }
@@ -140,7 +140,7 @@ struct DappControlPanel: View {
                 connectedAddress = wallet.address
               }
               selectedAddress = wallet.address
-              browser.setPanelAddress(wallet.address, for: origin)
+              DappProvider.shared.setPanelAddress(wallet.address, for: origin)
               showingWallets = false
             } label: {
               HStack(spacing: 12) {
@@ -298,15 +298,14 @@ struct DappControlPanel: View {
     guard let origin else { return }
     let address = connectedAddress == nil ? selected?.address : nil
     guard DappProvider.shared.setPanelConnection(address, origin: origin, pageURL: browser.active.url, webView: browser.active.webView) else { return }
-    if address == nil { browser.removePanelAddress(for: origin) }
+    if address == nil { DappProvider.shared.setPanelAddress(nil, for: origin) }
     connectedAddress = address
   }
   private func openSwap() {
     guard let wallet = selected else { return }
     guard router.allowsWalletAction(inSheet: true, isReadOnly: wallet.isReadOnly) else { return }
     app.select(wallet)
-    router.isReadOnlyWallet = wallet.isReadOnly
     dismiss()
-    router.present(.swap)
+    router.presentSwap(nil)
   }
 }

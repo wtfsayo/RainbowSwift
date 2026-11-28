@@ -9,7 +9,6 @@ struct SportsScreen: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
   @Environment(\.colorScheme) private var colorScheme
-  @Environment(\.scenePhase) private var scenePhase
   @AppStorage(.nativeCurrency) private var currencyCode: String
   var initialScope = "live"
   var predictionsHost = false
@@ -21,16 +20,13 @@ struct SportsScreen: View {
   @State private var category = "live"
   @State private var path: [String] = []
   @State private var selectedGame: SportsGame?
-  @State private var selectedOutcome: SelectedSportsOutcome?
+  @State private var selectedOutcome: PolymarketTradeEntry?
   @State private var searching = false
   @State private var query = ""
   @FocusState private var searchFocused: Bool
   @State private var retrying = false
   @State private var livePulse = false
   @State private var searchTask: Task<Void, Never>?
-  private var positionTokenIDs: [String] {
-    predictionsPositions.positions.filter { !$0.redeemable }.map(\.tokenId).sorted()
-  }
 
   private var currentScope: SportsScope? { store.catalog?.scope(store.destination) }
   private var directory: [SportsScope] {
@@ -57,30 +53,17 @@ struct SportsScreen: View {
       PolymarketEventScreen(eventId: game.id, game: game, competition: game.competitionIds.first.flatMap { store.catalog?.scope($0) })
     }
     .sheet(item: $selectedOutcome, onDismiss: refreshPredictions) { selection in
-      SportsOutcomeTradeSheet(outcome: selection.outcome)
+      PolymarketTradeEntrySheet(entry: selection)
     }
-    .task(id: app.account?.address) {
-      guard !predictionsHost else { return }
-      guard let address = app.account?.address else { predictionsWallet.clearWallet(); return }
-      await predictionsWallet.loadWallet(owner: address)
-    }
-    .task(id: predictionsWallet.walletAddress) {
-      guard !predictionsHost else { return }
-      await predictionsPositions.loadPositions(address: predictionsWallet.walletAddress)
-    }
-    .task(id: "\(positionTokenIDs.joined(separator: ",")):\(scenePhase)") {
-      guard !predictionsHost, scenePhase == .active else { return }
-      await predictionsPositions.positionPrices.poll(tokenIDs: positionTokenIDs, interval: .seconds(5))
-    }
+    .modifier(PolymarketHostLifecycle(wallet: predictionsWallet, positions: predictionsPositions, active: !predictionsHost, pollPrices: true))
     .task(id: currencyCode) {
       guard !predictionsHost else { return }
       await conversionStore.refresh(currency: currencyCode)
     }
     .onChange(of: router.sheet) { previous, current in
-      if previous == .polymarket && current != .polymarket { refreshPredictions() }
-    }
-    .onReceive(PolymarketPositionRefresh.publisher) { proxy in
-      refreshPredictions(proxy)
+      if case .polymarket = previous {
+        if case .polymarket = current {} else { refreshPredictions() }
+      }
     }
     .task {
       await store.load(initialScope)
@@ -363,12 +346,11 @@ struct SportsScreen: View {
     let summary = predictionsPositions.positionsSummary(prices: predictionsPositions.positionPrices.buy)
     let positions = summary.active
     let total = truncateUSD(predictionsWallet.collateralBalance ?? 0) + summary.truncatedValue
-    let value = portfolioCurrency(total * conversionStore.rate(for: currencyCode))
+    let value = portfolioCurrency(total * (conversionStore.rate(for: currencyCode) ?? 1))
     let count = total == 0 ? 0 : positions.count
     let label = count == 0 ? "label" : (count == 1 ? "label_positions_singular" : "label_positions_plural")
     return Button {
-      router.polymarketInitialPage = .portfolio
-      router.present(.polymarket)
+      router.present(.polymarket(page: .portfolio, destination: nil, category: nil, sportsScope: nil))
     } label: {
       HStack(spacing: 6) {
         Image("polymarketLogo").resizable().frame(width: 20, height: 20).opacity(total == 0 ? 0.4 : 1)
@@ -392,34 +374,7 @@ struct SportsScreen: View {
   }
 
   private func portfolioCurrency(_ value: Decimal) -> String {
-    let currency = NativeCurrency.selected
-    let string = AmountFormatting.plainString(value)
-    let parts = string.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
-    let whole = String(parts[0])
-    if value >= 1 && whole.count <= 6 {
-      let display = AmountFormatting.nativeDisplay(value, currency: currency)
-      return currency.code == "RUB" ? currency.symbol + String(display.dropLast(currency.symbol.count)) : display
-    }
-    let suffixes: [(Decimal, String)] = [(1_000_000_000_000, "T"), (1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")]
-    if let (divisor, suffix) = suffixes.first(where: { abs(value) >= $0.0 }) {
-      return currency.symbol + AmountFormatting.grouped(value / divisor, fractionDigits: currency.decimals) + suffix
-    }
-    let fraction = parts.count > 1 ? String(parts[1]) : ""
-    let leadingZeros = fraction.prefix(while: { $0 == "0" }).count
-    let significant = String(fraction.dropFirst(leadingZeros).prefix(2))
-    let formattedFraction: String
-    if significant.isEmpty {
-      formattedFraction = "00"
-    } else {
-      let digits = significant.padding(toLength: 2, withPad: "0", startingAt: 0)
-      if leadingZeros >= 4 {
-        let subscripts = Array("₀₁₂₃₄₅₆₇₈₉")
-        formattedFraction = "0" + String(String(leadingZeros).compactMap { $0.wholeNumberValue.map { subscripts[$0] } }) + digits
-      } else {
-        formattedFraction = String(repeating: "0", count: leadingZeros) + digits
-      }
-    }
-    return currency.symbol + whole + "." + formattedFraction
+    AmountFormatting.sportsPortfolioCurrency(value)
   }
 
   private func refreshPredictions(_ proxy: String) {
@@ -480,7 +435,7 @@ struct SportsScreen: View {
                    sportId: game.competitionIds.lazy.compactMap { id in
                      store.catalog?.parent(id)?.id ?? store.catalog?.sports.first(where: { $0.id == id })?.id
                    }.first) { outcome in
-      selectedOutcome = SelectedSportsOutcome(outcome: outcome)
+      selectedOutcome = PolymarketTradeEntry(eventID: outcome.eventId, marketID: outcome.marketId, outcomeIndex: outcome.outcomeIndex, tokenID: outcome.tokenId)
     }
     .contentShape(Rectangle())
     .onTapGesture { selectedGame = game }
@@ -547,34 +502,3 @@ struct SportsScreen: View {
   }
 }
 
-private struct SelectedSportsOutcome: Identifiable {
-  let id = UUID()
-  let outcome: SportsOutcome
-}
-
-private struct SportsOutcomeTradeSheet: View {
-  let outcome: SportsOutcome
-  @State private var store = PolymarketStore()
-  @State private var attempt = 0
-
-  var body: some View {
-    Group {
-      if let event = store.event, let market = event.markets?.first(where: { $0.id == outcome.marketId }),
-         let index = outcome.outcomeIndex, index >= 0, index < market.outcomeNames.count,
-         let token = outcome.tokenId, !token.isEmpty {
-        PolymarketTradeSheet(market: market, event: event, outcomeIndex: index, tokenID: token)
-      } else if store.isLoading {
-        ProgressView()
-      } else {
-        VStack(spacing: 20) {
-          RText(L.t("sports.entry_error"), .body17, weight: .bold, token: .labelSecondary, align: .center)
-          Button(L.t("sports.retry")) { attempt += 1 }
-        }.padding(32)
-      }
-    }
-    .task(id: attempt) {
-      guard let eventId = outcome.eventId else { return }
-      await store.load(eventId: eventId)
-    }
-  }
-}

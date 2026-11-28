@@ -8,7 +8,6 @@ struct CashFlowScreen: View {
   let walletService: WalletService
   let signupEnabled: Bool
   let isHardwareWallet: Bool
-  let reviewDelay: TimeInterval
   let onClose: () -> Void
   enum Screen { case intro, signIn, setup, addCash, fiatOnRamp }
   @State private var membership = MembershipStore()
@@ -22,14 +21,13 @@ struct CashFlowScreen: View {
   @Environment(\.colorScheme) private var colorScheme
 
   init(walletAddress: String, walletService: WalletService, signupEnabled: Bool, isHardwareWallet: Bool,
-       reviewDelay: TimeInterval, initialScreen: Screen? = nil, showPaymentMethods: Bool = false, onClose: @escaping () -> Void) {
+       initialScreen: Screen? = nil, showPaymentMethods: Bool = false, onClose: @escaping () -> Void) {
     self.walletAddress = walletAddress
     self.walletService = walletService
     self.signupEnabled = signupEnabled
     self.isHardwareWallet = isHardwareWallet
-    self.reviewDelay = reviewDelay
     self.onClose = onClose
-    _screen = State(initialValue: initialScreen ?? CashSetupSession.shared.initialScreen)
+    _screen = State(initialValue: CashSetupSession.shared.initialScreen(requested: initialScreen))
     _paymentMethodsPresented = State(initialValue: showPaymentMethods)
   }
   var body: some View {
@@ -148,11 +146,11 @@ struct CashFlowScreen: View {
       case .signIn:
         CashSignInScreen(onBack: { screen = .intro }, onSignedIn: { screen = .addCash })
       case .setup:
-        CashDepositSetupScreen(reviewDelay: reviewDelay, onClose: onClose, onComplete: { screen = .addCash }, onOtherMethods: { screen = .fiatOnRamp })
+        CashDepositSetupScreen(onClose: onClose, onComplete: { screen = .addCash }, onOtherMethods: { screen = .fiatOnRamp })
       case .addCash:
         AddCashSheet(walletAddress: walletAddress, walletService: walletService, keypad: $keypad, processing: $cashProcessing, keypadPresented: $keypadPresented,
                      safeAreaInsets: safeAreaInsets,
-                     addCashRate: membership.tier.level == "STAKING_TIER_LEVEL_BLACK" ? 1 : Decimal(string: "0.97")!,
+                     addCashRate: CashFeePolicy.rate(for: membership.tier.appearance),
                      onAddCard: { CashSetupSession.shared.beginCardSetup(); screen = .setup },
                      onRecover: { CashSetupSession.shared.beginRecovery(); screen = .setup },
                      onPaymentMethods: { paymentMethodsPresented = true }, onClose: onClose)

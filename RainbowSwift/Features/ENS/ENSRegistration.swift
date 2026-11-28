@@ -16,18 +16,8 @@ struct ENSCommitment: Codable, Identifiable {
   var registerTransactionNonce: Int? = nil
   var commitConfirmedAt: Date? = nil
 
-  var reverseRecord: Bool {
-    get { Preference<Bool>.ensReverse(id).value }
-    nonmutating set { Preference<Bool>.ensReverse(id).set(newValue) }
-  }
-  var recordsApplied: Bool {
-    get { Preference<Bool>.ensRecordsApplied(id).value }
-    nonmutating set { Preference<Bool>.ensRecordsApplied(id).set(newValue) }
-  }
-  func clearFlowState() {
-    Preference<Bool>.ensReverse(id).remove()
-    Preference<Bool>.ensRecordsApplied(id).remove()
-  }
+  var reverseRecord: Bool?
+  var recordsApplied: Bool?
 }
 
 extension Preference where Value == Bool {
@@ -365,7 +355,26 @@ struct ENSRegistration {
     let status = SecItemCopyMatching(query as CFDictionary, &result)
     if status == errSecItemNotFound { return [] }
     guard status == errSecSuccess, let items = result as? [Data] else { throw ENSRegistrationError.keychain }
-    return try items.map { try JSONDecoder().decode(StoredCommitment.self, from: $0).commitment }
+    return try items.map {
+      let stored = try JSONDecoder().decode(StoredCommitment.self, from: $0)
+      var commitment = stored.commitment
+      if commitment.reverseRecord == nil || commitment.recordsApplied == nil {
+        commitment.reverseRecord = commitment.reverseRecord ?? Preference<Bool>.ensReverse(commitment.id).value
+        commitment.recordsApplied = commitment.recordsApplied ?? Preference<Bool>.ensRecordsApplied(commitment.id).value
+        try update(commitment, secret: stored.secret)
+        Preference<Bool>.ensReverse(commitment.id).remove()
+        Preference<Bool>.ensRecordsApplied(commitment.id).remove()
+      }
+      return commitment
+    }
+  }
+
+  func updateFlowState(_ commitment: ENSCommitment, reverseRecord: Bool? = nil, recordsApplied: Bool? = nil) throws -> ENSCommitment {
+    guard var updated = try pendingCommitments().first(where: { $0.id == commitment.id }) else { throw ENSRegistrationError.missingCommitment }
+    if let reverseRecord { updated.reverseRecord = reverseRecord }
+    if let recordsApplied { updated.recordsApplied = recordsApplied }
+    try update(updated, secret: loadSecret(commitment))
+    return updated
   }
 
   func reconcileRegistration(_ commitment: ENSCommitment) async throws {
@@ -411,7 +420,6 @@ struct ENSRegistration {
   func discard(_ commitment: ENSCommitment) throws {
     let status = SecItemDelete(keychainQuery(commitment.id) as CFDictionary)
     guard status == errSecSuccess || status == errSecItemNotFound else { throw ENSRegistrationError.keychain }
-    commitment.clearFlowState()
   }
 
   private struct StoredCommitment: Codable { let commitment: ENSCommitment; let secret: Data }

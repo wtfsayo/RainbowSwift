@@ -53,7 +53,6 @@ struct SwapScreen: View {
   @AppStorage(.swapDegenMode) private var degenMode: Bool
   @AppStorage(.preferredSwapNetwork) private var preferredNetwork: Int
   @AppStorage(.nativeCurrency) private var currencyCode: String
-  /// Explicit params when pushed over another sheet (expanded asset); app-level presentations use `router.swapPrefill`.
   private let prefill: SwapPrefill?
   private let onSubmitted: (() -> Void)?
 
@@ -88,11 +87,12 @@ struct SwapScreen: View {
   @State private var panelDragStart: CGFloat?
   // RN __swaps__/utils/swaps.ts:305-309 uses the same test slippage.
   @State private var slippageTenths = AppEnvironment.isTest ? 1000 : 10
-  @State private var quote: SwapQuote?
-  @State private var quoteRequestID = ""
-  @State private var quoteFetchID: UUID?
-  @State private var error: String?
-  @State private var quoteErrorCode: Int?
+  @State private var workflow = SwapWorkflow()
+  private var quote: SwapQuote? { get { workflow.quote } nonmutating set { workflow.quote = newValue } }
+  private var quoteRequestID: String { get { workflow.quoteRequestID } nonmutating set { workflow.quoteRequestID = newValue } }
+  private var quoteFetchID: UUID? { workflow.quoteFetchID }
+  private var error: String? { get { workflow.error } nonmutating set { workflow.error = newValue } }
+  private var quoteErrorCode: Int? { get { workflow.quoteErrorCode } nonmutating set { workflow.quoteErrorCode = newValue } }
   @State private var rewardsEstimate: RewardsEstimate?
   @State private var showingRewardsEstimate = false
   @State private var searchingSell: Bool? = false
@@ -103,10 +103,10 @@ struct SwapScreen: View {
   @State private var showingWallets = false
   @State private var extractedBuyColor: Color?
   @State private var networks = BackendNetworksStore.currentNetworks
-  @State private var executing = false
+  private var executing: Bool { get { workflow.executing } nonmutating set { workflow.executing = newValue } }
   @State private var explain: ExplainType?
-  @State private var transactionHash: String?
-  @State private var quoteUpdatedAt: Date?
+  private var transactionHash: String? { workflow.transactionHash }
+  private var quoteUpdatedAt: Date? { workflow.quoteUpdatedAt }
   @State private var atomicReview: DelegationCallsReview?
   @State private var atomicReviewKey: String?
   @State private var willDelegate = false
@@ -115,11 +115,8 @@ struct SwapScreen: View {
   @State private var gasSuggestions: GasSuggestions?
   @Environment(\.colorScheme) private var colorScheme
   @State private var gasSettingsByChain: [Int: SwapGasSettings] = {
-    let speeds = Preference<[String: Any]>.preferredGasSpeed.value
-    return speeds.reduce(into: [:]) { settings, entry in
-      guard let chainId = Int(entry.key), let rawSpeed = entry.value as? String,
-            let speed = GasSpeed(rawValue: rawSpeed) else { return }
-      settings[chainId] = SwapGasSettings(speed: speed)
+    SwapPreferences.gasSpeeds.reduce(into: [:]) { settings, entry in
+      settings[entry.key] = SwapGasSettings(speed: entry.value)
     }
   }()
   @State private var gasLimit: Int?
@@ -144,9 +141,7 @@ struct SwapScreen: View {
 
   private func setGasSettings(_ settings: SwapGasSettings, for chainId: Int) {
     gasSettingsByChain[chainId] = settings
-    var speeds = Preference<[String: Any]>.preferredGasSpeed.value
-    speeds[String(chainId)] = settings.speed.rawValue
-    Preference<[String: Any]>.preferredGasSpeed.set(speeds)
+    SwapPreferences.setGasSpeed(settings.speed, chainId: chainId)
   }
 
   private var sellAmount: Decimal? {
@@ -395,36 +390,12 @@ struct SwapScreen: View {
 
   // swaps.ts:69-101; tokens without metadata use their image's dominant color.
   private func assetColor(_ asset: SwapAsset?, fallback: Color? = nil) -> Color {
-    if asset?.walletAsset?.isNativeAsset == true && asset?.chainId == 1 {
-      return Color(hex: colorScheme == .dark ? 0x677483 : 0x25292E)
-    }
-    guard let value = asset?.walletAsset?.primaryColor?.trimmingCharacters(in: CharacterSet(charactersIn: "#")),
-          let hex = UInt32(value, radix: 16), value.count == 6 else {
-      return fallback ?? Color(hex: colorScheme == .dark ? 0x677483 : 0x25292E)
-    }
-    if hex == 0x25292E { return Color(hex: colorScheme == .dark ? 0x677483 : hex) }
-    let color = Color(hex: hex)
-    guard colorScheme == .dark else { return color }
-    let components = [Double((hex >> 16) & 255), Double((hex >> 8) & 255), Double(hex & 255)].map { component in
-      let value = component / 255
-      return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
-    }
-    let contrast = (0.2126 * components[0] + 0.7152 * components[1] + 0.0722 * components[2] + 0.05) / 0.05
-    guard contrast < 3 else { return color }
-    // RN does this HSL math on the hex component numbers and renders the result in its P3 space: do the math on the
-    // raw components (a plain sRGB UIColor is only a numeric carrier here), then build the result in P3.
-    var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
-    UIColor(red: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
-      .getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
-    let lightness = brightness * (1 - saturation / 2)
-    let hslSaturation = lightness == 0 || lightness == 1 ? 0 : (brightness - lightness) / min(lightness, 1 - lightness)
-    let targetLightness: CGFloat = contrast < 1.5 ? 0.88 : 0.8
-    let targetSaturation = hslSaturation * (contrast < 1.5 ? 0.75 : 0.85)
-    let targetBrightness = targetLightness + targetSaturation * min(targetLightness, 1 - targetLightness)
-    var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
-    UIColor(hue: hue, saturation: targetBrightness == 0 ? 0 : 2 * (1 - targetLightness / targetBrightness), brightness: targetBrightness, alpha: 1)
-      .getRed(&r, green: &g, blue: &b, alpha: &alpha)
-    return Color(.displayP3, red: r, green: g, blue: b)
+    FundingAssetColor.assetColor(
+      hex: asset?.walletAsset?.primaryColor,
+      dark: colorScheme == .dark,
+      isNativeETH: asset?.walletAsset?.isNativeAsset == true && asset?.chainId == 1,
+      fallback: fallback ?? Color(hex: colorScheme == .dark ? 0x677483 : 0x25292E)
+    )
   }
 
   private var swapHeader: some View {
@@ -704,7 +675,7 @@ struct SwapScreen: View {
         ZStack(alignment: .bottom) {
           Color.black.opacity(0.75).ignoresSafeArea().onTapGesture { choosingPreferredNetwork = false }
           NetworkSelector(
-            selected: Binding(get: { preferredNetwork == 0 ? nil : preferredNetwork }, set: { preferredNetwork = $0 ?? 0 }),
+            selected: Binding(get: { SwapPreferences.selectedNetwork(preferredNetwork) }, set: { preferredNetwork = SwapPreferences.storedNetwork($0) }),
             onSelect: { _ in choosingPreferredNetwork = false },
             preferredNetworks: networks
           )
@@ -768,12 +739,12 @@ struct SwapScreen: View {
     .task(id: "\(app.account?.id.uuidString ?? "")|\(sell?.chainId ?? 0)") {
       guard let account = app.account, let chainId = sell?.chainId else { willDelegate = false; return }
       let result = await DelegationExecutionService(remoteConfig: remoteConfig).willDelegate(account: account, chainId: chainId)
-      if !Task.isCancelled { willDelegate = result }
+      if !Task.isCancelled { willDelegate = result ?? false }
     }
     .task { await FavoritesStore.shared.loadDefaults() }
     .task { if let loaded = try? await BackendNetworksClient().fetchNetworks() { networks = loaded } }
-    .task(id: sell?.chainId ?? (preferredNetwork == 0 ? 1 : preferredNetwork)) {
-      await SwapVerifiedTokens.shared.refresh(chainId: sell?.chainId ?? (preferredNetwork == 0 ? 1 : preferredNetwork))
+    .task(id: sell?.chainId ?? (SwapPreferences.selectedNetwork(preferredNetwork) ?? 1)) {
+      await SwapVerifiedTokens.shared.refresh(chainId: sell?.chainId ?? (SwapPreferences.selectedNetwork(preferredNetwork) ?? 1))
     }
   }
 
@@ -810,7 +781,7 @@ struct SwapScreen: View {
   /// Initial input/output selection once the user's assets are known (swap-provider.tsx initial state).
   private func initializeFromAssets() {
     guard !initialized, let assets = app.userAssets else { return }
-    let initial = self.prefill ?? router.swapPrefill
+    let initial = prefill
     let preferredNative: WalletAsset? = assets.filter { $0.isNativeAsset && $0.chainId == preferredNetwork }.max { $0.nativeValue < $1.nativeValue }
     let native: WalletAsset? = assets.filter(\.isNativeAsset).max { $0.nativeValue < $1.nativeValue }
     let preferred: WalletAsset? = assets.filter { $0.chainId == preferredNetwork }.max { $0.nativeValue < $1.nativeValue }
@@ -829,14 +800,11 @@ struct SwapScreen: View {
     buy = output
     if output == nil { searchingSell = false } else { searchingSell = sell == nil ? true : nil }
     initialized = true
-    router.clearSwapPrefill()
   }
 
   private func defaultSlippageTenths(for chainId: Int) -> Int {
     if AppEnvironment.isTest { return 1000 }
-    let configured = (remoteConfig.value("default_slippage_bips_chainId") as? [String: Any])?[String(chainId)] as? Int
-    let fallback = chainId == 1 ? 100 : [56, 137].contains(chainId) ? 200 : 500
-    let bips = (configured ?? 0) > 0 ? configured! : fallback
+    let bips = SwapSlippage.defaultBips(chainId: chainId, remoteConfig: remoteConfig)
     return (bips + 5) / 10
   }
 
@@ -847,7 +815,7 @@ struct SwapScreen: View {
       let call = try SwapSigner.prepare(quote)
       let limit = try await SwapSigner.estimateGasLimit(quote, call: call, owner: owner, network: network, networks: networks)
       try Task.checkCancellation()
-      gasLimit = limit
+      gasLimit = limit.gas
     } catch {}
   }
 
@@ -1416,13 +1384,7 @@ struct SwapScreen: View {
   }
 
   private var numberPad: some View {
-    NumberPad(style: NumberPadStyle(showsSeparator: true, height: 209, repeatDelay: 200_000_000, repeatInterval: 69_000_000)) { key in
-      switch key {
-      case .digit(let value): updateAmount(String(value))
-      case .decimal: updateAmount(".")
-      case .backspace: updateAmount("delete")
-      }
-    }
+    FundingNumberPad(onKey: updateAmount)
     .offset(y: 12)
   }
 
@@ -1566,38 +1528,9 @@ struct SwapScreen: View {
                                      buyAmount: outputDriven ? Units.baseUnits(value, decimals: buy.decimals) : nil,
                                      slippage: AmountFormatting.plainString(Decimal(slippageTenths) / 10),
                                      currency: currencyCode)
-      while !Task.isCancelled {
-        let fetchID = UUID()
-        quoteFetchID = fetchID
-        do {
-          defer { if quoteFetchID == fetchID { quoteFetchID = nil } }
-          do {
-            let result = try await SwapQuoteClient().quote(request)
-            try Task.checkCancellation()
-            guard quoteInputsID == requestedInputsID, !sliderDragging, !holdingSwap, !executing else { return }
-            guard result.chainId == sell.chainId, result.from.lowercased() == owner.lowercased(),
-                  result.sellTokenAddress.lowercased() == sell.quoteAddress.lowercased(),
-                  result.buyTokenAddress.lowercased() == buy.quoteAddress.lowercased(),
-                  (request.sellAmount.map { result.sellAmount == $0 } ?? (result.buyAmount == request.buyAmount)) else { throw SwapExecutionError.invalidQuote }
-            if sell.chainId != buy.chainId {
-              guard result.swapType == "cross-chain", result.targets(owner) else { throw SwapExecutionError.invalidQuote }
-            }
-            quote = result
-            quoteRequestID = requestedInputsID
-            quoteUpdatedAt = Date()
-            error = nil
-            quoteErrorCode = nil
-          } catch is CancellationError {
-            return
-          } catch {
-            guard !Task.isCancelled, quoteInputsID == requestedInputsID else { return }
-            quote = nil
-            quoteErrorCode = (error as? SwapQuoteClient.QuoteFailure).map { $0.error_code ?? 501 }
-            self.error = error.localizedDescription
-          }
-        }
-        try await Task.sleep(for: .seconds(SwapRefreshPolicy.interval))
-      }
+      try await workflow.poll(request, inputsID: requestedInputsID,
+                              isCurrent: { quoteInputsID == requestedInputsID },
+                              canAccept: { !sliderDragging && !holdingSwap && !executing })
     } catch is CancellationError { } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
   }
 

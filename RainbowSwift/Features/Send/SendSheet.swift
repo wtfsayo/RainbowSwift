@@ -33,7 +33,6 @@ struct SendSheet: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(AppRouter.self) private var router
   @Environment(RemoteConfigStore.self) private var remoteConfig
-  /// Explicit params when pushed over another sheet (expanded asset / NFT); app-level presentations use `router.sendPrefill`.
   private let prefill: SendPrefill?
 
   init(prefill: SendPrefill? = nil) { self.prefill = prefill }
@@ -61,11 +60,29 @@ struct SendSheet: View {
   @State private var gasSpeed: GasSpeed = .normal
   @State private var customFee: (base: Decimal, priority: Decimal)?
   @State private var editingGas = false
-  @State private var gasLimit: Int?
+  @State private var gasEstimate: GasPolicy.Estimate?
+  private var gasLimit: Int? {
+    get { gasEstimate?.limit }
+    nonmutating set { gasEstimate = newValue.map { .measured($0) } }
+  }
   @State private var l1Fee: Decimal?
   @State private var gasLimitAssetID: String?
   @State private var lastGasLimit: Int?
-  @State private var gasBalance: Decimal?
+  private enum GasBalance {
+    case live(Decimal)
+    case cached(Decimal)
+
+    var value: Decimal {
+      switch self {
+      case .live(let value), .cached(let value): return value
+      }
+    }
+  }
+  @State private var gasBalanceState: GasBalance?
+  private var gasBalance: Decimal? {
+    get { gasBalanceState?.value }
+    nonmutating set { gasBalanceState = newValue.map { .live($0) } }
+  }
   @State private var sponsoredReview: SponsoredCallsReview?
   @State private var sponsoredResolvedKey: String?
   @State private var sponsorshipSupported = false
@@ -438,7 +455,7 @@ struct SendSheet: View {
     .task(id: "\(selected?.id ?? "")|\(colorScheme)") {
       tokenColor = RColor.Legacy.blueGreyDark
       if let asset = selected {
-        let color = await AssetColor.color(for: asset, forceETHColor: true, isDark: colorScheme == .dark)
+        let color = await SendAssetColor.rgb(for: asset, isDark: colorScheme == .dark).color
         if !Task.isCancelled { tokenColor = color }
       }
     }
@@ -483,24 +500,34 @@ struct SendSheet: View {
         let data = asset.isNativeAsset ? Data() : try TransferSigner.erc20TransferData(to: to, amountUnits: units)
         let destination = asset.isNativeAsset ? to : asset.address
         let transferValue = asset.isNativeAsset ? amountUnits : 0
-        let limit: Int
+        let estimate = await GasPolicy.estimate(previous: previousLimit, chainID: asset.chainId) {
+          try await estimateGas(rpc: network.rpc, from: account.address, to: destination, value: transferValue, data: data)
+        }
+        guard !Task.isCancelled else { return }
+        if case let .fallback(_, error) = estimate {
+          // web3.ts:270-275 and gas.ts:193 use a fallback without presenting an error.
+          NSLog("Send gas estimate failed, using fallback: %@", String(describing: error))
+        }
+        let limit = estimate.limit
+        let fee = try await GasL1Fee.calculateL1Fee(network: network, from: account.address, to: destination, value: transferValue, data: data, gasLimit: limit)
+        let balance: GasBalance
         do {
-          limit = try await estimateGas(rpc: network.rpc, from: account.address, to: destination, value: transferValue, data: data)
+          balance = .live(try await network.rpc.balance(address: account.address))
         } catch {
           guard !Task.isCancelled else { return }
-          limit = previousLimit ?? GasPolicy.defaultGasLimit(chainID: asset.chainId)
+          // useMaxSendableBalance.ts:20-23 uses the account asset balance.
+          NSLog("Send balance unavailable, using cached balance: %@", String(describing: error))
+          balance = .cached((app.userAssets?.first { $0.chainId == asset.chainId && $0.isNativeAsset }?.amount ?? 0) * pow(10, 18))
         }
-        let fee = try await GasL1Fee.calculateL1Fee(network: network, from: account.address, to: destination, value: transferValue, data: data, gasLimit: limit)
-        let balance = (try? await network.rpc.balance(address: account.address))
-          ?? ((app.userAssets?.first { $0.chainId == asset.chainId && $0.isNativeAsset }?.amount ?? 0) * pow(10, 18))
-        if !Task.isCancelled { gasLimit = limit; lastGasLimit = limit; gasLimitAssetID = asset.id; l1Fee = fee; gasBalance = balance }
-      } catch {}
+        if !Task.isCancelled { gasEstimate = estimate; lastGasLimit = limit; gasLimitAssetID = asset.id; l1Fee = fee; gasBalanceState = balance }
+      } catch {
+        if !Task.isCancelled { NSLog("Send gas preparation failed: %@", String(describing: error)) }
+      }
     }
     .onAppear {
       applyPrefill()
       if recipient.isEmpty { recipientFocused = true }
     }
-    .onDisappear { router.clearSendPrefill() }
     .watchingModeAlert(inSheet: true)
     .alert(sponsorshipUnavailable ? L.t("wallet.transaction.alert.failed_transaction") : "Unable to send",
            isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil; sponsorshipUnavailable = false } })) {
@@ -646,7 +673,7 @@ struct SendSheet: View {
 
   /// Seeds recipient / asset / amount from RN-style SEND_SHEET params (scanner EIP-681, asset sheet send).
   private func applyPrefill() {
-    guard let prefill = self.prefill ?? router.sendPrefill else { return }
+    guard let prefill else { return }
     selectedNFT = prefill.nft
     if let recipient = prefill.recipient { self.recipient = recipient }
     if let address = prefill.assetAddress?.lowercased() {

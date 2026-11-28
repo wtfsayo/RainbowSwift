@@ -440,6 +440,16 @@ enum PerpsMarketSortOrder: String, CaseIterable {
     historicalOrders = orders
   }
 
+  func isOrderFilled(address: String, orderID: Int64) async throws -> Bool {
+    struct Status: Decodable {
+      struct Order: Decodable { let status: String }
+      let status: String
+      let order: Order?
+    }
+    let response: Status = try await client.request(["type": "orderStatus", "user": address, "oid": orderID])
+    return response.status == "order" && response.order?.status == "filled"
+  }
+
   func refreshPortfolio(address: String) async throws {
     portfolio = try await client.request(["type": "portfolio", "user": address])
   }

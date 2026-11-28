@@ -75,7 +75,7 @@ extension RainbowRelayClient {
   private func recoverWalletSubmission(initial: RelayPreparedExecution, expected: RelayExpectedExecution,
                                        submittedCursor: UInt32, results: [[String: Any]]) async throws -> [String: Any] {
     var update: [String: Any]?
-    for attempt in 0..<6 {
+    for attempt in 0..<RelaySettlement.recoveryAttempts {
       let candidate: [String: Any]
       let current: String
       do {
@@ -87,7 +87,7 @@ extension RainbowRelayClient {
       }
       update = candidate
       if current == "AWAITING_WALLET" || ["CONFIRMED", "REVERTED", "FAILED"].contains(current) { break }
-      if attempt < 5 { try await Task.sleep(for: .seconds(2)) }
+      if attempt + 1 < RelaySettlement.recoveryAttempts { try await Task.sleep(for: RelaySettlement.interval) }
     }
     guard let update else { throw ExecutionFailure.submissionPending }
     guard try ManagedExecutionStatus(executionId: initial.executionId, update: update).status == "AWAITING_WALLET" else { return update }

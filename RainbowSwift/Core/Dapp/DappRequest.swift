@@ -12,7 +12,7 @@ struct DappRequest: Identifiable {
   }
 
   enum Kind {
-    case connect
+    case connect(proposedAddress: String?)
     case switchNetwork(address: String)
     case personalSign(message: Data, address: String)
     case signTypedData(json: String, address: String, method: String)
@@ -26,7 +26,6 @@ struct DappRequest: Identifiable {
   var isBrowser = true
   var dappName: String? = nil
   var dappImageURL: URL? = nil
-  var proposedAddress: String? = nil
   /// Performs the approved action and returns its JSON-RPC result.
   let approve: (Approval) async throws -> Any
   /// Rejects with EIP-1193 error 4001 (user rejected).
@@ -89,6 +88,47 @@ enum DappMetadataClient {
   }
 }
 
+
+@MainActor enum DappSimulationClient {
+  static func supports(_ kind: DappRequest.Kind) -> Bool {
+    switch kind {
+    case .sendTransaction, .signTypedData: return true
+    default: return false
+    }
+  }
+
+  static func load(_ request: DappRequest, chainID: Int) async throws -> DappSimulationResult {
+    let variables: [String: Any]
+    let query: String
+    let operation: String
+    switch request.kind {
+    case .sendTransaction(let transaction):
+      var input: [String: String] = [
+        "from": transaction.from, "data": transaction.data ?? "0x", "value": transaction.value ?? "0x0"
+      ]
+      if let to = transaction.to { input["to"] = to }
+      variables = ["chainId": chainID, "transactions": [input],
+                   "domain": request.origin.absoluteString, "currency": NativeCurrency.selected.code.lowercased()]
+      query = DappSimulationResult.query
+      operation = "simulateTransactions"
+    case .signTypedData(let json, let address, let method):
+      variables = ["address": address, "chainId": chainID,
+                   "message": ["method": method, "params": [json]], "domain": request.origin.absoluteString]
+      query = DappSimulationResult.messageQuery
+      operation = "simulateMessage"
+    default: throw RPCError.badResponse
+    }
+    let data = try await TransactionSimulationClient.request(query: query, operation: operation, variables: variables)
+    let payload = try JSONDecoder().decode(DappSimulationEnvelope.self, from: data).data
+    guard var result = operation == "simulateMessage" ? payload?.simulateMessage : payload?.simulateTransactions?.first ?? nil else {
+      throw RPCError.badResponse
+    }
+    if result.simulation == nil && result.error == nil {
+      result.simulation = .init(inbound: [], out: [], approvals: [], meta: nil)
+    }
+    return result
+  }
+}
 struct DappSimulationEnvelope: Decodable {
   struct Payload: Decodable {
     let simulateTransactions: [DappSimulationResult?]?

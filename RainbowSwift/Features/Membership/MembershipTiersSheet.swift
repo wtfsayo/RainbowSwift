@@ -45,40 +45,30 @@ struct MembershipTiersSheet: View {
   }
 
   private var tierBackground: [Color] {
-    let tier = store.tiers[min(page, store.tiers.count - 1)]
-    let dark = colorScheme == .dark
-    let color: Color
-    switch tier.appearance {
-    case .silver: color = Color(hex: dark ? 0xCFCFCF : 0xE6E6E6)
-    case .gold: color = Color(hex: 0xFADB71)
-    case .diamond: color = Color(hex: dark ? 0x42D2EB : 0xD1E9F0)
-    case .black: return [.clear, .clear]
-    default: color = Color(hex: 0x0086FF)
-    }
-    return [color.opacity(dark ? 0.16 : 0.4), color.opacity(0)]
+    store.tiers[min(page, store.tiers.count - 1)].backgroundColors(dark: colorScheme == .dark)
   }
 }
 
-/// tierVisuals.ts badge `fill`: BASIC :230, SILVER :240, GOLD :253, DIAMOND :266, BLACK :279.
-func membershipBadgeColors(_ tier: MembershipTier, dark: Bool) -> [Color] {
-  switch tier.appearance {
+extension MembershipTier {
+  func badgeColors(dark: Bool) -> [Color] {
+  switch appearance {
   case .silver: return dark ? [Color(hex: 0xD6D6D6), Color(hex: 0x828282)] : [Color(hex: 0xEFEFEF), Color(hex: 0xCDCDCD)]
   case .gold: return [Color(hex: 0xFFE380), Color(hex: 0xE3A700)]
   case .diamond: return dark ? [Color(hex: 0xD5DCE3), Color(hex: 0x9AA7B0)] : [Color(hex: 0xECF2F8), Color(hex: 0xC8D1D7)]
   case .black: return [Color(hex: 0x444444), .black]
   default: return [Color(hex: 0x2B80F4), Color(hex: 0x1661C9)]
   }
-}
+  }
 
-/// tierVisuals.ts progress `fill`: BASIC :330, SILVER :353, GOLD :369, DIAMOND :395, BLACK :422 (only DIAMOND splits by mode).
-func membershipProgressColors(_ tier: MembershipTier, dark: Bool) -> [Color] {
-  switch tier.appearance {
+  func progressColors(dark: Bool) -> [Color] {
+  switch appearance {
   case .silver: return [Color(hex: 0xEFEFEF), Color(hex: 0xA2A2A2)]
   case .gold: return [Color(hex: 0xFAD96A), Color(hex: 0xE7B114)]
   case .diamond: return dark ? [Color(hex: 0xD5DCE3), Color(hex: 0x9AA7B0)] : [Color(hex: 0xECF2F8), Color(hex: 0xC8D1D7)]
   case .black: return [Color(hex: 0x444444), .black]
   default: return [Color(hex: 0x2B80F4), Color(hex: 0x1F6FDC)]
   }
+}
 }
 
 struct MembershipBadge: View {
@@ -89,27 +79,40 @@ struct MembershipBadge: View {
   var body: some View {
     RText(tier.name.localizedUppercase, height == 36 ? .body17 : .heading22, weight: .heavy, color: .white)
       .overlay {
-        LinearGradient(colors: textColors, startPoint: .top, endPoint: .bottom)
+        LinearGradient(colors: tier.textColors(dark: dark), startPoint: .top, endPoint: .bottom)
           .mask(RText(tier.name.localizedUppercase, height == 36 ? .body17 : .heading22, weight: .heavy))
       }
       .padding(.horizontal, height == 36 ? 14 : 16)
       .frame(height: height)
       .background {
-        Capsule().fill(LinearGradient(colors: membershipBadgeColors(tier, dark: dark), startPoint: .top, endPoint: .bottom))
+        Capsule().fill(LinearGradient(colors: tier.badgeColors(dark: dark), startPoint: .top, endPoint: .bottom))
           .overlay {
-            if tier.level == "STAKING_TIER_LEVEL_BLACK" {
+            if tier.appearance == .black {
               Capsule().fill(LinearGradient(colors: [Color(hex: 0xA78BFF), Color(hex: 0x8AD7FF), Color(hex: 0x70D59E), Color(hex: 0xFADA5D), Color(hex: 0xFF9C92), Color(hex: 0xFBAFD0)], startPoint: .leading, endPoint: .trailing))
                 .blendMode(.hardLight).opacity(0.5)
             }
           }
       }
-      .overlay(Capsule().stroke(LinearGradient(colors: borderColors, startPoint: .top, endPoint: .bottom), lineWidth: 2))
-      .shadow(color: glow.color.opacity(glow.opacity), radius: 15)
+      .overlay(Capsule().stroke(LinearGradient(colors: tier.borderColors(dark: dark), startPoint: .top, endPoint: .bottom), lineWidth: 2))
+      .shadow(color: tier.glow(dark: dark).color.opacity(tier.glow(dark: dark).opacity), radius: 15)
+  }
+}
+
+extension MembershipTier {
+  func backgroundColors(dark: Bool) -> [Color] {
+    let color: Color
+    switch appearance {
+    case .silver: color = Color(hex: dark ? 0xCFCFCF : 0xE6E6E6)
+    case .gold: color = Color(hex: 0xFADB71)
+    case .diamond: color = Color(hex: dark ? 0x42D2EB : 0xD1E9F0)
+    case .black: return [.clear, .clear]
+    case .basic: color = Color(hex: 0x0086FF)
+    }
+    return [color.opacity(dark ? 0.16 : 0.4), color.opacity(0)]
   }
 
-  /// tierVisuals.ts text gradients: SILVER :247, GOLD :260, DIAMOND :273; BASIC and BLACK are solid white.
-  private var textColors: [Color] {
-    switch tier.appearance {
+  func textColors(dark: Bool) -> [Color] {
+    switch appearance {
     case .silver: dark ? [Color(hex: 0x111111), Color(hex: 0x585858)] : [Color(hex: 0x313131), Color(hex: 0x888888)]
     case .gold: [Color(hex: 0x4F3605), Color(hex: 0x90630E)]
     case .diamond: dark ? [Color(hex: 0x314145), Color(hex: 0x1D5D67)] : [Color(hex: 0x424749), Color(hex: 0x7CADB4)]
@@ -118,11 +121,11 @@ struct MembershipBadge: View {
   }
 
   /// tierVisuals.ts badge `border`: light is black @ 0.02/0.05 for every tier but BLACK (:198, :231-:280); dark is the tier tint @ 0.5/0.3.
-  private var borderColors: [Color] {
-    if tier.appearance == .black { return [.clear, .clear] }
+  func borderColors(dark: Bool) -> [Color] {
+    if appearance == .black { return [.clear, .clear] }
     guard dark else { return [Color.black.opacity(0.05), Color.black.opacity(0.02)] }
     let tint: Color
-    switch tier.appearance {
+    switch appearance {
     case .silver: tint = Color(hex: 0xEBEBEB)
     case .gold: tint = Color(hex: 0xFFF4CC)
     case .diamond: tint = Color(hex: 0xD5DCE3)
@@ -132,8 +135,8 @@ struct MembershipBadge: View {
   }
 
   /// tierVisuals.ts badge glow shadow: SILVER :243-:244, GOLD :256-:257, DIAMOND :269-:270 (light, dark).
-  private var glow: (color: Color, opacity: Double) {
-    switch tier.appearance {
+  func glow(dark: Bool) -> (color: Color, opacity: Double) {
+    switch appearance {
     case .silver: return (Color(hex: dark ? 0xB2B2B2 : 0xD9D9D9), 0.6)
     case .gold: return (Color(hex: dark ? 0xFFDD20 : 0xFCDE76), dark ? 0.6 : 0.4)
     case .diamond: return (Color(hex: 0x42D2EB), dark ? 0.6 : 0.3)
@@ -161,8 +164,8 @@ struct MembershipProgress: View {
             Circle().fill(colorScheme == .dark ? .white.opacity(0.05) : Color(hex: 0xE3E3E3)).frame(width: 8, height: 8)
           }
         }.padding(.horizontal, 12)
-        Capsule().fill(LinearGradient(colors: membershipProgressColors(tier, dark: colorScheme == .dark), startPoint: .top, endPoint: .bottom)).frame(width: fill)
-          .shadow(color: tier.level == "STAKING_TIER_LEVEL_BASIC" ? Color(hex: 0x2A99FA).opacity(0.5) : .clear, radius: 2.5)
+        Capsule().fill(LinearGradient(colors: tier.progressColors(dark: colorScheme == .dark), startPoint: .top, endPoint: .bottom)).frame(width: fill)
+          .shadow(color: tier.level == MembershipTierLevel.basic.rawValue ? Color(hex: 0x2A99FA).opacity(0.5) : .clear, radius: 2.5)
         Capsule().fill(.white.opacity(0.55)).frame(width: max(0, fill - 10), height: 5).blur(radius: 2).offset(x: 5, y: -4)
       }
     }.frame(height: 24)

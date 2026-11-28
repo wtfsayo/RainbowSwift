@@ -370,6 +370,28 @@ enum PolymarketWalletResolver {
     return descriptor
   }
 
+  static func resolveStoreWallet(owner: String) async throws -> String {
+    guard AddressValidation.looksLikeAddress(owner), let bytes = Data(hexString: String(owner.dropFirst(2))), bytes.count == 20 else {
+      throw URLError(.badURL)
+    }
+    let rpc = EthereumRPC(endpoint: URL(string: "https://polygon-bor-rpc.publicnode.com")!)
+    let safe = try deriveSafe(owner: owner)
+    if try await storeContractDeployed(safe, rpc: rpc) { return safe.lowercased() }
+    return try await deriveDepositWallet(owner: owner, storeRPC: rpc).lowercased()
+  }
+
+  private static func storeContractDeployed(_ address: String, rpc: EthereumRPC) async throws -> Bool {
+    var request = URLRequest(url: rpc.endpoint)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "method": "eth_getCode", "params": [address, "latest"]])
+    let (data, response) = try await URLSession.shared.data(for: request)
+    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+          let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let code = object["result"] as? String else { throw URLError(.badServerResponse) }
+    return code != "0x"
+  }
+
   private static func create2(factory: String, salt: Data, initCodeHash: Data) throws -> String {
     let hash = PolymarketCodec.keccak(Data([0xff]) + (try PolymarketCodec.addressBytes(factory)) + salt + initCodeHash)
     return try PolymarketCodec.checksum(PolymarketCodec.hex(Data(hash.suffix(20))))
@@ -384,7 +406,7 @@ enum PolymarketWalletResolver {
   }
 
   /// RelayClient.deriveDepositWalletAddress: UUPS clone unless the factory has a beacon and the UUPS clone is not deployed.
-  static func deriveDepositWallet(owner: String) async throws -> String {
+  static func deriveDepositWallet(owner: String, storeRPC: EthereumRPC? = nil) async throws -> String {
     let factory = PolymarketConfig.depositWalletFactory
     // depositWalletArgs: abi.encode(address factory, bytes32 walletId) with walletId = left-padded owner.
     let args = try PolymarketCodec.word(address: factory) + PolymarketCodec.word(address: owner)
@@ -399,8 +421,23 @@ enum PolymarketWalletResolver {
     uupsCode.append(args)
     let uups = try create2(factory: factory, salt: salt, initCodeHash: PolymarketCodec.keccak(uupsCode))
 
-    guard let beacon = try await PolymarketChain.depositWalletFactoryBeacon() else { return uups }
-    if try await PolymarketChain.isContractDeployed(uups) { return uups }
+    let beacon: Data?
+    if let storeRPC {
+      let result = try await storeRPC.ethCall(to: factory, data: "0x49493a4d")
+      guard result.hasPrefix("0x"), let data = Data(hexString: String(result.dropFirst(2))), data.count >= 20 else {
+        throw URLError(.cannotParseResponse)
+      }
+      let address = Data(data.suffix(20))
+      beacon = address.allSatisfy { $0 == 0 } ? nil : address
+    } else {
+      beacon = try await PolymarketChain.depositWalletFactoryBeacon()
+    }
+    guard let beacon else { return uups }
+    if let storeRPC {
+      if try await storeContractDeployed(uups, rpc: storeRPC) { return uups }
+    } else if try await PolymarketChain.isContractDeployed(uups) {
+      return uups
+    }
 
     // initCodeHashERC1967Beacon: prefix(0x6100523d8160233d3973 + (len(args) << 56)) | beacon | const3 | const2 | const1 | args
     var beaconCode = try PolymarketCodec.data(hex: "0x6100923d8160233d3973")

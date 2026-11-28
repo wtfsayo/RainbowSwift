@@ -38,6 +38,23 @@ enum CloudBackupError: LocalizedError {
   }
 }
 
+private final class CloudBackupListing: @unchecked Sendable {
+  private let lock = NSLock()
+  private var continuation: CheckedContinuation<[CloudBackupFile], Error>?
+
+  init(_ continuation: CheckedContinuation<[CloudBackupFile], Error>) {
+    self.continuation = continuation
+  }
+
+  func finish(_ result: Result<[CloudBackupFile], Error>) {
+    lock.lock()
+    let continuation = self.continuation
+    self.continuation = nil
+    lock.unlock()
+    continuation?.resume(with: result)
+  }
+}
+
 // rainbow/src/handlers/cloudBackup.ts and src/features/backup/{backup,backupFile}.ts.
 // Call off the main thread: coordinated reads of an evicted document wait for iCloud to download it.
 enum CloudBackupService {
@@ -62,8 +79,10 @@ enum CloudBackupService {
 
   private static let containerID = "iCloud.me.rainbowswift.app"
 
-  static var available: Bool {
-    FileManager.default.url(forUbiquityContainerIdentifier: containerID) != nil
+  static func isAvailable() async -> Bool {
+    await Task.detached {
+      FileManager.default.url(forUbiquityContainerIdentifier: containerID) != nil
+    }.value
   }
 
   private static func directory() throws -> URL {
@@ -71,6 +90,33 @@ enum CloudBackupService {
       throw CloudBackupError.unavailable
     }
     return container.appendingPathComponent("Documents/rainbow.me/wallet-backups", isDirectory: true)
+  }
+
+  @MainActor
+  static func listWithRetry(nextSequence: () -> Int, onSuccess: @escaping @MainActor ([CloudBackupFile], Int) -> Void) async throws {
+    for attempt in 0...3 {
+      let sequence = nextSequence()
+      do {
+        _ = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[CloudBackupFile], Error>) in
+          let listing = CloudBackupListing(continuation)
+          DispatchQueue.global().async {
+            let result = Result { try list() }
+            Task { @MainActor in
+              if case .success(let files) = result { onSuccess(files, sequence) }
+              listing.finish(result)
+            }
+          }
+          DispatchQueue.global().asyncAfter(deadline: .now() + 10) {
+            listing.finish(.failure(URLError(.timedOut)))
+          }
+        }
+        return
+      } catch CloudBackupError.unavailable {
+        throw CloudBackupError.unavailable
+      } catch {
+        if attempt == 3 { throw error }
+      }
+    }
   }
 
   static func list() throws -> [CloudBackupFile] {
@@ -105,7 +151,7 @@ enum CloudBackupService {
   @discardableResult
   static func save(_ data: Data, password: String) throws -> CloudBackupFile {
     let directory = try Self.directory()
-    let milliseconds = try payloadTimestamp(data)
+    let milliseconds = try CloudBackupPayload.timestamp(data)
     let encrypted = try RainbowBackupCipher.encrypt(data, password: password)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let destination = directory.appendingPathComponent("backup_\(milliseconds).json", isDirectory: false)
@@ -122,16 +168,7 @@ enum CloudBackupService {
 
   static func addWallet(_ data: Data, password: String, to file: CloudBackupFile) throws {
     let existing = try read(file, password: password)
-    guard var backup = try JSONSerialization.jsonObject(with: existing) as? [String: Any],
-          var secrets = backup["secrets"] as? [String: String],
-          let wallet = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let walletSecrets = wallet["secrets"] as? [String: String] else {
-      throw CloudBackupError.invalidBackup
-    }
-    secrets.merge(walletSecrets) { _, new in new }
-    backup["secrets"] = secrets
-    backup["updatedAt"] = Int64((Date().timeIntervalSince1970 * 1000).rounded())
-    let merged = try JSONSerialization.data(withJSONObject: backup, options: [.sortedKeys, .withoutEscapingSlashes])
+    let merged = try CloudBackupPayload.merge(existing, with: data)
     let encrypted = try RainbowBackupCipher.encrypt(merged, password: password)
     try coordinate(try fileURL(file), .write([])) { try encrypted.write(to: $0, options: .atomic) }
   }
@@ -141,7 +178,7 @@ enum CloudBackupService {
     // Foundation waits for the contents before granting this access (unlike the metadata-only list).
     let encrypted = try coordinate(url, .read(.withoutChanges)) { try Data(contentsOf: $0) }
     let plaintext = try RainbowBackupCipher.decrypt(encrypted, password: password)
-    _ = try payloadTimestamp(plaintext)
+    _ = try CloudBackupPayload.timestamp(plaintext)
     return plaintext
   }
 
@@ -164,17 +201,6 @@ enum CloudBackupService {
     return Int64(digits)
   }
 
-  private struct Payload: Decodable {
-    let createdAt: Int64
-    let secrets: [String: String]
-  }
-
-  private static func payloadTimestamp(_ data: Data) throws -> Int64 {
-    guard let payload = try? JSONDecoder().decode(Payload.self, from: data), payload.createdAt >= 0 else {
-      throw CloudBackupError.invalidBackup
-    }
-    return payload.createdAt
-  }
 
   private enum Access {
     case read(NSFileCoordinator.ReadingOptions)

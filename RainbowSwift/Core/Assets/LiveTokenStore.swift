@@ -42,6 +42,7 @@ import Observation
   private struct Response: Decodable { let result: [String: Quote]? }
   private(set) var quote: Quote?
   private(set) var quotes: [String: Quote] = [:]
+  private(set) var refreshError: String?
   private var tokenID: String?
   static let refreshInterval: Duration = .seconds(5)
   private var batchKey: String?
@@ -52,14 +53,23 @@ import Observation
     if batchKey != requestKey {
       batchKey = requestKey
       quotes = [:]
+      refreshError = nil
     }
     guard !ids.isEmpty else { return }
-    let response: Response = try await PlatformClient().get("/prices/GetCurrentPrices", query: [
-      URLQueryItem(name: "tokenIds", value: ids.joined(separator: ",")),
-      URLQueryItem(name: "currency", value: currency)
-    ])
-    guard !Task.isCancelled, batchKey == requestKey, let result = response.result else { return }
-    for (id, quote) in result { quotes[id.lowercased()] = quote }
+    do {
+      let response: Response = try await PlatformClient().get("/prices/GetCurrentPrices", query: [
+        URLQueryItem(name: "tokenIds", value: ids.joined(separator: ",")),
+        URLQueryItem(name: "currency", value: currency)
+      ])
+      guard !Task.isCancelled, batchKey == requestKey else { return }
+      refreshError = nil
+      if let result = response.result {
+        for (id, quote) in result { quotes[id.lowercased()] = quote }
+      }
+    } catch {
+      if !Task.isCancelled, batchKey == requestKey { refreshError = error.localizedDescription }
+      throw error
+    }
   }
 
   func refresh(address: String, chainId: Int, currency: String = NativeCurrency.selected.code) async throws {

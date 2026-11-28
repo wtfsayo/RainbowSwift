@@ -12,7 +12,7 @@ import UIKit
   enum Step { case phone, confirmPhone, identity, ssn, review, passkey, allDone, cardDetails, cardAdded }
   enum Challenge { case signup(String), resume(String), recovery(String) }
   enum Notice { case existingAccount, identityMismatch, error, recoveryLocked, reviewing, approved, rejected, unsupportedState, passkeyError, alreadyRegistered }
-  var step: Step = .phone
+  private(set) var step: Step = .phone
   var notice: Notice?
   var busy = false
   var restoringAccess = false
@@ -27,16 +27,40 @@ import UIKit
   private(set) var bootstrap: CashUserClient.Credential?
   private(set) var kycSubmitted = false
   private(set) var rejection: CashUserClient.UnsupportedLocation?
+  private(set) var editingReview = false
+  private var cardEnteredFromAllDone = false
   private var generation = 0
   private let client = CashUserClient()
   private let passkeys = CashPasskeys()
 
-  var initialScreen: CashFlowScreen.Screen {
+  func initialScreen(requested: CashFlowScreen.Screen?) -> CashFlowScreen.Screen {
+    if let requested { return requested }
     if CashAccountStore.shared.userID != nil { return .addCash }
     return phoneVerified ? .setup : .intro
   }
   func beginCardSetup() { step = .cardDetails }
   func beginRecovery() { reset(); restoringAccess = true }
+  func editReview(_ target: Step) { editingReview = true; step = target }
+  var canGoBack: Bool { editingReview || [.confirmPhone, .ssn, .review, .cardDetails].contains(step) }
+  func back() -> Bool {
+    if editingReview { editingReview = false; step = .review; return true }
+    switch step {
+    case .confirmPhone: step = .phone
+    case .ssn: step = .identity
+    case .review: step = .ssn
+    case .cardDetails:
+      guard cardEnteredFromAllDone else { return false }
+      cardEnteredFromAllDone = false; step = .allDone
+    default: return false
+    }
+    return true
+  }
+  func advanceIdentity() { step = editingReview ? .review : .ssn; editingReview = false }
+  func advanceSSN() { step = .review; editingReview = false }
+  func addCardFromCompletion() { cardEnteredFromAllDone = true; step = .cardDetails }
+  func cardAdded() { step = .cardAdded }
+  func acceptApproval() { step = .passkey }
+  func returnToReview() { step = .review }
 
   var phoneVerified: Bool { bootstrap.map { $0.expiresAt > Date() } ?? false }
   var hasValidIdentityDetails: Bool {
@@ -62,6 +86,7 @@ import UIKit
     generation += 1
     step = .phone; notice = nil; busy = false; phone = ""; code = ""; firstName = ""; lastName = ""; birthDate = nil; ssn = ""
     challenge = nil; bootstrap = nil; kycSubmitted = false; rejection = nil; restoringAccess = false
+    editingReview = false; cardEnteredFromAllDone = false
   }
   func submitPhone(restoring: Bool = false) async {
     guard !busy, phone.count == 10 else { return }
@@ -160,7 +185,7 @@ import UIKit
       step = .identity
     } catch { if generation == run { code = ""; notice = .error } }
   }
-  func submitReview(reviewDelay: TimeInterval) async {
+  func submitReview() async {
     guard !busy, let identity else { return }
     busy = true
     let run = generation
@@ -194,6 +219,7 @@ import UIKit
         kycSubmitted = true
       }
       // RN useSubmitReviewFlow.ts:26,201-218 polls every three seconds and treats status failures as undecided.
+      let reviewDelay = ((RemoteConfigStore.shared.value("cash_kyc_review_delay_ms") as? NSNumber)?.doubleValue ?? 60000) / 1000
       let reviewingAt = Date().addingTimeInterval(reviewDelay)
       while status.outcome == nil || status.outcome == .reviewing {
         guard generation == run else { return }
@@ -239,5 +265,11 @@ import UIKit
     } catch let error as ASAuthorizationError where error.code == .canceled {
       return
     } catch { if generation == run { notice = .passkeyError } }
+  }
+}
+
+enum CashFeePolicy {
+  static func rate(for tier: MembershipTierLevel) -> Decimal {
+    tier == .black ? 1 : Decimal(string: "0.97")!
   }
 }

@@ -132,6 +132,7 @@ struct SwipeNavigatorTabBar: View {
   @Environment(\.colorScheme) private var scheme
   @Environment(\.colorMode) private var colorMode
   let accent: Color
+  let discoverSearch: DiscoverSearchIntent
   @AppStorage(.experimental(.rnbwRewards)) private var rewards: Bool
   @AppStorage(.experimental(.rnbwMembership)) private var membership: Bool
   @AppStorage(.experimental(.dappBrowser)) private var dappBrowser: Bool
@@ -213,7 +214,7 @@ struct SwipeNavigatorTabBar: View {
               BaseTabIcon(tab: tab, isFocused: tab == focused, accent: accent, onPress: {
                 let now = Date()
                 if tab == .discover, focused == .discover, let lastPress, now.timeIntervalSince(lastPress) < 0.4 {
-                  router.discoverSearchRequest += 1
+                  discoverSearch.requested = true
                   return
                 }
                 router.press(tab)
@@ -223,7 +224,7 @@ struct SwipeNavigatorTabBar: View {
                   router.present(.changeWallet)
                 } else if tab == .discover {
                   if focused != .discover { router.press(.discover) }
-                  router.discoverSearchRequest += 1
+                  discoverSearch.requested = true
                 }
               })
               .frame(width: tabWidth)

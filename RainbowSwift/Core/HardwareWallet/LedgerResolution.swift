@@ -10,28 +10,76 @@ struct LedgerResolution {
 
   static func attempt(timeout: UInt64 = 10_000_000_000,
                       operation: @escaping () async throws -> LedgerResolution) async -> LedgerResolution? {
-    await withCheckedContinuation { continuation in
-      let gate = ResolutionGate(continuation)
-      Task {
-        do { gate.finish(try await operation()) }
-        catch { gate.finish(nil) }
+    let gate = ResolutionGate()
+    return await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation in
+        guard gate.setContinuation(continuation) else { return }
+        let operationTask = Task {
+          do { gate.finish(try await operation()) }
+          catch {
+            if !Task.isCancelled {
+              NSLog("[LedgerSigner] Transaction resolution failed, falling back to blind signing: %@", error.localizedDescription)
+            }
+            gate.finish(nil)
+          }
+        }
+        let timeoutTask = Task {
+          do { try await Task.sleep(nanoseconds: timeout) }
+          catch { return }
+          gate.finish(nil, timedOut: true)
+        }
+        gate.setTasks(operation: operationTask, timeout: timeoutTask)
       }
-      Task {
-        try? await Task.sleep(nanoseconds: timeout)
-        gate.finish(nil)
-      }
+    } onCancel: {
+      gate.finish(nil)
     }
   }
 
   private final class ResolutionGate: @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<LedgerResolution?, Never>?
-    init(_ continuation: CheckedContinuation<LedgerResolution?, Never>) { self.continuation = continuation }
-    func finish(_ result: LedgerResolution?) {
+    private var finished = false
+    private var operationTask: Task<Void, Never>?
+    private var timeoutTask: Task<Void, Never>?
+    func setContinuation(_ continuation: CheckedContinuation<LedgerResolution?, Never>) -> Bool {
       lock.lock()
+      if finished {
+        lock.unlock()
+        continuation.resume(returning: nil)
+        return false
+      }
+      self.continuation = continuation
+      lock.unlock()
+      return true
+    }
+    func setTasks(operation: Task<Void, Never>, timeout: Task<Void, Never>) {
+      lock.lock()
+      if finished {
+        lock.unlock()
+        operation.cancel()
+        timeout.cancel()
+        return
+      }
+      operationTask = operation
+      timeoutTask = timeout
+      lock.unlock()
+    }
+    func finish(_ result: LedgerResolution?, timedOut: Bool = false) {
+      lock.lock()
+      guard !finished else { lock.unlock(); return }
+      finished = true
       let current = continuation
       continuation = nil
+      let operation = operationTask
+      let timeout = timeoutTask
+      operationTask = nil
+      timeoutTask = nil
       lock.unlock()
+      if timedOut {
+        NSLog("[LedgerSigner] Transaction resolution timed out, falling back to blind signing")
+      }
+      operation?.cancel()
+      timeout?.cancel()
       current?.resume(returning: result)
     }
   }
@@ -161,7 +209,7 @@ struct LedgerResolution {
       guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
       return data
     } catch {
-      if Date() >= deadline { throw error }
+      if Task.isCancelled || Date() >= deadline { throw error }
       return nil
     }
   }

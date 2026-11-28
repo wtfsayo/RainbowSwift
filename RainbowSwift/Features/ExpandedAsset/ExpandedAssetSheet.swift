@@ -67,7 +67,7 @@ struct ExpandedAssetSheet: View {
     self.onSend = onSend
   }
 
-  private var usdToNativeRate: Decimal { conversionStore.rate(for: NativeCurrency.selected.code) }
+  private var usdToNativeRate: Decimal { conversionStore.rate(for: NativeCurrency.selected.code) ?? 1 }
 
   private var asset: WalletAsset {
     let currency = NativeCurrency.selected.code
@@ -1496,12 +1496,7 @@ private struct HolderIdentity: View {
   @State private var name: String?
   @State private var avatar: URL?
 
-  private var displayName: String {
-    guard let name else { return AccountProfile.abbreviateAddress(holder.address, truncationLength: 4, firstSectionLength: 6) }
-    let parts = name.split(separator: ".", omittingEmptySubsequences: false)
-    guard parts.count > 1, let first = parts.first, first.count > 22 else { return name }
-    return "\(first.prefix(16))...\(first.suffix(4)).\(parts.dropFirst().joined(separator: "."))"
-  }
+  private var displayName: String { AssetIdentity.displayName(name, address: holder.address) }
 
   var body: some View {
     HStack(spacing: 12) {
@@ -1525,13 +1520,10 @@ private struct HolderIdentity: View {
     .task(id: holder.address) {
       name = nil
       avatar = nil
-      let resolver = EnsResolver()
-      guard let resolved = try? await resolver.name(forAddress: holder.address), !Task.isCancelled else { return }
-      name = resolved
-      if let record = try? await resolver.text(forName: resolved, key: "avatar"),
-         let url = try? await resolver.imageURL(record: record), !Task.isCancelled {
-        avatar = url
-      }
+      let identity = await AssetIdentity.resolve(address: holder.address)
+      guard !Task.isCancelled else { return }
+      name = identity.name
+      avatar = identity.avatar
     }
   }
 }

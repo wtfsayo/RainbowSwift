@@ -30,7 +30,7 @@ struct SwapTokenList: View {
   private let verifiedCache = SwapVerifiedTokens.shared
   @State private var favoritesLoaded = false
   @State private var query = ""
-  @State private var inputMetadata: DiscoverToken?
+  @State private var inputMetadata: Result<DiscoverToken?, Error>?
   private let recents = RecentSwapsStore.shared
   @State private var showingNetworks = false
   @FocusState private var focused: Bool
@@ -41,20 +41,10 @@ struct SwapTokenList: View {
   }
 
   private var bridgeColor: Color {
-    let token: RForeground
-    switch store.selectedChain ?? 1 {
-    case 42161: token = .arbitrum
-    case 10: token = .optimism
-    case 137: token = .polygon
-    case 8453: token = .base
-    case 7777777: token = .zora
-    case 56: token = .bsc
-    case 43114: token = .avalanche
-    case 81457: token = .blast
-    case 666666666: token = .degen
-    default: token = .mainnet
-    }
-    return token.resolve(mode: colorScheme == .dark ? .dark : .light)
+    let network = store.networks[store.selectedChain ?? 1] ?? store.networks[1]
+    let hex = colorScheme == .dark ? network?.colors?.dark : network?.colors?.light
+    return hex.flatMap { UInt32($0.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) }
+      .map(Color.init(hex:)) ?? RForeground.mainnet.resolve(mode: colorScheme == .dark ? .dark : .light)
   }
 
   private var accountIconColor: Color {
@@ -70,28 +60,8 @@ struct SwapTokenList: View {
     let foreground = luminance(r, g, b)
     let contrast = (max(background, foreground) + 0.05) / (min(background, foreground) + 0.05)
     guard contrast < (colorScheme == .dark ? 2.125 : 1.5) else { return color }
-    func adjust(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, lightness: CGFloat, saturation: CGFloat) -> (CGFloat, CGFloat, CGFloat) {
-      let red = linear(red), green = linear(green), blue = linear(blue)
-      func lab(_ c: CGFloat) -> CGFloat { c > 0.008856452 ? pow(c, 1 / 3) : c / 0.12841855 + 16 / 116 }
-      let x = lab((red * 0.4124564 + green * 0.3575761 + blue * 0.1804375) / 0.95047)
-      let y = lab(red * 0.2126729 + green * 0.7151522 + blue * 0.0721750)
-      let z = lab((red * 0.0193339 + green * 0.1191920 + blue * 0.9503041) / 1.08883)
-      let a = 500 * (x - y), b = 200 * (y - z)
-      let chroma = hypot(a, b)
-      let factor = chroma > 0 ? (chroma + saturation * 18) / chroma : 1
-      let fy = (116 * y - 16 + lightness * 18 + 16) / 116
-      func xyz(_ c: CGFloat) -> CGFloat { c * c * c > 0.008856452 ? c * c * c : 0.12841855 * (c - 16 / 116) }
-      let nx = 0.95047 * xyz(fy + a * factor / 500), ny = xyz(fy), nz = 1.08883 * xyz(fy - b * factor / 200)
-      func srgb(_ c: CGFloat) -> CGFloat {
-        let value = c <= 0.0031308 ? 12.92 * c : 1.055 * pow(c, 1 / 2.4) - 0.055
-        return min(max(value, 0), 1)
-      }
-      return (srgb(3.2404542 * nx - 1.5371385 * ny - 0.4985314 * nz),
-              srgb(-0.9692660 * nx + 1.8760108 * ny + 0.0415560 * nz),
-              srgb(0.0556434 * nx - 0.2040259 * ny + 1.0572252 * nz))
-    }
-    let shifted = adjust(r, g, b, lightness: colorScheme == .dark ? 1 : -0.5, saturation: 0)
-    let saturated = adjust(shifted.0, shifted.1, shifted.2, lightness: 0, saturation: 0.5)
+    let shifted = SwapLabColor.adjust(r, g, b, lightness: colorScheme == .dark ? 1 : -0.5, saturation: 0)
+    let saturated = SwapLabColor.adjust(shifted.0, shifted.1, shifted.2, lightness: 0, saturation: 0.5)
     return Color(red: Double(saturated.0), green: Double(saturated.1), blue: Double(saturated.2))
   }
 
@@ -147,7 +117,7 @@ struct SwapTokenList: View {
   }
   private var bridge: DiscoverToken? {
     guard let inputAsset, let chain = store.selectedChain, inputAsset.chainId != chain,
-          let metadata = inputMetadata, let token = metadata.onNetwork(chain),
+          case .some(.success(let metadata?)) = inputMetadata, let token = metadata.onNetwork(chain),
           metadata.bridging?.networks?[String(chain)]?.bridgeable == true,
           bridgeMatches(token) else { return nil }
     return token
@@ -337,7 +307,7 @@ struct SwapTokenList: View {
       }
     }
     .task(id: inputAsset?.id) {
-      if side == .buy { store.selectedChain = inputAsset?.chainId ?? (preferredNetwork == 0 ? 1 : preferredNetwork) }
+      if side == .buy { store.selectedChain = inputAsset?.chainId ?? (SwapPreferences.selectedNetwork(preferredNetwork) ?? 1) }
       await loadInputMetadata()
     }
   }
@@ -346,22 +316,17 @@ struct SwapTokenList: View {
   private func loadInputMetadata() async {
     inputMetadata = nil
     guard side == .buy, let inputAsset else { return }
-    var components = URLComponents(string: Env.tokenSearchURL + "/v3/tokens/")
-    components?.queryItems = [URLQueryItem(name: "query", value: inputAsset.address)]
-    guard let url = components?.url else { return }
-    var request = URLRequest(url: url)
-    request.setValue("application/json", forHTTPHeaderField: "Accept")
-    struct Response: Decodable { let data: [DiscoverToken] }
     do {
-      let response: Response = try await decodeSuccessfulResponse(request)
+      let response = try await TokenSearchClient().search(inputAsset.address)
       guard !Task.isCancelled else { return }
-      inputMetadata = response.data.first {
+      inputMetadata = .success(response.first {
         $0.chainId == inputAsset.chainId && $0.address.lowercased() == inputAsset.address.lowercased()
-      }
+      })
     } catch is CancellationError {
       return
     } catch {
       guard !Task.isCancelled else { return }
+      inputMetadata = .failure(error)
       Log.warn("Swap input metadata lookup failed: \(error.localizedDescription)")
     }
   }

@@ -10,10 +10,7 @@ enum RelayChainSetHash {
       throw Failure.invalidChainIDs
     }
     let sorted = Array(Set(chainIDs)).sorted()
-    func word(_ value: Int) -> Data {
-      let bytes = Data.bigEndianInt(value)
-      return Data(repeating: 0, count: 32 - bytes.count) + bytes
-    }
+    let word = RelayABI.word
     let domain = Data("rainbow-relay:chain-set:v1".utf8)
     let padding = (32 - domain.count % 32) % 32
     let encodedDomain = word(domain.count) + domain + Data(repeating: 0, count: padding)

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 
 extension Preference where Value == Data? {
   static var pendingCashPurchases: Self { Self(key: "rainbow.pendingCashPurchases", defaultValue: nil) }
@@ -12,9 +13,13 @@ extension Preference where Value == Data? {
   @ObservationIgnored private let subscriberLock = NSLock()
 
   private init() {
-    if let data = Preference<Data?>.pendingCashPurchases.value,
-       let decoded = try? JSONDecoder().decode([PendingCashPurchase].self, from: data) {
-      records = decoded
+    if let data = Preference<Data?>.pendingCashPurchases.value {
+      do {
+        records = try JSONDecoder().decode([PendingCashPurchase].self, from: data)
+      } catch {
+        Logger(subsystem: "me.rainbow", category: "Cash").error("Unable to decode pending cash purchases: \(error.localizedDescription, privacy: .public)")
+        records = []
+      }
     } else {
       records = []
     }
@@ -36,8 +41,11 @@ extension Preference where Value == Data? {
   }
 
   private func persist() {
-    if let data = try? JSONEncoder().encode(records) {
+    do {
+      let data = try JSONEncoder().encode(records)
       Preference<Data?>.pendingCashPurchases.set(data)
+    } catch {
+      Logger(subsystem: "me.rainbow", category: "Cash").error("Unable to encode pending cash purchases: \(error.localizedDescription, privacy: .public)")
     }
   }
 

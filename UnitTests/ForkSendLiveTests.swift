@@ -1,4 +1,5 @@
 import Foundation
+import WalletCore
 import XCTest
 @testable import RainbowSwift
 
@@ -46,7 +47,7 @@ final class ForkSendLiveTests: XCTestCase {
     let input = try TransferSigner.tokenInput(contract: Self.weth, to: Self.recipient, amountUnits: quarter,
                                               fee: try await fee(), gasLimit: limit(gas),
                                               nonce: try await rpc.nonce(address: from), chainId: network.chainID)
-    _ = try await rpc.sendRawTransaction(signedHex: WalletService.shared.sign(input))
+    try await broadcast(input)
     let wethAfter = try await wethBalance(Self.recipient)
     XCTAssertEqual(wethAfter - wethBefore, Decimal(string: quarter)!)
   }
@@ -56,7 +57,21 @@ final class ForkSendLiveTests: XCTestCase {
     let gas = try await rpc.estimateGas(from: from, to: to, value: Decimal(string: amount), data: nil)
     let input = try TransferSigner.nativeInput(to: to, amountUnits: amount, fee: try await fee(), gasLimit: limit(gas),
                                                nonce: try await rpc.nonce(address: from), chainId: network.chainID)
-    _ = try await rpc.sendRawTransaction(signedHex: WalletService.shared.sign(input))
+    try await broadcast(input)
+  }
+
+  /// anvil can answer reads before an automined block lands, so wait for the receipt before reading state.
+  private func broadcast(_ input: EthereumSigningInput) async throws {
+    let rpc = network.rpc
+    let hash = try await rpc.sendRawTransaction(signedHex: WalletService.shared.sign(input))
+    for _ in 0..<50 {
+      if let receipt = try await rpc.transactionReceipt(hash: hash) {
+        XCTAssertTrue(receipt.status, "transaction \(hash) reverted")
+        return
+      }
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    XCTFail("transaction \(hash) not mined")
   }
 
   /// Type-2 fee: priority at the median percentile, max fee = 2 × base fee + priority.

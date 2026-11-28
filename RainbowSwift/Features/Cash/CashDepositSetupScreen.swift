@@ -3,7 +3,6 @@ import SwiftUI
 import AuthenticationServices
 
 struct CashDepositSetupScreen: View {
-  let reviewDelay: TimeInterval
   let onClose: () -> Void
   let onComplete: () -> Void
   let onOtherMethods: () -> Void
@@ -21,8 +20,6 @@ struct CashDepositSetupScreen: View {
   @State private var showDate = false
   @State private var selectedDate = Date()
   @State private var showCancel = false
-  @State private var editingReview = false
-  @State private var cardEnteredFromAllDone = false
   @FocusState private var focusedField: String?
 
   var body: some View {
@@ -331,28 +328,16 @@ struct CashDepositSetupScreen: View {
         RText(value, .body17, weight: .bold)
       }
       Spacer()
-      Button { editingReview = true; setup.step = edit } label: {
+      Button { setup.editReview(edit) } label: {
         RText(L.t("cash.deposit_setup.review.edit"), .caption13, weight: .bold)
           .padding(.horizontal, 12).frame(height: 28).background(RColor.fillTertiary, in: Capsule())
       }.disabled(setup.busy || setup.kycSubmitted)
         .accessibilityIdentifier(key == "name" ? "cash-setup-review-edit-identity" : key == "date_of_birth" ? "cash-setup-review-edit-dob" : "cash-setup-review-edit-ssn")
     }.padding(.vertical, 12)
   }
-  private var canGoBack: Bool { editingReview || [.confirmPhone, .ssn, .review, .cardDetails].contains(setup.step) }
+  private var canGoBack: Bool { setup.canGoBack }
   private func back() {
-    if editingReview {
-      editingReview = false
-      setup.step = .review
-      return
-    }
-    switch setup.step {
-    case .confirmPhone: setup.step = .phone
-    case .ssn: setup.step = .identity
-    case .review: setup.step = .ssn
-    case .cardDetails:
-      if cardEnteredFromAllDone { setup.step = .allDone } else { cancel() }
-    default: break
-    }
+    if !setup.back() { cancel() }
   }
   private func cancel() {
     if CashAccountStore.shared.userID == nil || setup.restoringAccess {
@@ -367,7 +352,7 @@ struct CashDepositSetupScreen: View {
     (try? BivoCardVault.validate(.init(number: cardNumber, expiry: expiry, cvc: cvc, zip: zip))) != nil
   }
   private var actionLabel: String {
-    if editingReview && (setup.step == .identity || setup.step == .ssn) { return L.t("button.done") }
+    if setup.editingReview && (setup.step == .identity || setup.step == .ssn) { return L.t("button.done") }
     switch setup.step {
     case .confirmPhone: return L.t("cash.deposit_setup.confirm_phone.confirm")
     case .review: return L.t("cash.deposit_setup.review.confirm")
@@ -392,13 +377,9 @@ struct CashDepositSetupScreen: View {
     switch setup.step {
     case .phone: Task { await setup.submitPhone(restoring: setup.restoringAccess) }
     case .confirmPhone: Task { await setup.verifyCode() }
-    case .identity:
-      setup.step = editingReview ? .review : .ssn
-      editingReview = false
-    case .ssn:
-      setup.step = .review
-      editingReview = false
-    case .review: Task { await setup.submitReview(reviewDelay: reviewDelay) }
+    case .identity: setup.advanceIdentity()
+    case .ssn: setup.advanceSSN()
+    case .review: Task { await setup.submitReview() }
     case .passkey:
       let recovering: Bool
       if case .recovery = setup.challenge { recovering = true } else { recovering = false }
@@ -406,7 +387,7 @@ struct CashDepositSetupScreen: View {
         await setup.enrollPasskey()
         if recovering && setup.step == .allDone { onComplete() }
       }
-    case .allDone: cardEnteredFromAllDone = true; setup.step = .cardDetails
+    case .allDone: setup.addCardFromCompletion()
     case .cardDetails: submitCard()
     case .cardAdded: onComplete()
     }
@@ -420,7 +401,7 @@ struct CashDepositSetupScreen: View {
       defer { cardBusy = false }
       do {
         _ = try await cardLink.link(card: .init(number: cardNumber, expiry: expiry, cvc: cvc, zip: zip))
-        cardNumber = ""; expiry = ""; cvc = ""; zip = ""; setup.step = .cardAdded
+        cardNumber = ""; expiry = ""; cvc = ""; zip = ""; setup.cardAdded()
       } catch let error as ASAuthorizationError where error.code == .canceled {
         return
       } catch CashRampClient.RampError.accessBlocked {
@@ -478,7 +459,7 @@ struct CashDepositSetupScreen: View {
       Button {
         setup.notice = nil
         switch notice {
-        case .approved: setup.step = .passkey
+        case .approved: setup.acceptApproval()
         case .reviewing: onClose()
         case .rejected, .recoveryLocked:
           if let url = URL(string: "https://rainbow.me/support") { UIApplication.shared.open(url) }
@@ -490,8 +471,8 @@ struct CashDepositSetupScreen: View {
             catch { setup.notice = .existingAccount }
           }
         case .passkeyError: Task { await setup.enrollPasskey() }
-        case .identityMismatch: setup.step = .review
-        case .error: Task { await setup.submitReview(reviewDelay: reviewDelay) }
+        case .identityMismatch: setup.returnToReview()
+        case .error: Task { await setup.submitReview() }
         default: break
         }
       } label: {

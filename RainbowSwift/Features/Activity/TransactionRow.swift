@@ -24,7 +24,7 @@ struct TransactionRow: View {
             if pending.resolution == nil {
               ProgressView().controlSize(.mini).tint(RColor.Legacy.appleBlue).frame(width: 12, height: 12)
             } else {
-              RText(pending.resolution == "failed" ? "􀀲" : pending.action == "speed_up" ? "􀓎" : pending.action == "cancel" ? "􀁠" : pending.action == "swap" ? "􀖅" : "􀈟",
+              RText(pending.resolution == "failed" ? "􀀲" : TransactionPresentation.icon(type: ["speed_up", "cancel", "swap"].contains(pending.action) ? pending.action : "send"),
                     RainbowType(size: 12, lineHeight: 16, tracking: 0, weight: .semibold),
                     color: pending.resolution == "failed" ? RColor.Legacy.red : RColor.labelTertiary)
                 .offset(y: pending.action == "swap" && pending.resolution != "failed" ? 1 : 0)
@@ -98,7 +98,7 @@ private struct PlatformTransactionRow: View {
           if row.transaction.status == "pending" {
             ProgressView().controlSize(.mini).tint(statusColor).frame(width: 12, height: 12)
           } else {
-            RText(row.transaction.status == "failed" ? "􀀲" : statusIcon,
+            RText(row.transaction.status == "failed" ? "􀀲" : TransactionPresentation.icon(type: row.type),
                   RainbowType(size: 12, lineHeight: 16, tracking: 0, weight: .semibold),
                   color: statusColor)
               .offset(y: row.type == "swap" ? 1 : row.type == "mint" ? -1 : 0)
@@ -211,29 +211,6 @@ private struct PlatformTransactionRow: View {
   }
   private var statusColor: Color {
     row.transaction.status == "pending" ? RColor.Legacy.appleBlue : row.transaction.status == "failed" ? RColor.Legacy.red : RColor.labelTertiary
-  }
-  private var statusIcon: String {
-    switch row.type {
-    case "airdrop": return "􀐚"
-    case "approve", "delegate": return "􀁢"
-    case "contract_interaction": return "􀉆"
-    case "receive", "claim", "borrow", "deployment": return "􀄩"
-    case "send": return "􀈟"
-    case "swap": return "􀖅"
-    case "bid": return "􀑍"
-    case "burn": return "􀙬"
-    case "mint": return "􀫸"
-    case "purchase": return "􀍣"
-    case "sale": return "􀋡"
-    case "wrap", "unwrap": return "􀑉"
-    case "cancel": return "􀁠"
-    case "bridge", "repay": return "􀄹"
-    case "stake", "deposit": return "􀄷"
-    case "unstake", "withdraw": return "􀄲"
-    case "revoke", "revoke_delegation": return "􀁎"
-    case "speed_up", "launch": return "􀓎"
-    default: return ""
-    }
   }
 }
 

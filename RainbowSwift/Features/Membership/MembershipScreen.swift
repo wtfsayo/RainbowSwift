@@ -5,6 +5,12 @@
 import SwiftUI
 
 struct MembershipScreen: View {
+  let destination: AppRouter.MembershipDestination?
+
+  init(destination: AppRouter.MembershipDestination? = nil) {
+    self.destination = destination
+  }
+
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
   @Environment(\.colorScheme) private var colorScheme
@@ -66,7 +72,7 @@ struct MembershipScreen: View {
     .background(colorScheme == .dark ? Color(hex: 0x090909) : Color(hex: 0xF5F5F7))
     .accessibilityIdentifier("rnbw-membership-screen")
     .onAppear {
-      switch router.membershipDestination {
+      switch destination {
       case .tiers: showTiers = true
       case .unstake: showUnstake = true
       case .stakingLearn: showStakingLearn = true
@@ -74,22 +80,14 @@ struct MembershipScreen: View {
         if store.rewards == nil { pendingRewardsClaim = true } else { presentRewardsClaim() }
       case nil: break
       }
-      router.membershipDestination = nil
     }
     .task(id: app.account?.address) { await refresh() }
     .refreshable { await refresh() }
     .sheet(isPresented: $showTiers) { MembershipTiersSheet(store: store) }
     .sheet(isPresented: $showUnstake) {
       RnbwUnstakeSheet { address in
-        // RN pollForStakingUpdate.ts:6-20 waits for indexed pool shares to change.
-        let originalShares = store.position?.poolShares
-        for attempt in 0..<5 {
-          guard app.account?.address == address else { return }
-          await store.load(address: address, currency: NativeCurrency.selected.code.lowercased())
-          if let originalShares, let currentShares = store.position?.poolShares, currentShares != originalShares { return }
-          if store.position?.hasPosition == false { return }
-          if attempt < 4 { try? await Task.sleep(for: .seconds(1)) }
-        }
+        guard app.account?.address == address else { return }
+        await store.load(address: address, currency: NativeCurrency.selected.code.lowercased())
       }
     }
     .sheet(isPresented: $showStakingLearn) {
@@ -154,7 +152,7 @@ struct MembershipScreen: View {
     return wallet + AmountFormatting.decimalAmount(raw: store.rewards?.claimableRnbw ?? "0", decimals: 18)
   }
 
-  private func stakingCard(_ position: MembershipPosition?) -> some View {
+  private func stakingCard(_ position: StakingPosition?) -> some View {
     let hasPosition = (Decimal(string: position?.stakedRnbw ?? "0") ?? 0) > 0
     let canStake = availableRnbw >= 1
     return VStack(alignment: .leading, spacing: 16) {
@@ -171,7 +169,7 @@ struct MembershipScreen: View {
           HStack(spacing: 10) {
             if hasPosition {
               Button {
-                guard router.allowsWalletAction(inSheet: router.sheet == .membership, isReadOnly: app.account?.isReadOnly) else { return }
+                guard router.allowsWalletAction(inSheet: router.sheet == .membership(nil), isReadOnly: app.account?.isReadOnly) else { return }
                 showUnstake = true
               } label: {
                 RText(L.t("rnbw_membership.staking_card.unstake"), .heading22, weight: .heavy, token: .label)
@@ -180,7 +178,7 @@ struct MembershipScreen: View {
             }
             Button {
               if canStake {
-                guard router.allowsWalletAction(inSheet: router.sheet == .membership, isReadOnly: app.account?.isReadOnly) else { return }
+                guard router.allowsWalletAction(inSheet: router.sheet == .membership(nil), isReadOnly: app.account?.isReadOnly) else { return }
                 if hasPosition { router.present(.staking) } else { showStakingLearn = true }
               } else {
                 let asset = app.userAssets?.first { $0.chainId == StakingStore.chainID && $0.address.lowercased() == StakingStore.token } ?? WalletAsset(token: StakingStore.token, chainId: StakingStore.chainID, chainName: "Base", symbol: "RNBW", name: "Rainbow", decimals: 18, iconURL: StakingStore.iconURL, primaryColor: "#F2C745")
@@ -244,9 +242,9 @@ struct MembershipScreen: View {
     RnbwFormatting.amount(value, decimals: decimals)
   }
 
-  private func earningsCard(_ position: MembershipPosition?) -> some View {
-    let cashback = AmountFormatting.decimalAmount(raw: position?.pnl.totalCashbackReceived ?? "0", decimals: position?.decimals ?? 18)
-    let exit = AmountFormatting.decimalAmount(raw: position?.pnl.exchangeRateGain ?? "0", decimals: position?.decimals ?? 18)
+  private func earningsCard(_ position: StakingPosition?) -> some View {
+    let cashback = AmountFormatting.decimalAmount(raw: position?.pnl?.totalCashbackReceived ?? "0", decimals: position?.decimals ?? 18)
+    let exit = AmountFormatting.decimalAmount(raw: position?.pnl?.exchangeRateGain ?? "0", decimals: position?.decimals ?? 18)
     let total = cashback + exit
     let formatted = total == 0 ? "0" : AmountFormatting.grouped(total, fractionDigits: 5)
     let decimalIndex = formatted.lastIndex(of: ".") ?? formatted.endIndex

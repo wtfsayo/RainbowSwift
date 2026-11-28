@@ -9,6 +9,7 @@ import OSLog
 
 struct OnboardingFlow: View {
   @Environment(AppModel.self) private var app
+  @Environment(\.onboardingNotificationHandoff) private var notificationHandoff
   @State private var showingWalletSheet = false
   @State private var errorMessage: String?
   @State private var isCreatingWallet = false
@@ -18,17 +19,6 @@ struct OnboardingFlow: View {
     WelcomeScreen {
       guard !isCreatingWallet else { return }
       isCreatingWallet = true
-      Task { @MainActor in
-        try? await Task.sleep(for: .milliseconds(17))
-        defer { isCreatingWallet = false }
-        do {
-          try app.createWallet()
-          await app.navigateAfterOnboarding()
-        } catch {
-          Logger().error("[WelcomeScreen]: Error creating wallet: \(error.localizedDescription, privacy: .public)")
-          errorMessage = error.localizedDescription
-        }
-      }
     } onAlreadyHaveWallet: {
       showingWalletSheet = true
     }
@@ -59,12 +49,24 @@ struct OnboardingFlow: View {
           .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .zIndex(1)
+        .task {
+          defer { isCreatingWallet = false }
+          try? await Task.sleep(for: .milliseconds(17))
+          guard !Task.isCancelled else { return }
+          do {
+            try app.createWallet()
+            if await app.navigateAfterOnboarding() { notificationHandoff() }
+          } catch {
+            Logger().error("[WelcomeScreen]: Error creating wallet: \(error.localizedDescription, privacy: .public)")
+            errorMessage = error.localizedDescription
+          }
+        }
       }
     }
     .sheet(isPresented: $showingWalletSheet, onDismiss: {
       if importedWallet {
         importedWallet = false
-        Task { await app.navigateAfterOnboarding() }
+        Task { if await app.navigateAfterOnboarding() { notificationHandoff() } }
       }
     }) {
       AddWalletNavigator(isFirstWallet: true) { _ in

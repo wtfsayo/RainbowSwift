@@ -53,7 +53,7 @@ struct ConnectedAppsSheet: View {
                 .shadow(color: RColor.Legacy.shadow.opacity(0.06), radius: 6, x: 0, y: 4)
                 VStack(alignment: .leading, spacing: 5) {
                   RText(session.peer.name.isEmpty ? "Unknown Dapp" : session.peer.name, .sub15, weight: .heavy, numberOfLines: 1)
-                  if let address = session.namespaces["eip155"]?.accounts.first?.address,
+                  if let address = walletConnect.selectedAddress(for: session),
                      let account = app.wallets.first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame }) {
                     HStack(spacing: 5) {
                       Group {

@@ -69,12 +69,12 @@ struct UniqueTokenExpandedSheet: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
   @Environment(RemoteConfigStore.self) private var remoteConfig
-  @State private var networks: [BackendNetwork] = []
   @State private var ensRecords: [(String, String)] = []
   @State private var ensCoins: [(String, String)] = []
   @State private var hasENSProfileRecords = false
-  @State private var ensRecordsLoading = false
-  @State private var ensConfigurationLoading = true
+  @State private var ensProfile = ENSProfileLoadState()
+  private var ensRecordsLoading: Bool { ensProfile.recordsLoading }
+  private var ensConfigurationLoading: Bool { ensProfile.configurationLoading }
   @State private var ensRegistrationDate: Date?
   @State private var ensRegistrationLoading = true
   @State private var showExpiryDistance = true
@@ -86,10 +86,11 @@ struct UniqueTokenExpandedSheet: View {
   @State private var editingRecord: String?
   @State private var headerImage: URL?
   @State private var showingHeader = false
-  @State private var ensConfiguration: EnsResolver.Configuration?
+  private var ensConfiguration: EnsResolver.Configuration? { ensProfile.configuration }
   @State private var sendAfterDismiss = false
   @State private var dominantColor: Color?
   @State private var editingENS = false
+  @State private var ensDismissCompletion: (() -> Void)?
   @State private var focusedArtwork = false
   @State private var zoom: CGFloat = 1
   @State private var zoomStart: CGFloat = 1
@@ -138,7 +139,7 @@ struct UniqueTokenExpandedSheet: View {
     return token.uniqueId
   }
   private var network: BackendNetwork? {
-    networks.first { String($0.id) == token.network || $0.name.caseInsensitiveCompare(token.network ?? "") == .orderedSame }
+    BackendNetworksStore.currentNetworks.first { String($0.id) == token.network || $0.name.caseInsensitiveCompare(token.network ?? "") == .orderedSame }
   }
   private var explorerURL: URL? {
     guard let base = network?.defaultExplorer?.url, let contract = token.contractAddress else { return nil }
@@ -345,13 +346,14 @@ struct UniqueTokenExpandedSheet: View {
     .alert(L.t("expanded_state.unique.save.failed_to_save_image"), isPresented: Binding(get: { photoError != nil }, set: { if !$0 { photoError = nil } })) {
       Button(L.t("button.ok"), role: .cancel) { photoError = nil }
     } message: { SwiftUI.Text(photoError ?? "") }
-    .sheet(isPresented: $editingENS) {
-      if let name = token.name { RegisterENSFlow(editing: name, focus: editingRecord) }
+    .sheet(isPresented: $editingENS, onDismiss: { let completion = ensDismissCompletion; ensDismissCompletion = nil; completion?() }) {
+      if let name = token.name { RegisterENSFlow(editing: name, focus: editingRecord, afterDismiss: { ensDismissCompletion = $0 }) }
     }
-    .sheet(isPresented: $renewingENS) {
+    .sheet(isPresented: $renewingENS, onDismiss: { let completion = ensDismissCompletion; ensDismissCompletion = nil; completion?() }) {
       if let name = token.name {
         RegisterENSFlow(renewing: String(name.split(separator: " ").first ?? Substring(name)),
-                        expiry: ensConfiguration?.expiry, avatarURL: token.images.lowResUrl.flatMap(URL.init(string:)))
+                        expiry: ensConfiguration?.expiry, avatarURL: token.images.lowResUrl.flatMap(URL.init(string:)),
+                        afterDismiss: { ensDismissCompletion = $0 })
           .presentationDetents([.height(token.images.lowResUrl == nil ? 560 : 630)])
       }
     }
@@ -370,18 +372,14 @@ struct UniqueTokenExpandedSheet: View {
     .onChange(of: editingENS) { _, isEditing in
       if !isEditing, token.type == "ens", let name = token.name {
         Task {
-          ensRecordsLoading = true
-          if let records = try? await ENSRecordsService.fetch(name: name) { await applyENSRecords(records) }
-          ensRecordsLoading = false
+          if let records = await ensProfile.loadRecords(name: name) { await applyENSRecords(records) }
         }
       }
     }
     .onChange(of: renewingENS) { _, isRenewing in
       if !isRenewing, let name = token.name {
         Task {
-          ensConfigurationLoading = true
-          ensConfiguration = try? await EnsResolver().configuration(forName: name)
-          ensConfigurationLoading = false
+          await ensProfile.loadConfiguration(name: name)
         }
       }
     }
@@ -404,14 +402,8 @@ struct UniqueTokenExpandedSheet: View {
       }
     }
     .task {
-      networks = (try? await BackendNetworksClient().fetchNetworks()) ?? []
-    }
-    .task {
       if token.type == "ens", let name = token.name {
-        ensConfigurationLoading = true
-        async let configuration = try? EnsResolver().configuration(forName: name)
-        ensConfiguration = await configuration
-        ensConfigurationLoading = false
+        await ensProfile.loadConfiguration(name: name)
         if let address = app.account?.address { primaryName = try? await EnsResolver().name(forAddress: address) }
         if let owner = ensConfiguration?.owner { ownerName = try? await EnsResolver().name(forAddress: owner) }
         if let registrant = ensConfiguration?.registrant { registrantName = try? await EnsResolver().name(forAddress: registrant) }
@@ -426,9 +418,7 @@ struct UniqueTokenExpandedSheet: View {
     }
     .task {
       if token.type == "ens", let name = token.name {
-        ensRecordsLoading = true
-        if let records = try? await ENSRecordsService.fetch(name: name) { await applyENSRecords(records) }
-        ensRecordsLoading = false
+        if let records = await ensProfile.loadRecords(name: name) { await applyENSRecords(records) }
       }
     }
   }

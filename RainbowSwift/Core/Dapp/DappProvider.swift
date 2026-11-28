@@ -5,6 +5,14 @@ extension Preference where Value == [String: Any] {
   static var dappOriginChains: Self { Self(key: "dappOriginChains", defaultValue: [:]) }
 }
 
+extension Preference where Value == [String: String] {
+  static var browserPanelAddresses: Self { Self(key: "browserPanelAddresses", defaultValue: [:]) }
+}
+
+private enum DappBridgeProtocol {
+  static let handlerName = "rainbowProvider"
+}
+
 final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
   static let shared = DappProvider()
   let queue = DappRequestQueue()
@@ -43,28 +51,31 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
   }
 
 
-  static let walletConnectMethods = [
-    "eth_sign", "personal_sign", "eth_signTypedData", "eth_signTypedData_v1",
-    "eth_signTypedData_v3", "eth_signTypedData_v4", "eth_sendTransaction",
-    "wallet_switchEthereumChain"
-  ]
-  static func route(_ method: String) -> Route {
-    switch method {
-    case "eth_requestAccounts": return .connect
-    case "eth_accounts": return .accounts
-    case "eth_chainId": return .chainID
-    case "net_version": return .networkVersion
-    case "wallet_switchEthereumChain": return .switchChain
-    case "personal_sign", "eth_sign": return .personalSign
-    case "eth_signTypedData", "eth_signTypedData_v1", "eth_signTypedData_v3", "eth_signTypedData_v4": return .typedData
-    case "eth_sendTransaction": return .sendTransaction
-    case "eth_call", "eth_getBalance", "eth_blockNumber", "eth_estimateGas", "eth_getTransactionReceipt",
+  private static let methods: [String: (route: Route, walletConnect: Bool, rejected: Bool)] = {
+    var methods: [String: (Route, Bool, Bool)] = [:]
+    func add(_ names: [String], _ route: Route, walletConnect: Bool = false, rejected: Bool = false) {
+      for name in names { methods[name] = (route, walletConnect, rejected) }
+    }
+    add(["eth_requestAccounts"], .connect)
+    add(["eth_accounts"], .accounts)
+    add(["eth_chainId"], .chainID)
+    add(["net_version"], .networkVersion)
+    add(["wallet_switchEthereumChain"], .switchChain, walletConnect: true)
+    add(["personal_sign"], .personalSign, walletConnect: true)
+    add(["eth_sign"], .personalSign, walletConnect: true, rejected: true)
+    add(["eth_signTypedData", "eth_signTypedData_v1", "eth_signTypedData_v3", "eth_signTypedData_v4"], .typedData, walletConnect: true)
+    add(["eth_sendTransaction"], .sendTransaction, walletConnect: true)
+    add(["eth_call", "eth_getBalance", "eth_blockNumber", "eth_estimateGas", "eth_getTransactionReceipt",
          "eth_getTransactionByHash", "eth_getTransactionCount", "eth_getCode", "eth_getStorageAt",
          "eth_getBlockByNumber", "eth_getBlockByHash", "eth_gasPrice", "eth_maxPriorityFeePerGas",
-         "eth_feeHistory", "eth_getLogs", "eth_getBlockTransactionCountByHash", "eth_getBlockTransactionCountByNumber": return .read
-    default: return .unsupported
-    }
+         "eth_feeHistory", "eth_getLogs", "eth_getBlockTransactionCountByHash", "eth_getBlockTransactionCountByNumber"], .read)
+    return methods
+  }()
+  static var walletConnectMethods: [String] {
+    methods.compactMap { $0.value.walletConnect ? $0.key : nil }.sorted()
   }
+  static func route(_ method: String) -> Route { methods[method]?.route ?? .unsupported }
+  static func walletConnectRejects(_ method: String) -> Bool { methods[method]?.rejected == true }
 
   struct ProviderError: LocalizedError {
     let code: Int
@@ -83,6 +94,26 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
   func connectedAddress(for origin: URL) -> String? {
     guard let key = originKey(origin) else { return nil }
     return defaults.dictionary(forKey: connectionsKey)?[key] as? String
+  }
+
+  private func panelKey(for origin: URL?) -> String {
+    guard let origin, var host = origin.host?.lowercased(), !host.isEmpty else { return "RAINBOW_HOME" }
+    if host.hasPrefix("www.") { host.removeFirst(4) }
+    if let port = origin.port,
+       !((origin.scheme?.lowercased() == "http" && port == 80) || (origin.scheme?.lowercased() == "https" && port == 443)) {
+      host += ":\(port)"
+    }
+    return host
+  }
+
+  func panelAddress(for origin: URL?) -> String? {
+    Preference<[String: String]>.browserPanelAddresses.value(in: defaults)[panelKey(for: origin)]
+  }
+
+  func setPanelAddress(_ address: String?, for origin: URL?) {
+    var addresses = Preference<[String: String]>.browserPanelAddresses.value(in: defaults)
+    addresses[panelKey(for: origin)] = address
+    Preference<[String: String]>.browserPanelAddresses.set(addresses, in: defaults)
   }
 
   func panelChainID(for origin: URL?) -> Int {
@@ -150,8 +181,9 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
           let script = try? String(contentsOf: url, encoding: .utf8),
           let bridgeURL = Bundle.main.url(forResource: "bridge", withExtension: "js"),
           let bridge = try? String(contentsOf: bridgeURL, encoding: .utf8) else { preconditionFailure("Missing bundled dapp provider script") }
-    configuration.userContentController.addUserScript(WKUserScript(source: bridge + "\n" + script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-    configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "rainbowProvider")
+    let configuredBridge = bridge.replacingOccurrences(of: "__RAINBOW_PROVIDER_HANDLER__", with: DappBridgeProtocol.handlerName)
+    configuration.userContentController.addUserScript(WKUserScript(source: configuredBridge + "\n" + script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: DappBridgeProtocol.handlerName)
   }
 
   func register(_ view: WKWebView) { views.add(view) }
@@ -211,9 +243,9 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
     return connected
   }
 
-  private func requestApproval(origin: URL, kind: DappRequest.Kind, queue: DappRequestQueue? = nil, chainID: Int = 1, dappName: String? = nil, dappImageURL: URL? = nil, proposedAddress: String? = nil, action: @escaping (DappRequest.Approval) async throws -> Any) async throws -> Any {
+  func requestApproval(origin: URL, kind: DappRequest.Kind, queue: DappRequestQueue? = nil, chainID: Int = 1, dappName: String? = nil, dappImageURL: URL? = nil, action: @escaping (DappRequest.Approval) async throws -> Any) async throws -> Any {
     try await withCheckedThrowingContinuation { continuation in
-      (queue ?? self.queue).enqueue(DappRequest(origin: origin, kind: kind, chainID: chainID, isBrowser: queue == nil, dappName: dappName, dappImageURL: dappImageURL, proposedAddress: proposedAddress, approve: { fee in
+      (queue ?? self.queue).enqueue(DappRequest(origin: origin, kind: kind, chainID: chainID, isBrowser: queue == nil, dappName: dappName, dappImageURL: dappImageURL, approve: { fee in
         do {
           let result = try await action(fee)
           continuation.resume(returning: result)
@@ -249,7 +281,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
       } else {
         proposedChain = (proposed as? NSNumber)?.intValue
       }
-      return try await requestApproval(origin: origin, kind: .connect, chainID: proposedChain ?? network.chainID, dappName: dappName, dappImageURL: dappImageURL, proposedAddress: connectedAddress(for: origin)) { approval in
+      return try await requestApproval(origin: origin, kind: .connect(proposedAddress: connectedAddress(for: origin)), chainID: proposedChain ?? network.chainID, dappName: dappName, dappImageURL: dappImageURL) { approval in
         guard case let .connection(selected, chainID) = approval,
               let key = self.originKey(origin) else { throw self.error(4100, "No account available.") }
         self.saveChainID(chainID, key: self.chainKey(key, address: selected.address))
