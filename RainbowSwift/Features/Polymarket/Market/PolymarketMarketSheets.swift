@@ -429,8 +429,11 @@ private struct NewPositionForm: View {
                                    quotedTotalFeeUsd: fee, quotedRainbowFeeUsd: rainbowFee,
                                    bestPriceUsd: best, orderPriceUsd: worst, spread: spread))
       let submission = try await PolymarketTrading.buy(request)
+      let name = Notification.Name("PolymarketBuyPositionsChanged")
+      NotificationCenter.default.post(name: name, object: submission.wallet.address)
       Task {
         _ = await submission.settlement.value
+        NotificationCenter.default.post(name: name, object: submission.wallet.address)
         await refreshBalance()
       }
       if submission.isDelayed {

@@ -93,6 +93,9 @@ struct SportsScreen: View {
     .onChange(of: router.sheet) { previous, current in
       if previous == .polymarket && current != .polymarket { refreshPredictions() }
     }
+    .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PolymarketBuyPositionsChanged"))) { notification in
+      refreshPredictions(notification)
+    }
     .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PolymarketSellPositionsChanged"))) { notification in
       refreshPredictions(notification)
     }
