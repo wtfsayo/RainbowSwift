@@ -380,14 +380,13 @@ struct WalletView: View {
   // MARK: - Profile header
   private var profileName: String {
     guard let account = app.account else { return "" }
-    let customLabel = account.label != "" && account.label != account.ens && account.label != account.address ? account.label : nil
     let abbreviatedENS: String? = account.ens.map { name in
       let parts = name.components(separatedBy: ".")
       guard parts.count > 1, !name.hasPrefix("0x"), let first = parts.first, first.utf16.count > 22 else { return name }
       let label = first as NSString
       return label.substring(to: 16) + "..." + label.substring(from: label.length - 4) + "." + parts.dropFirst().joined(separator: ".")
     }
-    var label = customLabel ?? account.ens ?? ""
+    var label = account.label ?? ""
     if let first = label.first, first.unicodeScalars.contains(where: { scalar in
       let value = scalar.value
       return value > 0xFFFF || (0x2700...0x27BF).contains(value) ||
@@ -400,6 +399,8 @@ struct WalletView: View {
     }) {
       label = String(label.dropFirst(2))
     }
+    let customLabel = !label.isEmpty && label != account.ens && label != account.address ? label : nil
+    label = customLabel ?? account.ens ?? ""
     if !label.isEmpty && label != account.address { return label }
     if let ens = abbreviatedENS, !ens.isEmpty { return ens }
     return AccountProfile.abbreviateAddress(account.address, truncationLength: 4, firstSectionLength: 4)

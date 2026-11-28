@@ -36,6 +36,7 @@ struct ProfileSheet: View {
   @State private var contacts = ContactsStore.shared
   @State private var showingContactEditor = false
   @State private var removingContact: Contact?
+  @State private var emptyAddressWatching = false
 
   private var profileTarget: String { addressOrName }
   private var headerAddress: String? { profilesEnabled ? address : nil }
@@ -225,11 +226,11 @@ struct ProfileSheet: View {
     }
     .accessibilityHidden(showingContactEditor)
     .overlay {
-      if showingContactEditor, let headerAddress {
+      if showingContactEditor {
         ZStack {
           Color.black.opacity(0.7).ignoresSafeArea()
             .onTapGesture { showingContactEditor = false }
-          ContactProfileSheet(address: headerAddress, ens: name, store: contacts, initialAvatarURL: avatarURL) { _ in
+          ContactProfileSheet(address: headerAddress ?? "", ens: name, store: contacts, initialAvatarURL: avatarURL) { _ in
             showingContactEditor = false
           }
           .frame(maxWidth: UIScreen.main.bounds.width - 110)
@@ -262,19 +263,20 @@ struct ProfileSheet: View {
             dismiss()
           }
         }
-        if let address = headerAddress {
-          Button(L.t("profiles.details.copy_address"), systemImage: "square.on.square") { UIPasteboard.general.string = address }
-          if let contact = contacts.contact(for: address) {
-            Button(L.t("profiles.details.remove_from_contacts"), systemImage: "person.crop.circle.badge.minus") {
-              removingContact = contact
-            }
-          } else {
-            Button(L.t("profiles.details.add_to_contacts"), systemImage: "person.crop.circle.badge.plus") {
-              showingContactEditor = true
-            }
+        Button(L.t("profiles.details.copy_address"), systemImage: "square.on.square") { UIPasteboard.general.string = headerAddress ?? "" }
+        if let address = headerAddress, let contact = contacts.contact(for: address) {
+          Button(L.t("profiles.details.remove_from_contacts"), systemImage: "person.crop.circle.badge.minus") {
+            removingContact = contact
           }
-          if let url = URL(string: "https://etherscan.io/address/\(address)") {
-            Button(L.t("profiles.details.view_on_etherscan"), systemImage: "link") { openURL(url) }
+        } else {
+          Button(L.t("profiles.details.add_to_contacts"), systemImage: "person.crop.circle.badge.plus") {
+            showingContactEditor = true
+          }
+        }
+        Button(L.t("profiles.details.view_on_etherscan"), systemImage: "link") {
+          if let address = headerAddress, !address.isEmpty,
+             let url = URL(string: "https://etherscan.io/address/\(address)") {
+            openURL(url)
           }
         }
         if let url = URL(string: "https://rainbow.me/\(name ?? profileTarget)") {
@@ -301,18 +303,26 @@ struct ProfileSheet: View {
         }
         .buttonStyle(.pressAnimation())
       } else {
-        if let wallet = watchedWallet {
+        if watchedWallet != nil || emptyAddressWatching {
           Menu {
             Button(L.t("profiles.actions.unwatch_ens", ["ensName": name ?? profileTarget]), role: .destructive) {
-              do { try app.remove(wallet) } catch { actionError = error.localizedDescription }
+              if let wallet = watchedWallet {
+                do { try app.remove(wallet) } catch { actionError = error.localizedDescription }
+              } else {
+                emptyAddressWatching = false
+              }
             }
           } label: {
             RText(L.t("profiles.actions.watching"), RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .heavy), token: .secondary80)
               .padding(.horizontal, 11.25).frame(height: 36)
               .overlay(Capsule().stroke(RColor.separator, lineWidth: 1.5))
           }
-        } else if let address = headerAddress {
+        } else {
           Button {
+            guard let address = headerAddress, !address.isEmpty else {
+              emptyAddressWatching = true
+              return
+            }
             let selected = app.account
             app.watch(address: address, name: name)
             if let selected { app.select(selected) }
@@ -467,11 +477,14 @@ struct ProfileSheet: View {
         if profilesEnabled { name = profileTarget }
         address = try await resolver.address(forName: profileTarget)
       }
+      async let screenColor: Color? = screenAvatarColor(resolver: resolver)
       if !profilesEnabled {
-        if let address {
-          await nftStore.load(address: address)
+        if isPreview { loading = false }
+        if !isPreview {
+          if let address { await nftStore.load(address: address) }
+          nftLoaded = true
         }
-        nftLoaded = true
+        dominantColor = await screenColor
         loading = false
         return
       }
@@ -493,9 +506,7 @@ struct ProfileSheet: View {
       }
       if isPreview { loading = false }
       async let previewNFTs: Void = loadPreviewNFTs()
-      if let avatarURL {
-        dominantColor = await AssetColor.dominantColor(imageURL: avatarURL)
-      }
+      dominantColor = await screenColor
       if let address {
         firstTransaction = await fetchFirstTransaction(address: address)
       }
@@ -509,6 +520,13 @@ struct ProfileSheet: View {
       self.error = error.localizedDescription
     }
     loading = false
+  }
+
+  private func screenAvatarColor(resolver: EnsResolver) async -> Color? {
+    guard address != nil,
+          let record = try? await resolver.text(forName: profileTarget, key: "avatar"),
+          let url = try? await resolver.imageURL(record: record) else { return nil }
+    return await AssetColor.dominantColor(imageURL: url)
   }
 
   private func fetchFirstTransaction(address: String) async -> Date? {
