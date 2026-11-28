@@ -12,12 +12,13 @@ struct CashFlowScreen: View {
   let isHardwareWallet: Bool
   let reviewDelay: TimeInterval
   let onClose: () -> Void
-  private enum Screen { case intro, signIn, setup, addCash, paymentMethods, fiatOnRamp }
+  private enum Screen { case intro, signIn, setup, addCash, fiatOnRamp }
   @State private var membership = MembershipStore()
   @State private var screen: Screen
   @State private var keypad = false
   @State private var keypadPresented = false
   @State private var cashProcessing = false
+  @State private var paymentMethodsPresented = false
   @State private var orders = CashBuyOrderStore.shared
   @State private var dragOffset: CGFloat = 0
   @Environment(\.colorScheme) private var colorScheme
@@ -41,7 +42,7 @@ struct CashFlowScreen: View {
           Color.black.opacity(isFullScreenCash ? 1 : 0.7).ignoresSafeArea()
             .onTapGesture {
               if (!isFullScreenCash || isKeypadPanel) && !cashProcessing && !orderProcessing {
-                if screen == .paymentMethods { screen = .addCash } else { onClose() }
+                onClose()
               }
             }
         }
@@ -50,7 +51,7 @@ struct CashFlowScreen: View {
           .frame(maxWidth: .infinity, maxHeight: isPanel ? nil : .infinity, alignment: .top)
           .background(isPanel || isKeypadPanel ? RColor.listPanelBackground : .clear)
           .overlay(alignment: .top) {
-            if isPanel && screen != .paymentMethods {
+            if isPanel {
               Capsule().fill(colorScheme == .dark ? Color(red: 245 / 255, green: 248 / 255, blue: 1).opacity(0.3) : Color(red: 59 / 255, green: 66 / 255, blue: 83 / 255).opacity(0.3)).frame(width: 36, height: 5)
                 .padding(.top, 14)
                 .gesture(DragGesture().onChanged { if !cashProcessing && !orderProcessing { dragOffset = max(0, $0.translation.height) } }
@@ -85,6 +86,30 @@ struct CashFlowScreen: View {
             }
           }
           .offset(y: isPanel ? dragOffset : 0)
+          .allowsHitTesting(!paymentMethodsPresented)
+          .accessibilityHidden(paymentMethodsPresented)
+        if paymentMethodsPresented {
+          Color.black.opacity(0.7).ignoresSafeArea()
+            .onTapGesture { paymentMethodsPresented = false }
+          CashPaymentMethodsSheet(onClose: { paymentMethodsPresented = false })
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
+            .background(RColor.listPanelBackground)
+            .overlay {
+              if colorScheme == .dark {
+                RoundedRectangle(cornerRadius: 42, style: .continuous)
+                  .strokeBorder(Color.black.opacity(0.4), lineWidth: 2 / 3)
+                  .allowsHitTesting(false)
+                RoundedRectangle(cornerRadius: 42, style: .continuous)
+                  .inset(by: 2 / 3).strokeBorder(RColor.separatorSecondary, lineWidth: 4 / 3)
+                  .allowsHitTesting(false)
+              }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 42, style: .continuous))
+            .padding(.horizontal, 8)
+            .padding(.bottom, max(geometry.safeAreaInsets.bottom, 8) - geometry.safeAreaInsets.bottom)
+            .accessibilityAddTraits(.isModal)
+        }
       }
     }
     .task {
@@ -118,7 +143,7 @@ struct CashFlowScreen: View {
   }
   private var isPanel: Bool {
     switch screen {
-    case .intro, .paymentMethods: return true
+    case .intro: return true
     case .addCash: return !keypadPresented
     default: return false
     }
@@ -139,9 +164,7 @@ struct CashFlowScreen: View {
                      addCashRate: membership.tier.level == "STAKING_TIER_LEVEL_BLACK" ? 1 : Decimal(string: "0.97")!,
                      onAddCard: { CashSetupSession.shared.step = .cardDetails; screen = .setup },
                      onRecover: { CashSetupSession.shared.reset(); CashSetupSession.shared.restoringAccess = true; screen = .setup },
-                     onPaymentMethods: { screen = .paymentMethods }, onClose: onClose)
-      case .paymentMethods:
-        CashPaymentMethodsSheet(onClose: { screen = .addCash })
+                     onPaymentMethods: { paymentMethodsPresented = true }, onClose: onClose)
       case .fiatOnRamp:
         FiatOnRampSheet(walletAddress: walletAddress, onClose: onClose, safeAreaTop: safeAreaInsets.top)
       }

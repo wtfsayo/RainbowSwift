@@ -16,6 +16,7 @@ struct NetworkSelector: View {
   var onSelect: (Int?) -> Void
   var preferredNetworks: [BackendNetwork]? = nil
   var allowedNetworks: [Int]? = nil
+  var readOnly = false
   var selectorTitle: String? = nil
   var mastheadAction: NetworkSelectorAction? = nil
   @Environment(\.colorScheme) private var colorScheme
@@ -146,22 +147,24 @@ struct NetworkSelector: View {
         Spacer()
       }
       .overlay(alignment: .trailing) {
-        Button(L.t(isSearching ? "button.cancel" : editing ? "button.done" : "network_selector.edit")) {
-          if isSearching {
-            isSearching = false
-            searchFocused = false
-            search = ""
-          } else {
-            withAnimation(.easeOut(duration: 0.2)) {
-              editing.toggle()
-              if editing { search = ""; dismissBanner() }
-              else { save() }
+        if !readOnly || isSearching {
+          Button(L.t(isSearching ? "button.cancel" : editing ? "button.done" : "network_selector.edit")) {
+            if isSearching {
+              isSearching = false
+              searchFocused = false
+              search = ""
+            } else {
+              withAnimation(.easeOut(duration: 0.2)) {
+                editing.toggle()
+                if editing { search = ""; dismissBanner() }
+                else { save() }
+              }
             }
           }
-        }
           .font(.custom(RainbowWeight.bold.rawValue, size: 14)).foregroundStyle(RColor.label)
           .padding(.horizontal, 10).frame(height: 28)
           .background(RColor.fill, in: Capsule()).buttonStyle(.pressAnimation())
+        }
       }
       .frame(height: 66)
       ScrollView {
@@ -183,7 +186,7 @@ struct NetworkSelector: View {
                 }
                 .background(selected == nil ? selectedBackground(RColor.blue) : chipBackground, in: Capsule())
                 .overlay(Capsule().stroke(selected == nil ? RColor.blue.opacity(0.16) : RColor.separatorSecondary, lineWidth: 4.0 / 3.0))
-            }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+            }.buttonStyle(.pressAnimation(scaleTo: 0.96)).disabled(readOnly)
           }
           if isSearching {
             grid(searchResults)
@@ -274,7 +277,7 @@ struct NetworkSelector: View {
               }
               .background(selected == nil ? RColor.fill : RColor.fill.opacity(0.1), in: Capsule())
               .overlay(Capsule().stroke(RColor.labelSecondary.opacity(selected == nil ? 0.16 : 0.02), lineWidth: 4.0 / 3.0))
-          }.buttonStyle(.pressAnimation(scaleTo: 0.94))
+          }.buttonStyle(.pressAnimation(scaleTo: 0.94)).disabled(readOnly)
           .padding(.top, 14).padding(.bottom, 28)
           preferredGrid(Array(visible.prefix(firstCount)))
           if visible.count > firstCount {
@@ -316,7 +319,7 @@ struct NetworkSelector: View {
     LazyVGrid(columns: columns, spacing: 12) {
       ForEach(items, id: \.id) { network in
         Button {
-          if !editing && allowedNetworks == nil { choose(network.id) }
+          if !editing && !readOnly { choose(network.id) }
         } label: {
           HStack(spacing: 0) {
             AsyncImage(url: network.icons?.badgeURL.flatMap(URL.init(string:))) { image in image.resizable().scaledToFit() } placeholder: { Circle().fill(RColor.fill) }
@@ -329,7 +332,7 @@ struct NetworkSelector: View {
           .background(selected == network.id ? selectedBackground(networkColor(network)) : chipBackground, in: Capsule())
           .overlay(Capsule().stroke(selected == network.id ? networkColor(network).opacity(0.16) : RColor.separatorSecondary.opacity(colorScheme == .dark ? 0.02 : 1), lineWidth: 4.0 / 3.0))
         }
-        .disabled(allowedNetworks != nil)
+        .disabled(readOnly)
         .buttonStyle(.pressAnimation(scaleTo: 0.96))
         .onDrag {
           guard editing, !(pinned.count == 1 && pinned.contains(network.id)) else { return NSItemProvider() }

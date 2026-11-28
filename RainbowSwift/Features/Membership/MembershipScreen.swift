@@ -76,7 +76,11 @@ struct MembershipScreen: View {
         }
       }
     }
-    .fullScreenCover(isPresented: $showStakingLearn) { RnbwStakingLearnScreen() }
+    .sheet(isPresented: $showStakingLearn) {
+      RnbwStakingLearnScreen()
+        .presentationDetents([.large])
+        .presentationDragIndicator(.hidden)
+    }
     .sheet(isPresented: $showRewardsClaim, onDismiss: { Task { await refresh() } }) {
       if let rewards = store.rewards {
         RewardsClaimSheet(balance: RewardsBalance(claimableRnbw: rewards.claimableRnbw,

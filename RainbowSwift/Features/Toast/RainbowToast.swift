@@ -401,7 +401,13 @@ private struct ToastExpandedRow: View {
 
 private extension RainbowToast {
   var title: String {
-    let action = transaction.action
+    let action: String
+    switch transaction.action {
+    case "ens_commit", "ens_registration", "ens_renewal", "ens_records", "ens_set_name":
+      action = "contract_interaction"
+    default:
+      action = transaction.action
+    }
     let status = transaction.resolution == "confirmed" ? "confirmed" : transaction.resolution == "failed" ? "failed" : "pending"
     return L.t("transactions.type.\(action).\(status)")
   }

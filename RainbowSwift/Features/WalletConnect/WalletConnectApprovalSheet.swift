@@ -146,7 +146,7 @@ struct WalletConnectApprovalSheet: View {
     }
     .sheet(isPresented: $showingNetworks) {
       NetworkSelector(selected: .constant(nil), onSelect: { _ in },
-        allowedNetworks: isConnect && request != nil ? networks.filter { !$0.testnet }.map(\.id) : chainIDs,
+        allowedNetworks: isConnect && request != nil ? networks.filter { !$0.testnet }.map(\.id) : chainIDs, readOnly: true,
         selectorTitle: chainIDs.count > 1 ? L.t("walletconnect.approval_sheet_networks", ["length": String(chainIDs.count)]) : L.t("walletconnect.approval_sheet_network"))
     }
     .sheet(item: $explanation, onDismiss: {

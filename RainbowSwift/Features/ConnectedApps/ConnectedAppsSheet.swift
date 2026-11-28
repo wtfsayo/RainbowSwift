@@ -27,13 +27,19 @@ struct ConnectedAppsSheet: View {
           }
             ForEach(walletConnect.sessions, id: \.topic) { session in
               Menu {
-                Button(L.t("walletconnect.menu_options.switch_wallet")) {
-                  changingTopic = session.topic
-                }
-                Button(L.t("walletconnect.menu_options.disconnect"), role: .destructive) {
-                  Task {
-                    do { try await walletConnect.disconnect(session) }
-                    catch { self.error = error.localizedDescription }
+                Section(session.peer.name) {
+                  Button(role: .destructive) {
+                    Task {
+                      do { try await walletConnect.disconnect(session) }
+                      catch { self.error = error.localizedDescription }
+                    }
+                  } label: {
+                    Label(L.t("walletconnect.menu_options.disconnect"), systemImage: "xmark.square")
+                  }
+                  Button {
+                    changingTopic = session.topic
+                  } label: {
+                    Label(L.t("walletconnect.menu_options.switch_wallet"), systemImage: "rectangle.stack.person.crop")
                   }
                 }
               } label: {
