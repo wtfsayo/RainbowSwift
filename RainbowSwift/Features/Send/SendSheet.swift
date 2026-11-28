@@ -709,11 +709,17 @@ struct SendSheet: View {
       guard let suggestions = gasSuggestions else { return }
       let price = gasSpeed == .custom ? (customFee.map { $0.base + $0.priority } ?? suggestions.maxFee(for: .normal)) : suggestions.maxFee(for: gasSpeed)
       let balance = try await network.rpc.balance(address: account.address)
-      let initialLimit = try await estimateGas(rpc: network.rpc, from: account.address, to: address, value: 0, data: Data())
-      let initialFee = try await Self.calculateL1Fee(network: network, from: account.address, to: address, value: balance, data: Data(), gasLimit: initialLimit)
-      var available = max(0, balance - price * Decimal(initialLimit) - initialFee)
+      var available = balance
       var value = Decimal()
       NSDecimalRound(&value, &available, 0, .down)
+      if value <= 0 {
+        guard !Task.isCancelled, maxEnabled, selected?.id == asset.id, resolved == address,
+              app.account?.address == account.address else { return }
+        gasBalance = balance
+        amount = "0"
+        updateUSD(amount)
+        return
+      }
       while !Task.isCancelled {
         let estimate = try await estimateGas(rpc: network.rpc, from: account.address, to: address, value: value, data: Data())
         let fee = try await Self.calculateL1Fee(network: network, from: account.address, to: address, value: value, data: Data(), gasLimit: estimate)
@@ -722,9 +728,9 @@ struct SendSheet: View {
         available = max(0, balance - price * Decimal(estimate) - fee)
         var affordable = Decimal()
         NSDecimalRound(&affordable, &available, 0, .down)
-        if value <= affordable {
+        if value <= affordable || affordable == 0 {
           gasLimit = estimate; lastGasLimit = estimate; gasLimitAssetID = asset.id; l1Fee = fee; gasBalance = balance
-          amount = AmountFormatting.plainString(value / pow(10, asset.decimals))
+          amount = AmountFormatting.plainString((affordable == 0 ? affordable : value) / pow(10, asset.decimals))
           updateUSD(amount)
           return
         }

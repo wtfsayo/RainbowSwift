@@ -163,11 +163,12 @@ final class WalletService {
   }
 
   /// RN walletKeychain.ts:352-380 checkWalletsDamagedState (iOS checks key existence): a keychain wallet is damaged when
-  /// passcode authentication is unavailable or its secret is missing; a failed lookup counts as missing.
+  /// passcode authentication is unavailable or its first account's secret (the group root) is missing; a failed lookup
+  /// counts as missing. Damage applies to every account in the group.
   func isDamaged(_ account: Account) -> Bool {
     guard !account.isReadOnly, account.ledgerDeviceID == nil else { return false }
     guard LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return true }
-    return (try? hasSecret(for: account.id)) != true
+    return (try? hasSecret(for: account.groupID ?? account.id)) != true
   }
 
   // MARK: Lifecycle

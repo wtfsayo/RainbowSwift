@@ -356,9 +356,55 @@ struct ENSRegistration {
     return try items.map { try JSONDecoder().decode(StoredCommitment.self, from: $0).commitment }
   }
 
+  func reconcileRegistration(_ commitment: ENSCommitment) async throws {
+    guard let hash = commitment.registerTransactionHash else { return }
+    let replacement = commitment.registerTransactionNonce.flatMap { nonce in
+      PendingSendStore.forAddress(commitment.owner).first { $0.chainID == network.chainID && $0.nonce == nonce }
+    }
+    let originalReceipt = try await network.rpc.transactionReceipt(hash: hash)
+    let replacementReceipt: TransactionReceipt?
+    if let replacement, replacement.hash != hash {
+      replacementReceipt = try await network.rpc.transactionReceipt(hash: replacement.hash)
+    } else { replacementReceipt = nil }
+
+    if let receipt = originalReceipt ?? replacementReceipt {
+      if receipt.status {
+        if originalReceipt == nil {
+          guard let node = EnsResolver.namehash(commitment.name) else { throw ENSRegistrationError.invalidName }
+          let registry = "0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e"
+          let result = try await network.rpc.ethCall(to: registry, data: "0x02571be3" + node.dropFirst(2))
+          guard result.hasPrefix("0x"), result.count == 66 else { throw ENSRegistrationError.invalidResponse }
+          if ("0x" + result.suffix(40)).lowercased() != commitment.owner.lowercased() {
+            try resetRegistration(commitment)
+            return
+          }
+        }
+        try discard(commitment)
+      } else {
+        try resetRegistration(commitment)
+      }
+    } else if !(try await network.rpc.transactionExists(hash: replacement?.hash ?? hash)) {
+      try resetRegistration(commitment)
+    }
+  }
+
+  private func resetRegistration(_ commitment: ENSCommitment) throws {
+    var updated = commitment
+    updated.registerTransactionHash = nil
+    updated.registerTransactionNonce = nil
+    try update(updated, secret: loadSecret(commitment))
+  }
+
+  private func clearPreferences(_ commitment: ENSCommitment) {
+    UserDefaults.standard.removeObject(forKey: "ens.reverse.\(commitment.id.uuidString)")
+    UserDefaults.standard.removeObject(forKey: "ens.records.applied.\(commitment.id.uuidString)")
+  }
+
+
   func discard(_ commitment: ENSCommitment) throws {
     let status = SecItemDelete(keychainQuery(commitment.id) as CFDictionary)
     guard status == errSecSuccess || status == errSecItemNotFound else { throw ENSRegistrationError.keychain }
+    clearPreferences(commitment)
   }
 
   private struct StoredCommitment: Codable { let commitment: ENSCommitment; let secret: Data }

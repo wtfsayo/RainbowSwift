@@ -142,6 +142,27 @@ struct RegisterENSFlow: View {
       } else if primaryNameToSet == nil { await loadOwnedNames() }
     }
     .task(id: app.account?.address) {
+      guard let address = app.account?.address.lowercased() else { return }
+      while !Task.isCancelled {
+        do {
+          let registrations = try service.pendingCommitments().filter {
+            $0.owner.lowercased() == address && $0.registerTransactionHash != nil
+          }
+          for registration in registrations {
+            try await service.reconcileRegistration(registration)
+          }
+          guard !Task.isCancelled else { return }
+          refreshPending()
+          try await Task.sleep(for: .seconds(5))
+        } catch is CancellationError {
+          return
+        } catch {
+          self.error = error.localizedDescription
+          do { try await Task.sleep(for: .seconds(5)) } catch { return }
+        }
+      }
+    }
+    .task(id: app.account?.address) {
       // ENSAssignRecordsSheet.tsx:54 `hasNFTs`: the wallet owns NFT collections.
       if let address = app.account?.address { await nftStore.load(address: address) }
     }
@@ -186,8 +207,6 @@ struct RegisterENSFlow: View {
         guard let item = pendingToDelete else { return }
         do {
           try service.discard(item)
-          UserDefaults.standard.removeObject(forKey: reversePreferenceKey(item))
-          UserDefaults.standard.removeObject(forKey: recordsAppliedKey(item))
           refreshPending()
         } catch { self.error = error.localizedDescription }
         pendingToDelete = nil
@@ -1057,7 +1076,9 @@ struct RegisterENSFlow: View {
   private func refreshPending() {
     do {
       let address = app.account?.address.lowercased()
-      pending = try service.pendingCommitments().filter { $0.owner.lowercased() == address }
+      pending = try service.pendingCommitments()
+        .filter { $0.owner.lowercased() == address && $0.commitTransactionHash != nil && $0.registerTransactionHash == nil }
+        .sorted { ($0.commitConfirmedAt ?? .distantPast) < ($1.commitConfirmedAt ?? .distantPast) }
     } catch { self.error = error.localizedDescription }
   }
 
@@ -1116,7 +1137,6 @@ struct RegisterENSFlow: View {
           if setReverseRecord { confirmation = .primary }
           else {
             try service.discard(item)
-            UserDefaults.standard.removeObject(forKey: recordsAppliedKey(item))
             confirmation = .complete
           }
         } else {
