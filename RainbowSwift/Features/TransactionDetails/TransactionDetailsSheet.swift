@@ -126,9 +126,9 @@ private struct PlatformTransactionDetailsSheet: View {
   }
 
   private var valueNativeDisplay: String? {
-    guard let asset = transaction.changes?.first?.asset,
-          let price = asset.price?.value?.value, price != 0,
-          let amount = Decimal(string: asset.balance?.amount ?? "") else { return nil }
+    guard let change = row.changes.first, let asset = change.asset,
+          let price = asset.price?.value?.value, price != 0 else { return nil }
+    let amount = AmountFormatting.decimalAmount(raw: change.quantity ?? "0", decimals: asset.decimals ?? 18)
     return AmountFormatting.nativeDisplay(amount * Decimal(price))
   }
 

@@ -54,6 +54,7 @@ struct DiscoverMarketToken: Identifiable, Sendable {
   let decimals: Int
   let iconURL: URL?
   let price: Double
+  let priceUpdatedAt: Double
   let change: Double
   let points: [Double]
 
@@ -219,7 +220,7 @@ struct DiscoverMarketToken: Identifiable, Sendable {
     }
   }
 
-  nonisolated private static let tokenQuery = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { name symbol decimals iconUrl price { value relativeChange24h } priceCharts { day { points } } } }"
+  nonisolated private static let tokenQuery = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { name symbol decimals iconUrl price { value relativeChange24h updatedAt } priceCharts { day { points } } } }"
 
   nonisolated private static func fetchToken(_ ref: String) async -> DiscoverMarketToken? {
     let parts = ref.split(separator: ":")
@@ -241,6 +242,6 @@ struct DiscoverMarketToken: Identifiable, Sendable {
     let day = charts?["day"] as? [String: Any]
     let points = (day?["points"] as? [[Double]] ?? []).compactMap { $0.count > 1 ? $0[1] : nil }
     return DiscoverMarketToken(id: ref, address: address, chainId: chain, name: name, symbol: symbol, decimals: decimals,
-      iconURL: (token["iconUrl"] as? String).flatMap(URL.init(string:)), price: number(price["value"]), change: number(price["relativeChange24h"]), points: points)
+      iconURL: (token["iconUrl"] as? String).flatMap(URL.init(string:)), price: number(price["value"]), priceUpdatedAt: number(price["updatedAt"]), change: number(price["relativeChange24h"]), points: points)
   }
 }

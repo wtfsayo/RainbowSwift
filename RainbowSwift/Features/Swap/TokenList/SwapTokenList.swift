@@ -275,7 +275,7 @@ struct SwapTokenList: View {
       .accessibilityLabel("\(token.name), \(token.symbol)")
       .accessibilityIdentifier("token-to-buy-\(token.name.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: "-"))-\(token.chainId)")
       NativeContextMenu(
-        title: "\(L.t(token.isVerified || token.isNativeAsset ? "token_search.section_header.verified" : "token_search.section_header.unverified")) \(L.t("exchange.coin_row.token"))",
+        title: "\(L.t(token.isVerified ? "token_search.section_header.verified" : "token_search.section_header.unverified")) \(L.t("exchange.coin_row.token"))",
         primaryAction: true,
         actions: {
           var actions: [UIMenuElement] = [

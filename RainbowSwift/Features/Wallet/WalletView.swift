@@ -566,15 +566,16 @@ struct WalletView: View {
     }
   }
 
-  private var perpsPositions: [PerpsClearinghouse.PositionEntry.Position] {
-    perps.accounts.keys.sorted().flatMap { key in
-      (perps.accounts[key]?.assetPositions ?? []).map(\.position).filter { (Decimal(string: $0.szi) ?? 0) != 0 }
-    }
+  private var perpsPositions: [(dex: String, position: PerpsClearinghouse.PositionEntry.Position)] {
+    perps.accounts.keys.sorted().flatMap { dex in
+      (perps.accounts[dex]?.assetPositions ?? []).map { (dex: dex, position: $0.position) }
+        .filter { (Decimal(string: $0.position.szi) ?? 0) != 0 }
+    }.sorted { perpsPositionEquity($0.position) > perpsPositionEquity($1.position) }
   }
 
   private var hasPerpsContent: Bool {
     !AppEnvironment.isTest && remoteConfig.bool("perps_enabled") &&
-      ((perps.accountValue ?? 0) > 0 || !perpsPositions.isEmpty)
+      ((perps.availableBalance ?? 0) != 0 || !perpsPositions.isEmpty)
   }
 
   private var hasPolymarketContent: Bool {
@@ -620,12 +621,18 @@ struct WalletView: View {
       }.buttonStyle(.pressAnimation(scaleTo: 1.05))
       if hasPerpsContent {
         WalletAvailableBalanceRow(balance: perps.availableBalance ?? 0) { router.present(.perps) }
-        ForEach(Array(perpsPositions.enumerated()), id: \.offset) { _, position in
-          WalletPerpsPositionRow(position: position, market: perps.markets.first { $0.symbol == position.coin }) { market in
+        ForEach(Array(perpsPositions.enumerated()), id: \.offset) { _, entry in
+          let position = entry.position
+          let symbol = position.coin.contains(":") || entry.dex.isEmpty ? position.coin : "\(entry.dex):\(position.coin)"
+          WalletPerpsPositionRow(position: position, market: perps.markets.first { $0.symbol == symbol }) { market in
             router.perpsDestination = .market(market)
             router.present(.perps)
           } onClose: {
-            closePerpsPosition = position
+            closePerpsPosition = PerpsClearinghouse.PositionEntry.Position(
+              coin: symbol, szi: position.szi, leverage: position.leverage, liquidationPx: position.liquidationPx,
+              entryPx: position.entryPx, positionValue: position.positionValue, unrealizedPnl: position.unrealizedPnl,
+              returnOnEquity: position.returnOnEquity, marginUsed: position.marginUsed, cumFunding: position.cumFunding
+            )
           }
         }
       }
@@ -1286,6 +1293,11 @@ private struct WalletAvailableBalanceRow: View {
   }
 }
 
+private func perpsPositionEquity(_ position: PerpsClearinghouse.PositionEntry.Position) -> Decimal {
+  (Decimal(string: position.marginUsed) ?? 0) +
+    (position.leverage.type == "isolated" ? 0 : (Decimal(string: position.unrealizedPnl) ?? 0))
+}
+
 // Port of src/components/asset-list/RecyclerAssetList2/perps/PerpsPositionRow.tsx
 private struct WalletPerpsPositionRow: View {
   let position: PerpsClearinghouse.PositionEntry.Position
@@ -1294,9 +1306,7 @@ private struct WalletPerpsPositionRow: View {
   let onClose: () -> Void
 
   private var pnl: Decimal { Decimal(string: position.unrealizedPnl) ?? 0 }
-  private var equity: Decimal {
-    (Decimal(string: position.marginUsed) ?? 0) + (position.leverage.type == "isolated" ? 0 : pnl)
-  }
+  private var equity: Decimal { perpsPositionEquity(position) }
   private var isLong: Bool { (Decimal(string: position.szi) ?? 0) > 0 }
 
   var body: some View {
@@ -1348,14 +1358,25 @@ private struct WalletPolymarketPositionRow: View {
     let marketColor = position.market.map { PolymarketTeamColors.marketColors(market: $0, eventColor: eventColor).color } ?? eventColor
     return PolymarketTeamColors.positionColors(outcome: position.outcome, outcomeIndex: position.outcomeIndex ?? 0, teams: position.teams, marketColor: marketColor).color(isDark: scheme == .dark)
   }
-  private var value: Double {
+  private var value: Decimal {
     let raw = livePrices.buy[position.tokenId] ?? position.currentPrice ?? 0
     let tick = position.market?.orderPriceMinTickSize ?? 0.01
-    let price = tick > 0 && tick.isFinite ? ceil(raw / tick) * tick : raw
-    return position.currentSize * price
+    let rawPrice = Decimal(string: String(raw)) ?? 0
+    let tickSize = Decimal(string: String(tick)) ?? 0
+    var price = rawPrice
+    if tick > 0 && tick.isFinite && tickSize > 0 {
+      var ticks = rawPrice / tickSize
+      var roundedTicks = Decimal()
+      NSDecimalRound(&roundedTicks, &ticks, 0, .up)
+      price = roundedTicks * tickSize
+    }
+    return (Decimal(string: String(position.currentSize)) ?? 0) * price
   }
-  private var pnl: Double {
-    position.redeemable ? position.unrealizedPnl : value - (position.entryCostUSDC ?? (position.currentValue - position.unrealizedPnl))
+  private var pnl: Decimal {
+    let unrealized = Decimal(string: String(position.unrealizedPnl)) ?? 0
+    let entryCost = position.entryCostUSDC.map { Decimal(string: String($0)) ?? 0 }
+      ?? ((Decimal(string: String(position.currentValue)) ?? 0) - unrealized)
+    return position.redeemable ? unrealized : value - entryCost
   }
   private var won: Bool { position.currentSize == position.currentValue }
   private var badgeColor: Color {
@@ -1401,8 +1422,8 @@ private struct WalletPolymarketPositionRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }.frame(maxWidth: .infinity)
         VStack(alignment: .trailing, spacing: 12) {
-          RText(perpsFormatUSD(Decimal(value)), .sub15, weight: .bold)
-          RText("\(pnl > 0 ? "+" : "-") \(perpsFormatUSD(Decimal(abs(pnl))))", .caption13, weight: .bold, color: pnl > 0 ? RColor.positive : RColor.negative)
+          RText(perpsFormatUSD(value), .sub15, weight: .bold)
+          RText("\(pnl > 0 ? "+" : "-") \(perpsFormatUSD(abs(pnl)))", .caption13, weight: .bold, color: pnl > 0 ? RColor.positive : RColor.negative)
         }
       }
       .padding(.leading, 14).frame(height: 66)

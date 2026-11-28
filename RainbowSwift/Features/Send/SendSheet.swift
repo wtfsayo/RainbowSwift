@@ -55,6 +55,7 @@ struct SendSheet: View {
   @State private var sending = false
   @State private var dismissAfterSend = false
   @State private var error: String?
+  @State private var sponsorshipUnavailable = false
   @State private var contacts = ContactsStore.shared
   @State private var editingContact: Contact?
   @State private var savedContact: Contact?
@@ -504,8 +505,9 @@ struct SendSheet: View {
     }
     .onDisappear { router.clearSendPrefill() }
     .watchingModeAlert(inSheet: true)
-    .alert("Unable to send", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-      Button("OK", role: .cancel) { error = nil }
+    .alert(sponsorshipUnavailable ? L.t("wallet.transaction.alert.failed_transaction") : "Unable to send",
+           isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil; sponsorshipUnavailable = false } })) {
+      Button("OK", role: .cancel) { error = nil; sponsorshipUnavailable = false }
     } message: { Text(error ?? "") }
     .confirmationDialog("", isPresented: $showingContactActions, titleVisibility: .hidden) {
       Button(L.t("contacts.options.delete"), role: .destructive) { removingContact = editingContact }
@@ -1005,9 +1007,12 @@ struct SendSheet: View {
       if quote.sponsored != nil && (message.contains("INSUFFICIENT_SPONSOR_BALANCE") ||
           message.contains("Managed relay execution failed") || message.contains("Managed relay execution reverted")) {
         BackendNetworksStore.shared.disableSponsorshipUntilNextFetch(asset.chainId)
+        sponsorshipUnavailable = true
+        self.error = L.t("send.sponsorship_unavailable")
+      } else {
+        self.error = message
       }
       confirmation = nil
-      self.error = message
     }
   }
 

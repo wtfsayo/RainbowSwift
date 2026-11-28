@@ -596,11 +596,19 @@ private struct DiscoverMarketRow: View {
   @State private var chartPoints: [Double]?
   let token: DiscoverMarketToken
   @State private var accent = Color.clear
-  private var livePrice: Double { liveTokens.quote?.value ?? token.price }
+  private var livePrice: Double {
+    guard let quote = liveTokens.quote, let updateTime = quote.updateTime,
+          let date = ISO8601DateFormatter().date(from: updateTime) ?? ISO8601DateFormatter.fractional.date(from: updateTime),
+          floor(date.timeIntervalSince1970) >= token.priceUpdatedAt else { return token.price }
+    return quote.value ?? token.price
+  }
   private var liveChange: Double { liveTokens.quote?.dayChange ?? token.change }
   private var points: [Double] { chartPoints ?? token.points }
   private var changeColor: Color {
     liveChange > 0 ? RColor.positive : liveChange < 0 ? RColor.negative : RColor.labelTertiary
+  }
+  private var chartColor: Color {
+    token.change > 0 ? RColor.positive : token.change < 0 ? RColor.negative : Color.white.opacity(0.5)
   }
 
   var body: some View {
@@ -627,10 +635,10 @@ private struct DiscoverMarketRow: View {
       Spacer(minLength: 0)
       ZStack {
         DiscoverSparkline(points: points, filled: true)
-          .fill(LinearGradient(colors: [changeColor.opacity(0.35), changeColor.opacity(0)],
+          .fill(LinearGradient(colors: [chartColor.opacity(0.35), chartColor.opacity(0)],
                                startPoint: .top, endPoint: .bottom))
         DiscoverSparkline(points: points)
-          .stroke(changeColor, style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
+          .stroke(chartColor, style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
       }
       .frame(width: 64, height: 34).padding(.trailing, 4)
     }

@@ -1574,6 +1574,7 @@ struct SettingsSheet: View {
       if warning {
         Image(BackupsStore.backupProvider == .cloud ? "CloudBackupWarning" : "BackupWarning")
           .resizable().frame(width: 44, height: 44)
+          .padding(.horizontal, -12).padding(.top, 8)
           .padding(.bottom, 2).padding(.trailing, 8)
           .accessibilityLabel(L.t("wallet.back_ups.not_backed_up"))
       }

@@ -287,6 +287,7 @@ struct ExpandedAssetSheet: View {
           URLQueryItem(name: "fromCurrency", value: "usd"),
           URLQueryItem(name: "toCurrency", value: currency.lowercased())
         ])
+        guard !Task.isCancelled else { return }
         usdToNativeRate = response.flatMap { Decimal(string: $0.result.conversionRate) }
       }
     }
@@ -845,7 +846,7 @@ struct ExpandedAssetSheet: View {
                     if let rate = usdToNativeRate {
                       let value = holder.value * rate
                       let display = current.0 == "holding"
-                        ? AmountFormatting.nativeDisplay(value)
+                        ? pnlAmountDisplay(abs(value))
                         : (pnlAmountDisplay(abs(value)) == pnlAmountDisplay(0) ? "" : value < 0 ? "-" : "+") + pnlAmountDisplay(abs(value))
                       RText(display, .body17, weight: .semibold)
                     }

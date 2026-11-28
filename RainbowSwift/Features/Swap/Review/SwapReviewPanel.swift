@@ -179,6 +179,7 @@ struct SwapGasPanel: View {
   private var base: Decimal { speed == .custom ? (customFee?.base ?? suggestions.maxBaseFee(for: .normal)) : suggestions.maxBaseFee(for: speed) }
   private var priority: Decimal { speed == .custom ? (customFee?.priority ?? suggestions.priority(for: .normal)) : suggestions.priority(for: speed) }
   private var step: Decimal {
+    guard suggestions.isEIP1559 else { return 100_000 }
     let baseFee = suggestions.data.currentBaseFee
     guard !baseFee.isEmpty, Decimal(string: baseFee) != nil else { return 100_000 }
     return baseFee.count == 1 ? Decimal(string: "0.1")! : pow(10, baseFee.count - 2)
@@ -264,7 +265,10 @@ struct SwapGasPanel: View {
 
   private func input(_ amount: Decimal, set: @escaping (Decimal) -> Void) -> some View {
     HStack(spacing: 6) {
-      stepButton("minus") { set(max(0, amount - step)) }
+      stepButton("minus") {
+        let updated = amount - step
+        set(updated < 100_000 ? 0 : updated)
+      }
       RText(AmountFormatting.plainString(amount / pow(10, 9)), .sub15, weight: .bold, token: .labelSecondary)
         .monospacedDigit()
       stepButton("plus") { set(amount + step) }
