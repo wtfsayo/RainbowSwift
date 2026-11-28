@@ -540,20 +540,24 @@ private struct NewPositionAmountCard: View {
           subtitle
         }
         Spacer(minLength: 0)
-        TextField("", text: editingAmount, prompt: Text("$0").foregroundColor(isAmountFocused ? accent.opacity(0.24) : .clear))
+        TextField("", text: editingAmount)
           .keyboardType(.decimalPad)
           .focused($isAmountFocused)
           .font(.custom(RainbowWeight.heavy.rawValue, size: 30))
-          .foregroundStyle(isAmountFocused ? accent : .clear)
+          .foregroundStyle(.clear)
+          .tint(.clear)
           .multilineTextAlignment(.trailing).frame(width: 200)
           .overlay(alignment: .trailing) {
-            if !isAmountFocused {
+            HStack(spacing: 0) {
               Text(displayedAmount.isEmpty ? "$0" : displayedAmount)
                 .font(.custom(RainbowWeight.heavy.rawValue, size: 30))
                 .foregroundStyle(displayedAmount.isEmpty ? accent.opacity(0.24) : accent)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+              if isAmountFocused {
+                Rectangle().fill(accent).frame(width: 2, height: 30)
+              }
             }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
           }
           .accessibilityLabel(L.t("predictions.new_position.amount"))
       }

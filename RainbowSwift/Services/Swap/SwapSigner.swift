@@ -39,6 +39,8 @@ enum SwapSigner {
     var completed = 0
     var pendingHash: String?
     var pendingSigned: String?
+    var pendingBroadcastAttempted: Bool?
+    var pendingAccepted: Bool?
     var hashes: [String] = []
   }
 
@@ -73,7 +75,7 @@ enum SwapSigner {
   }
 
   static func executeSequential(_ state: inout SequentialState, owner: String, network: TransferNetwork,
-                                onHash: (Int, String, String) -> Void) async throws {
+                                onProgress: (SequentialState) -> Void) async throws {
     guard try await network.rpc.chainID() == network.chainID,
           try WalletService.shared.ethereumAddress().lowercased() == owner.lowercased() else {
       throw SwapExecutionError.unsupported
@@ -103,7 +105,9 @@ enum SwapSigner {
         let hash = "0x" + Hash.keccak256(data: bytes).hexString
         state.pendingHash = hash
         state.pendingSigned = signed
-        onHash(state.completed, hash, signed)
+        state.pendingBroadcastAttempted = false
+        state.pendingAccepted = false
+        onProgress(state)
       }
       if let hash = state.pendingHash, let signed = state.pendingSigned,
          try await network.rpc.transactionReceipt(hash: hash) == nil {
@@ -111,12 +115,27 @@ enum SwapSigner {
               ("0x" + Hash.keccak256(data: bytes).hexString).lowercased() == hash.lowercased() else {
           throw SwapExecutionError.invalidQuote
         }
+        let firstAttempt = state.pendingBroadcastAttempted == false && state.pendingAccepted == false
+        state.pendingBroadcastAttempted = true
+        onProgress(state)
         do {
           let returned = try await network.rpc.sendRawTransaction(signedHex: signed)
           guard returned.lowercased() == hash.lowercased() else { throw RPCError.badResponse }
+          state.pendingAccepted = true
+          onProgress(state)
         } catch RPCError.node(let message) {
           let reason = message.lowercased()
-          if !reason.contains("already known") && !reason.contains("known transaction") {
+          if reason.contains("already known") || reason.contains("known transaction") {
+            state.pendingAccepted = true
+            onProgress(state)
+          } else {
+            if firstAttempt && isDefinitiveBroadcastRejection(reason) {
+              state.pendingHash = nil
+              state.pendingSigned = nil
+              state.pendingBroadcastAttempted = nil
+              state.pendingAccepted = nil
+              onProgress(state)
+            }
             throw RPCError.node(message)
           }
         }
@@ -127,13 +146,24 @@ enum SwapSigner {
       } catch SwapExecutionError.reverted {
         state.pendingHash = nil
         state.pendingSigned = nil
+        state.pendingBroadcastAttempted = nil
+        state.pendingAccepted = nil
         throw SwapExecutionError.reverted
       }
       state.hashes.append(hash)
       state.completed += 1
       state.pendingHash = nil
       state.pendingSigned = nil
+      state.pendingBroadcastAttempted = nil
+      state.pendingAccepted = nil
+      onProgress(state)
     }
+  }
+
+  static func isDefinitiveBroadcastRejection(_ reason: String) -> Bool {
+    ["insufficient funds", "intrinsic gas too low", "max fee per gas less than block base fee",
+     "fee cap less than block base fee", "transaction underpriced", "exceeds block gas limit",
+     "invalid sender", "invalid signature"].contains { reason.contains($0) }
   }
 
   // Port of @rainbow-me/swaps/src/quotes.ts:843-872.

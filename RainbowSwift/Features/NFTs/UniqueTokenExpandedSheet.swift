@@ -355,10 +355,10 @@ struct UniqueTokenExpandedSheet: View {
                   let fullWidth = min(viewport.width, viewport.height * artworkAspectRatio)
                   zoom = min(4, zoom * width / fullWidth)
                   zoomStart = zoom
-                  let maxX = max(0, (fullWidth * zoom - viewport.width) / 2)
-                  let maxY = max(0, (fullWidth / artworkAspectRatio * zoom - viewport.height) / 2)
                   let panScale = fullWidth / width
-                  pan = CGSize(width: min(maxX, max(-maxX, pan.width * panScale)), height: min(maxY, max(-maxY, pan.height * panScale)))
+                  let maxX = max(0, (width * zoom - viewport.width) / 2) / panScale
+                  let maxY = max(0, (width / artworkAspectRatio * zoom - viewport.height) / 2) / panScale
+                  pan = CGSize(width: min(maxX, max(-maxX, pan.width)) * panScale, height: min(maxY, max(-maxY, pan.height)) * panScale)
                   panStart = pan
                   enterArtworkFocus()
                 } else {

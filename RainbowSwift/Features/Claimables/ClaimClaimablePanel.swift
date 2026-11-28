@@ -29,6 +29,8 @@ private struct DirectClaimRecovery: Codable {
   var hash: String?
   var signed: String?
   var nonce: Int?
+  var broadcastAttempted: Bool?
+  var accepted: Bool?
 }
 
 struct ClaimClaimablePanel: View {
@@ -45,6 +47,8 @@ struct ClaimClaimablePanel: View {
   @State private var pendingHash: String?
   @State private var pendingSigned: String?
   @State private var pendingNonce: Int?
+  @State private var pendingBroadcastAttempted: Bool?
+  @State private var pendingAccepted: Bool?
   @State private var completedActions = 0
   @Environment(\.colorScheme) private var colorScheme
   @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
@@ -132,7 +136,8 @@ struct ClaimClaimablePanel: View {
     if completedActions == 0 && pendingHash == nil {
       UserDefaults.standard.removeObject(forKey: directRecoveryKey)
     } else if let data = try? JSONEncoder().encode(DirectClaimRecovery(
-      completed: completedActions, hash: pendingHash, signed: pendingSigned, nonce: pendingNonce)) {
+      completed: completedActions, hash: pendingHash, signed: pendingSigned, nonce: pendingNonce,
+      broadcastAttempted: pendingBroadcastAttempted, accepted: pendingAccepted)) {
       UserDefaults.standard.set(data, forKey: directRecoveryKey)
     }
   }
@@ -201,11 +206,7 @@ struct ClaimClaimablePanel: View {
         Group {
         if claimable.actionType == "sponsored" {
           if submitted {
-            Button { dismiss() } label: {
-              RText(L.t("button.done"), .title20, weight: .heavy)
-                .frame(maxWidth: .infinity).frame(height: 48)
-                .background(Color.blue50, in: Capsule())
-            }.buttonStyle(.pressAnimation(scaleTo: 0.96))
+            ClaimDoneButton { dismiss() }
           } else {
             DelegationHoldToActivateButton(backgroundColor: Color.blue50,
               disabledBackgroundColor: Color.blue50.opacity(0.2), isProcessing: busy,
@@ -214,6 +215,7 @@ struct ClaimClaimablePanel: View {
                 guard router.allowsWalletAction(inSheet: true, isReadOnly: model.account?.isReadOnly == true) else { return }
                 Task { await claim() }
               }
+            .frame(width: UIScreen.main.bounds.width - 52)
           }
         } else {
           VStack(spacing: 12) {
@@ -229,6 +231,7 @@ struct ClaimClaimablePanel: View {
                   guard router.allowsWalletAction(inSheet: true, isReadOnly: model.account?.isReadOnly == true) else { return }
                   Task { await claim() }
                 }
+              .frame(width: UIScreen.main.bounds.width - 52)
               if !busy, gasStatus == .ready, let gasFeeDisplay,
                  let network = TransferNetwork.broadcasting(chainId: claimable.network) {
                 RText("􀵟 " + L.t("claimables.panel.amount_to_claim_on_network", ["amount": gasFeeDisplay, "network": network.name]), .caption13, weight: .bold, token: .labelQuaternary)
@@ -257,6 +260,8 @@ struct ClaimClaimablePanel: View {
         pendingHash = recovery.hash
         pendingSigned = recovery.signed
         pendingNonce = recovery.nonce
+        pendingBroadcastAttempted = recovery.broadcastAttempted
+        pendingAccepted = recovery.accepted
         if recovery.hash != nil { gasStatus = .ready }
         if recovery.completed == (claimable.actions?.count ?? 0) {
           submitted = true
@@ -549,32 +554,18 @@ struct ClaimClaimablePanel: View {
       if requiresSwap {
         guard var running = sequence else { throw SwapExecutionError.invalidQuote }
         do {
-          try await SwapSigner.executeSequential(&running, owner: address, network: network) { index, hash, signed in
-            if var progress = sequence {
-              if index > progress.completed, let previous = progress.pendingHash { progress.hashes.append(previous) }
-              progress.completed = index
-              progress.pendingHash = hash
-              progress.pendingSigned = signed
-              sequence = progress
-              saveRecovery(progress)
-            }
+          try await SwapSigner.executeSequential(&running, owner: address, network: network) { progress in
+            sequence = progress
+            saveRecovery(progress)
           }
           sequence = running
           UserDefaults.standard.removeObject(forKey: recoveryKey)
         } catch {
-          let currentProgress = sequence?.completed == running.completed ? sequence : nil
-          let pending = running.pendingHash ?? currentProgress?.pendingHash
-          let signed = running.pendingSigned ?? currentProgress?.pendingSigned
-          var definitive = false
+          let definitive: Bool
           if let executionError = error as? SwapExecutionError, case .reverted = executionError {
             definitive = true
-          }
-          if definitive {
-            running.pendingHash = nil
-            running.pendingSigned = nil
           } else {
-            running.pendingHash = pending
-            running.pendingSigned = signed
+            definitive = false
           }
           sequence = running
           if definitive && running.completed >= actions.count {
@@ -618,16 +609,34 @@ struct ClaimClaimablePanel: View {
           pendingHash = expectedHash
           pendingSigned = signed
           pendingNonce = nonce
+          pendingBroadcastAttempted = false
+          pendingAccepted = false
           saveDirectRecovery()
         }
         guard let hash = pendingHash, let signed = pendingSigned, pendingNonce != nil else { throw RPCError.badResponse }
         if try await network.rpc.transactionReceipt(hash: hash) == nil {
+          let firstAttempt = pendingBroadcastAttempted == false && pendingAccepted == false
+          pendingBroadcastAttempted = true
+          saveDirectRecovery()
           do {
             let returned = try await network.rpc.sendRawTransaction(signedHex: signed)
             guard returned.lowercased() == hash.lowercased() else { throw RPCError.badResponse }
+            pendingAccepted = true
+            saveDirectRecovery()
           } catch RPCError.node(let message) {
             let reason = message.lowercased()
-            if !reason.contains("already known") && !reason.contains("known transaction") {
+            if reason.contains("already known") || reason.contains("known transaction") {
+              pendingAccepted = true
+              saveDirectRecovery()
+            } else {
+              if firstAttempt && SwapSigner.isDefinitiveBroadcastRejection(reason) {
+                pendingHash = nil
+                pendingSigned = nil
+                pendingNonce = nil
+                pendingBroadcastAttempted = nil
+                pendingAccepted = nil
+                saveDirectRecovery()
+              }
               throw RPCError.node(message)
             }
           }
@@ -638,6 +647,8 @@ struct ClaimClaimablePanel: View {
           pendingHash = nil
           pendingSigned = nil
           pendingNonce = nil
+          pendingBroadcastAttempted = nil
+          pendingAccepted = nil
           saveDirectRecovery()
           throw SwapExecutionError.reverted
         }
@@ -645,6 +656,8 @@ struct ClaimClaimablePanel: View {
         pendingHash = nil
         pendingSigned = nil
         pendingNonce = nil
+        pendingBroadcastAttempted = nil
+        pendingAccepted = nil
         saveDirectRecovery()
       }
       UserDefaults.standard.removeObject(forKey: directRecoveryKey)
@@ -691,9 +704,10 @@ private struct ClaimDoneButton: View {
       GeometryReader { geometry in
         ZStack {
           Capsule()
-            .fill(Color.blue50)
-            .shadow(color: (colorScheme == .dark ? Color.black : Color.blue50).opacity(0.4), radius: 30, y: 10)
-            .shadow(color: .black.opacity(0.02), radius: 6, y: 2)
+            // ClaimButton.tsx:64-67 uses rgba(41, 90, 247, 1).
+            .fill(Color(rnRed: 41, green: 90, blue: 247))
+            .shadow(color: (colorScheme == .dark ? Color.black : Color(rnRed: 41, green: 90, blue: 247)).opacity(0.4), radius: 15, y: 10)
+            .shadow(color: .black.opacity(0.02), radius: 3, y: 2)
           RText(L.t("button.done"), .title20, weight: .heavy, color: .white)
             .shadow(color: colorScheme == .dark ? .white.opacity(0.3) : .clear, radius: 16)
           LinearGradient(colors: [.clear, .white.opacity(0.2), .clear],
@@ -704,7 +718,7 @@ private struct ClaimDoneButton: View {
             .clipShape(Capsule())
         }
       }
-      .frame(height: 48)
+      .frame(width: UIScreen.main.bounds.width - 52, height: 48)
     }
     .buttonStyle(.pressAnimation(scaleTo: 0.96))
     .onAppear {
