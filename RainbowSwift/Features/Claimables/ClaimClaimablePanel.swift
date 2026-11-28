@@ -568,10 +568,6 @@ struct ClaimClaimablePanel: View {
           var definitive = false
           if let executionError = error as? SwapExecutionError, case .reverted = executionError {
             definitive = true
-          } else if let pending, let rpcError = error as? RPCError, case .node(let message) = rpcError,
-                    isDefinitiveRejection(message),
-                    (try? await network.rpc.transactionExists(hash: pending)) == false {
-            definitive = true
           }
           if definitive {
             running.pendingHash = nil
@@ -632,13 +628,6 @@ struct ClaimClaimablePanel: View {
           } catch RPCError.node(let message) {
             let reason = message.lowercased()
             if !reason.contains("already known") && !reason.contains("known transaction") {
-              if isDefinitiveRejection(message),
-                 (try? await network.rpc.transactionExists(hash: hash)) == false {
-                pendingHash = nil
-                pendingSigned = nil
-                pendingNonce = nil
-                saveDirectRecovery()
-              }
               throw RPCError.node(message)
             }
           }
@@ -664,13 +653,6 @@ struct ClaimClaimablePanel: View {
     } catch {
       self.error = error.localizedDescription
     }
-  }
-
-  private func isDefinitiveRejection(_ message: String) -> Bool {
-    let reason = message.lowercased()
-    return ["insufficient funds", "intrinsic gas too low", "invalid sender", "exceeds block gas limit",
-            "fee cap", "max fee per gas less than", "underpriced", "nonce too low", "nonce too high"]
-      .contains(where: reason.contains)
   }
 
   @MainActor private func claimSponsored(_ action: AddysClaimable.Action) async throws -> Bool {
@@ -701,21 +683,26 @@ struct ClaimClaimablePanel: View {
 
 private struct ClaimDoneButton: View {
   let action: () -> Void
+  @Environment(\.colorScheme) private var colorScheme
   @State private var shimmerOffset: CGFloat = -1.5
 
   var body: some View {
     Button(action: action) {
       GeometryReader { geometry in
         ZStack {
-          Color.blue50
+          Capsule()
+            .fill(Color.blue50)
+            .shadow(color: (colorScheme == .dark ? Color.black : Color.blue50).opacity(0.4), radius: 30, y: 10)
+            .shadow(color: .black.opacity(0.02), radius: 6, y: 2)
           RText(L.t("button.done"), .title20, weight: .heavy, color: .white)
+            .shadow(color: colorScheme == .dark ? .white.opacity(0.3) : .clear, radius: 16)
           LinearGradient(colors: [.clear, .white.opacity(0.2), .clear],
                          startPoint: .trailing, endPoint: .leading)
             .frame(width: geometry.size.width)
             .offset(x: geometry.size.width * shimmerOffset)
             .allowsHitTesting(false)
+            .clipShape(Capsule())
         }
-        .clipShape(Capsule())
       }
       .frame(height: 48)
     }

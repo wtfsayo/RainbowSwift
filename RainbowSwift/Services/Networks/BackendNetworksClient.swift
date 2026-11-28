@@ -168,8 +168,8 @@ struct BackendNetworksClient {
   static func decode(_ data: Data) throws -> [BackendNetwork] {
     struct Envelope: Decodable {
       struct Payload: Decodable { let networks: [BackendNetwork] }
-      let data: Payload?
+      let data: Payload
     }
-    return try JSONDecoder().decode(Envelope.self, from: data).data?.networks.filter { !$0.isInternal } ?? []
+    return try JSONDecoder().decode(Envelope.self, from: data).data.networks.filter { !$0.isInternal }
   }
 }

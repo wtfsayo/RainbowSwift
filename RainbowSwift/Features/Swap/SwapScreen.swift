@@ -78,6 +78,8 @@ struct SwapScreen: View {
   @State private var holdingSwap = false
   @GestureState private var dismissDragOffset: CGFloat = 0
   @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.35, dampingFraction: 0.8))) private var panelDragOffset: CGFloat = 0
+  @GestureState private var panelDragActive = false
+  @State private var panelDragStart: CGFloat?
   @State private var slippageTenths = AppEnvironment.isTest ? 1000 : 10
   @State private var quote: SwapQuote?
   @State private var quoteRequestID = ""
@@ -279,6 +281,26 @@ struct SwapScreen: View {
 
   private var sellColor: Color { assetColor(sell) }
   private var buyColor: Color { assetColor(buy, fallback: extractedBuyColor) }
+  private var rewardsTaskID: String {
+    let updated: Double = quoteUpdatedAt?.timeIntervalSince1970 ?? 0
+    return "\(updated)|\(currencyCode)|\(rewardsFeature)|\(remoteConfig.bool("rnbw_rewards_enabled"))"
+  }
+  private func loadGasSuggestions() async {
+    gasSuggestions = nil
+    let network: TransferNetwork = TransferNetwork.broadcasting(chainId: sell?.chainId ?? 1) ?? .mainnet
+    do { gasSuggestions = try await SendGasSuggestions.fetch(network: network) }
+    catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+  }
+  private func loadInputNativePrice() async {
+    inputNativePrice = nil
+    let price = await fetchNativePrice(sell)
+    if !Task.isCancelled { inputNativePrice = price }
+  }
+  private func loadOutputNativePrice() async {
+    outputNativePrice = nil
+    let price = await fetchNativePrice(buy)
+    if !Task.isCancelled { outputNativePrice = price }
+  }
   /// FlipButton.tsx:190 — 32pt output-colored spinner while a quote is fetching.
   @ViewBuilder private var flipSpinner: some View {
     if quoteFetchID != nil {
@@ -565,21 +587,25 @@ struct SwapScreen: View {
       }
       if searchFocused { Spacer(minLength: 0) }
       if searchingSell == nil && !showingSettings && !reviewing {
-      warningRow
-      Spacer(minLength: 0)
-      amountSlider
-      if let error { RText(error, .caption13, color: RColor.negative).padding(.horizontal, 20) }
-      numberPad
-      Spacer().frame(height: 24)
-      bottomBar
-      activationCallout
-      Spacer().frame(height: 22)
+        mainControls
       }
       if showingSettings || reviewing { Spacer(minLength: 0) }
     }
   }
 
-  var body: some View {
+  @ViewBuilder private var mainControls: some View {
+    warningRow
+    Spacer(minLength: 0)
+    amountSlider
+    if let error { RText(error, .caption13, color: RColor.negative).padding(.horizontal, 20) }
+    numberPad
+    Spacer().frame(height: 24)
+    bottomBar
+    activationCallout
+    Spacer().frame(height: 22)
+  }
+
+  private var presentedContent: some View {
     swapContent
     .padding(.vertical, 12)
     // SwapBackground.tsx:18-30,52-54 and swaps.ts:124-131 (test mode uses the input color).
@@ -611,6 +637,9 @@ struct SwapScreen: View {
         review.padding(.horizontal, 12).padding(.bottom, 34)
           .offset(y: panelDragOffset).simultaneousGesture(panelDismissGesture)
       }
+    }
+    .onChange(of: panelDragActive) { _, active in
+      if !active { panelDragStart = nil }
     }
     .overlay {
       if choosingPreferredNetwork {
@@ -646,6 +675,10 @@ struct SwapScreen: View {
           if value.translation.height > 60 || value.predictedEndTranslation.height > 200 { dismiss() }
         }
     )
+  }
+
+  private var lifecycleContent: some View {
+    presentedContent
     .task(id: "\(buy?.id ?? "")|\(colorScheme)") {
       extractedBuyColor = nil
       guard let asset = buy?.walletAsset, asset.primaryColor == nil else { return }
@@ -684,6 +717,10 @@ struct SwapScreen: View {
     .task(id: sell?.chainId ?? (preferredNetwork == 0 ? 1 : preferredNetwork)) {
       await SwapVerifiedTokens.shared.refresh(chainId: sell?.chainId ?? (preferredNetwork == 0 ? 1 : preferredNetwork))
     }
+  }
+
+  var body: some View {
+    lifecycleContent
     .onChange(of: sell?.chainId) { oldChain, newChain in
       guard initialized, oldChain != newChain else { return }
       if slippageTenths == defaultSlippageTenths(for: oldChain ?? 1) {
@@ -693,26 +730,12 @@ struct SwapScreen: View {
     .onChange(of: quoteInputsID) { _, _ in quoteRequestID = "" }
     .task(id: requestID) { await refreshQuote() }
     .task(id: quoteUpdatedAt) { await updateQuoteGasLimit() }
-    .task(id: "\(quoteUpdatedAt?.timeIntervalSince1970 ?? 0)|\(currencyCode)|\(rewardsFeature)|\(remoteConfig.bool("rnbw_rewards_enabled"))") {
-      await loadRewardsEstimate()
-    }
-    .task(id: sell?.chainId) {
-      gasSuggestions = nil
-      do { gasSuggestions = try await SendGasSuggestions.fetch(network: TransferNetwork.broadcasting(chainId: sell?.chainId ?? 1) ?? .mainnet) }
-      catch { if !Task.isCancelled { self.error = error.localizedDescription } }
-    }
+    .task(id: rewardsTaskID) { await loadRewardsEstimate() }
+    .task(id: sell?.chainId) { await loadGasSuggestions() }
     .task(id: reserveInputsID) { updateNativeGasReserve() }
     .task(id: app.userAssets?.count) { initializeFromAssets() }
-    .task(id: "\(sell?.id ?? "")|\(currencyCode)") {
-      inputNativePrice = nil
-      let price = await fetchNativePrice(sell)
-      if !Task.isCancelled { inputNativePrice = price }
-    }
-    .task(id: "\(buy?.id ?? "")|\(currencyCode)") {
-      outputNativePrice = nil
-      let price = await fetchNativePrice(buy)
-      if !Task.isCancelled { outputNativePrice = price }
-    }
+    .task(id: "\(sell?.id ?? "")|\(currencyCode)") { await loadInputNativePrice() }
+    .task(id: "\(buy?.id ?? "")|\(currencyCode)") { await loadOutputNativePrice() }
     .onChange(of: outputQuotesDisabled) { _, disabled in
       if disabled && (focusedEntry == .outputAmount || focusedEntry == .outputNative) {
         focusedEntry = .inputAmount
@@ -1089,13 +1112,19 @@ struct SwapScreen: View {
       .updating($panelDragOffset) { value, offset, transaction in
         guard (editingGas || showingSettings || reviewing), !holdingSwap else { return }
         transaction.animation = nil
-        let y = value.translation.height
+        let y = value.translation.height - (panelDragStart ?? value.translation.height)
         let upward = max(-200, min(0, y))
         offset = max(0, y) + upward / (1 - upward * 9 / 200)
       }
+      .updating($panelDragActive) { _, active, _ in active = true }
+      .onChanged { value in
+        guard (editingGas || showingSettings || reviewing), !holdingSwap else { return }
+        if panelDragStart == nil { panelDragStart = value.translation.height }
+      }
       .onEnded { value in
-        guard !holdingSwap,
-              (value.velocity.height >= 0 && value.translation.height > 80) || value.velocity.height > 500 else { return }
+        defer { panelDragStart = nil }
+        guard !holdingSwap, let panelDragStart,
+              (value.velocity.height >= 0 && value.translation.height - panelDragStart > 80) || value.velocity.height > 500 else { return }
         if editingGas { closeGasPanel() }
         else if showingSettings { showingSettings = false }
         else if reviewing { reviewing = false }

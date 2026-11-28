@@ -105,7 +105,7 @@ struct UniqueTokenExpandedSheet: View {
     parts?.queryItems = query
     return parts?.url
   }
-  private func traitURL(_ trait: (name: String, text: String, original: String)) -> URL? {
+  private func traitURL(_ trait: (name: String, text: String, original: String, lowercase: Bool)) -> URL? {
     guard token.type != "poap", let slug = token.marketplaceUrl else { return nil }
     return URL(string: "https://opensea.io/collection/\(slug)?search[stringTraits][0][name]=\(trait.name)&search[stringTraits][0][values][0]=\(trait.original)")
   }
@@ -143,9 +143,9 @@ struct UniqueTokenExpandedSheet: View {
       }
     }
   }
-  private var traits: [(name: String, text: String, original: String)] {
+  private var traits: [(name: String, text: String, original: String, lowercase: Bool)] {
     let ranks = ["boost_number": 1, "boost_percentage": 2, "date": 3]
-    return (token.traits ?? []).compactMap { trait -> (name: String, text: String, original: String)? in
+    return (token.traits ?? []).compactMap { trait -> (name: String, text: String, original: String, lowercase: Bool)? in
       guard let name = trait.trait_type, !name.isEmpty, let value = trait.value else { return nil }
       var text: String
       switch value {
@@ -164,16 +164,20 @@ struct UniqueTokenExpandedSheet: View {
       let parser = DateFormatter()
       parser.locale = Locale(identifier: "en_US_POSIX")
       parser.dateFormat = "dd-MMM-yyyy"
-      if name != "date", let date = parser.date(from: text) {
-        text = traitDate(date)
-      } else if name == "boost_percentage" {
-        text = "+\(text)%"
-      } else if name == "boost_number" {
-        text = "+\(text)"
-      } else if text.lowercased().hasPrefix("https://") {
-        text = String(text.lowercased().dropFirst(8))
+      var lowercase = false
+      if name != "date" {
+        if let date = parser.date(from: text) {
+          text = traitDate(date)
+        } else if name == "boost_percentage" {
+          text = "+\(text)%"
+        } else if name == "boost_number" {
+          text = "+\(text)"
+        } else if text.lowercased().hasPrefix("https://") {
+          text = String(text.lowercased().dropFirst(8))
+          lowercase = true
+        }
       }
-      return (name, text, original)
+      return (name, text, original, lowercase)
     }.sorted {
       let left = ranks[$0.name] ?? 0, right = ranks[$1.name] ?? 0
       return left == right ? $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending : left < right
@@ -353,7 +357,8 @@ struct UniqueTokenExpandedSheet: View {
                   zoomStart = zoom
                   let maxX = max(0, (fullWidth * zoom - viewport.width) / 2)
                   let maxY = max(0, (fullWidth / artworkAspectRatio * zoom - viewport.height) / 2)
-                  pan = CGSize(width: min(maxX, max(-maxX, pan.width)), height: min(maxY, max(-maxY, pan.height)))
+                  let panScale = fullWidth / width
+                  pan = CGSize(width: min(maxX, max(-maxX, pan.width * panScale)), height: min(maxY, max(-maxY, pan.height * panScale)))
                   panStart = pan
                   enterArtworkFocus()
                 } else {
@@ -763,11 +768,11 @@ struct UniqueTokenExpandedSheet: View {
     }
   }
 
-  private func traitTag(_ trait: (name: String, text: String, original: String)) -> some View {
+  private func traitTag(_ trait: (name: String, text: String, original: String, lowercase: Bool)) -> some View {
     VStack(alignment: .leading, spacing: 1) {
       SwiftUI.Text(trait.name.uppercased()).font(.custom(RainbowWeight.heavy.rawValue, size: 10))
         .foregroundStyle(actionColor)
-      SwiftUI.Text(trait.original.lowercased().hasPrefix("https://") ? trait.text : trait.text.prefix(1).uppercased() + String(trait.text.dropFirst()))
+      SwiftUI.Text(trait.lowercase ? trait.text : trait.text.prefix(1).uppercased() + String(trait.text.dropFirst()))
         .font(.custom(RainbowWeight.semibold.rawValue, size: 15))
     }
     .padding(.vertical, 8).padding(.horizontal, 10)

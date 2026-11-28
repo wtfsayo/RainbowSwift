@@ -526,6 +526,7 @@ private struct NewPositionAmountCard: View {
   let balance: Decimal
   @Binding var amount: String
   var minimum: Decimal
+  @FocusState private var isAmountFocused: Bool
 
   private var hasBalance: Bool { balance > 0 }
   private var isAboveMax: Bool { (Decimal(string: amount) ?? 0) > balance }
@@ -539,10 +540,21 @@ private struct NewPositionAmountCard: View {
           subtitle
         }
         Spacer(minLength: 0)
-        TextField("", text: displayedAmount, prompt: Text("$0").foregroundColor(accent.opacity(0.24)))
+        TextField("", text: editingAmount, prompt: Text("$0").foregroundColor(isAmountFocused ? accent.opacity(0.24) : .clear))
           .keyboardType(.decimalPad)
-          .font(.custom(RainbowWeight.heavy.rawValue, size: 30)).foregroundStyle(accent)
+          .focused($isAmountFocused)
+          .font(.custom(RainbowWeight.heavy.rawValue, size: 30))
+          .foregroundStyle(isAmountFocused ? accent : .clear)
           .multilineTextAlignment(.trailing).frame(width: 200)
+          .overlay(alignment: .trailing) {
+            if !isAmountFocused {
+              Text(displayedAmount.isEmpty ? "$0" : displayedAmount)
+                .font(.custom(RainbowWeight.heavy.rawValue, size: 30))
+                .foregroundStyle(displayedAmount.isEmpty ? accent.opacity(0.24) : accent)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+          }
           .accessibilityLabel(L.t("predictions.new_position.amount"))
       }
       NewPositionAmountSlider(mode: mode, accent: accent, balance: balance, amount: $amount)
@@ -578,21 +590,20 @@ private struct NewPositionAmountCard: View {
     .animation(.easeInOut(duration: 0.4), value: hasError)
   }
 
-  private var displayedAmount: Binding<String> {
-    Binding(
-      get: {
-        guard !amount.isEmpty else { return "" }
-        let decimalIndex = amount.firstIndex(of: ".") ?? amount.endIndex
-        let integer = amount[..<decimalIndex]
-        var grouped = ""
-        for (index, digit) in integer.reversed().enumerated() {
-          if index > 0 && index.isMultiple(of: 3) { grouped.append(",") }
-          grouped.append(digit)
-        }
-        return "$" + String(grouped.reversed()) + amount[decimalIndex...]
-      },
-      set: { amount = Self.formatInputForEditing($0) }
-    )
+  private var editingAmount: Binding<String> {
+    Binding(get: { amount }, set: { amount = Self.formatInputForEditing($0) })
+  }
+
+  private var displayedAmount: String {
+    guard !amount.isEmpty else { return "" }
+    let decimalIndex = amount.firstIndex(of: ".") ?? amount.endIndex
+    let integer = amount[..<decimalIndex]
+    var grouped = ""
+    for (index, digit) in integer.reversed().enumerated() {
+      if index > 0 && index.isMultiple(of: 3) { grouped.append(",") }
+      grouped.append(digit)
+    }
+    return "$" + String(grouped.reversed()) + amount[decimalIndex...]
   }
 
   /// AmountInputCard.tsx:107-123 formatInputForEditing: digits and one point, no leading zeros, two decimals.

@@ -32,11 +32,11 @@ struct PerpsNavigator: View {
     .task(id: app.account?.address) {
       if let address = app.account?.address { await store.refresh(address: address) }
     }
-    .task(id: scenePhase) {
+    .task(id: scenePhase == .active ? (store.isNewPositionScreenActive ? 2 : 5) : 0) {
       guard scenePhase == .active else { return }
       while !Task.isCancelled {
         await store.refreshMidPrices()
-        do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
+        do { try await Task.sleep(for: store.isNewPositionScreenActive ? .seconds(2) : LiveTokenStore.refreshInterval) } catch { return }
       }
     }
   }

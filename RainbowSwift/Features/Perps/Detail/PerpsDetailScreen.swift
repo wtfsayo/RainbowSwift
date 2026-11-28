@@ -243,7 +243,11 @@ struct PerpsDetailScreen: View {
       annotation = try? await HyperliquidInfoClient().request(["type": "perpAnnotation", "coin": symbol], as: PerpsAnnotation.self)
     }
     .sheet(item: $selectedTrade) { trade in PerpsTradeDetailsSheet(trade: trade) }
-    .sheet(isPresented: $showNewPosition) { PerpsNewPositionScreen(symbol: symbol) }
+    .sheet(isPresented: $showNewPosition) {
+      PerpsNewPositionScreen(symbol: symbol)
+        .onAppear { store.isNewPositionScreenActive = true }
+        .onDisappear { store.isNewPositionScreenActive = false }
+    }
     .panModalSheet(isPresented: $showClosePosition, longFormHeight: .content, cornerRadius: 0, background: .clear, showsHandle: false) {
       if let position { PerpsClosePositionSheet(position: position).panModalContent() }
     }

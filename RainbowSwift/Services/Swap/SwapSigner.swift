@@ -117,16 +117,7 @@ enum SwapSigner {
         } catch RPCError.node(let message) {
           let reason = message.lowercased()
           if !reason.contains("already known") && !reason.contains("known transaction") {
-            let rejected = ["insufficient funds", "intrinsic gas too low", "invalid sender",
-                            "exceeds block gas limit", "fee cap", "max fee per gas less than",
-                            "underpriced", "nonce too low", "nonce too high"].contains(where: reason.contains)
-            if rejected, try await network.rpc.transactionExists(hash: hash) == false {
-              state.pendingHash = nil
-              state.pendingSigned = nil
-              throw RPCError.node(message)
-            } else if !rejected {
-              throw RPCError.node(message)
-            }
+            throw RPCError.node(message)
           }
         }
       }
