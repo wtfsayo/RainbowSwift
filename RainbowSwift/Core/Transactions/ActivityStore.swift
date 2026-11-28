@@ -220,11 +220,26 @@ struct ActivitySection: Identifiable {
   }
 
   init() {
+    observePendingSends()
     guard let address = WalletDataCache.selectedAddress else { return }
     pendingTransactions = PendingSendStore.forAddress(address).filter { $0.resolution == nil }
     hasPendingCashPurchases = PendingCashPurchaseStore.forAddress(address).contains { $0.resolution == nil }
     restore(address: address)
   }
+
+  private func observePendingSends() {
+    withObservationTracking {
+      _ = PendingSendStore.shared.records
+      _ = PendingCashPurchaseStore.shared.records
+    } onChange: { [weak self] in
+      Task { @MainActor [weak self] in
+        guard let self else { return }
+        self.observePendingSends()
+        self.mergePending(platform: self.platformTransactions)
+      }
+    }
+  }
+
 
   private func restore(address: String) {
     currency = NativeCurrency.selected.code
@@ -291,7 +306,6 @@ struct ActivitySection: Identifiable {
     error = nil
     if changedAccount || changedCurrency { restore(address: address); minedPendingIDs = [] }
     if changedAccount {
-      RainbowToastStore.shared.removeAll()
       pendingTransactions = PendingSendStore.forAddress(address).filter { $0.resolution == nil }
     }
     mergePending(platform: platformTransactions)
@@ -369,21 +383,10 @@ struct ActivitySection: Identifiable {
     cursor = nil
     loadedPageCount = 0
     minedPendingIDs = []
-    RainbowToastStore.shared.removeAll()
   }
 
-  func pendingSendSaved(_ transaction: PendingSend) {
-    guard address?.caseInsensitiveCompare(transaction.from) == .orderedSame else { return }
-    let wasPending = pendingTransactions.contains { $0.hasSamePendingIdentity(as: transaction) }
-    pendingTransactions.removeAll { $0.hasSamePendingIdentity(as: transaction) }
-    if transaction.resolution == nil { pendingTransactions.append(transaction) }
-    if !wasPending || transaction.resolution != nil || transaction.relayExecutionID == nil {
-      RainbowToastStore.shared.handleTransaction(transaction)
-    }
-  }
   func pendingCashPurchaseSaved(_ purchase: PendingCashPurchase) {
     guard address?.caseInsensitiveCompare(purchase.walletAddress) == .orderedSame else { return }
-    RainbowToastStore.shared.handleTransaction(purchase.toastTransaction)
     mergePending(platform: platformTransactions)
   }
 
@@ -405,7 +408,6 @@ struct ActivitySection: Identifiable {
         current.resolution = status.status
         current.resolvedAt = status.minedDate
         PendingCashPurchaseStore.save(current)
-        RainbowToastStore.shared.handleTransaction(current.toastTransaction)
         mergePending(platform: platformTransactions)
         return true
       } catch { throw error }
@@ -474,7 +476,7 @@ struct ActivitySection: Identifiable {
         $0.status != "pending" && $0.chainId.value == pending.chainID &&
           $0.hash.caseInsensitiveCompare(pending.hash) == .orderedSame
       }
-      if indexed { PendingSendStore.remove(pending) }
+      if indexed && pending.swapOutput == nil { PendingSendStore.remove(pending) }
       return !indexed
     }
     pendingTransactions = PendingSendStore.forAddress(address).filter { $0.resolution == nil }
@@ -487,7 +489,7 @@ struct ActivitySection: Identifiable {
           var settled = purchase
           settled.resolution = indexed.status
           settled.resolvedAt = Date()
-          RainbowToastStore.shared.handleTransaction(settled.toastTransaction)
+          PendingCashPurchaseStore.save(settled)
         }
         PendingCashPurchaseStore.remove(purchase)
         return nil

@@ -22,7 +22,6 @@ enum PolymarketDepositExecutor {
     }
   }
 
-  private static let maxUint256 = Data(repeating: 0xff, count: 32)
 
   // MARK: Approvals
 
@@ -46,18 +45,13 @@ enum PolymarketDepositExecutor {
     return allowance < required
   }
 
-  /// `approve(spender, MaxUint256)` calldata.
-  static func approveData(spender: String) -> Data? {
-    guard AddressValidation.looksLikeAddress(spender), let address = Data(hexString: String(spender.dropFirst(2))) else { return nil }
-    return Data([0x09, 0x5e, 0xa7, 0xb3]) + Data(repeating: 0, count: 12) + address + maxUint256
-  }
 
   private static func word(_ address: String) -> String? {
     AddressValidation.looksLikeAddress(address) ? String(repeating: "0", count: 24) + address.dropFirst(2).lowercased() : nil
   }
 
   // prepareSponsoredDepositExecution.ts:62-103; atomicSwapPreparation.ts:46-80.
-  static func sponsoredCalls(plan: PolymarketDepositPlan, owner: String, recipient: String,
+  static func sponsoredCalls(plan: FundingDepositPlan, owner: String, recipient: String,
                              asset: WalletAsset) async throws -> [RelayCall] {
     guard let network = TransferNetwork.broadcasting(chainId: asset.chainId) else { throw PolymarketDepositError.unsupportedNetwork }
     switch plan {
@@ -73,7 +67,7 @@ enum PolymarketDepositExecutor {
 
   /// executeDepositRap: submits the deposit with the selected fee and returns the source-chain transaction hash.
   /// Every transaction is signed with the one authenticated Polymarket signer (RN loads the wallet once, `submission.prepare`).
-  static func execute(plan: PolymarketDepositPlan, owner: String, recipient: String, asset: WalletAsset,
+  static func execute(plan: FundingDepositPlan, owner: String, recipient: String, asset: WalletAsset,
                       fee: TransferSigner.Fee, signer: PolymarketSigner) async throws -> Submission {
     guard let network = TransferNetwork.broadcasting(chainId: asset.chainId),
           try await network.rpc.chainID() == network.chainID else { throw PolymarketDepositError.unsupportedNetwork }
@@ -122,9 +116,9 @@ enum PolymarketDepositExecutor {
   private static func approveIfNeeded(quote: SwapQuote, owner: String, spender: String, network: TransferNetwork,
                                       fee: TransferSigner.Fee, signer: PolymarketSigner) async throws {
     guard try await needsApproval(quote: quote, owner: owner, spender: spender, rpc: network.rpc),
-          let approval = approveData(spender: spender) else { return }
+          let approval = GasPolicy.approveData(spender: spender) else { return }
     let hash = try await send(to: quote.sellTokenAddress, value: "0", data: approval, owner: owner, network: network, fee: fee,
-                              padding: 1, signer: signer, fallbackGasLimit: PolymarketDepositGasLimit.basicApproval)
+                              padding: 1, signer: signer, fallbackGasLimit: GasPolicy.basicApproval)
     try await SwapSigner.waitForReceipt(hash, rpc: network.rpc)
   }
 
@@ -264,7 +258,7 @@ enum PolymarketDepositFinalizer {
     var calls: [PolymarketCall] = []
     if try await PolymarketDepositExecutor.needsApproval(token: PolymarketDepositConfig.usdcAddress, owner: wallet.address,
                                                          spender: PolymarketDepositConfig.collateralOnramp, amount: units, rpc: rpc),
-       let approval = PolymarketDepositExecutor.approveData(spender: PolymarketDepositConfig.collateralOnramp) {
+       let approval = GasPolicy.approveData(spender: PolymarketDepositConfig.collateralOnramp) {
       calls.append(PolymarketCall(to: PolymarketDepositConfig.usdcAddress, data: "0x" + approval.hexString, value: "0"))
     }
     // wrap(address _asset, address _to, uint256 _amount)

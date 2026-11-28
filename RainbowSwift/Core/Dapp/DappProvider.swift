@@ -65,7 +65,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
   func panelChainID(for origin: URL?) -> Int {
     guard let origin, let key = originKey(origin) else { return 1 }
     let sessionKey = chainKey(key, address: connectedAddress(for: origin))
-    return chainByOrigin[sessionKey] ?? (defaults.dictionary(forKey: "dappOriginChains")?[sessionKey] as? Int) ?? 1
+    return chainByOrigin[sessionKey] ?? (Preference<[String: Any]>.dappOriginChains.value(in: defaults)[sessionKey] as? Int) ?? 1
   }
 
   func setPanelChainID(_ chainID: Int, origin: URL, tab: BrowserTab) {
@@ -82,9 +82,9 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
 
   private func saveChainID(_ chainID: Int, key: String) {
     chainByOrigin[key] = chainID
-    var chains = defaults.dictionary(forKey: "dappOriginChains") as? [String: Int] ?? [:]
+    var chains = Preference<[String: Any]>.dappOriginChains.value(in: defaults) as? [String: Int] ?? [:]
     chains[key] = chainID
-    defaults.set(chains, forKey: "dappOriginChains")
+    Preference<[String: Any]>.dappOriginChains.set(chains, in: defaults)
   }
 
   func approveConnection(request: DappRequest, account: Account, chainID: Int) async throws -> Any {
@@ -193,9 +193,7 @@ final class DappProvider: NSObject, WKScriptMessageHandlerWithReply {
 
   private func walletAccount(_ address: String) -> Account? {
     if let account, account.address.caseInsensitiveCompare(address) == .orderedSame { return account }
-    guard let data = defaults.data(forKey: "wallets"),
-          let wallets = try? JSONDecoder().decode([Account].self, from: data) else { return nil }
-    return wallets.first { $0.address.caseInsensitiveCompare(address) == .orderedSame }
+    return AccountStorage.accounts().first { $0.address.caseInsensitiveCompare(address) == .orderedSame }
   }
 
   private func requireAccount(_ origin: URL, requested: String? = nil, sessionAddress: String? = nil) throws -> String {

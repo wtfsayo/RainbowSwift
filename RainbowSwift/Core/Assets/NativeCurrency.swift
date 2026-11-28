@@ -27,7 +27,7 @@ struct NativeCurrency: Hashable, Identifiable {
   ]
   static let usd = all[1]
   static var selected: NativeCurrency {
-    get { all.first { $0.code == UserDefaults.standard.string(forKey: "nativeCurrency") } ?? .usd }
-    set { UserDefaults.standard.set(newValue.code, forKey: "nativeCurrency") }
+    get { all.first { $0.code == Preference<String>.nativeCurrency.value } ?? .usd }
+    set { Preference<String>.nativeCurrency.set(newValue.code) }
   }
 }

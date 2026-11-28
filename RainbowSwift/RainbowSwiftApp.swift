@@ -9,7 +9,7 @@ struct RainbowSwiftApp: App {
   @State private var remoteConfig = RemoteConfigStore.shared
   @State private var walletConnect = WalletConnectService.shared
   @State private var deepLinkError: String?
-  @AppStorage("theme") private var theme = "system"
+  @AppStorage(.theme) private var theme: String
   @Environment(\.scenePhase) private var scenePhase
 
   init() {
@@ -230,8 +230,8 @@ struct RootView: View {
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @State private var revokeRequest: RevokeDelegationRequest?
   @State private var delegationNetworks = Dictionary(uniqueKeysWithValues: ((try? BackendNetworksClient.bundledNetworks()) ?? []).map { ($0.id, $0) })
-  @AppStorage("connectedToAnvil") private var connectedToAnvil = false
-  @AppStorage("onboarding.notification.pending") private var notificationPending = false
+  @AppStorage(.connectedToAnvil) private var connectedToAnvil: Bool
+  @AppStorage(.notificationPending) private var notificationPending: Bool
 
   var body: some View {
     Group {
@@ -286,9 +286,6 @@ struct RootView: View {
     }
     .modifier(SessionEntryPromptSync())
     .animation(.spring(response: 0.3, dampingFraction: 1), value: notificationPending)
-    .onReceive(NotificationCenter.default.publisher(for: .pendingSendSaved)) { notification in
-      if let transaction = notification.object as? PendingSend { activity.pendingSendSaved(transaction) }
-    }
     .task(id: app.account?.address) {
       guard let address = app.account?.address else { activity.clearAccount(); return }
       await activity.refresh(address: address)
@@ -321,8 +318,8 @@ struct MainTabView: View {
   @Environment(AppRouter.self) private var router
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @Environment(\.colorScheme) private var colorScheme
-  @AppStorage("experimental.RNBW Membership") private var membership = false
-  @AppStorage("experimental.RNBW Rewards") private var rewards = false
+  @AppStorage(.experimental(.rnbwMembership)) private var membership: Bool
+  @AppStorage(.experimental(.rnbwRewards)) private var rewards: Bool
   @State private var activityDragOffset: CGFloat = 0
 
   var body: some View {

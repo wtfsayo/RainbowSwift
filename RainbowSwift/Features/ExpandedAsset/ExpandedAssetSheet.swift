@@ -1413,7 +1413,7 @@ private struct AssetCandlestickChart: View {
   @Binding var isInspecting: Bool
   @Binding var timeframeLabel: String
   @Binding var inspectedPrice: Double?
-  @AppStorage("chartSettings.candleResolution") private var resolutionValue = CandleResolution.hour.rawValue
+  @AppStorage(.candleResolution) private var resolutionValue: String
   private var resolution: CandleResolution {
     get { CandleResolution(rawValue: resolutionValue) ?? .hour }
     nonmutating set { resolutionValue = newValue.rawValue }

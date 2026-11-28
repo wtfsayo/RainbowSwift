@@ -41,7 +41,7 @@ struct PerpsWithdrawalScreen: View {
       }.padding(.horizontal, 20).padding(.vertical, 8)
       Group {
         if let balance = store.availableBalance {
-          (Text("$" + PolymarketWithdrawalFlow.addCommas(PolymarketWithdrawalFlow.fixed(balance, places: 2))).foregroundColor(RColor.labelTertiary)
+          (Text("$" + FundingWithdrawalAmount.addCommas(FundingWithdrawalAmount.fixed(balance, places: 2))).foregroundColor(RColor.labelTertiary)
            + Text(L.t("perps.withdraw.available_balance_suffix")).foregroundColor(RColor.labelQuaternary))
             .font(.custom(RainbowWeight.bold.rawValue, size: 15))
         } else {
@@ -54,9 +54,9 @@ struct PerpsWithdrawalScreen: View {
           RoundedRectangle(cornerRadius: 8).fill(RColor.fillTertiary).frame(width: 180, height: 44)
         } else {
           HStack(spacing: 2) {
-            RText("$" + PolymarketWithdrawalFlow.addCommas(amount), .balance, weight: .heavy, color: perpsGreen, numberOfLines: 1, align: .center)
+            RText("$" + FundingWithdrawalAmount.addCommas(amount), .balance, weight: .heavy, color: perpsGreen, numberOfLines: 1, align: .center)
               .minimumScaleFactor(0.5).monospacedDigit()
-            PolymarketDepositCaret(color: perpsGreen, value: amount)
+            FundingCaret(color: perpsGreen, value: amount)
           }.padding(.horizontal, 20)
         }
         Spacer(minLength: 0)
@@ -74,10 +74,10 @@ struct PerpsWithdrawalScreen: View {
       .background(RColor.fillTertiary.opacity(colorScheme == .dark ? 0.025 : 1), in: RoundedRectangle(cornerRadius: 24))
       .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(RColor.separatorSecondary, lineWidth: 1))
       .padding(.horizontal, 20).padding(.bottom, 10)
-      PolymarketWithdrawalSlider(progress: progress, accent: perpsGreen, iconURL: PolymarketWithdrawalConfig.usdcIconURL,
+      FundingWithdrawalSlider(progress: progress, accent: perpsGreen, iconURL: FundingAssets.usdcIconURL,
         onChange: { setProgress($0) }, onMax: { setProgress(100) })
-      PolymarketDepositNumberPad { type($0) }
-      PolymarketDepositHoldButton(label: label, accent: perpsGreen, disabled: !valid) {
+      FundingNumberPad { type($0) }
+      FundingHoldButton(label: label, accent: perpsGreen, disabled: !valid) {
         guard router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) else { return }
         Task { await withdraw() }
       }.padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 8).frame(height: 76)
@@ -94,7 +94,7 @@ struct PerpsWithdrawalScreen: View {
 
   private func setProgress(_ next: Double) {
     progress = min(100, max(0, next))
-    let result = PolymarketWithdrawalFlow.valueFromProgress(progress, balance: store.availableBalance ?? 0)
+    let result = FundingWithdrawalAmount.valueFromProgress(progress, balance: store.availableBalance ?? 0)
     amount = result.amount
     isAtMax = result.isMax
   }
@@ -111,7 +111,7 @@ struct PerpsWithdrawalScreen: View {
     if key != "delete", let point = next.firstIndex(of: "."), next.distance(from: point, to: next.endIndex) - 1 > 2 { return }
     amount = next
     isAtMax = false
-    progress = PolymarketWithdrawalFlow.progress(amount: next, balance: store.availableBalance ?? 0)
+    progress = FundingWithdrawalAmount.progress(amount: next, balance: store.availableBalance ?? 0)
   }
 
   @MainActor private func withdraw() async {

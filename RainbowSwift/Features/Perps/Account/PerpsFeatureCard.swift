@@ -8,7 +8,7 @@ struct PerpsFeatureCard: View {
   @Environment(AppModel.self) private var app
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.colorMode) private var colorMode
-  @AppStorage("dismissed-perps-feature-card") private var dismissed = false
+  @AppStorage(.dismissedPerpsFeatureCard) private var dismissed: Bool
   @State private var showingPerps = false
   var brightenDarkModeBackground = false
   var isDismissable = true

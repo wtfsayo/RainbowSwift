@@ -145,8 +145,7 @@ struct NFTFamilies: View {
       }
     }
     .task(id: address) {
-      let key = "open-collections_" + address.lowercased()
-      openOrder = UserDefaults.standard.stringArray(forKey: key) ?? ["showcase"]
+      openOrder = Preference<[String]>.openCollections(address).value
       open = Set(openOrder)
       for collection in store.collections where open.contains(collection.id.lowercased()) {
         await store.loadCollection(collection)
@@ -164,7 +163,7 @@ struct NFTFamilies: View {
       if current.count > previous.count {
         if !open.contains("showcase") { openOrder.append("showcase") }
         open.insert("showcase")
-        UserDefaults.standard.set(openOrder, forKey: "open-collections_" + address.lowercased())
+        Preference<[String]>.openCollections(address).set(openOrder)
       }
     }
     .panModalSheet(item: $selectedToken, longFormHeight: .full, topOffset: 0, cornerRadius: 30,
@@ -199,7 +198,7 @@ struct NFTFamilies: View {
           Task { await store.loadCollection(collection) }
         }
       }
-      UserDefaults.standard.set(openOrder, forKey: "open-collections_" + address.lowercased())
+      Preference<[String]>.openCollections(address).set(openOrder)
     } label: {
       HStack(spacing: 0) {
         if key == "hidden" {

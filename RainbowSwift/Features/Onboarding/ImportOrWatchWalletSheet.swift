@@ -18,7 +18,7 @@ struct ImportOrWatchWalletSheet: View {
 
   @Environment(AppModel.self) private var app
   @Environment(\.colorScheme) private var colorScheme
-  @AppStorage("experimental.ENS Profiles") private var profilesEnabled = true
+  @AppStorage(.experimental(.profiles)) private var profilesEnabled: Bool
   @State private var input = ""
   @State private var busy = false
   @State private var profile: PendingProfile?

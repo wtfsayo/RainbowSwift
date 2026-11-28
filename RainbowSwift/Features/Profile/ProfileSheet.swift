@@ -17,7 +17,7 @@ struct ProfileSheet: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.openURL) private var openURL
   @Environment(\.colorScheme) private var colorScheme
-  @AppStorage("experimental.ENS Profiles") private var profilesEnabled = true
+  @AppStorage(.experimental(.profiles)) private var profilesEnabled: Bool
   @State private var linkedProfile: String?
   @State private var name: String?
   @State private var address: String?

@@ -17,7 +17,7 @@ struct ActivityScreen: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
   @Environment(ActivityStore.self) private var store
-  @AppStorage("nativeCurrency") private var currencyCode = NativeCurrency.usd.code
+  @AppStorage(.nativeCurrency) private var currencyCode: String
   @Environment(\.colorScheme) private var colorScheme
   @State private var selectedTransaction: ActivityRowModel?
   @State private var showChangeWallet = false

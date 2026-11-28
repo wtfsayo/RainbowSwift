@@ -10,7 +10,7 @@ struct SportsScreen: View {
   @Environment(AppRouter.self) private var router
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
-  @AppStorage("nativeCurrency") private var currencyCode = NativeCurrency.usd.code
+  @AppStorage(.nativeCurrency) private var currencyCode: String
   var initialScope = "live"
   var predictionsHost = false
   @State private var store = SportsStore()

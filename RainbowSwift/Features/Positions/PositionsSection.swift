@@ -18,7 +18,7 @@ struct PositionsSection: View {
           Button {
             withAnimation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.2)) {
               isOpen.toggle()
-              UserDefaults.standard.set(isOpen, forKey: "positions-open-" + address)
+              Preference<Bool>.positionsOpen(address).set(isOpen)
             }
           } label: {
             HStack(spacing: 8) {
@@ -46,7 +46,7 @@ struct PositionsSection: View {
       }
     }
     .task(id: address) {
-      isOpen = UserDefaults.standard.bool(forKey: "positions-open-" + address)
+      isOpen = Preference<Bool>.positionsOpen(address).value
     }
     .sheet(item: $selected) { position in PositionSheet(position: position) }
   }

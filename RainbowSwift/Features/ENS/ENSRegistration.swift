@@ -44,9 +44,9 @@ struct ENSRegistration {
   static let reverseRegistrar = "0x084b1c3c81545d370f3634392de611caabff8148"
   private static let keychainService = (Bundle.main.bundleIdentifier ?? "RainbowSwift") + ".ens.commitments"
   var network: TransferNetwork = .mainnet
-  var gasSpeed: SendGasSpeed = .normal
+  var gasSpeed: GasSpeed = .normal
   var customFee: (base: Decimal, priority: Decimal)?
-  var gasSuggestions: SendGasSuggestions?
+  var gasSuggestions: GasSuggestions?
 
   func available(_ name: String) async throws -> Bool {
     let label = try Self.label(name)
@@ -199,7 +199,7 @@ struct ENSRegistration {
     try await checkNetwork()
     let data = Self.encode("setName(string)", [.dynamic(Data(normalized.utf8))])
     async let gas = network.rpc.estimateGas(from: owner, to: Self.reverseRegistrar, value: 0, data: data)
-    async let suggestions = SendGasSuggestions.fetch(network: network)
+    async let suggestions = GasSuggestions.fetch(network: network)
     async let balance = network.rpc.balance(address: owner)
     let (estimatedGas, fees) = try await (gas, suggestions)
     guard fees.isEIP1559 else { throw ENSRegistrationError.invalidResponse }
@@ -234,7 +234,7 @@ struct ENSRegistration {
       let reverseGas = try await rpc.estimateGas(from: owner, to: Self.reverseRegistrar, value: 0, data: data)
       gas += reverseGas * Decimal(string: "1.1")!
     }
-    let suggestions = try await SendGasSuggestions.fetch(network: network)
+    let suggestions = try await GasSuggestions.fetch(network: network)
     guard let baseFee = Decimal(string: suggestions.data.currentBaseFee) else { throw ENSRegistrationError.invalidResponse }
     let gasPrice = baseFee + suggestions.priority(for: .normal)
     var roundedGas = Decimal()
@@ -419,8 +419,8 @@ struct ENSRegistration {
   }
 
   private func clearPreferences(_ commitment: ENSCommitment) {
-    UserDefaults.standard.removeObject(forKey: "ens.reverse.\(commitment.id.uuidString)")
-    UserDefaults.standard.removeObject(forKey: "ens.records.applied.\(commitment.id.uuidString)")
+    Preference<Bool>.ensReverse(commitment.id).remove()
+    Preference<Bool>.ensRecordsApplied(commitment.id).remove()
   }
 
 
@@ -484,9 +484,9 @@ struct ENSRegistration {
     let gas: Decimal
     if senderlessEstimate { gas = try await estimateCommitRecordsGas(data) }
     else { gas = try await rpc.estimateGas(from: owner, to: to, value: value, data: data) }
-    let suggestions: SendGasSuggestions
+    let suggestions: GasSuggestions
     if let gasSuggestions { suggestions = gasSuggestions }
-    else { suggestions = try await SendGasSuggestions.fetch(network: network) }
+    else { suggestions = try await GasSuggestions.fetch(network: network) }
     guard suggestions.isEIP1559 else { throw ENSRegistrationError.invalidResponse }
     let limit = NSDecimalNumber(decimal: gas).intValue
     guard limit > 0, limit <= Int.max / 12 else { throw ENSRegistrationError.invalidResponse }

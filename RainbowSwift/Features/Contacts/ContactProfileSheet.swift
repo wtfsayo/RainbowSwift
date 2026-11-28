@@ -14,7 +14,7 @@ struct ContactProfileSheet: View {
   @State private var nickname: String
   @State private var colorIndex: Int
   @State private var avatarURL: URL?
-  @AppStorage("experimental.ENS Profiles") private var profilesEnabled = true
+  @AppStorage(.experimental(.profiles)) private var profilesEnabled: Bool
   @FocusState private var nameFocused: Bool
 
   init(address: String, ens: String? = nil, existing: Contact? = nil, store: ContactsStore, initialAvatarURL: URL? = nil, onClose: @escaping (Contact?) -> Void) {
@@ -25,7 +25,7 @@ struct ContactProfileSheet: View {
     self.initialAvatarURL = initialAvatarURL
     self.onClose = onClose
     let initialName = existing?.nickname ?? ens ?? ""
-    let profilesEnabled = UserDefaults.standard.object(forKey: "experimental.ENS Profiles") as? Bool ?? true
+    let profilesEnabled = Preference<Bool>.experimental(.profiles).value
     _nickname = State(initialValue: profilesEnabled ? initialName : Self.removingFirstEmoji(initialName))
     _colorIndex = State(initialValue: existing?.colorIndex ?? AccountProfile.addressHashedColorIndex(address))
     _avatarURL = State(initialValue: initialAvatarURL)

@@ -109,10 +109,6 @@ enum WalletDataCache {
   }
 
   static var selectedAddress: String? {
-    let defaults = UserDefaults.standard
-    guard let data = defaults.data(forKey: "wallets"),
-          let accounts = try? JSONDecoder().decode([Account].self, from: data) else { return nil }
-    let selected = defaults.string(forKey: "selectedAccountID").flatMap(UUID.init(uuidString:))
-    return (accounts.first { $0.id == selected } ?? accounts.first)?.address
+    AccountStorage.selectedAccount()?.address
   }
 }

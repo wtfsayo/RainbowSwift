@@ -231,8 +231,8 @@ enum PerpsMarketSortOrder: String, CaseIterable {
   static let shared = PerpsStore()
   var isNewPositionScreenActive = false
   private(set) var markets: [PerpsMarket] = []
-  var marketSortOrder = PerpsMarketSortOrder(rawValue: UserDefaults.standard.string(forKey: "perpsMarketSortOrder") ?? "") ?? .volume {
-    didSet { UserDefaults.standard.set(marketSortOrder.rawValue, forKey: "perpsMarketSortOrder") }
+  var marketSortOrder = PerpsMarketSortOrder(rawValue: Preference<String>.perpsMarketSortOrder.value) ?? .volume {
+    didSet { Preference<String>.perpsMarketSortOrder.set(marketSortOrder.rawValue) }
   }
   private(set) var accounts: [String: PerpsClearinghouse] = [:]
   private(set) var dexNames: [String: String] = [:]

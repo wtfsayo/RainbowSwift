@@ -68,7 +68,7 @@ struct DiscoverMarketToken: Identifiable, Sendable {
 
 @MainActor @Observable final class DiscoverSurfaceStore {
   var tabs: [DiscoverSurfaceNode] = {
-    guard let data = UserDefaults.standard.data(forKey: "discover.surface.v1") else { return [] }
+    guard let data = Preference<Data?>.discoverSurface.value else { return [] }
     return (try? JSONDecoder().decode([DiscoverSurfaceNode].self, from: data)) ?? []
   }()
   var tokens: [String: [DiscoverMarketToken]] = [:]
@@ -114,7 +114,7 @@ struct DiscoverMarketToken: Identifiable, Sendable {
       let fetched = nodes.compactMap(DiscoverSurfaceNode.init).filter { $0.id != "sports" && !($0.items ?? []).isEmpty }
       tabs = fetched
       if let data = try? JSONEncoder().encode(fetched) {
-        UserDefaults.standard.set(data, forKey: "discover.surface.v1")
+        Preference<Data?>.discoverSurface.set(data)
       }
     }
     let sections = tabs.flatMap { $0.items ?? [] }

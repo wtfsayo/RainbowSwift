@@ -12,8 +12,8 @@ import Observation
   private(set) var lastUsedCardID: String?
 
   private init() {
-    userID = UserDefaults.standard.string(forKey: "cash.account.userID")
-    lastUsedCardID = UserDefaults.standard.string(forKey: "cash.account.lastUsedCardID")
+    userID = Preference<String?>.cashUserID.value
+    lastUsedCardID = Preference<String?>.cashLastUsedCardID.value
   }
   var cachedAccessToken: String? {
     guard let token, token.expiresAt.timeIntervalSinceNow > 30 else { return nil }
@@ -26,12 +26,12 @@ import Observation
     guard userID != id else { return }
     clearAccountData()
     userID = id
-    UserDefaults.standard.set(id, forKey: "cash.account.userID")
+    Preference<String?>.cashUserID.set(id)
   }
   func clearUserID() {
     clearAccountData()
     userID = nil
-    UserDefaults.standard.removeObject(forKey: "cash.account.userID")
+    Preference<String?>.cashUserID.remove()
   }
   func setToken(_ value: CashUserClient.Credential) { token = value }
   func clearToken() { token = nil }
@@ -39,20 +39,20 @@ import Observation
   func addLinkedCard(_ card: CashRampClient.Card) {
     cards = (cards ?? []).filter { $0.id != card.id } + [card]
     lastUsedCardID = card.id
-    UserDefaults.standard.set(card.id, forKey: "cash.account.lastUsedCardID")
+    Preference<String?>.cashLastUsedCardID.set(card.id)
   }
   func removeCard(id: String) {
     guard let cards else { return }
     self.cards = cards.filter { $0.id != id }
     if lastUsedCardID == id {
       lastUsedCardID = nil
-      UserDefaults.standard.removeObject(forKey: "cash.account.lastUsedCardID")
+      Preference<String?>.cashLastUsedCardID.remove()
     }
   }
   private func clearAccountData() {
     token = nil
     cards = nil
     lastUsedCardID = nil
-    UserDefaults.standard.removeObject(forKey: "cash.account.lastUsedCardID")
+    Preference<String?>.cashLastUsedCardID.remove()
   }
 }

@@ -27,7 +27,7 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
   }
 
   func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
-    if let fcmToken { UserDefaults.standard.set(fcmToken, forKey: "rainbowFcmToken") }
+    if let fcmToken { Preference<String>.rainbowFcmToken.set(fcmToken) }
   }
 
   func userNotificationCenter(
@@ -354,16 +354,17 @@ struct NotificationSubscriptionWallet: Encodable {
       UIApplication.shared.registerForRemoteNotifications()
       let token = try await Messaging.messaging().token()
       guard !token.isEmpty else { throw URLError(.userAuthenticationRequired) }
-      UserDefaults.standard.set(token, forKey: "rainbowFcmToken")
+      Preference<String>.rainbowFcmToken.set(token)
       return token
     }
     var token: String
-    if let savedToken = UserDefaults.standard.string(forKey: "rainbowFcmToken"), !savedToken.isEmpty {
+    let savedToken = Preference<String>.rainbowFcmToken.value
+    if !savedToken.isEmpty {
       token = savedToken
     } else {
       token = try await refreshToken()
     }
-    let globalSettings = UserDefaults.standard.dictionary(forKey: "globalNotificationSettings") as? [String: Bool] ?? [:]
+    let globalSettings = Preference<[String: Bool]>.globalNotificationSettings.value
     let marketingTopics = globalSettings.filter { $0.value }.map(\.key).sorted()
     struct Body: Encodable {
       let firebase_token: String

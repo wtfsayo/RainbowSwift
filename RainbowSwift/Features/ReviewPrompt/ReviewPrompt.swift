@@ -14,8 +14,8 @@ enum ReviewPrompt {
   static func handle(_ action: Action, requestReview: () -> Void) {
     guard !AppEnvironment.isTest, action == .userPrompt else { return }
     requestReview()
-    var timestamps = UserDefaults.standard.array(forKey: "review.promptTimestamps") as? [Double] ?? []
+    var timestamps = Preference<[Double]>.reviewPromptTimestamps.value
     timestamps.append(Date().timeIntervalSince1970 * 1000)
-    UserDefaults.standard.set(timestamps, forKey: "review.promptTimestamps")
+    Preference<[Double]>.reviewPromptTimestamps.set(timestamps)
   }
 }

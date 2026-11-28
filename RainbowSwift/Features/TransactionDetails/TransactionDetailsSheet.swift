@@ -8,6 +8,25 @@
 import SwiftUI
 import UIKit
 import WalletCore
+import Observation
+
+@MainActor @Observable private final class TransactionCopyFeedback {
+  var message: String?
+  private var task: Task<Void, Never>?
+
+  func copy(_ value: String, message: String) {
+    UIPasteboard.general.string = value
+    UINotificationFeedbackGenerator().notificationOccurred(.success)
+    self.message = message
+    task?.cancel()
+    task = Task {
+      do { try await Task.sleep(for: .seconds(2)) } catch { return }
+      self.message = nil
+    }
+  }
+
+  func cancel() { task?.cancel() }
+}
 
 private func transactionDetailsDate(_ date: Date) -> String {
   let formatter = DateFormatter()
@@ -38,8 +57,7 @@ private struct PlatformTransactionDetailsSheet: View {
   @Environment(AppModel.self) private var app
   @Environment(\.openURL) private var openURL
   @Environment(\.colorScheme) private var colorScheme
-  @State private var toast: String?
-  @State private var toastTask: Task<Void, Never>?
+  @State private var copyFeedback = TransactionCopyFeedback()
   @State private var replacement: ReplacementKind?
   @State private var delegation: DelegationStatus?
 
@@ -106,13 +124,13 @@ private struct PlatformTransactionDetailsSheet: View {
     }
     .rainbowBackgroundMode(.surfacePrimaryElevated)
     .background(RColor.surfacePrimaryElevated.ignoresSafeArea())
-    .onDisappear { toastTask?.cancel() }
+    .onDisappear { copyFeedback.cancel() }
     .task(id: transaction.hash) {
       if ["delegate", "revoke_delegation"].contains(row.type), let address = app.account?.address {
         delegation = try? await DelegationStatusClient().network(address: address, chainId: transaction.chainId.value)
       }
     }
-    .overlay { Toast(text: toast ?? "", isVisible: toast != nil) }
+    .overlay { Toast(text: copyFeedback.message ?? "", isVisible: copyFeedback.message != nil) }
     .panModalSheet(item: $replacement, longFormHeight: .content, topOffset: 0,
                    backdropOpacity: 0.6, background: RColor.surfacePrimary, showsHandle: false,
                    transitionDuration: 0.5) { kind in
@@ -270,7 +288,7 @@ private struct PlatformTransactionDetailsSheet: View {
 
   private var hashActions: some View {
     VStack(spacing: 20) {
-      Button { copy(transaction.hash, message: L.t("transaction_details.hash_copied")) } label: {
+      Button { copyFeedback.copy(transaction.hash, message: L.t("transaction_details.hash_copied")) } label: {
         HStack(spacing: 10) {
           // TransactionDetailsSymbol.tsx: 20pt bold label glyph in a 40pt-wide box.
           RText("􀆃", .title20, weight: .bold, token: .label).frame(width: 40)
@@ -290,7 +308,7 @@ private struct PlatformTransactionDetailsSheet: View {
         HStack(spacing: 8) {
         // SheetActionButton.tsx:52,83,113-127: default height 46, borderRadius 52; Copy Link is transparent (no shadow),
         // View Details uses lightShadows [0,10,30,shadow,0.15] + [0,5,15, dark ? shadow : appleBlue, 0.3].
-          Button { copy(url.absoluteString, message: L.t("transaction_details.link_copied")) } label: {
+          Button { copyFeedback.copy(url.absoluteString, message: L.t("transaction_details.link_copied")) } label: {
             RText("􀐅 " + L.t("transaction_details.copy_link"), RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), color: RColor.Legacy.appleBlue).frame(maxWidth: .infinity).frame(height: 46)
               .background(RColor.Legacy.appleBlue.opacity(0.1), in: Capsule())
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))
@@ -308,16 +326,6 @@ private struct PlatformTransactionDetailsSheet: View {
     }
   }
 
-  private func copy(_ value: String, message: String) {
-    UIPasteboard.general.string = value
-    UINotificationFeedbackGenerator().notificationOccurred(.success)
-    toast = message
-    toastTask?.cancel()
-    toastTask = Task {
-      do { try await Task.sleep(for: .seconds(2)) } catch { return }
-      toast = nil
-    }
-  }
 }
 
 private struct TransactionIdentityTile: View {
@@ -413,104 +421,7 @@ private struct TransactionIdentityTile: View {
 
 // SpeedUpAndCancelSheet: 491/442 high, radius 39; emoji top 30, title and
 // description margins 12/30, divider 24, actions and urgent/custom gas.
-struct PendingSend: Codable, Identifiable {
-  struct Call: Codable {
-    let to: String
-    let value: String
-    let data: Data
-  }
-  struct SwapOutput: Codable {
-    let symbol: String
-    let name: String
-    let iconURL: URL?
-    let amountUnits: String
-    let decimals: Int
-    let address: String
-    var chainID: Int? = nil
-    var price: Decimal? = nil
-  }
-  var hash: String
-  var id: String { "\(chainID)-\(hash.lowercased())" }
-  let from: String
-  let to: String
-  let contract: String?
-  let amountUnits: String
-  let gasLimit: Int?
-  let nonce: Int?
-  let chainID: Int
-  let symbol: String
-  let assetName: String
-  let iconURL: URL?
-  let decimals: Int
-  let createdAt: Date
-  let action: String
-  var maxFee: String?
-  var priorityFee: String?
-  var gasPricingType: String? = nil
-  var legacyGasPrice: String? = nil
-  var call: Call? = nil
-  var resolution: String? = nil
-  var resolvedAt: Date? = nil
-  var swapOutput: SwapOutput? = nil
-  var price: Decimal? = nil
-  var priceCurrency: String? = nil
-  var isDelegation: Bool? = nil
-  // callsExecutionTracking.ts:47-55; managed executions are keyed by relay ID before an onchain hash exists.
-  var relayExecutionID: String? = nil
-  var relayDestinationTxHashes: [String]? = nil
-  var assetType: String? = nil
 
-  func hasSamePendingIdentity(as other: PendingSend) -> Bool {
-    guard chainID == other.chainID, from.caseInsensitiveCompare(other.from) == .orderedSame else { return false }
-    if let relayExecutionID { return relayExecutionID == other.relayExecutionID }
-    return other.relayExecutionID == nil && nonce != nil && nonce == other.nonce
-  }
-}
-
-enum PendingSendStore {
-  private static let key = "rainbow.pendingSends"
-  private static let swapMetadataKey = "rainbow.swapRetryHashes"
-
-  static func hasSwapMetadata(hash: String, chainID: Int) -> Bool {
-    (UserDefaults.standard.stringArray(forKey: swapMetadataKey) ?? []).contains("\(chainID)-\(hash.lowercased())")
-  }
-
-  static func find(hash: String, chainID: Int) -> PendingSend? {
-    records().first { $0.chainID == chainID && $0.hash.lowercased() == hash.lowercased() }
-  }
-
-  static func forAddress(_ address: String) -> [PendingSend] {
-    records().filter { $0.from.lowercased() == address.lowercased() }
-  }
-
-  static func remove(_ transaction: PendingSend) {
-    let all = records().filter { $0.id != transaction.id }
-    if let data = try? JSONEncoder().encode(all) { UserDefaults.standard.set(data, forKey: key) }
-  }
-
-
-  static func save(_ transaction: PendingSend) {
-    if transaction.action == "swap", transaction.swapOutput != nil {
-      var hashes = Set(UserDefaults.standard.stringArray(forKey: swapMetadataKey) ?? [])
-      hashes.insert(transaction.id)
-      UserDefaults.standard.set(Array(hashes), forKey: swapMetadataKey)
-    }
-    var all = records()
-    all.removeAll { $0.hasSamePendingIdentity(as: transaction) }
-    all.append(transaction)
-    if let data = try? JSONEncoder().encode(all) { UserDefaults.standard.set(data, forKey: key) }
-    NotificationCenter.default.post(name: .pendingSendSaved, object: transaction)
-  }
-
-  private static func records() -> [PendingSend] {
-    guard let data = UserDefaults.standard.data(forKey: key) else { return [] }
-    return (try? JSONDecoder().decode([PendingSend].self, from: data)) ?? []
-  }
-}
-
-extension Notification.Name {
-  static let pendingSendSaved = Notification.Name("rainbow.pendingSendSaved")
-}
 
 enum ReplacementKind: String, Identifiable {
   case speedUp, cancel
@@ -590,15 +501,19 @@ struct ReplacementSheet: View {
   @Environment(AppModel.self) private var app
   @Environment(\.panModalDismiss) private var dismiss
   @Environment(\.panModalBottomInset) private var bottomInset
-  @State private var suggestions: SendGasSuggestions?
-  @State private var speed: SendGasSpeed = .urgent
+  @State private var suggestions: GasSuggestions?
+  @State private var speed: GasSpeed = .urgent
   @State private var customFee: (base: Decimal, priority: Decimal)?
   @State private var editingGas = false
   @State private var sending = false
   @State private var error: String?
 
-  private var isL2: Bool {
-    pending.chainID != 1 && !((try? BackendNetworksClient.bundledNetworks())?.first { $0.id == pending.chainID }?.testnet ?? false)
+  private var usesLegacyGas: Bool {
+    switch pending.gasPricingType {
+    case "legacy": return true
+    case "eip1559": return false
+    default: return suggestions.map { !$0.isEIP1559 } ?? false
+    }
   }
 
   var body: some View {
@@ -620,7 +535,7 @@ struct ReplacementSheet: View {
       }
       SendGasButton(suggestions: suggestions, speed: $speed, gasLimit: kind == .cancel ? 21000 : pending.gasLimit, customFee: customFee,
                     ethPrice: app.nativeAssetPrice(chainId: pending.chainID), chainId: pending.chainID,
-                    speeds: isL2 ? [.urgent] : [.urgent, .custom], allowsCustomSettings: !isL2) {
+                    speeds: usesLegacyGas ? [.urgent] : [.urgent, .custom], allowsCustomSettings: !usesLegacyGas) {
         editingGas = true
       }
       Spacer(minLength: 0)
@@ -636,15 +551,14 @@ struct ReplacementSheet: View {
       }
       while !Task.isCancelled {
         do {
-          let updated = try await SendGasSuggestions.fetch(network: network)
+          let updated = try await GasSuggestions.fetch(network: network)
           guard !Task.isCancelled else { return }
           suggestions = updated
         } catch {
           guard !Task.isCancelled else { return }
           if suggestions == nil { self.error = error.localizedDescription }
         }
-        let interval = pending.chainID == 137 ? 2 : ([42161, 56].contains(pending.chainID) ? 3 : 5)
-        do { try await Task.sleep(for: .seconds(interval)) } catch { return }
+        do { try await Task.sleep(for: GasPolicy.pollingInterval(chainID: pending.chainID)) } catch { return }
       }
     }
     .panModalSheet(isPresented: $editingGas, longFormHeight: .content,
@@ -690,13 +604,17 @@ struct ReplacementSheet: View {
             pending.chainID == network.chainID, app.account?.address.lowercased() == pending.from.lowercased(),
             try WalletService.shared.ethereumAddress().lowercased() == pending.from.lowercased(),
             try await network.rpc.chainID() == network.chainID else { throw WalletError.noWallet }
+      let bundledNetworks = try BackendNetworksClient.bundledNetworks()
+      let native = (BackendNetworksStore.shared.networks.first { $0.id == pending.chainID }
+        ?? bundledNetworks.first { $0.id == pending.chainID })?.nativeAsset
+      if kind == .cancel && native == nil { throw RPCError.badResponse }
       let proposedTip = speed == .custom ? (customFee?.priority ?? 0) : suggestions.priority(for: speed)
       let proposedMax = speed == .custom ? ((customFee?.base ?? 0) + proposedTip) : suggestions.maxFee(for: speed)
       let fee: TransferSigner.Fee
       let maximum: String?
       let tip: String?
       let legacy: String?
-      if isL2 {
+      if usesLegacyGas {
         let minimum = pending.legacyGasPrice.flatMap { Decimal(string: $0) }.map(bumped) ?? 0
         let proposed = speed == .custom ? proposedMax : suggestions.maxFee(for: .urgent)
         legacy = AmountFormatting.plainString(max(minimum, proposed))
@@ -732,10 +650,10 @@ struct ReplacementSheet: View {
       let next = PendingSend(hash: hash, from: pending.from, to: kind == .cancel ? pending.from : pending.to,
                              contract: kind == .cancel ? nil : pending.contract, amountUnits: kind == .cancel ? "0" : pending.amountUnits,
                              gasLimit: kind == .cancel ? 21000 : gasLimit, nonce: nonce, chainID: pending.chainID,
-                             symbol: kind == .cancel ? "ETH" : pending.symbol, assetName: kind == .cancel ? "Ethereum" : pending.assetName,
-                             iconURL: kind == .cancel ? nil : pending.iconURL, decimals: kind == .cancel ? 18 : pending.decimals,
+                             symbol: kind == .cancel ? (native?.symbol ?? pending.symbol) : pending.symbol, assetName: kind == .cancel ? (native?.name ?? pending.assetName) : pending.assetName,
+                             iconURL: kind == .cancel ? native?.iconURL.flatMap(URL.init(string:)) : pending.iconURL, decimals: kind == .cancel ? (native?.decimals ?? pending.decimals) : pending.decimals,
                              createdAt: Date(), action: kind == .cancel ? "cancel" : "speed_up",
-                             maxFee: maximum, priorityFee: tip, gasPricingType: isL2 ? "legacy" : "eip1559", legacyGasPrice: legacy,
+                             maxFee: maximum, priorityFee: tip, gasPricingType: usesLegacyGas ? "legacy" : "eip1559", legacyGasPrice: legacy,
                              call: call, swapOutput: kind == .cancel ? nil : pending.swapOutput, price: pending.price, priceCurrency: pending.priceCurrency, isDelegation: pending.isDelegation)
       PendingSendStore.save(next)
       dismiss()
@@ -786,7 +704,7 @@ private struct PendingTransactionDetailsSheet: View {
           .frame(width: 60, height: 60)
           .background(RadialGradient(colors: [statusGradientColor.opacity(0.18), statusGradientColor.opacity(0.02)], center: .center, startRadius: 0, endRadius: 30), in: Circle())
         VStack(spacing: 24) {
-          RText(L.t("transactions.type.\(pending.action == "speed_up" ? "speed_up" : pending.action == "cancel" ? "cancel" : pending.action == "swap" ? "swap" : "send").\(pending.resolution == "confirmed" ? "confirmed" : pending.resolution == "failed" ? "failed" : "pending")"), .heading22, weight: .heavy, token: statusToken)
+          RText(pending.activityTitle, .heading22, weight: .heavy, token: statusToken)
           if let date = pending.resolvedAt {
             RText(transactionDetailsDate(date), .body17, weight: .bold, token: .labelTertiary)
           }
@@ -821,7 +739,7 @@ private struct PendingTransactionDetailsSheet: View {
           Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
         }
         if pending.relayExecutionID == nil || pending.hash != pending.relayExecutionID {
-          Button { copy(pending.hash, message: L.t("transaction_details.hash_copied")) } label: {
+          Button { copyFeedback.copy(pending.hash, message: L.t("transaction_details.hash_copied")) } label: {
             HStack(spacing: 10) {
               RText("􀆃", .title20, weight: .bold, token: .label).frame(width: 40)
               RText(L.t("transaction_details.hash"), .body17, weight: .semibold, token: .label)
@@ -840,7 +758,7 @@ private struct PendingTransactionDetailsSheet: View {
         if let url = explorerURL {
           HStack(spacing: 8) {
             Button {
-              copy(url.absoluteString, message: L.t("transaction_details.link_copied"))
+              copyFeedback.copy(url.absoluteString, message: L.t("transaction_details.link_copied"))
             } label: {
               RText("􀐅 " + L.t("transaction_details.copy_link"), RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), color: RColor.Legacy.appleBlue).frame(maxWidth: .infinity).frame(height: 46)
                 .background(RColor.Legacy.appleBlue.opacity(0.1), in: Capsule())
@@ -865,12 +783,12 @@ private struct PendingTransactionDetailsSheet: View {
       if PendingSendStore.find(hash: pending.hash, chainID: pending.chainID) == nil { dismiss() }
     }, longFormHeight: .content, topOffset: 0, backdropOpacity: 0.6,
        background: RColor.surfacePrimary, showsHandle: false, transitionDuration: 0.5) { ReplacementSheet(pending: pending, kind: $0) }
-    .overlay { Toast(text: toast ?? "", isVisible: toast != nil) }
+    .overlay { Toast(text: copyFeedback.message ?? "", isVisible: copyFeedback.message != nil) }
     .task {
       networks = (try? await BackendNetworksClient().fetchNetworks()) ?? []
       network = networks.first { $0.id == pending.chainID }
     }
-    .onDisappear { toastTask?.cancel() }
+    .onDisappear { copyFeedback.cancel() }
   }
 
   private func pendingSwapTile(icon: URL?, symbol: String, raw: String, decimals: Int, price: Decimal?, chainID: Int) -> some View {
@@ -886,19 +804,7 @@ private struct PendingTransactionDetailsSheet: View {
     .background(RColor.labelTertiary.opacity(0.08), in: RoundedRectangle(cornerRadius: 30))
   }
 
-  @State private var toast: String?
-  @State private var toastTask: Task<Void, Never>?
-
-  private func copy(_ value: String, message: String) {
-    UIPasteboard.general.string = value
-    UINotificationFeedbackGenerator().notificationOccurred(.success)
-    toast = message
-    toastTask?.cancel()
-    toastTask = Task {
-      do { try await Task.sleep(for: .seconds(2)) } catch { return }
-      toast = nil
-    }
-  }
+  @State private var copyFeedback = TransactionCopyFeedback()
 
   private var statusToken: RForeground {
     pending.resolution == nil ? .labelSecondary : pending.resolution == "failed" ? .red : .blue

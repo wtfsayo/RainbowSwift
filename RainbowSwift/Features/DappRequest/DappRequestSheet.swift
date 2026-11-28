@@ -26,9 +26,9 @@ struct DappRequestSheet: View {
   @State private var showingFiatOnRamp = false
   @State private var messageContentHeight: CGFloat = 176
   @State private var messageHeaderHeight: CGFloat = 0
-  @State private var suggestions: SendGasSuggestions?
+  @State private var suggestions: GasSuggestions?
   @State private var gasLimit: Int?
-  @State private var gasSpeed: SendGasSpeed = .normal
+  @State private var gasSpeed: GasSpeed = .normal
   @State private var customFee: (base: Decimal, priority: Decimal)?
   @State private var showingCustomGas = false
   @State private var gasError: String?
@@ -663,23 +663,18 @@ struct DappRequestSheet: View {
   @MainActor private func pollGas() async {
     guard isTransaction else { return }
     await loadGas()
-    let interval: Duration
-    switch chainID {
-    case 137: interval = .seconds(2)
-    case 42161, 56: interval = .seconds(3)
-    default: interval = .seconds(5)
-    }
+    let interval = GasPolicy.pollingInterval(chainID: chainID)
     while !Task.isCancelled {
       do { try await Task.sleep(for: interval) } catch { return }
       guard let network = TransferNetwork.broadcasting(chainId: chainID) else { continue }
-      if let updated = try? await SendGasSuggestions.fetch(network: network), !Task.isCancelled {
+      if let updated = try? await GasSuggestions.fetch(network: network), !Task.isCancelled {
         suggestions = updated
         if gasLimit == nil { await loadGas(recoveredSuggestions: updated) }
       }
     }
   }
 
-  @MainActor private func loadGas(recoveredSuggestions: SendGasSuggestions? = nil) async {
+  @MainActor private func loadGas(recoveredSuggestions: GasSuggestions? = nil) async {
     guard case .sendTransaction(let transaction) = request.kind else { return }
     gasError = nil
     do {
@@ -687,9 +682,9 @@ struct DappRequestSheet: View {
       let rpc = network.rpc
       guard try await rpc.chainID() == chainID else { throw RPCError.badResponse }
       balanceWei = try await rpc.balance(address: transaction.from)
-      async let fetchedSuggestions: SendGasSuggestions = {
+      async let fetchedSuggestions: GasSuggestions = {
         if let recoveredSuggestions { return recoveredSuggestions }
-        return try await SendGasSuggestions.fetch(network: network)
+        return try await GasSuggestions.fetch(network: network)
       }()
       let limit: Decimal
       if let gas = transaction.gas, let supplied = Decimal(hexQuantity: gas) { limit = supplied }

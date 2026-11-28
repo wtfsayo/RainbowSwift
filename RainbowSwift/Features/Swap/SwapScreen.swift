@@ -39,7 +39,7 @@ private struct SwapAsset: Identifiable {
 private enum SwapEntry { case inputAmount, inputNative, outputAmount, outputNative }
 
 private struct SwapGasSettings {
-  var speed: SendGasSpeed = .fast
+  var speed: GasSpeed = .fast
   var customFee: (base: Decimal, priority: Decimal)?
   var legacyGasPrice: Decimal?
 }
@@ -48,11 +48,11 @@ struct SwapScreen: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
   @Environment(RemoteConfigStore.self) private var remoteConfig
-  @AppStorage("experimental.Degen Mode") private var degenFeature = false
-  @AppStorage("experimental.RNBW Rewards") private var rewardsFeature = false
-  @AppStorage("swaps.degenMode") private var degenMode = true
-  @AppStorage("swaps.preferredNetwork") private var preferredNetwork = 0
-  @AppStorage("nativeCurrency") private var currencyCode = NativeCurrency.usd.code
+  @AppStorage(.experimental(.degenMode)) private var degenFeature: Bool
+  @AppStorage(.experimental(.rnbwRewards)) private var rewardsFeature: Bool
+  @AppStorage(.swapDegenMode) private var degenMode: Bool
+  @AppStorage(.preferredSwapNetwork) private var preferredNetwork: Int
+  @AppStorage(.nativeCurrency) private var currencyCode: String
   /// Explicit params when pushed over another sheet (expanded asset); app-level presentations use `router.swapPrefill`.
   private let prefill: SwapPrefill?
   private let onSubmitted: (() -> Void)?
@@ -111,19 +111,19 @@ struct SwapScreen: View {
   @State private var willDelegate = false
   @State private var nativeGasReserve: Decimal?
   @State private var nativeGasFeeRange: (lower: Decimal, upper: Decimal)?
-  @State private var gasSuggestions: SendGasSuggestions?
+  @State private var gasSuggestions: GasSuggestions?
   @Environment(\.colorScheme) private var colorScheme
   @State private var gasSettingsByChain: [Int: SwapGasSettings] = {
-    let speeds = UserDefaults.standard.dictionary(forKey: "preferred gas speed") ?? [:]
+    let speeds = Preference<[String: Any]>.preferredGasSpeed.value
     return speeds.reduce(into: [:]) { settings, entry in
       guard let chainId = Int(entry.key), let rawSpeed = entry.value as? String,
-            let speed = SendGasSpeed(rawValue: rawSpeed) else { return }
+            let speed = GasSpeed(rawValue: rawSpeed) else { return }
       settings[chainId] = SwapGasSettings(speed: speed)
     }
   }()
   @State private var gasLimit: Int?
   @State private var editingGas = false
-  @State private var draftGasSpeed: SendGasSpeed = .fast
+  @State private var draftGasSpeed: GasSpeed = .fast
   @State private var draftCustomFee: (base: Decimal, priority: Decimal)?
   @State private var draftLegacyGasPrice: Decimal?
   @State private var gasPanelEdited = false
@@ -131,7 +131,7 @@ struct SwapScreen: View {
   private var gasSettings: SwapGasSettings {
     gasSettingsByChain[sell?.chainId ?? 1] ?? SwapGasSettings()
   }
-  private var gasSpeed: SendGasSpeed {
+  private var gasSpeed: GasSpeed {
     let settings = gasSettings
     if settings.speed == .custom && settings.customFee == nil && settings.legacyGasPrice == nil {
       return .fast
@@ -143,9 +143,9 @@ struct SwapScreen: View {
 
   private func setGasSettings(_ settings: SwapGasSettings, for chainId: Int) {
     gasSettingsByChain[chainId] = settings
-    var speeds = UserDefaults.standard.dictionary(forKey: "preferred gas speed") ?? [:]
+    var speeds = Preference<[String: Any]>.preferredGasSpeed.value
     speeds[String(chainId)] = settings.speed.rawValue
-    UserDefaults.standard.set(speeds, forKey: "preferred gas speed")
+    Preference<[String: Any]>.preferredGasSpeed.set(speeds)
   }
 
   private var sellAmount: Decimal? {
@@ -340,7 +340,7 @@ struct SwapScreen: View {
     let chainId = sell?.chainId
     let network: TransferNetwork = TransferNetwork.broadcasting(chainId: chainId ?? 1) ?? .mainnet
     do {
-      let suggestions = try await SendGasSuggestions.fetch(network: network)
+      let suggestions = try await GasSuggestions.fetch(network: network)
       if !Task.isCancelled && sell?.chainId == chainId { gasSuggestions = suggestions }
     }
     catch { if !Task.isCancelled { self.error = error.localizedDescription } }
@@ -1365,7 +1365,7 @@ struct SwapScreen: View {
   }
 
   @ViewBuilder private var gasSpeedMenuItems: some View {
-    ForEach([SendGasSpeed.normal, .fast, .urgent, .custom], id: \.self) { speed in
+    ForEach([GasSpeed.normal, .fast, .urgent, .custom], id: \.self) { speed in
       Button {
         if speed == .custom {
           openGasPanel()
@@ -1387,7 +1387,7 @@ struct SwapScreen: View {
     }
   }
 
-  private func gasSpeedSubtitle(_ speed: SendGasSpeed) -> String? {
+  private func gasSpeedSubtitle(_ speed: GasSpeed) -> String? {
     let maximum: Decimal
     let priority: Decimal
     if speed == .custom {
@@ -1411,7 +1411,7 @@ struct SwapScreen: View {
     return "\(low) - \(high) Gwei"
   }
 
-  private func gasSpeedMenuIcon(_ speed: SendGasSpeed) -> String {
+  private func gasSpeedMenuIcon(_ speed: GasSpeed) -> String {
     switch speed {
     case .urgent: "bolt"
     case .fast: "flame"
@@ -1420,7 +1420,7 @@ struct SwapScreen: View {
     }
   }
 
-  private func gasSpeedGlyph(_ speed: SendGasSpeed) -> String {
+  private func gasSpeedGlyph(_ speed: GasSpeed) -> String {
     switch speed {
     case .urgent: "􀋦"
     case .fast: "􀙭"
@@ -1430,7 +1430,7 @@ struct SwapScreen: View {
   }
 
   private var numberPad: some View {
-    NumberPad(style: .swap) { key in
+    NumberPad(style: NumberPadStyle(showsSeparator: true, height: 209, repeatDelay: 200_000_000, repeatInterval: 69_000_000)) { key in
       switch key {
       case .digit(let value): updateAmount(String(value))
       case .decimal: updateAmount(".")

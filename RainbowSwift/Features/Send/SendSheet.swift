@@ -38,8 +38,8 @@ struct SendSheet: View {
   @State private var restoreAfterError = false
   @State private var backupAfterRestore = false
   @State private var showBackupPrompt = false
-  @State private var gasSuggestions: SendGasSuggestions?
-  @State private var gasSpeed: SendGasSpeed = .normal
+  @State private var gasSuggestions: GasSuggestions?
+  @State private var gasSpeed: GasSpeed = .normal
   @State private var customFee: (base: Decimal, priority: Decimal)?
   @State private var editingGas = false
   @State private var gasLimit: Int?
@@ -99,7 +99,7 @@ struct SendSheet: View {
   }
 
   private var gasEstimateID: String {
-    "\(gasSpeed.rawValue)|\(customFee?.base.description ?? "")|\(customFee?.priority.description ?? "")|\(gasSuggestions?.isEIP1559.description ?? "")|\(gasSuggestions?.data.baseFeeSuggestion ?? "")|\(gasSuggestions?.data.maxPriorityFeeSuggestions.normal ?? "")|\(gasSuggestions?.data.maxPriorityFeeSuggestions.fast ?? "")|\(gasSuggestions?.data.maxPriorityFeeSuggestions.urgent ?? "")|\(gasSuggestions?.legacyPrices?.normal.description ?? "")|\(gasSuggestions?.legacyPrices?.fast.description ?? "")|\(gasSuggestions?.legacyPrices?.urgent.description ?? "")"
+    GasSuggestions.estimateID(speed: gasSpeed, custom: customFee, suggestions: gasSuggestions)
   }
   private var sponsorshipNetwork: BackendNetwork? {
     guard remoteConfig.bool("sponsored_sends_enabled"), let asset = selected, resolved != nil,
@@ -119,12 +119,12 @@ struct SendSheet: View {
 
   private func currentGasPrice(_ quote: SendQuote) -> Decimal {
     guard let gasSuggestions else { return quote.gasPrice }
-    return gasSpeed == .custom ? (customFee.map { $0.base + $0.priority } ?? gasSuggestions.maxFee(for: .normal)) : gasSuggestions.maxFee(for: gasSpeed)
+    return gasSuggestions.selectedFee(speed: gasSpeed, custom: customFee).max
   }
 
   private func currentGasPriority(_ quote: SendQuote) -> Decimal {
     guard let gasSuggestions else { return quote.priority }
-    return gasSpeed == .custom ? (customFee?.priority ?? gasSuggestions.priority(for: .normal)) : gasSuggestions.priority(for: gasSpeed)
+    return gasSuggestions.selectedFee(speed: gasSpeed, custom: customFee).priority
   }
 
   private struct SendQuote: Identifiable {
@@ -272,8 +272,7 @@ struct SendSheet: View {
             Color.clear.frame(height: 18).padding(.top, 19)
           } else {
             SendGasButton(suggestions: gasSuggestions, speed: $gasSpeed, gasLimit: gasLimit, customFee: customFee,
-                          ethPrice: app.nativeAssetPrice(chainId: asset.chainId), l1Fee: l1Fee, chainId: asset.chainId,
-                          networkName: asset.chainName ?? "Ethereum") { editingGas = true }
+                          ethPrice: app.nativeAssetPrice(chainId: asset.chainId), l1Fee: l1Fee, chainId: asset.chainId) { editingGas = true }
               .padding(.top, 19)
           }
         }.padding(.horizontal, 19).padding(.bottom, keyboardVisible ? 63 : 19)
@@ -461,7 +460,7 @@ struct SendSheet: View {
       guard let asset = selected, let network = TransferNetwork.broadcasting(chainId: asset.chainId) else { return }
       while !Task.isCancelled {
         do {
-          let suggestions = try await SendGasSuggestions.fetch(network: network)
+          let suggestions = try await GasSuggestions.fetch(network: network)
           if !Task.isCancelled { gasSuggestions = suggestions }
         } catch {
           if !Task.isCancelled { gasSuggestions = nil }
@@ -489,9 +488,9 @@ struct SendSheet: View {
           limit = try await estimateGas(rpc: network.rpc, from: account.address, to: destination, value: transferValue, data: data)
         } catch {
           guard !Task.isCancelled else { return }
-          limit = previousLimit ?? (asset.chainId == 42161 ? 735_000 : 21_000)
+          limit = previousLimit ?? GasPolicy.defaultGasLimit(chainID: asset.chainId)
         }
-        let fee = try await Self.calculateL1Fee(network: network, from: account.address, to: destination, value: transferValue, data: data, gasLimit: limit)
+        let fee = try await GasL1Fee.calculateL1Fee(network: network, from: account.address, to: destination, value: transferValue, data: data, gasLimit: limit)
         let balance = (try? await network.rpc.balance(address: account.address))
           ?? ((app.userAssets?.first { $0.chainId == asset.chainId && $0.isNativeAsset }?.amount ?? 0) * pow(10, 18))
         if !Task.isCancelled { gasLimit = limit; lastGasLimit = limit; gasLimitAssetID = asset.id; l1Fee = fee; gasBalance = balance }
@@ -823,7 +822,7 @@ struct SendSheet: View {
       }
       while !Task.isCancelled {
         let estimate = try await estimateGas(rpc: network.rpc, from: account.address, to: address, value: value, data: Data())
-        let fee = try await Self.calculateL1Fee(network: network, from: account.address, to: address, value: value, data: Data(), gasLimit: estimate)
+        let fee = try await GasL1Fee.calculateL1Fee(network: network, from: account.address, to: address, value: value, data: Data(), gasLimit: estimate)
         guard !Task.isCancelled, maxEnabled, selected?.id == asset.id, resolved == address,
               app.account?.address == account.address else { return }
         available = max(0, balance - price * Decimal(estimate) - fee)
@@ -865,14 +864,14 @@ struct SendSheet: View {
     do {
       let data = asset.isNativeAsset ? Data() : try TransferSigner.erc20TransferData(to: to, amountUnits: units)
       guard let amountUnits = Decimal(string: units) else { throw RPCError.badResponse }
-      let suggestions = try await SendGasSuggestions.fetch(network: network)
+      let suggestions = try await GasSuggestions.fetch(network: network)
       let speed = gasSpeed
       let destination = asset.isNativeAsset ? to : asset.address
       let transferValue = asset.isNativeAsset ? amountUnits : 0
       async let limit = estimateGas(rpc: network.rpc, from: account.address, to: destination, value: transferValue, data: data)
       async let balance = network.rpc.balance(address: account.address)
       let (l, b) = try await (limit, balance)
-      let fee = try await Self.calculateL1Fee(network: network, from: account.address, to: destination, value: transferValue, data: data, gasLimit: l)
+      let fee = try await GasL1Fee.calculateL1Fee(network: network, from: account.address, to: destination, value: transferValue, data: data, gasLimit: l)
       let p = speed == .custom ? (customFee.map { $0.base + $0.priority } ?? suggestions.maxFee(for: .normal)) : suggestions.maxFee(for: speed)
       let priority = speed == .custom ? (customFee?.priority ?? suggestions.priority(for: .normal)) : suggestions.priority(for: speed)
       guard app.account?.address == account.address, selected?.id == asset.id, resolved == to, Decimal(string: amount) == value, gasSpeed == speed else { return }
@@ -1047,35 +1046,6 @@ struct SendSheet: View {
     return result
   }
 
-  static func calculateL1Fee(network: TransferNetwork, from: String, to: String, value: Decimal, data: Data, gasLimit: Int) async throws -> Decimal {
-    guard network.chainID == 8453 else { return 0 }
-    guard let address = Data(hexString: String(to.dropFirst(2))), address.count == 20, value >= 0 else { throw RPCError.badResponse }
-    let nonce = try await network.rpc.nonce(address: from)
-    let fields = [Data.bigEndianInt(nonce), Data(), Data.bigEndianInt(gasLimit), address,
-                  Data.bigEndianDecimal(AmountFormatting.plainString(value)), data]
-    let payload = fields.reduce(into: Data()) { $0.append(rlpBytes($1)) }
-    let serialized = rlpPrefix(length: payload.count, short: 0xc0, long: 0xf7) + payload
-    func word(_ number: Int) -> Data {
-      let bytes = Data.bigEndianInt(number)
-      return Data(repeating: 0, count: 32 - bytes.count) + bytes
-    }
-    let padding = (32 - serialized.count % 32) % 32
-    let call = Data([0x49, 0x94, 0x8e, 0x0e]) + word(32) + word(serialized.count) + serialized + Data(repeating: 0, count: padding)
-    let result = try await network.rpc.ethCall(to: "0x420000000000000000000000000000000000000F", data: "0x" + call.hexString)
-    guard let fee = Decimal(hexQuantity: result), fee >= 0 else { throw RPCError.badResponse }
-    return fee
-  }
-
-  private static func rlpBytes(_ bytes: Data) -> Data {
-    if bytes.count == 1, let byte = bytes.first, byte < 0x80 { return bytes }
-    return rlpPrefix(length: bytes.count, short: 0x80, long: 0xb7) + bytes
-  }
-
-  private static func rlpPrefix(length: Int, short: UInt8, long: UInt8) -> Data {
-    if length < 56 { return Data([short + UInt8(length)]) }
-    let bytes = Data.bigEndianInt(length)
-    return Data([long + UInt8(bytes.count)]) + bytes
-  }
 }
 
 private struct SendSwipeableContact<Content: View>: View {

@@ -25,7 +25,7 @@ struct NetworkSelector: View {
   var mastheadAction: NetworkSelectorAction? = nil
   @Environment(\.colorScheme) private var colorScheme
   private var networks: [BackendNetwork] { BackendNetworksStore.shared.networks }
-  @State private var pinned: [Int] = UserDefaults.standard.array(forKey: "networkSelectorPinned") as? [Int] ?? [8453, 1, 10, 42161, 137]
+  @State private var pinned: [Int] = Preference<[Int]>.networkSelectorPinned.value
   @State private var editing = false
   @State private var expanded = false
   @State private var search = ""
@@ -34,7 +34,7 @@ struct NetworkSelector: View {
   @State private var bannerVisible = false
   @State private var error = false
   @State private var dragging: Int?
-  @State private var bannerDismissedAt = UserDefaults.standard.double(forKey: "customizeNetworksBannerDismissedAt")
+  @State private var bannerDismissedAt = Preference<Double>.customizeNetworksBannerDismissedAt.value
 
   private var showBanner: Bool { Date().timeIntervalSince1970 - bannerDismissedAt > 14 * 24 * 60 * 60 }
 
@@ -460,10 +460,10 @@ struct NetworkSelector: View {
     selected = id
     onSelect(id)
   }
-  private func save() { UserDefaults.standard.set(pinned, forKey: "networkSelectorPinned") }
+  private func save() { Preference<[Int]>.networkSelectorPinned.set(pinned) }
   private func dismissBanner() {
     bannerDismissedAt = Date().timeIntervalSince1970
-    UserDefaults.standard.set(bannerDismissedAt, forKey: "customizeNetworksBannerDismissedAt")
+    Preference<Double>.customizeNetworksBannerDismissedAt.set(bannerDismissedAt)
   }
   private func load() async {
     do { _ = try await BackendNetworksClient().fetchNetworks(); error = false }

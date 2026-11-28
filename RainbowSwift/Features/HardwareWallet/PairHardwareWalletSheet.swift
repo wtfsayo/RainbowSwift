@@ -12,7 +12,7 @@ struct PairHardwareWalletSheet: View {
   @Environment(\.openURL) private var openURL
   @Environment(\.colorScheme) private var colorScheme
   @Environment(AppModel.self) private var app
-  @AppStorage("experimental.ENS Profiles") private var profilesEnabled = true
+  @AppStorage(.experimental(.profiles)) private var profilesEnabled: Bool
   @ObservedObject private var ledger = LedgerBluetooth.shared
   @State private var searching = false
   @State private var signingSetup = false

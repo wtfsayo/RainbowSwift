@@ -115,9 +115,9 @@ struct SwipeNavigatorTabBar: View {
   @Environment(\.colorScheme) private var scheme
   @Environment(\.colorMode) private var colorMode
   let accent: Color
-  @AppStorage("experimental.RNBW Rewards") private var rewards = false
-  @AppStorage("experimental.RNBW Membership") private var membership = false
-  @AppStorage("experimental.Dapp Browser") private var dappBrowser = ExperimentalFlags.Flag.dappBrowser.defaultValue
+  @AppStorage(.experimental(.rnbwRewards)) private var rewards: Bool
+  @AppStorage(.experimental(.rnbwMembership)) private var membership: Bool
+  @AppStorage(.experimental(.dappBrowser)) private var dappBrowser: Bool
   @State private var browser = BrowserStore.shared
   @State private var lastPress: Date?
 

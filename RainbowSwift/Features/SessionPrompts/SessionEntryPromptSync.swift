@@ -27,11 +27,10 @@ struct SessionEntryPromptSync: ViewModifier {
               let account = app.account else { return }
         SessionEntryPromptState.started = true
         let isDamaged = app.walletService.isDamaged(account)
-        let defaults = UserDefaults.standard
-        let lastPrompt = defaults.double(forKey: "lastBackupPromptAt")
-        let count = defaults.integer(forKey: "timesPromptedForBackup")
+        let lastPrompt = Preference<Double>.lastBackupPromptAt.value
+        let count = Preference<Int>.timesPromptedForBackup.value
         let cooldown = 7.0 * 24 * 60 * 60 * 1000 * Double(count + 1)
-        let backedUp = account.backedUp == true || defaults.bool(forKey: "manualBackup.\((account.groupID ?? account.id).uuidString)")
+        let backedUp = account.backedUp == true || Preference<Bool>.manualBackup(account.groupID ?? account.id).value
         if !account.isReadOnly, account.ledgerDeviceID == nil, account.imported != true, !isDamaged, !backedUp,
            lastPrompt == 0 || Date().timeIntervalSince1970 * 1000 - lastPrompt >= cooldown {
           showBackup = true

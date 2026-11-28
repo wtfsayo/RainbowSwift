@@ -8,162 +8,25 @@ import SwiftUI
 import LocalAuthentication
 import UIKit
 
-enum SendGasSpeed: String, CaseIterable {
-  case normal, fast, urgent, custom
-  var icon: String {
-    switch self {
-    case .normal: return "stopwatch"
-    case .fast: return "rocket"
-    case .urgent: return "siren"
-    case .custom: return "gearshape"
-    }
-  }
-}
-
-struct SendGasSuggestions: Decodable {
-  struct Payload: Decodable {
-    struct Priorities: Decodable { let normal: String; let fast: String; let urgent: String }
-    let currentBaseFee: String
-    let baseFeeSuggestion: String
-    let maxPriorityFeeSuggestions: Priorities
-    let baseFeeTrend: Int?
-    let blocksToConfirmationByBaseFee: [String: String]?
-    let blocksToConfirmationByPriorityFee: [String: String]?
-    let secondsPerNewBlock: Int?
-  }
-  let data: Payload
-  struct LegacyPrices {
-    let normal: Decimal
-    let fast: Decimal
-    let urgent: Decimal
-  }
-  let legacyPrices: LegacyPrices?
-  var isEIP1559: Bool { legacyPrices == nil }
-  var supportsPriorityFee: Bool { isEIP1559 && priority(for: .normal) != 0 }
-
-  init(data: Payload, legacyPrices: LegacyPrices? = nil) {
-    self.data = data
-    self.legacyPrices = legacyPrices
-  }
-
-  init(from decoder: Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    data = try container.decode(Payload.self, forKey: .data)
-    legacyPrices = nil
-  }
-
-  private enum CodingKeys: String, CodingKey { case data }
-
-  static func fetch(network: TransferNetwork = .mainnet) async throws -> SendGasSuggestions {
-    if AppEnvironment.isTest && TransferNetwork.connectedToAnvil {
-      return Self(data: Payload(currentBaseFee: "3574694345", baseFeeSuggestion: "4659422459",
-        maxPriorityFeeSuggestions: .init(normal: "80328581", fast: "765220124", urgent: "1325069176"),
-        baseFeeTrend: 1,
-        blocksToConfirmationByBaseFee: ["4": "4385338784", "8": "4127377679", "40": "3884590757", "120": "3656085418", "240": "3441021570"],
-        blocksToConfirmationByPriorityFee: ["1": "765220123", "2": "80328580", "3": "75063929", "4": "100"],
-        secondsPerNewBlock: 12))
-    }
-    guard let base = URL(string: Env.metadataBaseURL),
-          let name = TransferNetwork.chainName(network.chainID) else { throw RPCError.badResponse }
-    let url = base.appendingPathComponent("meteorology/v1/gas/\(name)")
-    let (bytes, response) = try await URLSession.shared.data(from: url)
-    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw RPCError.badResponse }
-    guard let root = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
-          let payload = root["data"] as? [String: Any] else { throw RPCError.badResponse }
-    let feeType = (root["meta"] as? [String: Any])?["feeType"] as? String
-    if feeType == "legacy" || (feeType != "eip1559" && payload["legacy"] != nil && payload["baseFeeSuggestion"] == nil) {
-      guard let legacy = payload["legacy"] as? [String: Any] else { throw RPCError.badResponse }
-      func wei(_ value: Any?) -> Decimal? {
-        let decimal: Decimal?
-        if let string = value as? String { decimal = Decimal(string: string, locale: Locale(identifier: "en_US_POSIX")) }
-        else { decimal = (value as? NSNumber).map { Decimal($0.doubleValue) } }
-        return decimal.map { AmountFormatting.round($0 * 1_000_000_000, places: 0) }
-      }
-      guard let normal = wei(legacy["safeGasPrice"]), let fast = wei(legacy["proposeGasPrice"]),
-            let urgent = wei(legacy["fastGasPrice"]), normal >= 0, fast >= 0, urgent >= 0 else { throw RPCError.badResponse }
-      let zero = Payload.Priorities(normal: "0", fast: "0", urgent: "0")
-      let normalText = AmountFormatting.plainString(normal)
-      return Self(data: Payload(currentBaseFee: normalText, baseFeeSuggestion: normalText,
-        maxPriorityFeeSuggestions: zero, baseFeeTrend: nil, blocksToConfirmationByBaseFee: nil,
-        blocksToConfirmationByPriorityFee: nil, secondsPerNewBlock: nil),
-        legacyPrices: LegacyPrices(normal: normal, fast: fast, urgent: urgent))
-    }
-    let result = try JSONDecoder().decode(Self.self, from: bytes)
-    let values = [result.data.currentBaseFee, result.data.baseFeeSuggestion, result.data.maxPriorityFeeSuggestions.normal,
-                  result.data.maxPriorityFeeSuggestions.fast, result.data.maxPriorityFeeSuggestions.urgent]
-    guard values.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) && Decimal(string: $0) != nil }) else { throw RPCError.badResponse }
-    return result
-  }
-
-  func priority(for speed: SendGasSpeed) -> Decimal {
-    let value: String
-    switch speed {
-    case .normal: value = data.maxPriorityFeeSuggestions.normal
-    case .fast: value = data.maxPriorityFeeSuggestions.fast
-    case .urgent: value = data.maxPriorityFeeSuggestions.urgent
-    case .custom: value = data.maxPriorityFeeSuggestions.normal
-    }
-    return Decimal(string: value)!
-  }
-  func maxBaseFee(for speed: SendGasSpeed) -> Decimal {
-    if let legacyPrices {
-      switch speed {
-      case .normal, .custom: return legacyPrices.normal
-      case .fast: return legacyPrices.fast
-      case .urgent: return legacyPrices.urgent
-      }
-    }
-    let multiplier: Decimal = speed == .fast ? Decimal(string: "1.05")! : speed == .urgent ? Decimal(string: "1.1")! : 1
-    return AmountFormatting.round(Decimal(string: data.baseFeeSuggestion)! * multiplier, places: 0)
-  }
-  func maxFee(for speed: SendGasSpeed) -> Decimal { maxBaseFee(for: speed) + priority(for: speed) }
-  func estimatedFee(for speed: SendGasSpeed) -> Decimal {
-    isEIP1559 ? min(maxFee(for: speed), Decimal(string: data.currentBaseFee)! + priority(for: speed)) : maxFee(for: speed)
-  }
-
-  func estimatedTime(for speed: SendGasSpeed, custom: (base: Decimal, priority: Decimal)?) -> String? {
-    guard let baseFees = data.blocksToConfirmationByBaseFee,
-          let tips = data.blocksToConfirmationByPriorityFee,
-          let seconds = data.secondsPerNewBlock,
-          let b4 = baseFees["4"].flatMap({ Decimal(string: $0) }),
-          let b8 = baseFees["8"].flatMap({ Decimal(string: $0) }),
-          let b40 = baseFees["40"].flatMap({ Decimal(string: $0) }),
-          let b120 = baseFees["120"].flatMap({ Decimal(string: $0) }),
-          let b240 = baseFees["240"].flatMap({ Decimal(string: $0) }),
-          let p1 = tips["1"].flatMap({ Decimal(string: $0) }),
-          let p2 = tips["2"].flatMap({ Decimal(string: $0) }),
-          let p3 = tips["3"].flatMap({ Decimal(string: $0) }),
-          let p4 = tips["4"].flatMap({ Decimal(string: $0) }) else { return nil }
-    let base = speed == .custom ? (custom?.base ?? maxBaseFee(for: .normal)) : maxBaseFee(for: speed)
-    let tip = speed == .custom ? (custom?.priority ?? priority(for: .normal)) : priority(for: speed)
-    let baseBlocks = b4 < base ? 1 : b8 < base ? 4 : b40 < base ? 8 : b120 < base ? 40 : b240 < base ? 120 : 240
-    let tipBlocks = tip < p4 / 2 ? 240 : tip < p4 ? 4 : tip < p3 ? 3 : tip < p2 ? 2 : tip < p1 ? 1 : 0
-    let duration = seconds * (baseBlocks + (baseBlocks < 240 ? tipBlocks : 0))
-    if duration < 60 { return duration == 0 ? "< 1 sec" : "~\(duration) sec" }
-    if duration < 3600 { return "~\(Int((Double(duration) / 60).rounded())) min" }
-    return ">\(Int((Double(duration) / 3600).rounded())) hr"
-  }
-}
 
 struct SendGasButton: View {
-  let suggestions: SendGasSuggestions?
-  @Binding var speed: SendGasSpeed
+  let suggestions: GasSuggestions?
+  @Binding var speed: GasSpeed
   let gasLimit: Int?
   let customFee: (base: Decimal, priority: Decimal)?
   let ethPrice: Double?
   let l1Fee: Decimal?
   let chainId: Int
-  let networkName: String
-  let speeds: [SendGasSpeed]
+  let speeds: [GasSpeed]
   let allowsCustomSettings: Bool
   let openCustom: () -> Void
   @State private var explanation: ExplainType?
   @State private var network: BackendNetwork?
 
-  init(suggestions: SendGasSuggestions?, speed: Binding<SendGasSpeed>, gasLimit: Int?,
+  init(suggestions: GasSuggestions?, speed: Binding<GasSpeed>, gasLimit: Int?,
        customFee: (base: Decimal, priority: Decimal)?, ethPrice: Double?, l1Fee: Decimal? = 0,
-       chainId: Int = 1, networkName: String = TransferNetwork.mainnet.name,
-       speeds: [SendGasSpeed] = SendGasSpeed.allCases, allowsCustomSettings: Bool = true, openCustom: @escaping () -> Void) {
+       chainId: Int = 1,
+       speeds: [GasSpeed] = GasSpeed.allCases, allowsCustomSettings: Bool = true, openCustom: @escaping () -> Void) {
     self.suggestions = suggestions
     self._speed = speed
     self.gasLimit = gasLimit
@@ -171,7 +34,6 @@ struct SendGasButton: View {
     self.ethPrice = ethPrice
     self.l1Fee = l1Fee
     self.chainId = chainId
-    self.networkName = networkName
     self.speeds = speeds
     self.allowsCustomSettings = allowsCustomSettings
     self.openCustom = openCustom
@@ -269,14 +131,14 @@ struct SendGasButton: View {
 // FeesPanel inset 19/24/29, trend, current base fee, max base fee and miner tip inputs,
 // max transaction fee, divider inset 24, speed tabs; footer 79 with fee and Done.
 struct CustomGasSheet: View {
-  let suggestions: SendGasSuggestions
+  let suggestions: GasSuggestions
   let gasLimit: Int?
   let ethPrice: Double?
   let l1Fee: Decimal?
   let chainId: Int
   let save: ((base: Decimal, priority: Decimal)) -> Void
-  @Binding var speed: SendGasSpeed
-  @State private var selectedSpeed: SendGasSpeed
+  @Binding var speed: GasSpeed
+  @State private var selectedSpeed: GasSpeed
   @Environment(\.panModalDismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
   @Environment(RemoteConfigStore.self) private var remoteConfig
@@ -294,8 +156,8 @@ struct CustomGasSheet: View {
   private enum FeeField: Hashable { case base, priority }
   @FocusState private var focusedFee: FeeField?
 
-  init(suggestions: SendGasSuggestions, gasLimit: Int?, initial: (base: Decimal, priority: Decimal)?, ethPrice: Double?,
-       l1Fee: Decimal? = 0, chainId: Int = 1, asset: WalletAsset? = nil, nft: UniqueToken? = nil, fallbackColor: String? = nil, speed: Binding<SendGasSpeed>, save: @escaping ((base: Decimal, priority: Decimal)) -> Void) {
+  init(suggestions: GasSuggestions, gasLimit: Int?, initial: (base: Decimal, priority: Decimal)?, ethPrice: Double?,
+       l1Fee: Decimal? = 0, chainId: Int = 1, asset: WalletAsset? = nil, nft: UniqueToken? = nil, fallbackColor: String? = nil, speed: Binding<GasSpeed>, save: @escaping ((base: Decimal, priority: Decimal)) -> Void) {
     self.suggestions = suggestions
     self.gasLimit = gasLimit
     self.ethPrice = ethPrice
@@ -388,7 +250,7 @@ struct CustomGasSheet: View {
       }.padding(.horizontal, 24).padding(.top, 29)
       Rectangle().fill(RColor.separator).frame(height: 1).padding(.horizontal, 24).padding(.top, 19)
       HStack(spacing: 10) {
-        ForEach(SendGasSpeed.allCases, id: \.self) { option in
+        ForEach(GasSpeed.allCases, id: \.self) { option in
           Button {
             selectSpeed(option)
           } label: {
@@ -526,7 +388,7 @@ struct CustomGasSheet: View {
     }
   }
 
-  private func selectSpeed(_ option: SendGasSpeed) {
+  private func selectSpeed(_ option: GasSpeed) {
     focusedFee = nil
     if selectedSpeed == .custom, let baseWei, let priorityWei {
       editedCustom = (baseWei, priorityWei)
@@ -679,7 +541,7 @@ struct SendConfirmation: View {
   @State private var interactionCounts: (total: Int, chain: Int)?
   @State private var recipientAvatarURL: URL?
   @State private var contacts = ContactsStore.shared
-  @AppStorage("experimental.ENS Profiles") private var profilesEnabled = true
+  @AppStorage(.experimental(.profiles)) private var profilesEnabled: Bool
   @State private var historyLoading = false
   @State private var supportsNetwork = false
   @State private var tokenColor: Color = RColor.Legacy.blueGreyDark

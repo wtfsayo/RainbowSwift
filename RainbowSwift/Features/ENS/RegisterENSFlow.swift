@@ -46,7 +46,7 @@ struct RegisterENSFlow: View {
   @Environment(AppRouter.self) private var router
   @Environment(\.requestReview) private var requestReview
   @Environment(RemoteConfigStore.self) private var remoteConfig
-  @AppStorage("experimental.Polymarket") private var polymarketEnabled = false
+  @AppStorage(.experimental(.polymarket)) private var polymarketEnabled: Bool
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.colorMode) private var inheritedMode
@@ -64,8 +64,8 @@ struct RegisterENSFlow: View {
   @State private var initialRecords: [String: String] = [:]
   @State private var setReverseRecord = false
   @State private var estimatedFee: Decimal?
-  @State private var gasSuggestions: SendGasSuggestions?
-  @State private var gasSpeed: SendGasSpeed = .normal
+  @State private var gasSuggestions: GasSuggestions?
+  @State private var gasSpeed: GasSpeed = .normal
   @State private var customGas: (base: Decimal, priority: Decimal)?
   @State private var editingGas = false
   @State private var replacement: ReplacementKind?
@@ -164,7 +164,7 @@ struct RegisterENSFlow: View {
     }
     .onChange(of: app.dismissModalsToWallet) { _, _ in dismiss() }
     .onChange(of: setReverseRecord) { _, value in
-      if let commitment { UserDefaults.standard.set(value, forKey: reversePreferenceKey(commitment)) }
+      if let commitment { Preference<Bool>.ensReverse(commitment.id).set(value) }
     }
     .task(id: app.account?.address) {
       if let editName {
@@ -703,7 +703,7 @@ struct RegisterENSFlow: View {
     let values = confirmation == .editing ? changedRecords : records.filter { !$0.value.isEmpty }
     while !Task.isCancelled {
       do {
-        async let fetched = SendGasSuggestions.fetch(network: .mainnet)
+        async let fetched = GasSuggestions.fetch(network: .mainnet)
         async let balance = TransferNetwork.mainnet.rpc.balance(address: owner)
         async let estimate = service.estimateStep(step, name: fullName, owner: owner, duration: years * yearSeconds,
                                                   records: values, reverse: setReverseRecord, commitment: commitment)
@@ -1186,7 +1186,7 @@ struct RegisterENSFlow: View {
   private func resume(_ item: ENSCommitment) async {
     commitment = item
     waitingSince = nil
-    setReverseRecord = UserDefaults.standard.bool(forKey: reversePreferenceKey(item))
+    setReverseRecord = Preference<Bool>.ensReverse(item.id).value
     query = item.name.replacingOccurrences(of: ".eth", with: "")
     records = item.records
     nftPreviews = [:]
@@ -1234,7 +1234,7 @@ struct RegisterENSFlow: View {
             try service.discard(item)
             confirmation = .complete
           }
-        } else if UserDefaults.standard.bool(forKey: recordsAppliedKey(item)) {
+        } else if Preference<Bool>.ensRecordsApplied(item.id).value {
           if setReverseRecord { confirmation = .primary }
           else {
             try service.discard(item)
@@ -1259,7 +1259,7 @@ struct RegisterENSFlow: View {
     do {
       let values = records.filter { !$0.value.isEmpty }
       commitment = try await service.commit(name: fullName, owner: owner, duration: years * yearSeconds, records: values)
-      if let commitment { UserDefaults.standard.set(setReverseRecord, forKey: reversePreferenceKey(commitment)) }
+      if let commitment { Preference<Bool>.ensReverse(commitment.id).set(setReverseRecord) }
       if let commitment { await watchCommitment(commitment) }
       refreshPending()
     } catch {
@@ -1295,13 +1295,6 @@ struct RegisterENSFlow: View {
     }
   }
 
-  private func reversePreferenceKey(_ commitment: ENSCommitment) -> String {
-    "ens.reverse.\(commitment.id.uuidString)"
-  }
-
-  private func recordsAppliedKey(_ commitment: ENSCommitment) -> String {
-    "ens.records.applied.\(commitment.id.uuidString)"
-  }
 
   private func register() async {
     guard let commitment else { return }
@@ -1331,7 +1324,7 @@ struct RegisterENSFlow: View {
       else { recordsNonce = try await TransferNetwork.mainnet.rpc.nonce(address: commitment.owner) }
       _ = try await service.setRecords(name: commitment.name, records: commitment.records,
                                        waitForReceipts: false, nonce: recordsNonce, afterRegistration: afterRegistration)
-      UserDefaults.standard.set(true, forKey: recordsAppliedKey(commitment))
+      Preference<Bool>.ensRecordsApplied(commitment.id).set(true)
       if setReverseRecord { await writePrimary(nonce: recordsNonce + 1, afterRegistration: afterRegistration) }
       else { confirmation = .complete }
     } catch {

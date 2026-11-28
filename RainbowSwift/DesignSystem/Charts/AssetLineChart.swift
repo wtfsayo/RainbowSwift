@@ -27,7 +27,7 @@ struct AssetChart: View {
   @Environment(\.colorMode) private var colorMode
   @Environment(\.scenePhase) private var scenePhase
   @Environment(RemoteConfigStore.self) private var remoteConfig
-  @AppStorage("nativeCurrency") private var currencyCode = "USD"
+  @AppStorage(.nativeCurrency) private var currencyCode: String
   @State private var liveTokens = LiveTokenStore()
   let asset: WalletAsset
   let accent: Color
@@ -38,8 +38,8 @@ struct AssetChart: View {
   @State private var chartFailed = false
   @State private var chartLoading = true
   @State private var selectedPoint: AssetChartPoint?
-  @AppStorage("chartSettings.showCandles") private var storedShowCandles = true
-  @AppStorage("experimental.Candlestick Charts") private var experimentalCandles = ExperimentalFlags.Flag.candlestickCharts.defaultValue
+  @AppStorage(.showCandles) private var storedShowCandles: Bool
+  @AppStorage(.experimental(.candlestickCharts)) private var experimentalCandles: Bool
   private var showCandles: Bool {
     (experimentalCandles || remoteConfig.bool("candlestick_charts_enabled")) && storedShowCandles
   }

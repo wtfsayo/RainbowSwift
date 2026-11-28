@@ -19,29 +19,12 @@ struct DelegationExecutionRevokeService: DelegationRevokeService {
 }
 
 struct DelegationMeteorologyGasSource: DelegationGasSource {
-  /// getDefaultGasLimit: arbitrum_basic_tx 735000, otherwise ethUnits.basic_tx 21000 (the revoke panel never sets a gas limit).
-  private static func defaultGasLimit(chainId: Int) -> Decimal { chainId == 42161 ? 735_000 : 21_000 }
-
-  /// getDefaultPollingInterval.
-  private static func pollingInterval(chainId: Int) -> Duration {
-    switch chainId {
-    case 137: return .milliseconds(2_000)
-    case 42161, 56: return .milliseconds(3_000)
-    default: return .milliseconds(5_000)
-    }
-  }
-
-  private static func quote(_ suggestions: PolymarketDepositGasSuggestions, chainId: Int, nativePrice: Double?) -> DelegationGasQuote {
+  private static func quote(_ suggestions: GasSuggestions, chainId: Int, nativePrice: Double?) -> DelegationGasQuote {
     let maxFee = suggestions.maxFeePerGas(.normal)
     let wei = Decimal(1_000_000_000) * Decimal(1_000_000_000)
-    let native = nativePrice.map { NSDecimalNumber(decimal: maxFee * defaultGasLimit(chainId: chainId) / wei).doubleValue * $0 }
-    switch suggestions.model {
-    case .eip1559(_, let priority):
-      return DelegationGasQuote(estimatedFeeNative: native, eip1559: (maxFee, priority[.normal] ?? 0))
-    case .legacy:
-      // getRevokeTransactionGasOptions returns null for legacy fee params: the fee shows, but revoking cannot start.
-      return DelegationGasQuote(estimatedFeeNative: native, eip1559: nil)
-    }
+    let native = nativePrice.map { NSDecimalNumber(decimal: maxFee * Decimal(GasPolicy.defaultGasLimit(chainID: chainId)) / wei).doubleValue * $0 }
+    let eip1559: (Decimal, Decimal)? = suggestions.isEIP1559 ? (maxFee, suggestions.priority(for: .normal)) : nil
+    return DelegationGasQuote(estimatedFeeNative: native, eip1559: eip1559)
   }
 
   func quotes(chainId: Int) -> AsyncStream<DelegationGasQuote> {
@@ -49,11 +32,11 @@ struct DelegationMeteorologyGasSource: DelegationGasSource {
       let task = Task {
         var nativePrice: Double?
         while !Task.isCancelled {
-          if let suggestions = try? await PolymarketDepositGasSuggestions.fetch(chainID: chainId) {
-            if nativePrice == nil { nativePrice = await PolymarketDepositNativePrice.fetch(chainID: chainId) }
+          if let suggestions = try? await GasSuggestions.fetch(chainID: chainId) {
+            if nativePrice == nil { nativePrice = await GasNativePrice.fetch(chainID: chainId) }
             continuation.yield(Self.quote(suggestions, chainId: chainId, nativePrice: nativePrice))
           }
-          do { try await Task.sleep(for: Self.pollingInterval(chainId: chainId)) } catch { break }
+          do { try await Task.sleep(for: GasPolicy.pollingInterval(chainID: chainId)) } catch { break }
         }
         continuation.finish()
       }

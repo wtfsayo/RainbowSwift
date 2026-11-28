@@ -4,11 +4,10 @@ import Observation
 
 @MainActor @Observable final class RecentSwapsStore {
   static let shared = RecentSwapsStore()
-  private static let key = "recentSwaps"
   private(set) var byChain: [Int: [DiscoverToken]]
 
   private init() {
-    byChain = UserDefaults.standard.data(forKey: Self.key).flatMap {
+    byChain = Preference<Data?>.recentSwaps.value.flatMap {
       try? JSONDecoder().decode([Int: [DiscoverToken]].self, from: $0)
     } ?? [:]
   }
@@ -19,6 +18,6 @@ import Observation
     items.removeAll { $0.id == token.id }
     items.insert(token, at: 0)
     byChain[asset.chainId] = Array(items.prefix(3))
-    if let data = try? JSONEncoder().encode(byChain) { UserDefaults.standard.set(data, forKey: Self.key) }
+    if let data = try? JSONEncoder().encode(byChain) { Preference<Data?>.recentSwaps.set(data) }
   }
 }

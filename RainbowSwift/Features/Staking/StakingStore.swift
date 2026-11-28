@@ -91,7 +91,7 @@ final class StakingStore {
     var gas = (try? await network.rpc.estimateGas(from: address, to: Self.contract, value: 0, data: stakeData)) ?? 200_000
     if allowance < requested {
       let approval = try Self.callData("approve(address,uint256)", words: [spender, units])
-      gas += (try? await network.rpc.estimateGas(from: address, to: Self.token, value: 0, data: approval)) ?? 55_000
+      gas += await GasPolicy.approvalLimit(rpc: network.rpc, from: address, token: Self.token, data: approval)
     }
     async let price = network.rpc.gasPrice()
     async let balance = network.rpc.balance(address: address)

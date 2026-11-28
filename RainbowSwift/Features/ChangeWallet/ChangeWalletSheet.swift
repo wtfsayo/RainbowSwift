@@ -36,8 +36,8 @@ struct ChangeWalletSheet: View {
   @State private var backupAfterAdd = false
   @State private var showBackupPrompt = false
   @State private var balances: [UUID: String] = [:]
-  @AppStorage("changeWallet.hasShownEditHintTooltip") private var hasShownEditHintTooltip = false
-  @AppStorage("experimental.Notifications") private var notificationsEnabled = true
+  @AppStorage(.changeWalletEditHint) private var hasShownEditHintTooltip: Bool
+  @AppStorage(.experimental(.notifications)) private var notificationsEnabled: Bool
   @State private var settingsDestination: WalletSettingsDestination?
   @State private var pinStore = WalletPinStore.shared
   @State private var draggingAddress: String?

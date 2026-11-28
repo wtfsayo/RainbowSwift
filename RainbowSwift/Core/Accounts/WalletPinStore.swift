@@ -3,7 +3,6 @@ import Observation
 
 @MainActor @Observable final class WalletPinStore {
   static let shared = WalletPinStore()
-  private static let key = "pinnedWallets"
   private struct Saved: Codable {
     var pinnedAddresses: [String] = []
     var unpinnedAddresses: [String] = []
@@ -17,7 +16,7 @@ import Observation
   private var loading = false
 
   private init() {
-    let saved = UserDefaults.standard.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } ?? Saved()
+    let saved = Preference<Data?>.pinnedWallets.value.flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } ?? Saved()
     pinnedAddresses = saved.pinnedAddresses
     unpinnedAddresses = saved.unpinnedAddresses
     hasAutoPinnedAddresses = saved.hasAutoPinnedAddresses
@@ -83,6 +82,6 @@ import Observation
   private func persist() {
     let saved = Saved(pinnedAddresses: pinnedAddresses, unpinnedAddresses: unpinnedAddresses,
                       hasShownEditHintTooltip: hasShownEditHintTooltip, hasAutoPinnedAddresses: hasAutoPinnedAddresses)
-    if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: Self.key) }
+    if let data = try? JSONEncoder().encode(saved) { Preference<Data?>.pinnedWallets.set(data) }
   }
 }

@@ -27,7 +27,7 @@ struct PolymarketDepositScreen: View {
   private var dark: Bool { colorScheme == .dark }
   private var accent: Color { PolymarketDepositConfig.accent }
   private var background: Color { dark ? PolymarketDepositConfig.backgroundDark : PolymarketDepositConfig.backgroundLight }
-  private var assetColor: Color { PolymarketDepositColor.assetColor(hex: flow.asset?.primaryColor, dark: dark) }
+  private var assetColor: Color { FundingAssetColor.assetColor(hex: flow.asset?.primaryColor, dark: dark) }
   private var owner: String? { app.account?.address }
 
   /// Identity of the quote inputs (createDepositQuoteStore params).
@@ -44,10 +44,10 @@ struct PolymarketDepositScreen: View {
       } else {
         inputCard
         Spacer(minLength: 0).frame(height: 4)
-        PolymarketDepositSlider(
+        FundingDepositSlider(
           progress: flow.sliderProgress, hasBalance: flow.maxSwappable > 0, icon: flow.asset?.iconURL, symbol: flow.asset?.symbol ?? "",
           color: assetColor, onChange: { flow.applySlider($0) }, onMax: { flow.pressMax() })
-        PolymarketDepositNumberPad { flow.type($0) }
+        FundingNumberPad { flow.type($0) }
         footer
       }
     }
@@ -161,7 +161,7 @@ struct PolymarketDepositScreen: View {
       HStack(spacing: 0) {
         RText(flow.primaryText, .balance, weight: .heavy, color: assetColor, numberOfLines: 1, align: .center)
           .minimumScaleFactor(0.5).monospacedDigit()
-        if flow.asset != nil { PolymarketDepositCaret(color: assetColor, value: flow.primaryText) }
+        if flow.asset != nil { FundingCaret(color: assetColor, value: flow.primaryText) }
       }
       Button {
         flow.toggleField()
@@ -250,10 +250,10 @@ struct PolymarketDepositScreen: View {
 
   private var footer: some View {
     HStack(spacing: 12) {
-      PolymarketDepositGasButton(suggestions: flow.gasSuggestions, speed: $flow.gasSpeed, feeText: flow.estimatedFeeText,
+      FundingGasButton(suggestions: flow.gasSuggestions, speed: $flow.gasSpeed, feeText: flow.estimatedFeeText,
                                   isLoading: feeLoading, isSponsored: flow.sponsoredReview != nil)
       Rectangle().fill(RColor.separatorTertiary).frame(width: 1, height: 32)
-      PolymarketDepositHoldButton(label: submitLabel, accent: accent, disabled: submitDisabled) {
+      FundingHoldButton(label: submitLabel, accent: accent, disabled: submitDisabled) {
         guard router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) else { return }
         Task {
           if await flow.submit(app: app, remoteConfig: remoteConfig, refreshBalance: refreshBalance) { dismiss() }

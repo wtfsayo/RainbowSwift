@@ -36,91 +36,7 @@ enum PolymarketDepositConfig {
   }
 }
 
-// MARK: - Quote result
 
-/// `@rainbow-me/swaps` cross-chain quote fields not modelled by `SwapQuote`: `routes[].recipient` and `userTxs[]`.
-/// Used for `crosschainQuoteTargetsRecipient` (__swaps__/utils/quotes.ts:47-55) and `getCrosschainSwapDefaultGasLimit`
-/// (raps/actions/crosschainSwap.ts:35).
-struct PolymarketDepositRoutes: Decodable {
-  struct Route: Decodable {
-    struct UserTx: Decodable {
-      struct GasFees: Decodable { let gasLimit: FlexibleString? }
-      let recipient: String?
-      let gasFees: GasFees?
-    }
-    let recipient: String?
-    let userTxs: [UserTx]?
-  }
-
-  /// A JSON string or number, read as its decimal text.
-  struct FlexibleString: Decodable {
-    let value: String
-    init(from decoder: Decoder) throws {
-      let container = try decoder.singleValueContainer()
-      if let text = try? container.decode(String.self) {
-        value = text
-      } else if let number = try? container.decode(Int.self) {
-        value = String(number)
-      } else {
-        value = AmountFormatting.plainString(Decimal(try container.decode(Double.self)))
-      }
-    }
-  }
-
-  let routes: [Route]?
-
-  /// crosschainQuoteTargetsRecipient: empty routes are valid; every route and user transaction recipient (when present) must match.
-  func targets(_ recipient: String) -> Bool {
-    guard let routes, !routes.isEmpty else { return true }
-    let expected = recipient.lowercased()
-    return routes.allSatisfy { route in
-      (route.recipient.map { $0.lowercased() == expected } ?? true)
-        && (route.userTxs ?? []).allSatisfy { $0.recipient.map { $0.lowercased() == expected } ?? true }
-    }
-  }
-
-  /// `quote.routes[0].userTxs[0].gasFees.gasLimit`
-  var firstRouteGasLimit: Int? {
-    routes?.first?.userTxs?.first?.gasFees?.gasLimit.flatMap { Int($0.value) }
-  }
-}
-
-/// The executable plan behind a deposit quote (execution/strategy.ts determineStrategy):
-/// direct ERC-20 transfer, same-chain swap, or cross-chain bridge.
-enum PolymarketDepositPlan {
-  case transfer(rawAmount: String)
-  case swap(SwapQuote)
-  case bridge(SwapQuote, routes: PolymarketDepositRoutes)
-
-  /// Raw source-token amount spent.
-  var sellAmount: String {
-    switch self {
-    case .transfer(let amount): amount
-    case .swap(let quote), .bridge(let quote, _): quote.sellAmount
-    }
-  }
-
-  /// Raw USDC.e quoted to arrive (quote.buyAmount; createAmountToReceiveStore.ts:98-100).
-  var buyAmount: String {
-    switch self {
-    case .transfer(let amount): amount
-    case .swap(let quote), .bridge(let quote, _): quote.buyAmount
-    }
-  }
-
-  /// DepositSubmitContext.expectedRawTargetAmount (useDepositHandler.ts: buyAmountDisplayMinimum ?? buyAmount).
-  var expectedMinimum: String {
-    switch self {
-    case .transfer(let amount): amount
-    case .swap(let quote), .bridge(let quote, _): quote.buyAmountDisplayMinimum ?? quote.buyAmount
-    }
-  }
-
-  var isDirectTransfer: Bool {
-    if case .transfer = self { return true }
-    return false
-  }
-}
 
 enum PolymarketDepositError: LocalizedError {
   case noQuote
@@ -156,7 +72,7 @@ struct PolymarketDepositQuoteClient {
   var baseURL = Env.swapBaseURL
 
   /// nil mirrors RN `null` (no amount / no quote); thrown errors mirror RN `throw new Error(result.message)`.
-  func plan(owner: String, recipient: String, asset: WalletAsset, amount: Decimal) async throws -> PolymarketDepositPlan? {
+  func plan(owner: String, recipient: String, asset: WalletAsset, amount: Decimal) async throws -> FundingDepositPlan? {
     let raw = Units.baseUnits(amount, decimals: asset.decimals)
     guard raw != "0" else { return nil }
     let sellToken = asset.isNativeAsset ? SwapSigner.native : asset.address
@@ -174,14 +90,8 @@ struct PolymarketDepositQuoteClient {
     let (data, _) = try await URLSession.shared.data(from: try request.url(baseURL: baseURL))
     try Task.checkCancellation()
 
-    guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-    if object["error"] as? Bool == true {
-      let message = object["message"] as? String ?? L.t("perps.deposit.quote_error")
-      // sameChainQuote.ts / crosschainQuote.ts shouldSuppressQuoteError
-      if message == "error parsing sellAmount" { return nil }
-      throw PolymarketDepositError.quote(message)
-    }
-    guard object["sellAmount"] != nil, object["buyAmount"] != nil else { return nil }
+    guard let object = try FundingQuoteResponse.payload(data, defaultMessage: L.t("perps.deposit.quote_error")),
+          object["sellAmount"] != nil, object["buyAmount"] != nil else { return nil }
     let quote = try JSONDecoder().decode(SwapQuote.self, from: data)
 
     guard quote.chainId == asset.chainId, quote.from.lowercased() == owner.lowercased(),
@@ -192,7 +102,7 @@ struct PolymarketDepositQuoteClient {
     if crosschain {
       // isCrosschainQuote: swapType must be cross-chain.
       guard quote.swapType == "cross-chain" else { return nil }
-      let routes = try JSONDecoder().decode(PolymarketDepositRoutes.self, from: data)
+      let routes = try JSONDecoder().decode(FundingRoutes.self, from: data)
       // fetchAndValidateCrosschainQuote: destReceiver must be targeted by every route.
       guard routes.targets(recipient) else { throw PolymarketDepositError.invalidRoute }
       guard let target = quote.to, AddressValidation.looksLikeAddress(target),

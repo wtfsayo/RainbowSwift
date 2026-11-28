@@ -6,8 +6,7 @@ extension AppModel {
   /// onboardingNavigation.ts:5-17: awaited by callers (WelcomeScreen.tsx:184) so the loading overlay stays up until the
   /// next route is chosen.
   @MainActor func navigateAfterOnboarding() async {
-    let defaults = UserDefaults.standard
-    guard !defaults.bool(forKey: "hasShownNotificationPermissionScreen") else {
+    guard !Preference<Bool>.hasShownNotificationPermissionScreen.value else {
       completeOnboarding()
       return
     }
@@ -16,8 +15,8 @@ extension AppModel {
     case .authorized, .provisional, .ephemeral:
       completeOnboarding()
     default:
-      defaults.set(true, forKey: "hasShownNotificationPermissionScreen")
-      defaults.set(true, forKey: "onboarding.notification.pending")
+      Preference<Bool>.hasShownNotificationPermissionScreen.set(true)
+      Preference<Bool>.notificationPending.set(true)
     }
   }
 }

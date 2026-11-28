@@ -54,10 +54,10 @@ struct PolymarketWithdrawalScreen: View {
         Spacer(minLength: 0)
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
-      PolymarketWithdrawalSlider(
+      FundingWithdrawalSlider(
         progress: flow.sliderProgress, accent: accent, iconURL: PolymarketWithdrawalConfig.usdcIconURL,
         onChange: { flow.applySlider($0) }, onMax: { flow.pressMax() })
-      PolymarketDepositNumberPad { flow.type($0) }
+      FundingNumberPad { flow.type($0) }
       footer
     }
     .background(background.ignoresSafeArea())
@@ -131,7 +131,7 @@ struct PolymarketWithdrawalScreen: View {
         HStack(spacing: 2) {
           RText(flow.formattedAmount, .balance, weight: .heavy, color: accent, numberOfLines: 1, align: .center)
             .minimumScaleFactor(0.5).monospacedDigit()
-          PolymarketDepositCaret(color: accent, value: flow.formattedAmount)
+          FundingCaret(color: accent, value: flow.formattedAmount)
         }
       }
     }
@@ -157,7 +157,7 @@ struct PolymarketWithdrawalScreen: View {
 
   private var footer: some View {
     HStack(spacing: 12) {
-      PolymarketDepositHoldButton(label: submitLabel, accent: accent, disabled: submitDisabled) {
+      FundingHoldButton(label: submitLabel, accent: accent, disabled: submitDisabled) {
         guard router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) else { return }
         Task {
           if await flow.submit(owner: owner, refreshBalance: refreshBalance) { dismiss() }

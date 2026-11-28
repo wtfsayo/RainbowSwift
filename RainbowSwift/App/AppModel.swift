@@ -44,6 +44,22 @@ struct Account: Identifiable, Hashable, Codable {
   var displayName: String { AccountProfile.displayName(address: address, label: label, ens: ens) }
 }
 
+enum AccountStorage {
+  nonisolated static func accounts(defaults: UserDefaults = .standard) -> [Account] {
+    guard let data = Preference<Data?>.wallets.value(in: defaults) else { return [] }
+    return (try? JSONDecoder().decode([Account].self, from: data)) ?? []
+  }
+
+  nonisolated static func selectedAccount(defaults: UserDefaults = .standard) -> Account? {
+    selectedAccount(in: accounts(defaults: defaults), defaults: defaults)
+  }
+
+  nonisolated static func selectedAccount(in accounts: [Account], defaults: UserDefaults = .standard) -> Account? {
+    let id = Preference<String?>.selectedAccountID.value(in: defaults).flatMap(UUID.init(uuidString:))
+    return accounts.first { $0.id == id } ?? accounts.first
+  }
+}
+
 // MARK: - App model
 
 @Observable
@@ -114,12 +130,8 @@ final class AppModel {
   init(defaults: UserDefaults = .standard, walletService: WalletService = .shared) {
     self.defaults = defaults
     self.walletService = walletService
-    if let data = defaults.data(forKey: "wallets"),
-       let saved = try? JSONDecoder().decode([Account].self, from: data) {
-      wallets = saved
-    }
-    let savedID = defaults.string(forKey: "selectedAccountID").flatMap(UUID.init(uuidString:))
-    let selected = wallets.first(where: { $0.id == savedID }) ?? wallets.first
+    wallets = AccountStorage.accounts(defaults: defaults)
+    let selected = AccountStorage.selectedAccount(in: wallets, defaults: defaults)
     selectedAccountID = selected?.id
     account = selected
     userAssets = selected.flatMap { WalletDataCache.load([WalletAsset].self, name: "assets", address: $0.address, currency: NativeCurrency.selected.code, version: 2) }
@@ -137,8 +149,8 @@ final class AppModel {
   }
 
   private func persist() {
-    if let data = try? JSONEncoder().encode(wallets) { defaults.set(data, forKey: "wallets") }
-    defaults.set(selectedAccountID?.uuidString, forKey: "selectedAccountID")
+    if let data = try? JSONEncoder().encode(wallets) { Preference<Data?>.wallets.set(data, in: defaults) }
+    Preference<String?>.selectedAccountID.set(selectedAccountID?.uuidString, in: defaults)
   }
 
   func select(_ wallet: Account) {
@@ -198,9 +210,9 @@ final class AppModel {
 
   func clearBackupStatus() {
     for index in wallets.indices {
-      defaults.removeObject(forKey: "manualBackup.\(wallets[index].id.uuidString)")
+      Preference<Bool>.manualBackup(wallets[index].id).remove(in: defaults)
       if let groupID = wallets[index].groupID {
-        defaults.removeObject(forKey: "manualBackup.\(groupID.uuidString)")
+        Preference<Bool>.manualBackup(groupID).remove(in: defaults)
       }
       wallets[index].backedUp = false
       wallets[index].backupType = nil

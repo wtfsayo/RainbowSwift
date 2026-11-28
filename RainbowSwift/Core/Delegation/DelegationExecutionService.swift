@@ -34,17 +34,16 @@ struct DelegationExecutionService {
 
   static let implementation = "0x612373D7003d694220f7800EeaF8E3924c0951D3"
   private static let chains: Set<Int> = [1, 8453, 10, 42161, 137, 56, 747474, 57073, 130, 42220, 100, 80094, 143, 4663, 5042, 99901]
-  private static let disabledKey = "delegationStatus.disabledAddresses"
 
   static func isEnabled(address: String) -> Bool {
-    !(UserDefaults.standard.stringArray(forKey: disabledKey) ?? []).contains(address.lowercased())
+    !Preference<[String]>.delegationDisabledAddresses.value.contains(address.lowercased())
   }
 
   @MainActor static func setEnabled(_ enabled: Bool, address: String) {
     guard AddressValidation.isValidAddress(address) else { return }
-    var disabled = Set(UserDefaults.standard.stringArray(forKey: disabledKey) ?? [])
+    var disabled = Set(Preference<[String]>.delegationDisabledAddresses.value)
     if enabled { disabled.remove(address.lowercased()) } else { disabled.insert(address.lowercased()) }
-    UserDefaults.standard.set(Array(disabled), forKey: disabledKey)
+    Preference<[String]>.delegationDisabledAddresses.set(Array(disabled))
   }
 
   func canUseDelegatedExecution(account: Account?) -> Bool {

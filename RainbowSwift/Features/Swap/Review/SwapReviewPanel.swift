@@ -156,8 +156,8 @@ struct SwapPriceImpactWarning: View {
 // Title 20pt heavy, gap 28; fee rows gap 24; bottom inset 30.
 // EIP-1559: current base fee, max base fee and optional miner tip; legacy: gas price.
 struct SwapGasPanel: View {
-  let suggestions: SendGasSuggestions
-  @Binding var speed: SendGasSpeed
+  let suggestions: GasSuggestions
+  @Binding var speed: GasSpeed
   @Binding var customFee: (base: Decimal, priority: Decimal)?
   @Binding var legacyGasPrice: Decimal?
   let gasLimit: Int?

@@ -62,11 +62,10 @@ import Observation
   private var probeInFlight = false
   private var testOrderStep = 0
   private var serverClock: (date: Date, uptime: TimeInterval)?
-  private let key = "cash.buyOrder.pending"
   private let session: URLSession = .shared
 
   private init() {
-    if let data = UserDefaults.standard.data(forKey: key), let persisted = try? JSONDecoder().decode(Persisted.self, from: data) {
+    if let data = Preference<Data?>.cashPendingOrder.value, let persisted = try? JSONDecoder().decode(Persisted.self, from: data) {
       state = persisted.polling ? .polling(persisted.spec) : .paused(persisted.spec)
     }
   }
@@ -79,9 +78,9 @@ import Observation
     if serverClock == nil || date > serverNow { serverClock = (date, ProcessInfo.processInfo.systemUptime) }
   }
   private func save(_ spec: Spec, polling: Bool) {
-    if let data = try? JSONEncoder().encode(Persisted(spec: spec, polling: polling)) { UserDefaults.standard.set(data, forKey: key) }
+    if let data = try? JSONEncoder().encode(Persisted(spec: spec, polling: polling)) { Preference<Data?>.cashPendingOrder.set(data) }
   }
-  private func clear() { UserDefaults.standard.removeObject(forKey: key) }
+  private func clear() { Preference<Data?>.cashPendingOrder.remove() }
   private func dateHeader(_ response: HTTPURLResponse) -> Date? {
     guard let value = response.value(forHTTPHeaderField: "Date") else { return nil }
     let formatter = DateFormatter()

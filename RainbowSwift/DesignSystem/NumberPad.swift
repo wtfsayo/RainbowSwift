@@ -7,8 +7,12 @@ enum NumberPadKey: Hashable {
   case digit(Int), decimal, backspace
 }
 
-enum NumberPadStyle {
-  case standard, swap
+struct NumberPadStyle {
+  var showsSeparator = false
+  var height: CGFloat = 218
+  var repeatDelay: UInt64 = 400_000_000
+  var repeatInterval: UInt64 = 100_000_000
+  static let standard = NumberPadStyle()
 }
 
 struct NumberPad: View {
@@ -28,7 +32,7 @@ struct NumberPad: View {
 
   var body: some View {
     VStack(spacing: 6) {
-      if style == .swap {
+      if style.showsSeparator {
         Color(hex: (colorMode?.isDark ?? (scheme == .dark)) ? 0xF5F8FF : 0x09111F)
           .opacity(0.03)
           .frame(height: 1)
@@ -47,7 +51,7 @@ struct NumberPad: View {
       }
     }
     .padding(.horizontal, 6)
-    .frame(height: style == .swap ? 209 : 218, alignment: .top)
+    .frame(height: style.height, alignment: .top)
   }
 }
 
@@ -102,10 +106,10 @@ private struct NumberPadKeyView: View {
         fire()
         if key == .backspace {
           repeatTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: style == .swap ? 200_000_000 : 400_000_000)
+            try? await Task.sleep(nanoseconds: style.repeatDelay)
             while !Task.isCancelled {
               fire()
-              try? await Task.sleep(nanoseconds: style == .swap ? 69_000_000 : 100_000_000)
+              try? await Task.sleep(nanoseconds: style.repeatInterval)
             }
           }
         }

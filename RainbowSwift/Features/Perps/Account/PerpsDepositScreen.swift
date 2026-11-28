@@ -22,8 +22,8 @@ struct PerpsDepositScreen: View {
   @State private var enteringNative = true
   @State private var selectingAsset = false
   @State private var quoteFailed = false
-  @State private var gasSuggestions: PolymarketDepositGasSuggestions?
-  @State private var gasSpeed = PolymarketDepositGasSpeed.fast
+  @State private var gasSuggestions: GasSuggestions?
+  @State private var gasSpeed = GasSpeed.fast
   @State private var gasLimit: Int?
   @State private var nativePrice: Double?
   @State private var review: PerpsDepositExecution.Review?
@@ -102,14 +102,14 @@ struct PerpsDepositScreen: View {
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
         Spacer(minLength: 0)
         HStack(spacing: 2) {
-          RText(enteringNative ? "$" + PolymarketDepositFlow.addCommas(nativeAmount) : PolymarketDepositFlow.addCommas(amount), .balance, weight: .heavy, color: assetColor, numberOfLines: 1, align: .center)
+          RText(enteringNative ? "$" + FundingDepositAmount.addCommas(nativeAmount) : FundingDepositAmount.addCommas(amount), .balance, weight: .heavy, color: assetColor, numberOfLines: 1, align: .center)
             .minimumScaleFactor(0.5).monospacedDigit()
-          PolymarketDepositCaret(color: assetColor, value: enteringNative ? nativeAmount : amount)
+          FundingCaret(color: assetColor, value: enteringNative ? nativeAmount : amount)
         }
         Button { enteringNative.toggle() } label: {
           HStack(spacing: 4) {
             if enteringNative, let selected { RainbowCoinIcon(icon: selected.iconURL, symbol: selected.symbol, size: 16) }
-            RText(enteringNative ? amount : "$" + PolymarketDepositFlow.addCommas(nativeAmount), .body17, weight: .bold, token: .labelSecondary)
+            RText(enteringNative ? amount : "$" + FundingDepositAmount.addCommas(nativeAmount), .body17, weight: .bold, token: .labelSecondary)
             Image(systemName: "arrow.up.arrow.down").foregroundStyle(assetColor)
           }.padding(.horizontal, 16).padding(.vertical, 8)
         }
@@ -141,7 +141,7 @@ struct PerpsDepositScreen: View {
             nativePrice = nil
           }
           selected = asset
-          gasLimit = PolymarketDepositGasLimit.defaultLimit(chainID: asset.chainId)
+          gasLimit = GasPolicy.defaultSwapLimit(chainID: asset.chainId)
           review = nil
           setProgress(progress)
           selectingAsset = false
@@ -151,14 +151,14 @@ struct PerpsDepositScreen: View {
         .padding(.horizontal, 12)
       }
       }
-      PolymarketDepositSlider(progress: progress, hasBalance: selected != nil, icon: selected?.iconURL,
+      FundingDepositSlider(progress: progress, hasBalance: selected != nil, icon: selected?.iconURL,
         symbol: selected?.symbol ?? "", color: assetColor, onChange: { setProgress($0) }, onMax: { setProgress(100) })
-      PolymarketDepositNumberPad { type($0) }
+      FundingNumberPad { type($0) }
       HStack(spacing: 12) {
-        PolymarketDepositGasButton(suggestions: gasSuggestions, speed: $gasSpeed, feeText: feeText,
+        FundingGasButton(suggestions: gasSuggestions, speed: $gasSpeed, feeText: feeText,
           isLoading: loadingQuote || gasLimit == nil, isSponsored: review?.isSponsored == true)
         Rectangle().fill(RColor.separatorTertiary).frame(width: 1, height: 32)
-        PolymarketDepositHoldButton(label: label, accent: perpsGreen,
+        FundingHoldButton(label: label, accent: perpsGreen,
           disabled: rawAmount == nil || quote == nil || quotedKey != quoteKey || gasSuggestions == nil || processing) {
           guard router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) else { return }
           Task { await deposit() }
@@ -191,13 +191,13 @@ struct PerpsDepositScreen: View {
     .accessibilityIdentifier("deposit-screen")
   }
 
-  private var assetColor: Color { PolymarketDepositColor.assetColor(hex: selected?.primaryColor, dark: colorScheme == .dark) }
+  private var assetColor: Color { FundingAssetColor.assetColor(hex: selected?.primaryColor, dark: colorScheme == .dark) }
 
   private func setProgress(_ next: Double) {
     progress = min(100, max(0, next))
     guard let selected else { amount = "0"; nativeAmount = "0"; isAtMax = false; return }
     lastInteractionWasSlider = true
-    let result = PolymarketDepositFlow.amountFromProgress(progress, balance: maxSwappable,
+    let result = FundingDepositAmount.amountFromProgress(progress, balance: maxSwappable,
       price: Decimal(selected.priceUSD ?? 0), decimals: selected.decimals)
     isAtMax = result.trueBalance != nil
     amount = result.amount
@@ -217,27 +217,27 @@ struct PerpsDepositScreen: View {
     }
     if key != "delete", let point = next.firstIndex(of: "."),
        next.distance(from: point, to: next.endIndex) - 1 > decimals { return }
-    let value = PolymarketDepositFlow.parse(next)
+    let value = FundingDepositAmount.parse(next)
     let price = Decimal(selected.priceUSD ?? 0)
     if enteringNative {
       nativeAmount = next
-      amount = price > 0 ? PolymarketDepositFlow.fixed(value / price, places: selected.decimals, mode: .down, trimmed: true) : "0"
+      amount = price > 0 ? FundingDepositAmount.fixed(value / price, places: selected.decimals, mode: .down, trimmed: true) : "0"
     } else {
       amount = next
-      nativeAmount = PolymarketDepositFlow.fixed(value * price, places: 2, mode: .plain)
+      nativeAmount = FundingDepositAmount.fixed(value * price, places: 2, mode: .plain)
     }
     lastInteractionWasSlider = false
     isAtMax = false
-    progress = PolymarketDepositFlow.progress(amount: PolymarketDepositFlow.parse(amount), balance: maxSwappable)
+    progress = FundingDepositAmount.progress(amount: FundingDepositAmount.parse(amount), balance: maxSwappable)
   }
 
   @MainActor private func refreshGas() async {
     guard let chainID = selected?.chainId else { return }
-    gasLimit = PolymarketDepositGasLimit.defaultLimit(chainID: chainID)
+    gasLimit = GasPolicy.defaultSwapLimit(chainID: chainID)
     nativePrice = app.nativeAssetPrice(chainId: chainID)
     while !Task.isCancelled {
       do {
-        let suggestions = try await PolymarketDepositGasSuggestions.fetch(chainID: chainID)
+        let suggestions = try await GasSuggestions.fetch(chainID: chainID)
         guard !Task.isCancelled, selected?.chainId == chainID else { return }
         gasSuggestions = suggestions
         if lastInteractionWasSlider { setProgress(progress) }
@@ -245,7 +245,7 @@ struct PerpsDepositScreen: View {
         guard !Task.isCancelled else { return }
         Log.warn("[perps] deposit gas unavailable: \(error.localizedDescription)")
       }
-      if nativePrice == nil { nativePrice = await PolymarketDepositNativePrice.fetch(chainID: chainID) }
+      if nativePrice == nil { nativePrice = await GasNativePrice.fetch(chainID: chainID) }
       try? await Task.sleep(for: .seconds(12))
     }
   }

@@ -15,18 +15,14 @@ final class CoinListPreferences {
 
   init(defaults: UserDefaults = .standard) {
     self.defaults = defaults
-    if let data = defaults.data(forKey: "wallets"),
-       let wallets = try? JSONDecoder().decode([Account].self, from: data) {
-      let selected = defaults.string(forKey: "selectedAccountID").flatMap(UUID.init(uuidString:))
-      if let address = (wallets.first { $0.id == selected } ?? wallets.first)?.address { load(address: address) }
-    }
+    if let address = AccountStorage.selectedAccount(defaults: defaults)?.address { load(address: address) }
   }
 
   func load(address: String) {
     guard self.address != address.lowercased() else { return }
     self.address = address.lowercased()
-    pinned = Set(defaults.stringArray(forKey: "pinned-coins-obj-" + self.address) ?? [])
-    hidden = Set(defaults.stringArray(forKey: "hidden-coins-" + self.address) ?? [])
+    pinned = Set(Preference<[String]>.pinnedCoins(self.address).value(in: defaults))
+    hidden = Set(Preference<[String]>.hiddenCoins(self.address).value(in: defaults))
     selected.removeAll()
     isEditing = false
   }
@@ -34,17 +30,17 @@ final class CoinListPreferences {
   func hidden(for address: String) -> Set<String> {
     let address = address.lowercased()
     if self.address == address { return hidden }
-    return Set(defaults.stringArray(forKey: "hidden-coins-" + address) ?? [])
+    return Set(Preference<[String]>.hiddenCoins(address).value(in: defaults))
   }
 
   func togglePin(_ id: String) {
     if pinned.contains(id) { pinned.remove(id) } else { pinned.insert(id) }
-    defaults.set(Array(pinned), forKey: "pinned-coins-obj-" + address)
+    Preference<[String]>.pinnedCoins(address).set(Array(pinned), in: defaults)
   }
 
   func toggleHidden(_ id: String) {
     if hidden.contains(id) { hidden.remove(id) } else { hidden.insert(id) }
-    defaults.set(Array(hidden), forKey: "hidden-coins-" + address)
+    Preference<[String]>.hiddenCoins(address).set(Array(hidden), in: defaults)
   }
 
   var action: Action {
@@ -66,14 +62,14 @@ final class CoinListPreferences {
   func applyPin() {
     if action == .unpin { pinned.subtract(selected) }
     else if action == .standard { pinned.formUnion(selected) }
-    defaults.set(Array(pinned), forKey: "pinned-coins-obj-" + address)
+    Preference<[String]>.pinnedCoins(address).set(Array(pinned), in: defaults)
     selected.removeAll()
   }
 
   func applyHidden() {
     guard action != .none && action != .unpin else { return }
     hidden.formSymmetricDifference(selected)
-    defaults.set(Array(hidden), forKey: "hidden-coins-" + address)
+    Preference<[String]>.hiddenCoins(address).set(Array(hidden), in: defaults)
     selected.removeAll()
   }
 }

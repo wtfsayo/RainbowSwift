@@ -64,7 +64,7 @@ struct RainbowToastDisplay: View {
   @Environment(ActivityStore.self) private var activity
   @Environment(AppRouter.self) private var router
   @Environment(RemoteConfigStore.self) private var config
-  @AppStorage("experimental.Rainbow Toasts") private var experimental = false
+  @AppStorage(.experimental(.rainbowToasts)) private var experimental: Bool
   @State private var store = RainbowToastStore.shared
   @State private var selected: PendingSend?
   @State private var retrySwapAfterDismiss = false
@@ -81,6 +81,26 @@ struct RainbowToastDisplay: View {
       }
     }
     .onPreferenceChange(ToastHitRegions.self) { store.hitRegions = $0 }
+    .onChange(of: app.account?.address) { _, _ in store.removeAll() }
+    .task(id: app.account?.address) {
+      guard let address = app.account?.address else { return }
+      let sends = PendingSendStore.shared.updates()
+      let purchases = PendingCashPurchaseStore.shared.updates()
+      await withTaskGroup(of: Void.self) { group in
+        group.addTask { @MainActor in
+          for await transaction in sends {
+            guard transaction.from.caseInsensitiveCompare(address) == .orderedSame else { continue }
+            store.handleTransaction(transaction)
+          }
+        }
+        group.addTask { @MainActor in
+          for await purchase in purchases {
+            guard purchase.walletAddress.caseInsensitiveCompare(address) == .orderedSame else { continue }
+            store.handleTransaction(purchase.toastTransaction)
+          }
+        }
+      }
+    }
     .onChange(of: selected?.id) { _, id in store.showingDetails = id != nil }
     .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.toasts.map(\.id))
     .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.expanded)

@@ -7,7 +7,7 @@ import UIKit
 
 // MARK: - Asset color
 
-enum PolymarketDepositColor {
+enum FundingAssetColor {
   /// `minifiedAsset.highContrastColor` resolved for the mode; '#999999' when no asset (DepositAmountInput.tsx:53-55).
   static func assetColor(hex: String?, dark: Bool) -> Color {
     guard let value = hex?.trimmingCharacters(in: CharacterSet(charactersIn: "#")), value.count == 6, let rgb = UInt32(value, radix: 16) else {
@@ -43,7 +43,7 @@ enum PolymarketDepositColor {
 /// PerpsSwapButton: 48pt capsule, 400ms hold (sine in-out) with a brightened progress fill, scale 0.9 while pressed,
 /// success haptic on completion, 0.4 opacity while disabled. Dark: accent fill under a 12% black wash with a 2pt label@0.16
 /// stroke and black label; light: accent fill with white label.
-struct PolymarketDepositHoldButton: View {
+struct FundingHoldButton: View {
   let label: String
   let accent: Color
   let disabled: Bool
@@ -100,9 +100,9 @@ struct PolymarketDepositHoldButton: View {
 // MARK: - Gas menu
 
 /// GasButton: speed + estimated fee, opening GasMenu; the menu is disabled while sponsored.
-struct PolymarketDepositGasButton: View {
-  let suggestions: PolymarketDepositGasSuggestions?
-  @Binding var speed: PolymarketDepositGasSpeed
+struct FundingGasButton: View {
+  let suggestions: GasSuggestions?
+  @Binding var speed: GasSpeed
   let feeText: String?
   let isLoading: Bool
   let isSponsored: Bool
@@ -110,7 +110,7 @@ struct PolymarketDepositGasButton: View {
 
   var body: some View {
     Menu {
-      ForEach(PolymarketDepositGasSpeed.allCases, id: \.self) { option in
+      ForEach([GasSpeed.normal, .fast, .urgent], id: \.self) { option in
         Button {
           speed = option
         } label: {
@@ -149,7 +149,7 @@ struct PolymarketDepositGasButton: View {
 // MARK: - Slider
 
 /// DepositSlider (SliderWithLabels): `[icon] Depositing 25%` + Max, 10pt bar (16 while dragging) with a 16pt scrubber.
-struct PolymarketDepositSlider: View {
+struct FundingDepositSlider: View {
   /// 0...100
   let progress: Double
   let hasBalance: Bool
@@ -183,14 +183,7 @@ struct PolymarketDepositSlider: View {
       }
       GeometryReader { geometry in
         let width = max(geometry.size.width, 1)
-        let usable = max(0, width - 16)
-        HStack(spacing: 0) {
-          RoundedRectangle(cornerRadius: 8).fill(color.opacity(dragging ? 1 : 0.9)).frame(width: usable * CGFloat(position))
-          RoundedRectangle(cornerRadius: 4).fill(RColor.label).frame(width: 4, height: (dragging ? 16 : 10) * 5 / 6).frame(width: 16)
-          RoundedRectangle(cornerRadius: 8).fill(RColor.separatorSecondary)
-        }
-        .frame(height: dragging ? 16 : 10)
-        .frame(height: 16)
+        FundingSliderTrack(width: width, position: position, color: color, dragging: dragging)
         .contentShape(Rectangle().inset(by: -10))
         .gesture(DragGesture(minimumDistance: 0)
           .onChanged { gesture in
@@ -232,11 +225,11 @@ struct PolymarketDepositSlider: View {
 // MARK: - Number pad
 
 /// Shared swap keypad with its source-specific repeat timing.
-struct PolymarketDepositNumberPad: View {
+struct FundingNumberPad: View {
   let onKey: (String) -> Void
 
   var body: some View {
-    NumberPad(style: .swap) { key in
+    NumberPad(style: NumberPadStyle(showsSeparator: true, height: 209, repeatDelay: 200_000_000, repeatInterval: 69_000_000)) { key in
       switch key {
       case .digit(let digit): onKey(String(digit))
       case .decimal: onKey(".")
@@ -249,7 +242,7 @@ struct PolymarketDepositNumberPad: View {
 // MARK: - Caret
 
 /// InputValueCaret: 400ms hold then blink.
-struct PolymarketDepositCaret: View {
+struct FundingCaret: View {
   let color: Color
   let value: String
   @State private var visible = true
@@ -267,5 +260,91 @@ struct PolymarketDepositCaret: View {
         }
       }
       .accessibilityHidden(true)
+  }
+}
+
+enum FundingAssets {
+  static let usdcIconURL = URL(string: "https://rainbowme-res.cloudinary.com/image/upload/v1668633498/assets/ethereum/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.png")
+}
+// MARK: - Slider
+
+/// SliderWithLabels as WithdrawalScreen configures it: icon, title, percentage, Max (always enabled), 10pt bar (16 while
+/// dragging) with a 16pt scrubber. `progress` (0...100) is driven by the flow, so a number pad entry moves the thumb.
+struct FundingWithdrawalSlider: View {
+  let progress: Double
+  let accent: Color
+  let iconURL: URL?
+  let onChange: (Double) -> Void
+  let onMax: () -> Void
+  @Environment(\.colorScheme) private var colorScheme
+  @State private var dragging = false
+  @State private var dragStart = 0.0
+
+  private var position: Double { min(1, max(0, progress / 100)) }
+
+  var body: some View {
+    VStack(spacing: 14) {
+      HStack(spacing: 6) {
+        RainbowCoinIcon(icon: iconURL, symbol: "USDC", size: 16)
+        HStack(spacing: 3) {
+          RText(L.t("perps.withdraw.slider_label"), .sub15, weight: .bold, token: colorScheme == .dark ? .labelQuaternary : .labelTertiary)
+          RText("\(Int(progress.rounded()))%", .sub15, weight: .heavy, token: .labelSecondary)
+            .opacity(progress.rounded() == 0 ? 0.2 : 1)
+        }
+        Spacer()
+        Button(L.t("swap.max")) {
+          UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+          onMax()
+        }
+        .font(.custom(RainbowWeight.heavy.rawValue, size: 15))
+        .foregroundStyle(RColor.labelSecondary)
+      }
+      GeometryReader { geometry in
+        let width = max(geometry.size.width, 1)
+        FundingSliderTrack(width: width, position: position, color: accent, dragging: dragging)
+        .contentShape(Rectangle().inset(by: -10))
+        .gesture(DragGesture(minimumDistance: 0)
+          .onChanged { gesture in
+            if !dragging {
+              dragging = true
+              dragStart = position
+              UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+            }
+            let next = min(1, max(0, dragStart + Double(gesture.translation.width / width)))
+            onChange(next * 100)
+          }
+          .onEnded { _ in
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { dragging = false }
+          })
+        .accessibilityElement()
+        .accessibilityLabel(L.t("perps.withdraw.slider_label"))
+        .accessibilityValue("\(Int(progress.rounded())) percent")
+        .accessibilityAdjustableAction { direction in
+          onChange(min(100, max(0, progress + (direction == .increment ? 25 : -25))))
+        }
+      }.frame(height: 16)
+    }
+    .padding(.horizontal, 20)
+    .frame(height: 78)
+    .animation(dragging ? nil : .spring(response: 0.35, dampingFraction: 0.8), value: progress)
+  }
+}
+
+private struct FundingSliderTrack: View {
+  let width: CGFloat
+  let position: Double
+  let color: Color
+  let dragging: Bool
+
+  var body: some View {
+    HStack(spacing: 0) {
+      RoundedRectangle(cornerRadius: 8).fill(color.opacity(dragging ? 1 : 0.9))
+        .frame(width: max(0, width - 16) * CGFloat(position))
+      RoundedRectangle(cornerRadius: 4).fill(RColor.label)
+        .frame(width: 4, height: (dragging ? 16 : 10) * 5 / 6).frame(width: 16)
+      RoundedRectangle(cornerRadius: 8).fill(RColor.separatorSecondary)
+    }
+    .frame(height: dragging ? 16 : 10)
+    .frame(height: 16)
   }
 }

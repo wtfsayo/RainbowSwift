@@ -36,16 +36,15 @@ enum PolymarketWithdrawalConfig {
   static let quotedDescription = "Withdrawal via swaps"
   /// `ETH_ADDRESS`: the buy-token address RN sends to the quote API for a chain's native asset.
   static let nativeAddress = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
-  private static let selectedChainKey = "\(id)-withdrawalStore.selectedChainId"
 
   /// createWithdrawalStore: the chain defaults to `defaultChain` and (`persistSelectedChain: true`) is remembered.
   static var persistedChainID: Int {
-    let stored = UserDefaults.standard.integer(forKey: selectedChainKey)
+    let stored = Preference<Int>.polymarketWithdrawalChain.value
     return stored > 0 ? stored : defaultChainID
   }
 
   static func persistChainID(_ chainID: Int) {
-    UserDefaults.standard.set(chainID, forKey: selectedChainKey)
+    Preference<Int>.polymarketWithdrawalChain.set(chainID)
   }
 }
 

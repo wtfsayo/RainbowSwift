@@ -14,7 +14,7 @@ struct AddWalletSheet: View {
   @Environment(\.dismiss) private var dismiss
   @State private var cloudUnavailable = false
   @State private var showRestore = false
-  @AppStorage("experimental.Hardware Wallets") private var hardwareEnabled = true
+  @AppStorage(.experimental(.hardwareWallets)) private var hardwareEnabled: Bool
 
   var body: some View {
     VStack(spacing: 24) {

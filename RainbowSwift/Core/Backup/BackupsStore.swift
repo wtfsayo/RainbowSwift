@@ -8,8 +8,6 @@ enum BackupProvider: String {
 
 enum BackupsStore {
   private static let providerKey = "backupProvider"
-  private static let promptCountKey = "timesPromptedForBackup"
-  private static let promptDateKey = "lastBackupPromptAt"
 
   static var backupProvider: BackupProvider? {
     get { UserDefaults.standard.string(forKey: providerKey).flatMap(BackupProvider.init(rawValue:)) }
@@ -17,9 +15,8 @@ enum BackupsStore {
   }
 
   static func recordPromptDismissal() {
-    let defaults = UserDefaults.standard
-    if defaults.integer(forKey: promptCountKey) == 0 { defaults.set(1, forKey: promptCountKey) }
-    defaults.set(Date().timeIntervalSince1970 * 1000, forKey: promptDateKey)
+    if Preference<Int>.timesPromptedForBackup.value == 0 { Preference<Int>.timesPromptedForBackup.set(1) }
+    Preference<Double>.lastBackupPromptAt.set(Date().timeIntervalSince1970 * 1000)
   }
 }
 

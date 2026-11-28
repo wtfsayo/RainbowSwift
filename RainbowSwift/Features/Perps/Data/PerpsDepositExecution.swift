@@ -55,10 +55,10 @@ struct PerpsDepositExecution {
 
     if swap.allowanceNeeded == true {
       guard let spender = swap.allowanceTarget, AddressValidation.looksLikeAddress(spender),
-            let approvalData = PolymarketDepositExecutor.approveData(spender: spender) else { return fallback }
+            let approvalData = GasPolicy.approveData(spender: spender) else { return fallback }
       let approval = (try? await network.rpc.estimateGas(from: quote.address, to: quote.sellToken, value: nil, data: approvalData))
-        .map { NSDecimalNumber(decimal: $0).intValue } ?? PolymarketDepositGasLimit.basicApproval
-      let swapLimit = quote.chainID == 1 ? await fakeApprovalGas(quote, spender: spender, endpoint: network.rpc.endpoint) : nil
+        .map { NSDecimalNumber(decimal: $0).intValue } ?? GasPolicy.basicApproval
+      let swapLimit = GasSimulation.supportsApprovalOverride(chainID: quote.chainID) ? await fakeApprovalGas(quote, spender: spender, endpoint: network.rpc.endpoint) : nil
       return approval + (swapLimit ?? fallback)
     }
     guard let call = try? SwapSigner.prepare(swap),

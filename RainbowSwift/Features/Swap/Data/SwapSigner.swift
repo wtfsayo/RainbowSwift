@@ -90,7 +90,7 @@ enum SwapSigner {
         let gas = try await network.rpc.estimateGas(from: owner, to: call.to, value: value, data: call.data)
         guard gas > 0, gas <= Decimal(Int.max / 2) else { throw SwapExecutionError.invalidQuote }
         let gasLimit = NSDecimalNumber(decimal: gas).intValue * 12 / 10
-        let suggestions = try await SendGasSuggestions.fetch(network: network)
+        let suggestions = try await GasSuggestions.fetch(network: network)
         let maxFee = AmountFormatting.plainString(suggestions.maxFee(for: .fast))
         let fee: TransferSigner.Fee = suggestions.isEIP1559
           ? .eip1559(maxFee: maxFee, priorityFee: AmountFormatting.plainString(suggestions.priority(for: .fast)))
@@ -310,9 +310,9 @@ enum SwapSigner {
     guard let approval, quote.swapType != "wrap", quote.swapType != "unwrap" else {
       return try await estimateGasLimit(quote, call: call, owner: owner, network: network, networks: networks)
     }
-    if network.chainID == 1, let target = quote.allowanceTarget {
+    if GasSimulation.supportsApprovalOverride(chainID: network.chainID), let target = quote.allowanceTarget {
       do {
-        let slot = try await network.rpc.traceApprovalSlot(from: owner, token: approval.to, data: approval.data)
+        let slot = try await GasSimulation.traceApprovalSlot(rpc: network.rpc, from: owner, token: approval.to, data: approval.data)
         let amount = "0x" + Data.bigEndianDecimal(quote.sellAmount).hexString
         var start = 0
         var end = 16
@@ -327,7 +327,7 @@ enum SwapSigner {
                              "gasPrice": "0x" + String(100_000_000_000 as UInt64, radix: 16)]
           let succeeded: Bool
           do {
-            try await network.rpc.callWithStateOverride(transaction: transaction, token: approval.to, slot: slot, value: amount)
+            try await GasSimulation.callWithStateOverride(rpc: network.rpc, transaction: transaction, token: approval.to, slot: slot, value: amount)
             succeeded = true
           } catch is CancellationError {
             throw CancellationError()

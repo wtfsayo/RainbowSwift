@@ -430,13 +430,12 @@ struct RewardsScreen: View {
       ])
       guard app.account?.address == address else { return }
       airdrop = response.result
-      let key = "rnbwRewardsAirdropFlow." + address.lowercased()
       let claimed = response.result.available.amountInDecimal != response.result.airdropped.amountInDecimal
-      if UserDefaults.standard.bool(forKey: key) || claimed { showOverview() } else { scene = .intro }
+      if Preference<Bool>.rewardsAirdropFlow(address).value || claimed { showOverview() } else { scene = .intro }
       await load()
     } catch {
       guard app.account?.address == address else { return }
-      if UserDefaults.standard.bool(forKey: "rnbwRewardsAirdropFlow." + address.lowercased()) {
+      if Preference<Bool>.rewardsAirdropFlow(address).value {
         scene = .overview
         await load()
       } else {
@@ -447,7 +446,7 @@ struct RewardsScreen: View {
 
   @MainActor private func showOverview() {
     if let address = app.account?.address {
-      UserDefaults.standard.set(true, forKey: "rnbwRewardsAirdropFlow." + address.lowercased())
+      Preference<Bool>.rewardsAirdropFlow(address).set(true)
     }
     scene = .overview
   }

@@ -118,12 +118,12 @@ struct SettingsSheet: View {
   @State private var backupRevision = 0
   @State private var experimentalRevision = 0
   @State private var delegationNetworks = Dictionary(uniqueKeysWithValues: ((try? BackendNetworksClient.bundledNetworks()) ?? []).map { ($0.id, $0) })
-  @AppStorage("experimental.7702 Delegation") private var delegationExperimental = false
-  @AppStorage("experimental.languageSettings") private var languageSettings = true
-  @AppStorage("doNotTrack") private var doNotTrack = false
-  @AppStorage("connectedToAnvil") private var connectedToAnvil = false
-  @AppStorage("nativeCurrency") private var currencyCode = "USD"
-  @AppStorage("theme") private var theme = "system"
+  @AppStorage(.experimental(.delegation)) private var delegationExperimental: Bool
+  @AppStorage(.experimental(.languageSettings)) private var languageSettings: Bool
+  @AppStorage(.doNotTrack) private var doNotTrack: Bool
+  @AppStorage(.connectedToAnvil) private var connectedToAnvil: Bool
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  @AppStorage(.theme) private var theme: String
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.colorScheme) private var colorScheme
   @State private var notificationAuthorization: UNAuthorizationStatus = .notDetermined
@@ -135,26 +135,19 @@ struct SettingsSheet: View {
   @State private var notificationError: String?
   @State private var notificationNetworkMonitor: NWPathMonitor?
   @State private var notificationOnline = false
-  @AppStorage("notificationGroup.owner") private var ownerNotifications = true
-  @AppStorage("notificationGroup.watcher") private var watcherNotifications = false
-  @AppStorage("experimental.Notifications") private var notificationsEnabled = true
-  @AppStorage("experimental.ENS Profiles") private var profilesEnabled = true
+  @AppStorage(.ownerNotifications) private var ownerNotifications: Bool
+  @AppStorage(.watcherNotifications) private var watcherNotifications: Bool
+  @AppStorage(.experimental(.notifications)) private var notificationsEnabled: Bool
+  @AppStorage(.experimental(.profiles)) private var profilesEnabled: Bool
   @State private var showingPrivacyProfile = false
   @State private var privacyNFTStore = NFTStore()
   @State private var updatingShowcase = false
   @State private var showcaseError: String?
-  @AppStorage("dev_section_enabled") private var developerEnabled = SettingsSheet.developerDefault
+  @AppStorage(.developerEnabled) private var developerEnabled: Bool
 
   private enum Page: Hashable { case backup, walletBackup, manualBackup, currency, language, warning, secret, privacy, appIcon, developer, support, supportCategories, notifications, notificationWallet(Account), walletDelegations(Account), cloudBackups }
   private enum SecretKind { case phrase, key }
   private let itemType = RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .semibold)
-  private static var developerDefault: Bool {
-    #if DEBUG
-    return !AppEnvironment.isTest
-    #else
-    return false
-    #endif
-  }
 
   var body: some View {
     NavigationStack(path: $path) {
@@ -1161,12 +1154,11 @@ struct SettingsSheet: View {
 
   private func isBackedUp(_ account: Account) -> Bool {
     _ = backupRevision
-    let defaults = UserDefaults.standard
     if app.wallets.first(where: { $0.id == account.id })?.backedUp == true { return true }
-    return defaults.bool(forKey: "manualBackup.\((account.groupID ?? account.id).uuidString)")
+    return Preference<Bool>.manualBackup(account.groupID ?? account.id).value
       || app.wallets.contains { wallet in
         wallet.groupID != nil && wallet.groupID == account.groupID
-          && defaults.bool(forKey: "manualBackup.\(wallet.id.uuidString)")
+          && Preference<Bool>.manualBackup(wallet.id).value
       }
   }
 
@@ -1533,7 +1525,7 @@ struct SettingsSheet: View {
         if isBackingUp {
           TintButton(title: L.t(secretKind == .phrase ? "back_up.manual.seed.confirm_save" : "back_up.manual.pkey.confirm_save"), accent: Color(hex: 0x0000FF), height: 46, style: .solid) {
             guard let account = backupAccount else { return }
-            UserDefaults.standard.set(true, forKey: "manualBackup.\((account.groupID ?? account.id).uuidString)")
+            Preference<Bool>.manualBackup(account.groupID ?? account.id).set(true)
             let ids = Set(app.wallets.filter { ($0.groupID ?? $0.id) == (account.groupID ?? account.id) }.map(\.id))
             app.markBackedUp(ids, type: .manual, date: Date(), file: nil)
             BackupsStore.backupProvider = .manual

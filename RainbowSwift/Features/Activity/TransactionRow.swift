@@ -29,7 +29,7 @@ struct TransactionRow: View {
                     color: pending.resolution == "failed" ? RColor.Legacy.red : RColor.labelTertiary)
                 .offset(y: pending.action == "swap" && pending.resolution != "failed" ? 1 : 0)
             }
-            RText(L.t("transactions.type.\(pending.action == "speed_up" ? "speed_up" : pending.action == "cancel" ? "cancel" : pending.action == "swap" ? "swap" : "send").\(pending.resolution == "confirmed" ? "confirmed" : pending.resolution == "failed" ? "failed" : "pending")"), .deprecated14, weight: .semibold, resolvedColor: { [self] mode, contextAccent in pending.resolution == "failed" ? RColor.Legacy.red : pending.resolution == nil ? RColor.Legacy.appleBlue : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
+            RText(pending.activityTitle, .deprecated14, weight: .semibold, resolvedColor: { [self] mode, contextAccent in pending.resolution == "failed" ? RColor.Legacy.red : pending.resolution == nil ? RColor.Legacy.appleBlue : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
             Spacer(minLength: 8)
             RText(pending.activityValues(assets: app.userAssets).0, .deprecated14, weight: .regular, token: .labelTertiary, numberOfLines: 1, align: .trailing)
           }

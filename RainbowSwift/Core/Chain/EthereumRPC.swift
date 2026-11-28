@@ -7,7 +7,7 @@ struct TransferNetwork {
   let explorer: URL?
 
   private static let networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
-  static var connectedToAnvil: Bool { UserDefaults.standard.bool(forKey: "connectedToAnvil") }
+  static var connectedToAnvil: Bool { Preference<Bool>.connectedToAnvil.value }
   static var mainnet: TransferNetwork { broadcasting(chainId: 1)! }
   static func chainName(_ chainID: Int) -> String? { networks.first { $0.id == chainID }?.name }
   static let sepolia = TransferNetwork(rpc: .sepolia, chainID: 11155111, name: "Sepolia", explorer: URL(string: "https://sepolia.etherscan.io"))
@@ -21,10 +21,6 @@ struct TransferNetwork {
   }
 }
 
-struct TransferFeeHistory {
-  let baseFee: Decimal
-  let priorities: [Decimal]
-}
 
 struct TransactionReceipt {
   let status: Bool
@@ -85,22 +81,6 @@ struct EthereumRPC {
     try await quantity("eth_gasPrice", [String]())
   }
 
-  func transferFeeHistory() async throws -> TransferFeeHistory {
-    struct History: Decodable {
-      let baseFeePerGas: [String]
-      let reward: [[String]]
-    }
-    async let history: History = call("eth_feeHistory", ["0x1", "latest", [10, 50, 90]])
-    async let suggested = quantity("eth_maxPriorityFeePerGas", [String]())
-    let (result, fallback) = try await (history, suggested)
-    guard let last = result.baseFeePerGas.last, let base = Decimal(hexQuantity: last),
-          let rewards = result.reward.last, rewards.count == 3 else { throw RPCError.badResponse }
-    let priorities = try rewards.map { value -> Decimal in
-      guard let parsed = Decimal(hexQuantity: value) else { throw RPCError.badResponse }
-      return parsed > 0 ? parsed : fallback
-    }
-    return TransferFeeHistory(baseFee: base, priorities: priorities)
-  }
 
   /// Estimates gas for a transaction; value is an integer amount in wei.
   func estimateGas(from: String, to: String?, value: Decimal?, data: Data?) async throws -> Decimal {
@@ -134,23 +114,6 @@ struct EthereumRPC {
     try await call("eth_call", [["to": to, "data": data], "latest"])
   }
 
-  func traceApprovalSlot(from: String, token: String, data: Data) async throws -> String {
-    struct Ignored: Decodable { init(from decoder: Decoder) throws {} }
-    struct Account: Decodable { let storage: [String: Ignored]? }
-    struct Trace: Decodable { let stateDiff: [String: Account]? }
-    let block = try await intQuantity("eth_blockNumber", [String]())
-    guard block >= 20 else { throw RPCError.badResponse }
-    let transaction = ["from": from, "to": token, "data": "0x" + data.hexString, "value": "0x0"]
-    let trace: Trace = try await call("trace_call", [transaction, ["stateDiff"], "0x" + String(block - 20, radix: 16)])
-    guard let account = trace.stateDiff?.first(where: { $0.key.lowercased() == token.lowercased() }),
-          let slot = account.value.storage?.keys.first else { throw RPCError.badResponse }
-    return slot
-  }
-
-  func callWithStateOverride(transaction: [String: String], token: String, slot: String, value: String) async throws {
-    let override = [token: ["stateDiff": [slot: value]]]
-    let _: String = try await call("eth_call", [transaction, "latest", override])
-  }
 
   func transactionReceipt(hash: String) async throws -> TransactionReceipt? {
     var request = URLRequest(url: endpoint)
@@ -172,7 +135,7 @@ struct EthereumRPC {
 
   // MARK: - Transport
 
-  private func call<T: Decodable>(_ method: String, _ params: [Any]) async throws -> T {
+  func call<T: Decodable>(_ method: String, _ params: [Any]) async throws -> T {
     var request = URLRequest(url: endpoint)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -219,7 +182,7 @@ private struct NodeError: Decodable {
   let message: String
 }
 
-private extension EthereumRPC {
+extension EthereumRPC {
   func quantity(_ method: String, _ params: [Any]) async throws -> Decimal {
     let hex: String = try await call(method, params)
     guard let value = Decimal(hexQuantity: hex) else { throw RPCError.badResponse }

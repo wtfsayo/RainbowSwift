@@ -46,23 +46,22 @@ final class PolymarketWithdrawalFlow {
   var alert: AlertContent?
   private var source: Source = .slider
 
-  private static let posix = Locale(identifier: "en_US_POSIX")
   private static let quoteStaleAfter: TimeInterval = 30
 
   // MARK: Derived values
 
   /// Balance as the plain decimal string RN keeps (`getBalance()`).
-  var balanceText: String? { balance.map { Self.plain($0) } }
+  var balanceText: String? { balance.map { FundingWithdrawalAmount.plain($0) } }
 
   /// The amount submitted: the exact balance at max, else the typed/slider amount (`isAtMax ? balance : displayedAmount`).
   var effectiveAmountText: String {
     if isAtMax, let balanceText { return balanceText }
-    return Self.sanitize(amountText)
+    return FundingWithdrawalAmount.sanitize(amountText)
   }
 
   var inputError: InputError? {
     guard let balance else { return nil }
-    let amount = Self.parse(effectiveAmountText)
+    let amount = FundingWithdrawalAmount.parse(effectiveAmountText)
     if amount == 0 { return .zero }
     if amount > balance { return .overBalance }
     return nil
@@ -71,12 +70,12 @@ final class PolymarketWithdrawalFlow {
   /// `$` + addCommasToNumber(displayedAmount, '0'); `$0` for empty or zero.
   var formattedAmount: String {
     if amountText.isEmpty || amountText == "0" { return "$0" }
-    return "$" + Self.addCommas(amountText)
+    return "$" + FundingWithdrawalAmount.addCommas(amountText)
   }
 
   /// formatBalance: `$1,234.56`.
   var formattedBalance: String? {
-    balance.map { "$" + Self.addCommas(Self.fixed($0, places: PolymarketWithdrawalConfig.amountDecimals)) }
+    balance.map { "$" + FundingWithdrawalAmount.addCommas(FundingWithdrawalAmount.fixed($0, places: PolymarketWithdrawalConfig.amountDecimals)) }
   }
 
   /// resolvedBuyTokenAddress: the selected chain's token address (native assets use the quote API placeholder).
@@ -183,7 +182,7 @@ final class PolymarketWithdrawalFlow {
   }
 
   private func applyProgress() {
-    let result = Self.valueFromProgress(sliderProgress, balance: balance ?? 0)
+    let result = FundingWithdrawalAmount.valueFromProgress(sliderProgress, balance: balance ?? 0)
     amountText = result.amount
     isAtMax = result.isMax
   }
@@ -198,13 +197,13 @@ final class PolymarketWithdrawalFlow {
   /// handlePressMaxWorklet
   func pressMax() {
     guard let balance, balance > 0 else { return }
-    if Self.parse(amountText) == balance { return }
+    if FundingWithdrawalAmount.parse(amountText) == balance { return }
     applySlider(PolymarketWithdrawalConfig.sliderMax)
   }
 
   /// NumberPad applyKey with `{ allowDecimals: true, maxDecimals: 2 }`; the slider follows the typed amount.
   func type(_ key: String) {
-    let current = Self.sanitize(amountText)
+    let current = FundingWithdrawalAmount.sanitize(amountText)
     var next: String
     switch key {
     case "delete":
@@ -221,67 +220,9 @@ final class PolymarketWithdrawalFlow {
     source = .numberpad
     amountText = next
     isAtMax = false
-    sliderProgress = Self.progress(amount: Self.sanitize(next), balance: balance ?? 0)
+    sliderProgress = FundingWithdrawalAmount.progress(amount: FundingWithdrawalAmount.sanitize(next), balance: balance ?? 0)
   }
 
-  // MARK: Slider math (utils/sliderWorklets.ts)
-
-  /// valueFromSliderProgress(progress, balance, 2)
-  static func valueFromProgress(_ progress: Double, balance: Decimal) -> (amount: String, isMax: Bool) {
-    let places = PolymarketWithdrawalConfig.amountDecimals
-    let max = PolymarketWithdrawalConfig.sliderMax
-    if progress == 0 || balance == 0 { return ("0", false) }
-    let clamped = Swift.min(max, Swift.max(0, progress))
-    if clamped >= max { return (fixed(balance, places: places), true) }
-    return (fixed(balance * Decimal(clamped / max), places: places), false)
-  }
-
-  /// sliderProgressFromAmount
-  static func progress(amount: String, balance: Decimal) -> Double {
-    guard balance > 0 else { return 0 }
-    let ratio = NSDecimalNumber(decimal: parse(amount) / balance).doubleValue * PolymarketWithdrawalConfig.sliderMax
-    return ratio.isFinite ? Swift.min(PolymarketWithdrawalConfig.sliderMax, Swift.max(0, ratio)) : 0
-  }
-
-  /// sanitizeAmount
-  static func sanitize(_ text: String) -> String {
-    let cleaned = String(text.filter { $0.isASCII && ($0.isNumber || $0 == ".") })
-    return cleaned.isEmpty ? "0" : cleaned
-  }
-
-  static func parse(_ text: String) -> Decimal {
-    var cleaned = text.replacingOccurrences(of: ",", with: "")
-    if cleaned.hasSuffix(".") { cleaned.removeLast() }
-    return Decimal(string: cleaned, locale: posix) ?? 0
-  }
-
-  static func plain(_ value: Decimal) -> String { AmountFormatting.plainString(value) }
-
-  /// toFixedWorklet: round half up to `places`, always showing `places` decimals.
-  static func fixed(_ value: Decimal, places: Int) -> String {
-    var input = value
-    var output = Decimal()
-    NSDecimalRound(&output, &input, places, .plain)
-    let text = AmountFormatting.plainString(output)
-    guard places > 0 else { return text }
-    let current = text.firstIndex(of: ".").map { text.distance(from: $0, to: text.endIndex) - 1 } ?? 0
-    if current >= places { return text }
-    return (text.contains(".") ? text : text + ".") + String(repeating: "0", count: places - current)
-  }
-
-  /// addCommasToNumber: grouping only from 1,000, keeping a typed trailing ".".
-  static func addCommas(_ text: String) -> String {
-    guard parse(text) >= 1000 else { return text }
-    let parts = text.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
-    guard let integer = parts.first else { return text }
-    var grouped = ""
-    for (offset, character) in integer.reversed().enumerated() {
-      if offset > 0 && offset % 3 == 0 { grouped.append(",") }
-      grouped.append(character)
-    }
-    let head = String(grouped.reversed())
-    return parts.count > 1 ? head + "." + parts[1] : head
-  }
 
   // MARK: Quote
 
@@ -292,7 +233,7 @@ final class PolymarketWithdrawalFlow {
       return
     }
     let amount = effectiveAmountText
-    let value = Self.parse(amount)
+    let value = FundingWithdrawalAmount.parse(amount)
     guard value > 0 else {
       quote = .idle
       return
@@ -341,7 +282,7 @@ final class PolymarketWithdrawalFlow {
   func submit(owner: String?, refreshBalance: @escaping @MainActor (String) async -> Void) async -> Bool {
     // 1. Compute and validate the amount.
     let amount = effectiveAmountText
-    guard amount != "0", !isSubmitting, let balance, Self.parse(amount) > 0, Self.parse(amount) <= balance else { return false }
+    guard amount != "0", !isSubmitting, let balance, FundingWithdrawalAmount.parse(amount) > 0, FundingWithdrawalAmount.parse(amount) <= balance else { return false }
 
     // 2. Recipient.
     guard let owner else {
@@ -366,7 +307,7 @@ final class PolymarketWithdrawalFlow {
            ready.quote.sellAmount == (try? PolymarketNumber.parseUnits(amount, decimals: PolymarketWithdrawalConfig.usdcDecimals)) {
           withdrawalQuote = ready
         } else if let buyToken {
-          withdrawalQuote = try? await PolymarketWithdrawalQuoteClient().quote(
+          withdrawalQuote = try await PolymarketWithdrawalQuoteClient().quote(
             proxy: proxyWallet.address, recipient: owner, buyToken: buyToken, targetChainID: targetChainID, amount: amount)
         }
         guard withdrawalQuote != nil else {

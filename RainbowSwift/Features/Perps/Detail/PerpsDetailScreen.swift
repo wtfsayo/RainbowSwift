@@ -381,7 +381,7 @@ private struct PerpsPriceChart: View {
   @State private var displayedChange: Double?
   @State private var inspecting = false
   @State private var error: String?
-  @AppStorage("chartSettings.perpsIndicators") private var showIndicators = true
+  @AppStorage(.perpsIndicators) private var showIndicators: Bool
   private var position: PerpsClearinghouse.PositionEntry.Position? {
     store.accounts.values.flatMap(\.assetPositions).map(\.position).first { $0.coin == symbol && perpsDecimal($0.szi) != 0 }
   }

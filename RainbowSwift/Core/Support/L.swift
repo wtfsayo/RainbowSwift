@@ -13,13 +13,13 @@ import Observation
   ]
 
   var language: String {
-    didSet { UserDefaults.standard.set(language, forKey: "language") }
+    didSet { Preference<String>.language.set(language) }
   }
 
   private let translations: [String: [String: Any]]
 
   private init() {
-    let saved = UserDefaults.standard.string(forKey: "language") ?? "en_US"
+    let saved = Preference<String>.language.value
     language = Self.languages.contains(where: { $0.code == saved }) ? saved : "en_US"
     var loaded: [String: [String: Any]] = [:]
     for locale in Self.languages {

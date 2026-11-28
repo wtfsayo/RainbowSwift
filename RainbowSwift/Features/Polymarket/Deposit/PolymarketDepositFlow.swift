@@ -9,8 +9,6 @@
 import SwiftUI
 import UIKit
 
-// Shared amount-entry controller for fixed-source deposits as well as Polymarket.
-typealias DepositFlow = PolymarketDepositFlow
 
 @MainActor @Observable
 final class PolymarketDepositFlow {
@@ -19,8 +17,7 @@ final class PolymarketDepositFlow {
   enum QuoteState {
     case idle
     case loading
-    case ready(PolymarketDepositPlan)
-    case readyDirect(DirectQuote)
+    case ready(FundingDepositPlan)
     case insufficientBalance
     case failed
   }
@@ -28,15 +25,6 @@ final class PolymarketDepositFlow {
   /// DepositQuoteStatus mapped for the receive row and submit button.
   enum Status { case zeroAmount, pending, error, insufficientBalance, success }
 
-  struct DirectQuote {
-    let gasLimit: Int
-    let nativeBalance: Decimal
-    let sponsored: Bool
-    var sponsoredReview: SponsoredCallsReview? = nil
-  }
-
-  typealias DirectQuoteProvider = @MainActor (String, Decimal) async throws -> DirectQuote
-  typealias DirectExecutor = @MainActor (String, Decimal) async throws -> Void
 
   struct AlertContent: Identifiable {
     let id = UUID()
@@ -51,7 +39,7 @@ final class PolymarketDepositFlow {
   private(set) var sliderProgress = PolymarketDepositConfig.initialSliderProgress * 100
   private(set) var quote: QuoteState = .idle
   private(set) var quoteUpdatedAt: Date?
-  private(set) var gasSuggestions: PolymarketDepositGasSuggestions?
+  private(set) var gasSuggestions: GasSuggestions?
   private(set) var gasLimit: Int?
   private(set) var nativePrice: Double?
   private(set) var recipient: PolymarketWalletDescriptor?
@@ -60,15 +48,13 @@ final class PolymarketDepositFlow {
   private var sponsoredQuoteKey: String?
   private var sponsoredPreparedAt: Date?
   private(set) var lastInteractionWasSlider = true
-  var gasSpeed = PolymarketDepositGasSpeed.fast
+  var gasSpeed = GasSpeed.fast
   var alert: AlertContent?
   var displayCurrency: NativeCurrency = .usd
   /// Full balance used for the quote when the slider is at Max (amountFromSliderProgress `trueBalance`).
   private var exactAmount: Decimal?
   private var hasConfiguredAsset = false
-  private var fixedSourceBalance: Decimal?
 
-  private static let posix = Locale(identifier: "en_US_POSIX")
   private static let sliderMax = 100.0
 
   // MARK: Derived values
@@ -77,7 +63,7 @@ final class PolymarketDepositFlow {
   var price: Decimal { Decimal(asset?.priceUSD ?? 0) }
 
   /// The amount used for quotes and execution (store `amount`).
-  var amount: Decimal { exactAmount ?? Self.parse(amountText) }
+  var amount: Decimal { exactAmount ?? FundingDepositAmount.parse(amountText) }
 
   /// Max gas fee in wei for the selected speed (calculateMaxGasFeeWorklet).
   var maxGasFeeWei: Decimal? {
@@ -88,7 +74,7 @@ final class PolymarketDepositFlow {
   /// computeMaxSwappableAmount: native assets reserve the max gas fee.
   var maxSwappable: Decimal {
     guard let asset else { return 0 }
-    guard asset.isNativeAsset, sponsoredReview == nil, let fee = maxGasFeeWei else { return fixedSourceBalance ?? asset.amount }
+    guard asset.isNativeAsset, sponsoredReview == nil, let fee = maxGasFeeWei else { return asset.amount }
     let result = asset.amount - fee / pow(Decimal(10), asset.decimals)
     return result > 0 ? result : 0
   }
@@ -104,30 +90,17 @@ final class PolymarketDepositFlow {
     if amount == 0 { return .zeroAmount }
     switch quote {
     case .idle, .loading: return .pending
-    case .ready, .readyDirect: return .success
+    case .ready: return .success
     case .insufficientBalance: return .insufficientBalance
     case .failed: return .error
     }
   }
 
-  var plan: PolymarketDepositPlan? {
+  var plan: FundingDepositPlan? {
     if case .ready(let plan) = quote { return plan }
     return nil
   }
 
-  var directQuote: DirectQuote? {
-    if case .readyDirect(let quote) = quote { return quote }
-    return nil
-  }
-
-  var insufficientDirectGas: Bool {
-    guard let quote = directQuote, !quote.sponsored, let fee = maxGasFeeWei else { return false }
-    return quote.nativeBalance < fee
-  }
-
-  var canSubmitDirect: Bool {
-    !isSubmitting && inputError == nil && directQuote != nil && gasSuggestions != nil && !insufficientDirectGas
-  }
 
   /// createAmountToReceiveStore: `~12.34 USDC`.
   var receiveAmountText: String? {
@@ -148,7 +121,7 @@ final class PolymarketDepositFlow {
 
   private func display(_ field: Field) -> String {
     let raw = field == .native ? nativeText : amountText
-    let formatted = Self.addCommas(raw.isEmpty ? "0" : raw)
+    let formatted = FundingDepositAmount.addCommas(raw.isEmpty ? "0" : raw)
     guard field == .native else { return formatted }
     return displayCurrency.code == "RUB" ? formatted + displayCurrency.symbol : displayCurrency.symbol + formatted
   }
@@ -166,19 +139,10 @@ final class PolymarketDepositFlow {
     applySlider(PolymarketDepositConfig.initialSliderProgress * Self.sliderMax)
   }
 
-  func configureFixedSource(_ source: WalletAsset, balance: Decimal) {
-    let shouldInitialize = !hasConfiguredAsset
-    asset = source
-    fixedSourceBalance = max(0, balance)
-    hasConfiguredAsset = true
-    if shouldInitialize && price <= 0 { field = .asset }
-    if shouldInitialize || lastInteractionWasSlider { applySlider(shouldInitialize ? Self.sliderMax : sliderProgress) }
-  }
 
   /// useDepositController `useListen(useWalletsStore.accountAddress)`: the source asset is resolved again for the new account.
   func resetForAccountChange() {
     asset = nil
-    fixedSourceBalance = nil
     hasConfiguredAsset = false
     amountText = "0"
     nativeText = "0"
@@ -198,7 +162,6 @@ final class PolymarketDepositFlow {
     let estimated = currentMax > 0 ? NSDecimalNumber(decimal: previous / currentMax * 100).doubleValue : 0
     let previousInteraction = lastInteractionWasSlider
     asset = newAsset
-    fixedSourceBalance = nil
     gasLimit = nil
     gasSuggestions = nil
     nativePrice = nil
@@ -220,7 +183,7 @@ final class PolymarketDepositFlow {
   func applySlider(_ progress: Double) {
     sliderProgress = progress
     lastInteractionWasSlider = true
-    let result = Self.amountFromProgress(progress, balance: maxSwappable, price: price, decimals: decimals,
+    let result = FundingDepositAmount.amountFromProgress(progress, balance: maxSwappable, price: price, decimals: decimals,
                                          nativeDecimals: displayCurrency.decimals)
     amountText = result.amount
     nativeText = result.native
@@ -241,38 +204,26 @@ final class PolymarketDepositFlow {
   /// useDepositController handleNumberPadChange: the typed field drives the other and the slider.
   func type(_ key: String) {
     guard asset != nil else { return }
-    var text = field == .native ? nativeText : amountText
-    if text == "0" && key != "." && key != "delete" { text = "" }
+    let current = field == .native ? nativeText : amountText
     let limit = field == .native ? displayCurrency.decimals : decimals
-    switch key {
-    case "delete":
-      if !text.isEmpty { text.removeLast() }
-    case ".":
-      guard limit > 0, !text.contains(".") else { return }
-      text = text.isEmpty ? "0." : text + "."
-    default:
-      guard text.count < 78 else { return }
-      if let point = text.firstIndex(of: "."), text.distance(from: text.index(after: point), to: text.endIndex) >= limit { return }
-      text += key
-    }
-    if text.isEmpty { text = "0" }
+    guard let text = FundingDepositAmount.applyingKey(key, to: current, decimals: limit) else { return }
     lastInteractionWasSlider = false
     exactAmount = nil
     switch field {
     case .asset:
       amountText = text
-      let value = Self.parse(text)
-      nativeText = value == 0 ? "0" : Self.fixed(value * price, places: displayCurrency.decimals, mode: .plain)
+      let value = FundingDepositAmount.parse(text)
+      nativeText = value == 0 ? "0" : FundingDepositAmount.fixed(value * price, places: displayCurrency.decimals, mode: .plain)
     case .native:
       nativeText = text
-      let value = Self.parse(text)
+      let value = FundingDepositAmount.parse(text)
       if price > 0, value > 0 {
-        amountText = Self.fixed(value / price, places: decimals, mode: .down)
+        amountText = FundingDepositAmount.fixed(value / price, places: decimals, mode: .down)
       } else {
         amountText = "0"
       }
     }
-    sliderProgress = Self.progress(amount: amount, balance: maxSwappable)
+    sliderProgress = FundingDepositAmount.progress(amount: amount, balance: maxSwappable)
   }
 
   /// useListen(gasStores.useMaxSwappableAmount): a Max slider follows the changed spendable balance.
@@ -281,66 +232,6 @@ final class PolymarketDepositFlow {
     applySlider(Self.sliderMax)
   }
 
-  // MARK: Slider math (utils/sliderWorklets.ts)
-
-  static func amountFromProgress(_ progress: Double, balance: Decimal, price: Decimal, decimals: Int, nativeDecimals: Int = 2)
-    -> (amount: String, native: String, trueBalance: Decimal?) {
-    let clamped = min(sliderMax, max(0, progress))
-    if progress == 0 || balance == 0 { return ("0", "0", nil) }
-    if clamped >= sliderMax {
-      let places: Int
-      if balance < 1 {
-        let order = Int(floor(log10(NSDecimalNumber(decimal: balance).doubleValue)))
-        places = min(-order - 1 + 3, 8)
-      } else {
-        places = min(decimals, 3)
-      }
-      let display = fixed(balance, places: max(0, places), mode: .down, trimmed: true)
-      let native = fixed(parse(display) * price, places: nativeDecimals, mode: .plain)
-      return (display, native, balance)
-    }
-    let raw = balance * Decimal(clamped / sliderMax)
-    let formatted = AmountFormatting.significantDecimals(raw, decimals: decimals).replacingOccurrences(of: ",", with: "")
-    let native = fixed(parse(formatted) * price, places: nativeDecimals, mode: .plain)
-    return (formatted, native, nil)
-  }
-
-  static func progress(amount: Decimal, balance: Decimal) -> Double {
-    guard balance > 0 else { return 0 }
-    let ratio = NSDecimalNumber(decimal: amount / balance).doubleValue * sliderMax
-    return ratio.isFinite ? min(sliderMax, max(0, ratio)) : 0
-  }
-
-  static func parse(_ text: String) -> Decimal {
-    let cleaned = text.replacingOccurrences(of: ",", with: "")
-    return Decimal(string: cleaned, locale: posix) ?? 0
-  }
-
-  /// toFixedWorklet / truncateToDecimals, as a plain decimal string without trailing separator.
-  static func fixed(_ value: Decimal, places: Int, mode: NSDecimalNumber.RoundingMode, trimmed: Bool = false) -> String {
-    var input = value
-    var output = Decimal()
-    NSDecimalRound(&output, &input, places, mode)
-    if trimmed { return AmountFormatting.plainString(output) }
-    let text = AmountFormatting.plainString(output)
-    guard places > 0 else { return text }
-    let current = text.firstIndex(of: ".").map { text.distance(from: $0, to: text.endIndex) - 1 } ?? 0
-    if current >= places { return text }
-    return (text.contains(".") ? text : text + ".") + String(repeating: "0", count: places - current)
-  }
-
-  /// addCommasToNumber, keeping a trailing "." and typed zeros.
-  static func addCommas(_ text: String) -> String {
-    let parts = text.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
-    guard let integer = parts.first else { return text }
-    var grouped = ""
-    for (offset, character) in integer.reversed().enumerated() {
-      if offset > 0 && offset % 3 == 0 { grouped.append(",") }
-      grouped.append(character)
-    }
-    let head = String(grouped.reversed())
-    return parts.count > 1 ? head + "." + parts[1] : head
-  }
 
   // MARK: Wallet resolution, gas and quote refresh
 
@@ -363,7 +254,7 @@ final class PolymarketDepositFlow {
     if let held = app.nativeAssetPrice(chainId: chainID) { nativePrice = held }
     while !Task.isCancelled {
       do {
-        let suggestions = try await PolymarketDepositGasSuggestions.fetch(chainID: chainID)
+        let suggestions = try await GasSuggestions.fetch(chainID: chainID)
         guard !Task.isCancelled, asset?.chainId == chainID else { return }
         gasSuggestions = suggestions
         gasInputsChanged()
@@ -372,7 +263,7 @@ final class PolymarketDepositFlow {
         Log.warn("[polymarket] deposit gas unavailable: \(error.localizedDescription)")
       }
       if nativePrice == nil {
-        let fetched = await PolymarketDepositNativePrice.fetch(chainID: chainID)
+        let fetched = await GasNativePrice.fetch(chainID: chainID)
         guard !Task.isCancelled, asset?.chainId == chainID else { return }
         nativePrice = fetched
       }
@@ -408,57 +299,6 @@ final class PolymarketDepositFlow {
     }
   }
 
-  // DepositScreen direct-transfer path: quote the exact input and refresh it while visible.
-  func refreshDirectQuote(owner: String?, minimum: Decimal, quoteProvider: @escaping DirectQuoteProvider) async {
-    guard let owner, asset != nil else { quote = .idle; return }
-    let value = amount
-    guard value > 0 else { quote = .idle; return }
-    guard value <= maxSwappable else { quote = .insufficientBalance; return }
-    guard value >= minimum, AmountFormatting.decimalPlaces(value) <= decimals else { quote = .idle; return }
-    quote = .loading
-    quoteUpdatedAt = nil
-    do {
-      try await Task.sleep(for: .milliseconds(200))
-      while !Task.isCancelled {
-        do {
-          let result = try await quoteProvider(owner, value)
-          guard !Task.isCancelled, !isSubmitting, amount == value else { return }
-          gasLimit = result.gasLimit
-          quote = .readyDirect(result)
-          quoteUpdatedAt = Date()
-        } catch {
-          guard !Task.isCancelled else { return }
-          quote = .failed
-        }
-        try await Task.sleep(for: .seconds(15))
-      }
-    } catch { return }
-  }
-
-  func submitDirect(app: AppModel, minimum: Decimal, errorTitle: String, insufficientGas: String,
-                    quoteProvider: DirectQuoteProvider, execute: DirectExecutor) async -> Bool {
-    guard !isSubmitting, let owner = app.account?.address, canSubmitDirect, amount >= minimum else { return false }
-    let value = amount
-    isSubmitting = true
-    defer { isSubmitting = false }
-    do {
-      let current = try await quoteProvider(owner, value)
-      guard app.account?.address == owner, amount == value, value <= maxSwappable,
-            let gasSuggestions, current.sponsored ||
-              current.nativeBalance >= Decimal(current.gasLimit) * gasSuggestions.maxFeePerGas(gasSpeed) else {
-        alert = AlertContent(title: errorTitle, message: insufficientGas)
-        return false
-      }
-      gasLimit = current.gasLimit
-      quote = .readyDirect(current)
-      quoteUpdatedAt = Date()
-      try await execute(owner, value)
-      return true
-    } catch {
-      alert = AlertContent(title: errorTitle, message: error.localizedDescription)
-      return false
-    }
-  }
 
   private func fetchQuote(owner: String, recipient: String, asset: WalletAsset, value: Decimal) async {
     do {
@@ -586,7 +426,7 @@ final class PolymarketDepositFlow {
 
   /// formatThrownDepositExecutionError + errors the RN executors return as messages.
   private static func message(for error: Error) -> String {
-    if let error = error as? PolymarketDepositError { return error.localizedDescription }
+    if error is PolymarketDepositError || error is FundingQuoteResponse.ProviderError { return error.localizedDescription }
     let text = error.localizedDescription.lowercased()
     if text.contains("insufficient funds") { return L.t("perps.deposit.insufficient_gas") }
     return L.t("perps.deposit.unknown_execution_error")

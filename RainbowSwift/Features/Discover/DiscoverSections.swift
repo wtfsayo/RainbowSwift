@@ -8,7 +8,7 @@ struct DiscoverSections: View {
   @Environment(AppRouter.self) private var router
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @State private var selectedEvent: PolymarketEvent?
-  @AppStorage("hasSeenPerpsExplainSheet") private var hasSeenPerpsExplainSheet = false
+  @AppStorage(.hasSeenPerpsExplainSheet) private var hasSeenPerpsExplainSheet: Bool
   @State private var showingPerpsExplain = false
   @State private var pendingPerpsDestination: AppRouter.PerpsDestination?
   @State private var expandedPredictionSections: Set<String> = []
@@ -616,7 +616,7 @@ private struct DiscoverPredictionCard: View {
 private struct DiscoverMarketRow: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
-  @AppStorage("nativeCurrency") private var currencyCode = "USD"
+  @AppStorage(.nativeCurrency) private var currencyCode: String
   @State private var liveTokens = LiveTokenStore()
   @State private var chartPoints: [Double]?
   let token: DiscoverMarketToken
@@ -878,7 +878,7 @@ private struct DiscoverTokenCard: View {
   var flexible = false
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
-  @AppStorage("nativeCurrency") private var currencyCode = "USD"
+  @AppStorage(.nativeCurrency) private var currencyCode: String
   @State private var liveTokens = LiveTokenStore()
   @State private var chartPoints: [Double]?
   @State private var accent = Color.clear

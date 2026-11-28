@@ -8,7 +8,7 @@ struct ClaimablesSection: View {
   let address: String
   let store: ClaimablesStore
   @Environment(AppModel.self) private var app
-  @AppStorage("nativeCurrency") private var currencyCode = NativeCurrency.usd.code
+  @AppStorage(.nativeCurrency) private var currencyCode: String
   @State private var isOpen = false
   @State private var selected: AddysClaimable?
   @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
@@ -22,7 +22,7 @@ struct ClaimablesSection: View {
           Button {
             withAnimation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.2)) {
               isOpen.toggle()
-              UserDefaults.standard.set(isOpen, forKey: "claimables-open-" + address)
+              Preference<Bool>.claimablesOpen(address).set(isOpen)
             }
           } label: {
             HStack(spacing: 8) {
@@ -44,7 +44,7 @@ struct ClaimablesSection: View {
       }
     }
     .task(id: address) {
-      isOpen = UserDefaults.standard.bool(forKey: "claimables-open-" + address)
+      isOpen = Preference<Bool>.claimablesOpen(address).value
       if let networks = try? await BackendNetworksClient().fetchNetworks() { self.networks = networks }
     }
     .sheet(item: $selected) { claimable in

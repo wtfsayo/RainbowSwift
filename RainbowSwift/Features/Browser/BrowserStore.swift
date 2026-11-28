@@ -54,16 +54,16 @@ final class BrowserStore {
   static let shared = BrowserStore()
   var tabs: [BrowserTab]
   var activeID: UUID
-  var favorites: [BrowserSite] { didSet { save(favorites, key: "browserFavorites") } }
-  var recents: [BrowserSite] { didSet { save(recents, key: "browserRecents") } }
+  var favorites: [BrowserSite] { didSet { save(favorites, preference: .browserFavorites) } }
+  var recents: [BrowserSite] { didSet { save(recents, preference: .browserRecents) } }
   var trending: [BrowserSite] = []
   var searchableApps: [BrowserSite] = []
   var featured: BrowserFeaturedResult?
   let requestQueue = DappProvider.shared.queue
   var requestedURL: URL?
   private var panelAddresses: [String: String] {
-    get { UserDefaults.standard.dictionary(forKey: "browserPanelAddresses") as? [String: String] ?? [:] }
-    set { UserDefaults.standard.set(newValue, forKey: "browserPanelAddresses") }
+    get { Preference<[String: String]>.browserPanelAddresses.value }
+    set { Preference<[String: String]>.browserPanelAddresses.set(newValue) }
   }
 
   private func panelKey(for origin: URL?) -> String {
@@ -96,8 +96,8 @@ final class BrowserStore {
     let tab = BrowserTab()
     tabs = [tab]
     activeID = tab.id
-    favorites = Self.load("browserFavorites")
-    recents = Self.load("browserRecents")
+    favorites = Self.load(.browserFavorites)
+    recents = Self.load(.browserRecents)
     trending = WalletDataCache.load([BrowserSite].self, name: "trending-dapps-day", address: "global", version: 2, maxAge: 4 * 7 * 24 * 60 * 60) ?? []
     if let address = WalletDataCache.selectedAddress {
       featured = WalletDataCache.load(BrowserFeaturedResult.self, name: "featured-results-dapp-browser-us", address: address, version: 2, maxAge: 4 * 7 * 24 * 60 * 60)
@@ -338,13 +338,13 @@ final class BrowserStore {
     } catch { return }
   }
 
-  private static func load(_ key: String) -> [BrowserSite] {
-    guard let data = UserDefaults.standard.data(forKey: key) else { return [] }
+  private static func load(_ preference: Preference<Data?>) -> [BrowserSite] {
+    guard let data = preference.value else { return [] }
     return (try? JSONDecoder().decode([BrowserSite].self, from: data)) ?? []
   }
 
-  private func save(_ sites: [BrowserSite], key: String) {
+  private func save(_ sites: [BrowserSite], preference: Preference<Data?>) {
     guard let data = try? JSONEncoder().encode(sites) else { return }
-    UserDefaults.standard.set(data, forKey: key)
+    preference.set(data)
   }
 }

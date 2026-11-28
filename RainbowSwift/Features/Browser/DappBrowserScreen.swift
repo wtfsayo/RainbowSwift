@@ -6,7 +6,6 @@ import SwiftUI
 
 private enum BrowserSession {
   static var restored = false
-  static let key = "browserOpenTabs"
 }
 
 private struct SavedBrowserTab: Codable, Equatable {
@@ -143,7 +142,7 @@ struct DappBrowserScreen: View {
     .onChange(of: store.active.url) { _, _ in if !addressFocused { syncAddress() } }
     .onChange(of: savedSession) { _, session in
       if BrowserSession.restored, let data = try? JSONEncoder().encode(session) {
-        UserDefaults.standard.set(data, forKey: BrowserSession.key)
+        Preference<Data?>.browserOpenTabs.set(data)
       }
     }
     .onChange(of: scenePhase) { _, phase in
@@ -704,7 +703,7 @@ struct DappBrowserScreen: View {
   }
 
   private func restoreTabs() {
-    guard let data = UserDefaults.standard.data(forKey: BrowserSession.key),
+    guard let data = Preference<Data?>.browserOpenTabs.value,
           let session = try? JSONDecoder().decode(SavedBrowserSession.self, from: data),
           !session.tabs.isEmpty else { BrowserSession.restored = true; return }
     if BrowserSession.restored {
@@ -788,15 +787,13 @@ struct DappBrowserScreen: View {
       screenshotDates.removeValue(forKey: tab.id)
       tab.screenshot = nil
     }
-    let defaults = UserDefaults.standard
-    let key = "browserScreenshotLastCleanup"
-    guard Date().timeIntervalSince1970 - defaults.double(forKey: key) >= 86400,
+    guard Date().timeIntervalSince1970 - Preference<Double>.browserScreenshotLastCleanup.value >= 86400,
           let files = try? FileManager.default.contentsOfDirectory(at: Self.screenshotDirectory, includingPropertiesForKeys: nil) else { return }
     let retained = Set(screenshotPaths.values)
     for file in files where file.lastPathComponent.hasPrefix("screenshot-") && !retained.contains(file.lastPathComponent) {
       try? FileManager.default.removeItem(at: file)
     }
-    defaults.set(Date().timeIntervalSince1970, forKey: key)
+    Preference<Double>.browserScreenshotLastCleanup.set(Date().timeIntervalSince1970)
   }
 
   private func closeTab(_ tab: BrowserTab) {

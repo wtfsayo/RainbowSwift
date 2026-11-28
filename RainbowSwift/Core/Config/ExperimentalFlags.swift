@@ -32,12 +32,11 @@ enum ExperimentalFlags {
   }
 
   static func isOn(_ flag: Flag) -> Bool {
-    let defaults = UserDefaults.standard
-    return defaults.object(forKey: flag.key) as? Bool ?? flag.defaultValue
+    Preference<Bool>.experimental(flag).value
   }
 
   static func set(_ flag: Flag, to value: Bool) {
-    UserDefaults.standard.set(value, forKey: flag.key)
+    Preference<Bool>.experimental(flag).set(value)
   }
 }
 
@@ -47,20 +46,19 @@ final class RemoteConfigStore {
   private var values: [String: Any]
   @ObservationIgnored private let valuesLock = NSRecursiveLock()
   private let defaults = RemoteConfigStore.defaultValues()
-  private let storage = UserDefaults.standard
   private let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "").filter(\.isNumber)
   private var fetching = false
 
   private init() {
     values = Self.defaultValues()
     if !AppEnvironment.isTest,
-       storage.string(forKey: "remoteConfig.version") == version,
-       Date().timeIntervalSince1970 - storage.double(forKey: "remoteConfig.lastFetch") < 604800,
-       let entries = storage.dictionary(forKey: "remoteConfig.entries") as? [String: String] {
+       Preference<String?>.remoteConfigVersion.value == version,
+       Date().timeIntervalSince1970 - Preference<Double>.remoteConfigLastFetch.value < 604800,
+       let entries = Preference<[String: String]?>.remoteConfigEntries.value {
       activate(entries)
     } else if !AppEnvironment.isTest {
-      storage.removeObject(forKey: "remoteConfig.etag")
-      storage.removeObject(forKey: "remoteConfig.lastFetch")
+      Preference<String?>.remoteConfigETag.remove()
+      Preference<Double>.remoteConfigLastFetch.remove()
     }
   }
 
@@ -86,7 +84,7 @@ final class RemoteConfigStore {
           for _ in 0..<3 {
             do { try await Task.sleep(for: .seconds(Int.random(in: 0...3))) } catch { return }
             await self.refresh(force: true)
-            let current = Int64(self.storage.string(forKey: "remoteConfig.templateVersion") ?? "") ?? 0
+            let current = Int64(Preference<String?>.remoteConfigTemplateVersion.value ?? "") ?? 0
             if current >= targetVersion { break }
           }
         }
@@ -108,7 +106,7 @@ final class RemoteConfigStore {
       }
     }
     guard !fetching else { return }
-    guard force || Date().timeIntervalSince1970 - storage.double(forKey: "remoteConfig.lastFetch") >= 120 else { return }
+    guard force || Date().timeIntervalSince1970 - Preference<Double>.remoteConfigLastFetch.value >= 120 else { return }
     fetching = true
     defer { fetching = false }
     for attempt in 0...3 {
@@ -116,10 +114,10 @@ final class RemoteConfigStore {
         let entries = try await FirebaseConfigClient.fetch()
         if let entries {
           activate(entries)
-          storage.set(entries, forKey: "remoteConfig.entries")
-          storage.set(version, forKey: "remoteConfig.version")
+          Preference<[String: String]?>.remoteConfigEntries.set(entries)
+          Preference<String?>.remoteConfigVersion.set(version)
         }
-        storage.set(Date().timeIntervalSince1970, forKey: "remoteConfig.lastFetch")
+        Preference<Double>.remoteConfigLastFetch.set(Date().timeIntervalSince1970)
         return
       } catch {
         NSLog("Remote Config fetch failed: %@", String(describing: error))
@@ -216,8 +214,7 @@ private enum FirebaseConfigClient {
 
   static func fetch() async throws -> [String: String]? {
     guard !Env.googleServiceAPIKey.isEmpty else { throw URLError(.userAuthenticationRequired) }
-    let storage = UserDefaults.standard
-    var installation = storage.data(forKey: "remoteConfig.installation").flatMap { try? JSONDecoder().decode(Installation.self, from: $0) }
+    var installation = Preference<Data?>.remoteConfigInstallation.value.flatMap { try? JSONDecoder().decode(Installation.self, from: $0) }
     if installation == nil || installation!.expiresAt <= Date().addingTimeInterval(60) {
       let fid = installation?.fid ?? makeFID()
       let base = "https://firebaseinstallations.googleapis.com/v1/projects/\(Env.firebaseProjectID)/installations"
@@ -241,13 +238,13 @@ private enum FirebaseConfigClient {
             let refresh = (json["refreshToken"] as? String) ?? installation?.refreshToken else { throw URLError(.cannotParseResponse) }
       installation = Installation(fid: (json["fid"] as? String) ?? fid, refreshToken: refresh,
                                   authToken: .init(token: token, expiresIn: expires), expiresAt: Date().addingTimeInterval(seconds))
-      storage.set(try JSONEncoder().encode(installation), forKey: "remoteConfig.installation")
+      Preference<Data?>.remoteConfigInstallation.set(try JSONEncoder().encode(installation))
     }
     guard let installation else { throw URLError(.cannotParseResponse) }
     var components = URLComponents(string: "https://firebaseremoteconfig.googleapis.com/v1/projects/\(Env.firebaseSenderID)/namespaces/firebase:fetch")!
     components.queryItems = [URLQueryItem(name: "key", value: Env.googleServiceAPIKey)]
     var headers = ["X-Goog-Firebase-Installations-Auth": installation.authToken.token]
-    if let etag = storage.string(forKey: "remoteConfig.etag") { headers["If-None-Match"] = etag }
+    if let etag = Preference<String?>.remoteConfigETag.value { headers["If-None-Match"] = etag }
     let (data, response) = try await request(components.url!, body: [
       "appInstanceId": installation.fid, "appId": Env.firebaseAppID, "appInstanceIdToken": installation.authToken.token,
       "languageCode": Locale.current.identifier, "countryCode": Locale.current.region?.identifier ?? "",
@@ -257,17 +254,16 @@ private enum FirebaseConfigClient {
     ], headers: headers)
     guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw URLError(.cannotParseResponse) }
     if let template = json["templateVersion"] {
-      storage.set(String(describing: template), forKey: "remoteConfig.templateVersion")
+      Preference<String?>.remoteConfigTemplateVersion.set(String(describing: template))
     }
     if (json["state"] as? String) == "NO_CHANGE" { return nil }
     let entries = (json["entries"] as? [String: String]) ?? [:]
-    if let etag = response.value(forHTTPHeaderField: "ETag") { storage.set(etag, forKey: "remoteConfig.etag") }
+    if let etag = response.value(forHTTPHeaderField: "ETag") { Preference<String?>.remoteConfigETag.set(etag) }
     return entries
   }
 
   static func listen(onUpdate: @escaping @MainActor (Int64) async -> Void) async throws {
-    let storage = UserDefaults.standard
-    guard let data = storage.data(forKey: "remoteConfig.installation"),
+    guard let data = Preference<Data?>.remoteConfigInstallation.value,
           let installation = try? JSONDecoder().decode(Installation.self, from: data),
           installation.expiresAt > Date() else { throw URLError(.userAuthenticationRequired) }
     let url = URL(string: "https://firebaseremoteconfigrealtime.googleapis.com/v1/projects/\(Env.firebaseSenderID)/namespaces/firebase:streamFetchInvalidations")!
@@ -282,7 +278,7 @@ private enum FirebaseConfigClient {
     if let bundle = Bundle.main.bundleIdentifier { request.setValue(bundle, forHTTPHeaderField: "X-Ios-Bundle-Identifier") }
     request.httpBody = try JSONSerialization.data(withJSONObject: [
       "project": Env.firebaseSenderID, "namespace": "firebase",
-      "lastKnownVersionNumber": storage.string(forKey: "remoteConfig.templateVersion") ?? "0",
+      "lastKnownVersionNumber": Preference<String?>.remoteConfigTemplateVersion.value ?? "0",
       "appId": Env.firebaseAppID, "appInstanceId": installation.fid, "sdkVersion": "10.0.0"
     ])
     let (bytes, response) = try await URLSession.shared.bytes(for: request)
@@ -299,7 +295,7 @@ private enum FirebaseConfigClient {
       if (json["featureDisabled"] as? Bool) == true { throw URLError(.cannotConnectToHost) }
       if let version = json["latestTemplateVersionNumber"],
          let latest = Int64(String(describing: version)),
-         latest > (Int64(storage.string(forKey: "remoteConfig.templateVersion") ?? "") ?? 0) {
+         latest > (Int64(Preference<String?>.remoteConfigTemplateVersion.value ?? "") ?? 0) {
         await onUpdate(latest)
       }
     }

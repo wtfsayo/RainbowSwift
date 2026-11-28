@@ -69,11 +69,11 @@ struct SendNFTFlow: View {
   @State private var quote: Quote?
   @State private var preparedQuote: Quote?
   @State private var gasBalance: Decimal?
-  @State private var suggestions: SendGasSuggestions?
-  @State private var speed: SendGasSpeed = .normal
+  @State private var suggestions: GasSuggestions?
+  @State private var speed: GasSpeed = .normal
   @State private var customFee: (base: Decimal, priority: Decimal)?
   @State private var editingGas = false
-  @AppStorage("experimental.ENS Profiles") private var profilesEnabled = true
+  @AppStorage(.experimental(.profiles)) private var profilesEnabled: Bool
   @State private var ensRecords: ENSRecords?
   @State private var ensAvailableOptions: Set<ENSTransferOption> = []
   @State private var ensOptions: Set<ENSTransferOption> = []
@@ -107,16 +107,16 @@ struct SendNFTFlow: View {
 
   private func maxFee(_ quote: Quote) -> Decimal {
     guard let suggestions else { return quote.maxFee }
-    return speed == .custom ? (customFee.map { $0.base + $0.priority } ?? suggestions.maxFee(for: .normal)) : suggestions.maxFee(for: speed)
+    return suggestions.selectedFee(speed: speed, custom: customFee).max
   }
 
   private func priorityFee(_ quote: Quote) -> Decimal {
     guard let suggestions else { return quote.priority }
-    return speed == .custom ? (customFee?.priority ?? suggestions.priority(for: .normal)) : suggestions.priority(for: speed)
+    return suggestions.selectedFee(speed: speed, custom: customFee).priority
   }
 
   private var ensEstimateID: String {
-    ensOptions.map(\.rawValue).sorted().joined(separator: ",") + "|\(speed.rawValue)|\(customFee?.base.description ?? "")|\(customFee?.priority.description ?? "")|\(suggestions?.isEIP1559.description ?? "")|\(suggestions?.data.baseFeeSuggestion ?? "")|\(suggestions?.data.maxPriorityFeeSuggestions.normal ?? "")|\(suggestions?.data.maxPriorityFeeSuggestions.fast ?? "")|\(suggestions?.data.maxPriorityFeeSuggestions.urgent ?? "")|\(suggestions?.legacyPrices?.normal.description ?? "")|\(suggestions?.legacyPrices?.fast.description ?? "")|\(suggestions?.legacyPrices?.urgent.description ?? "")"
+    ensOptions.map(\.rawValue).sorted().joined(separator: ",") + "|" + GasSuggestions.estimateID(speed: speed, custom: customFee, suggestions: suggestions)
   }
 
   private var reviewState: (enabled: Bool, label: String) {
@@ -173,7 +173,7 @@ struct SendNFTFlow: View {
       .disabled(!reviewState.enabled || sending)
       SendGasButton(suggestions: suggestions, speed: $speed, gasLimit: preparedQuote?.gasLimit, customFee: customFee,
                     ethPrice: network.flatMap { app.nativeAssetPrice(chainId: $0.id) }, l1Fee: preparedQuote?.l1Fee,
-                    chainId: network?.id ?? 1, networkName: network?.label ?? "Ethereum") { editingGas = true }
+                    chainId: network?.id ?? 1) { editingGas = true }
     }
     .padding(.horizontal, 19).padding(.bottom, 53)
     .task(id: "\(token.id)|\(recipient ?? "")|\(network?.id ?? 0)|\(app.account?.address ?? "")|\(profilesEnabled)") {
@@ -191,7 +191,7 @@ struct SendNFTFlow: View {
     .task(id: network?.id) {
       guard let id = network?.id, let network = TransferNetwork.broadcasting(chainId: id) else { return }
       while !Task.isCancelled {
-        suggestions = try? await SendGasSuggestions.fetch(network: network)
+        suggestions = try? await GasSuggestions.fetch(network: network)
         try? await Task.sleep(for: .seconds(15))
       }
     }
@@ -223,7 +223,7 @@ struct SendNFTFlow: View {
                          speed: Binding(get: { speed }, set: { if speed != $0 { speed = $0; ensEstimating = true } }),
                          gasLimit: quote.gasLimit + ensCalls.reduce(0) { $0 + $1.gasLimit }, customFee: customFee,
                          ethPrice: app.nativeAssetPrice(chainId: quote.network.chainID), l1Fee: quote.l1Fee,
-                         chainId: quote.network.chainID, networkName: network?.label ?? quote.network.name) { confirmationGas = true })) {
+                         chainId: quote.network.chainID) { confirmationGas = true })) {
         Task { await broadcast(quote) }
       }
       .task(id: "\(isENS)|\(ensEstimateID)") {
@@ -289,15 +289,16 @@ struct SendNFTFlow: View {
         }
       }
       let data = try SendNFTCalldata.transfer(token: token, from: account.address, to: recipient)
-      let suggestions = try await SendGasSuggestions.fetch(network: network)
+      let suggestions = try await GasSuggestions.fetch(network: network)
       async let estimate = network.rpc.estimateGas(from: account.address, to: contract, value: 0, data: data)
       async let balance = network.rpc.balance(address: account.address)
       let (gas, funds) = try await (estimate, balance)
       guard gas > 0, gas < Decimal(Int.max / 2) else { throw RPCError.badResponse }
       let limit = NSDecimalNumber(decimal: gas).intValue
-      let l1Fee = try await SendSheet.calculateL1Fee(network: network, from: account.address, to: contract, value: 0, data: data, gasLimit: limit)
-      let fee = speed == .custom ? (customFee.map { $0.base + $0.priority } ?? suggestions.maxFee(for: .normal)) : suggestions.maxFee(for: speed)
-      let priority = speed == .custom ? (customFee?.priority ?? suggestions.priority(for: .normal)) : suggestions.priority(for: speed)
+      let l1Fee = try await GasL1Fee.calculateL1Fee(network: network, from: account.address, to: contract, value: 0, data: data, gasLimit: limit)
+      let selectedFee = suggestions.selectedFee(speed: speed, custom: customFee)
+      let fee = selectedFee.max
+      let priority = selectedFee.priority
       guard !Task.isCancelled, app.account?.address == account.address, self.recipient == recipient else { return }
       self.suggestions = suggestions
       ensRecords = records

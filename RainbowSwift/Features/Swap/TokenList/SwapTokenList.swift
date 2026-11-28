@@ -17,7 +17,7 @@ struct SwapTokenList: View {
   let onCancel: () -> Void
   let onSelect: (WalletAsset) -> Void
 
-  @AppStorage("swaps.preferredNetwork") private var preferredNetwork = 0
+  @AppStorage(.preferredSwapNetwork) private var preferredNetwork: Int
   @Environment(AppModel.self) private var app
   @Environment(\.colorScheme) private var colorScheme
   @State private var store = DiscoverStore()

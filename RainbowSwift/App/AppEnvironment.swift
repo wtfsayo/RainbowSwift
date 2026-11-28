@@ -1,7 +1,7 @@
 import Foundation
 
 enum AppEnvironment {
-  static let isTest = UserDefaults.standard.bool(forKey: "IS_TEST")
+  static let isTest = Preference<Bool>.isTest.value
 
   /// RN env.ts IS_STORE_INSTALL + ios/AppInstallInfo.swift: dev builds, simulators and builds carrying an
   /// embedded.mobileprovision (local/ad-hoc) are never store installs; otherwise TestFlight's sandboxReceipt is not.

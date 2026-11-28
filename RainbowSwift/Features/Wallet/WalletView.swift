@@ -52,9 +52,8 @@ struct WalletView: View {
   @State private var ethBadgeURL: URL? = BackendNetworksStore.shared.networks.first { $0.id == 1 }?.icons?.badgeURL.flatMap(URL.init(string:))
   @State private var nftStore = NFTStore()
   @State private var summaryBalance: Decimal? = {
-    guard let data = UserDefaults.standard.data(forKey: "wallets"),
-          let wallets = try? JSONDecoder().decode([Account].self, from: data),
-          let address = WalletDataCache.selectedAddress else { return nil }
+    let wallets = AccountStorage.accounts()
+    guard let address = WalletDataCache.selectedAddress else { return nil }
     return WalletSummaryClient.cachedBalance(address: address, addresses: wallets.map(\.address), currency: NativeCurrency.selected.code)
   }()
   @State private var summaryKey = (WalletDataCache.selectedAddress ?? "").lowercased() + "|" + NativeCurrency.selected.code.lowercased()
@@ -86,13 +85,13 @@ struct WalletView: View {
   @State private var paymentError: String?
   @State private var learnURL: URL?
   @State private var showLearn = false
-  @AppStorage("nativeCurrency") private var currencyCode = NativeCurrency.usd.code
-  @AppStorage("experimental.ENS Profiles") private var profilesEnabled = true
-  @AppStorage("experimental.RNBW Rewards") private var rewardsEnabled = false
-  @AppStorage("experimental.RNBW Membership") private var membershipEnabled = false
-  @AppStorage("experimental.Defi Positions") private var defiPositionsEnabled = true
-  @AppStorage("experimental.Claimables") private var claimablesEnabled = false
-  @AppStorage("dismissed-rnbw-feature-card") private var dismissedRnbwCard = false
+  @AppStorage(.nativeCurrency) private var currencyCode: String
+  @AppStorage(.experimental(.profiles)) private var profilesEnabled: Bool
+  @AppStorage(.experimental(.rnbwRewards)) private var rewardsEnabled: Bool
+  @AppStorage(.experimental(.rnbwMembership)) private var membershipEnabled: Bool
+  @AppStorage(.experimental(.defiPositions)) private var defiPositionsEnabled: Bool
+  @AppStorage(.experimental(.claimables)) private var claimablesEnabled: Bool
+  @AppStorage(.dismissedRnbwFeatureCard) private var dismissedRnbwCard: Bool
   @State private var perps = PerpsStore.shared
   @State private var conversion = CurrencyConversionStore.shared
   private var usdToNativeRate: Decimal { conversion.rate(for: currencyCode) }
@@ -1295,7 +1294,7 @@ private struct NavbarOverlay: View {
   @Environment(\.colorMode) private var colorMode
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @Environment(ActivityStore.self) private var activity
-  @AppStorage("experimental.Polymarket") private var polymarketEnabled = false
+  @AppStorage(.experimental(.polymarket)) private var polymarketEnabled: Bool
   let accent: Color
   let name: String
   let scrollY: CGFloat

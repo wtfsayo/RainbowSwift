@@ -116,7 +116,7 @@ struct RnbwStakingScreen: View {
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @State private var store = StakingStore()
   @State private var rewards = RewardsStore()
-  @State private var flow = DepositFlow()
+  @State private var flow = FundingDirectDepositFlow()
 
   private var asset: WalletAsset? { model.userAssets?.first { $0.chainId == StakingStore.chainID && $0.address.lowercased() == StakingStore.token } }
   private var rewardAmount: Decimal {
@@ -179,16 +179,16 @@ struct RnbwStakingScreen: View {
         Spacer(minLength: 0)
       }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(RColor.surfaceSecondaryElevated, in: RoundedRectangle(cornerRadius: 40))
-      PolymarketDepositSlider(progress: flow.sliderProgress, hasBalance: stakeable > 0, icon: StakingStore.iconURL,
+      FundingDepositSlider(progress: flow.sliderProgress, hasBalance: stakeable > 0, icon: StakingStore.iconURL,
         symbol: "RNBW", color: RColor.RnbwButton.text[0], onChange: { flow.applySlider($0) }, onMax: { flow.pressMax() })
-      PolymarketDepositNumberPad { flow.type($0) }
+      FundingNumberPad { flow.type($0) }
       RText(L.t("rnbw_staking.deposit.minimum_amount"), .caption13, token: .labelTertiary)
       Spacer()
       if !available {
         RText("Staking is unavailable on this network", .body17, token: .labelTertiary, align: .center)
       } else {
         HStack(spacing: 12) {
-          PolymarketDepositGasButton(suggestions: flow.gasSuggestions, speed: $flow.gasSpeed,
+          FundingGasButton(suggestions: flow.gasSuggestions, speed: $flow.gasSpeed,
             feeText: flow.estimatedFeeText, isLoading: flow.directQuote == nil,
             isSponsored: flow.directQuote?.sponsored == true)
           Rectangle().fill(RColor.separatorTertiary).frame(width: 1, height: 32)
@@ -232,7 +232,7 @@ struct RnbwStakingScreen: View {
       }
   }
 
-  @MainActor private func stakeQuote(address: String, amount: Decimal) async throws -> DepositFlow.DirectQuote {
+  @MainActor private func stakeQuote(address: String, amount: Decimal) async throws -> FundingDirectDepositFlow.DirectQuote {
     let walletAmount = rewardAmount >= 1 && amount >= rewardAmount ? amount - rewardAmount : amount
     if walletAmount == 0 {
       return .init(gasLimit: 0, nativeBalance: 0, sponsored: false)

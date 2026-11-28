@@ -54,7 +54,7 @@ struct ClaimClaimablePanel: View {
   @State private var networks = (try? BackendNetworksClient.bundledNetworks()) ?? []
   @State private var gasStatus: ClaimGasStatus = .estimating
   @Environment(RemoteConfigStore.self) private var remoteConfig
-  @AppStorage("nativeCurrency") private var currencyCode = NativeCurrency.usd.code
+  @AppStorage(.nativeCurrency) private var currencyCode: String
   @State private var outputSymbol: String?
   @State private var outputChain: Int?
   @State private var outputInitialized = false
@@ -502,7 +502,7 @@ struct ClaimClaimablePanel: View {
       }
       async let limits = TransactionSimulationClient.estimates(chainID: network.chainID, transactions: calls,
         support: networks.first { $0.id == network.chainID }?.enabledServices?.simulation)
-      async let settings = SendGasSuggestions.fetch(network: network)
+      async let settings = GasSuggestions.fetch(network: network)
       async let balance = network.rpc.balance(address: address)
       let (estimates, prices, funds) = try await (limits, settings, balance)
       var gas = Decimal.zero
@@ -518,7 +518,7 @@ struct ClaimClaimablePanel: View {
           } else {
             var data = call.data
             data.replaceSubrange((data.count - 32)..<data.count, with: Data(repeating: 0xff, count: 32))
-            gas += (try? await network.rpc.estimateGas(from: address, to: call.to, value: 0, data: data)) ?? 55_000
+            gas += await GasPolicy.approvalLimit(rpc: network.rpc, from: address, token: call.to, data: data)
           }
         } else {
           throw RPCError.badResponse
@@ -608,7 +608,7 @@ struct ClaimClaimablePanel: View {
               let data = Data(hexString: calldata) else { throw RPCError.badResponse }
         if pendingHash == nil {
           let gas = try await network.rpc.estimateGas(from: address, to: to, value: 0, data: data)
-          let settings = try await SendGasSuggestions.fetch(network: network)
+          let settings = try await GasSuggestions.fetch(network: network)
           let gasPrice = settings.maxFee(for: .fast)
           let balance = try await network.rpc.balance(address: address)
           guard gas > 0, gas <= Decimal(Int.max), balance >= gas * gasPrice else { throw RPCError.badResponse }

@@ -29,7 +29,7 @@ struct SettingsAppIcon: Identifiable {
     .init(id: "rnbw", name: "Golden $RNBW", accent: 0xBF8909, gates: [8453: ["0x94515a42bA976435d2D4fD9CF3BF0B36e9EDcCE8"]]),
   ]
 
-  var unlocked: Bool { gates.isEmpty || UserDefaults.standard.bool(forKey: "unlockableAppIcons.\(id)") }
+  var unlocked: Bool { gates.isEmpty || Preference<Bool>.unlockedAppIcon(id).value }
 
   static func checkUnlocks(wallets: [Account]) async -> SettingsAppIcon? {
     let addresses = wallets.filter { !$0.isReadOnly }.map(\.address).filter(AddressValidation.isValidAddress)
@@ -44,7 +44,7 @@ struct SettingsAppIcon: Identifiable {
         guard let checker = checkers[chain], let network = TransferNetwork.broadcasting(chainId: chain) else { continue }
         let data = "0x" + selector + word(64) + word(96 + contracts.count * 32) + word(contracts.count) + contracts.map(addressWord).joined() + word(addresses.count) + addresses.map(addressWord).joined()
         guard let result = try? await network.rpc.ethCall(to: checker, data: data), let value = Decimal(hexQuantity: result), value > 0 else { continue }
-        UserDefaults.standard.set(true, forKey: "unlockableAppIcons.\(icon.id)")
+        Preference<Bool>.unlockedAppIcon(icon.id).set(true)
         if !ignored.contains(icon.id) { return icon }
         break
       }

@@ -214,6 +214,8 @@ struct LossyInt: Codable, Hashable {
 struct LossyDouble: Codable, Hashable {
   let value: Double
 
+  init(_ value: Double) { self.value = value }
+
   init(from decoder: Decoder) throws {
     let c = try decoder.singleValueContainer()
     if let d = try? c.decode(Double.self) { value = d; return }

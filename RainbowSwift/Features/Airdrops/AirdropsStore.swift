@@ -94,10 +94,9 @@ final class AirdropsStore {
 
   func markClaimed(_ id: String) {
     airdrops.removeAll { $0.id == id }
-    UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: claimKey(id))
+    Preference<Double>.airdropClaimed(address, id).set(Date().timeIntervalSince1970)
   }
 
-  private func claimKey(_ id: String) -> String { "airdrop-claimed-\(address.lowercased())-\(id)" }
 
   private func fetch(page: Int, size: Int, append: Bool) async {
     guard !isLoading else { return }
@@ -121,7 +120,7 @@ final class AirdropsStore {
       let accepted = Set(["transaction", "multi_transaction", "sponsored"])
       let values = result.payload.claimables.filter { item in
         guard let type = item.claimable.actionType, accepted.contains(type), item.claimable.actions?.isEmpty == false else { return false }
-        let timestamp = UserDefaults.standard.double(forKey: claimKey(item.id))
+        let timestamp = Preference<Double>.airdropClaimed(address, item.id).value
         return timestamp == 0 || Date().timeIntervalSince1970 - timestamp >= 300
       }
       airdrops = append ? airdrops + values : values

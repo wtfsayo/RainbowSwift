@@ -171,7 +171,7 @@ struct SpotPnlSheet: View {
   @State private var trade: SpotTrade?
   @State private var loaded = false
   @State private var showExcluded = false
-  @AppStorage("nativeCurrency") private var currencyCode = "USD"
+  @AppStorage(.nativeCurrency) private var currencyCode: String
   @State private var conversionStore = CurrencyConversionStore.shared
   @Environment(\.colorScheme) private var colorScheme
   @State private var ensName: String?

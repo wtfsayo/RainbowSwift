@@ -95,9 +95,7 @@ actor SigningWallet {
 
   @MainActor
   private static func signWithUserWallet(address: String, message: String) async throws -> String {
-    guard let data = UserDefaults.standard.data(forKey: "wallets"),
-          let accounts = try? JSONDecoder().decode([Account].self, from: data),
-          let account = accounts.first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame && !$0.isReadOnly })
+    guard let account = AccountStorage.accounts().first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame && !$0.isReadOnly })
     else { throw Failure.unavailableWallet }
     let wallet = WalletService.shared.delegationWallet(for: account)
     guard try wallet.ethereumAddress().caseInsensitiveCompare(address) == .orderedSame else { throw Failure.unavailableWallet }

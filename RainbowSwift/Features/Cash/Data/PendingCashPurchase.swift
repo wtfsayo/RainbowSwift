@@ -41,36 +41,19 @@ struct PendingCashPurchase: Codable, Identifiable {
     guard let amount = Decimal(string: cryptoAmount, locale: Locale(identifier: "en_US_POSIX")), amount > 0 else { return nil }
     let units = NSDecimalNumber(decimal: amount * 1_000_000).stringValue
     let timestamp = ISO8601DateFormatter().string(from: resolvedAt ?? createdAt)
-    let asset: [String: Any] = ["assetCode": contract, "address": contract, "chainId": chainID, "decimals": 6,
-                                "name": "USD Coin", "network": network, "symbol": "USDC", "type": "token",
-                                "iconUrl": iconURL?.absoluteString ?? "", "price": ["value": 1]]
-    let change: [String: Any] = ["asset": asset, "direction": "in", "addressTo": walletAddress, "quantity": units, "value": units]
-    let object: [String: Any] = ["id": id, "type": "transaction", "chainId": chainID, "network": network,
-                                 "minedAt": timestamp, "status": resolution ?? "pending", "hash": hash.lowercased(),
-                                 "direction": "in", "addressTo": walletAddress, "changes": [change], "meta": ["type": "purchase"]]
-    guard let data = try? JSONSerialization.data(withJSONObject: object) else { return nil }
-    return try? JSONDecoder().decode(PlatformTransaction.self, from: data)
+    let asset = PlatformTransaction.ChangeAsset(assetCode: contract, address: contract, chainId: LossyInt(chainID),
+      decimals: 6, iconUrl: iconURL?.absoluteString ?? "", imageUrl: nil, color: nil, name: "USD Coin",
+      network: network, symbol: "USDC", type: "token", verified: nil, tokenId: nil, colors: nil, balance: nil,
+      price: PlatformTransaction.ChangePrice(value: LossyDouble(1), changedAt: nil))
+    let change = PlatformTransaction.Change(asset: asset, direction: "in", addressFrom: nil,
+      addressTo: walletAddress, price: nil, quantity: units, value: units)
+    let meta = PlatformTransaction.Meta(action: nil, contractName: nil, contractIconUrl: nil, explorerLabel: nil,
+      explorerUrl: nil, quantity: nil, approvalTo: nil, type: "purchase", subType: nil, asset: nil)
+    return PlatformTransaction(id: id, type: "transaction", chainId: LossyInt(chainID), network: network,
+      blockNumber: nil, minedAt: timestamp, status: resolution ?? "pending", hash: hash.lowercased(),
+      direction: "in", addressFrom: nil, addressTo: walletAddress, nonce: nil, changes: [change],
+      fee: nil, balance: nil, meta: meta)
   }
 }
 
-enum PendingCashPurchaseStore {
-  private static let key = "rainbow.pendingCashPurchases"
-  static func forAddress(_ address: String) -> [PendingCashPurchase] {
-    records().filter { $0.walletAddress.caseInsensitiveCompare(address) == .orderedSame }
-  }
-  static func find(id: String) -> PendingCashPurchase? { records().first { $0.id == id } }
-  static func save(_ purchase: PendingCashPurchase) {
-    var all = records().filter { $0.id != purchase.id }
-    all.append(purchase)
-    if let data = try? JSONEncoder().encode(all) { UserDefaults.standard.set(data, forKey: key) }
-  }
-  static func remove(_ purchase: PendingCashPurchase) {
-    let all = records().filter { $0.id != purchase.id }
-    if let data = try? JSONEncoder().encode(all) { UserDefaults.standard.set(data, forKey: key) }
-  }
-  private static func records() -> [PendingCashPurchase] {
-    guard let data = UserDefaults.standard.data(forKey: key) else { return [] }
-    return (try? JSONDecoder().decode([PendingCashPurchase].self, from: data)) ?? []
-  }
-}
 

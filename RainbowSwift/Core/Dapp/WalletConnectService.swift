@@ -201,7 +201,7 @@ final class WalletConnectService {
           }
           if isSigning {
             let selected = DappProvider.shared.account
-            let stored = UserDefaults.standard.data(forKey: "wallets").flatMap { try? JSONDecoder().decode([Account].self, from: $0) } ?? []
+            let stored = AccountStorage.accounts()
             let wallet = selected?.address.caseInsensitiveCompare(account.address) == .orderedSame ? selected : stored.first { $0.address.caseInsensitiveCompare(account.address) == .orderedSame }
             if wallet == nil || wallet?.isReadOnly == true {
               notice = .error(wallet?.isReadOnly == true ? "read_only_wallet_on_signing_method" : "generic_error")

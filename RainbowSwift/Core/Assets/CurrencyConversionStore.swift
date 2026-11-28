@@ -4,7 +4,6 @@ import Observation
 
 @MainActor @Observable final class CurrencyConversionStore {
   static let shared = CurrencyConversionStore()
-  private static let storageKey = "currencyConversionStore"
   private static let cacheTime: TimeInterval = 24 * 60 * 60
   private static let staleTime: TimeInterval = 10 * 60
 
@@ -21,7 +20,7 @@ import Observation
   private var entries: [String: Entry]
 
   private init() {
-    let data = UserDefaults.standard.data(forKey: Self.storageKey)
+    let data = Preference<Data?>.currencyConversion.value
     let saved = data.flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) } ?? [:]
     entries = saved.filter { Date().timeIntervalSince($0.value.fetchedAt) < Self.cacheTime && $0.value.rate > 0 }
   }
@@ -49,7 +48,7 @@ import Observation
       guard !Task.isCancelled else { return }
       entries[code] = Entry(rate: rate, fetchedAt: Date())
       if let data = try? JSONEncoder().encode(entries) {
-        UserDefaults.standard.set(data, forKey: Self.storageKey)
+        Preference<Data?>.currencyConversion.set(data)
       }
     } catch {
       // Retain the last valid rate until a subsequent refresh succeeds.

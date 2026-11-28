@@ -36,14 +36,8 @@ struct PolymarketWithdrawalQuoteClient {
     let (data, _) = try await URLSession.shared.data(from: try request.url(baseURL: baseURL))
     try Task.checkCancellation()
 
-    guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-    if object["error"] as? Bool == true {
-      let message = object["message"] as? String ?? PolymarketWithdrawalError.noValidQuote.localizedDescription
-      // shouldSuppressQuoteError
-      if message == "error parsing sellAmount" { return nil }
-      throw PolymarketWithdrawalError.quote(message)
-    }
-    guard object["sellAmount"] != nil, object["buyAmount"] != nil else { return nil }
+    guard let object = try FundingQuoteResponse.payload(data, defaultMessage: PolymarketWithdrawalError.noValidQuote.localizedDescription),
+          object["sellAmount"] != nil, object["buyAmount"] != nil else { return nil }
     let quote = try JSONDecoder().decode(SwapQuote.self, from: data)
 
     // The wallet signs `quote.to` / `quote.data`: it must be the quote that was asked for.
@@ -60,7 +54,7 @@ struct PolymarketWithdrawalQuoteClient {
       // isCrosschainQuote: swapType must be cross-chain.
       guard quote.swapType == "cross-chain" else { return nil }
       // fetchAndValidateCrosschainQuote: every route must target the recipient.
-      guard try JSONDecoder().decode(PolymarketDepositRoutes.self, from: data).targets(recipient) else {
+      guard try JSONDecoder().decode(FundingRoutes.self, from: data).targets(recipient) else {
         throw PolymarketWithdrawalError.crosschainRecipient
       }
     } else {
