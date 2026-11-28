@@ -21,6 +21,7 @@ struct SwapTokenList: View {
   @Environment(AppModel.self) private var app
   @Environment(\.colorScheme) private var colorScheme
   @State private var store = DiscoverStore()
+  @State private var positions = PositionsStore()
   @State private var completedQuery = ""
   private let verifiedCache = SwapVerifiedTokens.shared
   @State private var favoritesLoaded = false
@@ -33,6 +34,89 @@ struct SwapTokenList: View {
   private func matches(_ name: String, _ symbol: String, _ address: String) -> Bool {
     let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
     return term.isEmpty || name.localizedCaseInsensitiveContains(term) || symbol.localizedCaseInsensitiveContains(term) || address.lowercased() == term.lowercased()
+  }
+
+  private var bridgeColor: Color {
+    let token: RForeground
+    switch store.selectedChain ?? 1 {
+    case 42161: token = .arbitrum
+    case 10: token = .optimism
+    case 137: token = .polygon
+    case 8453: token = .base
+    case 7777777: token = .zora
+    case 56: token = .bsc
+    case 43114: token = .avalanche
+    case 81457: token = .blast
+    case 666666666: token = .degen
+    default: token = .mainnet
+    }
+    return token.resolve(mode: colorScheme == .dark ? .dark : .light)
+  }
+
+  private var accountIconColor: Color {
+    let color = app.accentColor
+    let traits = UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
+    var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, alpha: CGFloat = 0
+    guard UIColor(color).resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &alpha) else { return color }
+    func linear(_ c: CGFloat) -> CGFloat { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+    func luminance(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> CGFloat {
+      0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+    }
+    let background = colorScheme == .dark ? luminance(25 / 255, 26 / 255, 28 / 255) : 1
+    let foreground = luminance(r, g, b)
+    let contrast = (max(background, foreground) + 0.05) / (min(background, foreground) + 0.05)
+    guard contrast < (colorScheme == .dark ? 2.125 : 1.5) else { return color }
+    func adjust(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, lightness: CGFloat, saturation: CGFloat) -> (CGFloat, CGFloat, CGFloat) {
+      let red = linear(red), green = linear(green), blue = linear(blue)
+      func lab(_ c: CGFloat) -> CGFloat { c > 0.008856452 ? pow(c, 1 / 3) : c / 0.12841855 + 16 / 116 }
+      let x = lab((red * 0.4124564 + green * 0.3575761 + blue * 0.1804375) / 0.95047)
+      let y = lab(red * 0.2126729 + green * 0.7151522 + blue * 0.0721750)
+      let z = lab((red * 0.0193339 + green * 0.1191920 + blue * 0.9503041) / 1.08883)
+      let a = 500 * (x - y), b = 200 * (y - z)
+      let chroma = hypot(a, b)
+      let factor = chroma > 0 ? (chroma + saturation * 18) / chroma : 1
+      let fy = (116 * y - 16 + lightness * 18 + 16) / 116
+      func xyz(_ c: CGFloat) -> CGFloat { c * c * c > 0.008856452 ? c * c * c : 0.12841855 * (c - 16 / 116) }
+      let nx = 0.95047 * xyz(fy + a * factor / 500), ny = xyz(fy), nz = 1.08883 * xyz(fy - b * factor / 200)
+      func srgb(_ c: CGFloat) -> CGFloat {
+        let value = c <= 0.0031308 ? 12.92 * c : 1.055 * pow(c, 1 / 2.4) - 0.055
+        return min(max(value, 0), 1)
+      }
+      return (srgb(3.2404542 * nx - 1.5371385 * ny - 0.4985314 * nz),
+              srgb(-0.9692660 * nx + 1.8760108 * ny + 0.0415560 * nz),
+              srgb(0.0556434 * nx - 0.2040259 * ny + 1.0572252 * nz))
+    }
+    let shifted = adjust(r, g, b, lightness: colorScheme == .dark ? 1 : -0.5, saturation: 0)
+    let saturated = adjust(shifted.0, shifted.1, shifted.2, lightness: 0, saturation: 0.5)
+    return Color(red: Double(saturated.0), green: Double(saturated.1), blue: Double(saturated.2))
+  }
+
+  private func bridgeMatches(_ token: DiscoverToken) -> Bool {
+    let term = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return term.isEmpty || token.name.lowercased().hasPrefix(term) || token.symbol.lowercased().hasPrefix(term) ||
+      (AddressValidation.looksLikeAddress(term) && token.address.lowercased() == term)
+  }
+
+  private var allowedNetworks: [Int] {
+    guard let assets = app.userAssets else { return [] }
+    let poolAddresses = Set((positions.positions?.positions ?? []).flatMap {
+      ($0.deposits + $0.pools + $0.stakes + $0.borrows + $0.rewards).compactMap { $0.poolAddress?.lowercased() }
+    })
+    var balances: [Int: Decimal] = [:]
+    var order: [Int] = []
+    for asset in assets.sorted(by: { $0.nativeValue > $1.nativeValue }) where !poolAddresses.contains(asset.address.lowercased()) {
+      if balances[asset.chainId] == nil { order.append(asset.chainId) }
+      balances[asset.chainId, default: 0] += asset.nativeValue
+    }
+    for network in BackendNetworksStore.shared.networks where !network.isInternal && balances[network.id] == nil {
+      order.append(network.id)
+      balances[network.id] = 0
+    }
+    return order.enumerated().filter { side == .buy || balances[$0.element] != 0 }.sorted {
+      let lhs = balances[$0.element] ?? 0
+      let rhs = balances[$1.element] ?? 0
+      return lhs == rhs ? $0.offset < $1.offset : lhs > rhs
+    }.map(\.element)
   }
 
   private var held: [WalletAsset] {
@@ -61,7 +145,7 @@ struct SwapTokenList: View {
     guard let inputAsset, let chain = store.selectedChain, inputAsset.chainId != chain,
           let metadata = inputMetadata, let token = metadata.onNetwork(chain),
           metadata.bridging?.networks?[String(chain)]?.bridgeable == true,
-          matches(token.name, token.symbol, token.address) else { return nil }
+          bridgeMatches(token) else { return nil }
     return token
   }
   private var recent: [DiscoverToken] {
@@ -132,8 +216,12 @@ struct SwapTokenList: View {
       }
       .padding(.horizontal, 20).frame(height: 76)
       HStack(spacing: 6) {
-        RText(side == .buy ? "􀆪" : "􀣽", RainbowType(size: 13, lineHeight: 13, tracking: 0, weight: side == .buy ? .heavy : .black), token: .labelSecondary).frame(width: 16)
-        RText(L.t(side == .buy ? "exchange.filter_by_network" : "exchange.my_tokens"), .sub15, weight: .heavy, token: .labelSecondary)
+        RText(side == .buy ? "􀆪" : "􀣽", RainbowType(size: 13, lineHeight: 13, tracking: 0, weight: side == .buy ? .heavy : .black),
+              color: side == .buy ? RColor.labelSecondary : accountIconColor)
+          .shadow(color: side == .sell && colorScheme == .dark ? accountIconColor.opacity(0.2) : .clear, radius: 10)
+          .frame(width: 16)
+        RText(L.t(side == .buy ? "exchange.filter_by_network" : "exchange.my_tokens"), .sub15, weight: .heavy,
+              color: side == .buy ? RColor.labelSecondary : RColor.label)
         Spacer()
         Button { showingNetworks = true } label: {
           HStack(spacing: 6) {
@@ -142,7 +230,8 @@ struct SwapTokenList: View {
                 .frame(width: 25.6, height: 25.6).offset(y: 1.6)
                 .frame(width: 16, height: 16).clipShape(Circle())
             }
-            RText(store.selectedChain.flatMap { store.networks[$0]?.label } ?? L.t("exchange.all_networks"), .sub15, weight: .heavy, token: .labelSecondary)
+            RText(store.selectedChain.flatMap { store.networks[$0]?.label } ?? L.t("exchange.all_networks"), .sub15, weight: .heavy,
+                  color: colorScheme == .dark ? RColor.labelSecondary : RColor.label)
             RText("􀆏", RainbowType(size: 13, lineHeight: 13, tracking: 0, weight: .bold),
                   color: colorScheme == .dark ? RColor.labelTertiary : RColor.labelSecondary)
           }
@@ -156,7 +245,8 @@ struct SwapTokenList: View {
             ForEach(held) { asset in sellRow(asset) }
           } else {
             if let bridge {
-              section(L.t("token_search.section_header.bridge"), symbol: "􀊝", color: RColor.labelSecondary, tokens: [bridge])
+              section(L.t("token_search.section_header.bridge"), symbol: "􀊝", color: bridgeColor, tokens: [bridge])
+                .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.1), value: store.selectedChain)
             }
             section(L.t("token_search.section_header.recent"), symbol: "􀐫", color: Color(hex: 0x268FFF), tokens: recent)
             section(L.t("token_search.section_header.favorites"), symbol: "􀋃", color: Color(hex: 0xFFDA24), tokens: favorites.filter { token in token.id != bridge?.id && !recent.contains { $0.id == token.id } })
@@ -184,8 +274,15 @@ struct SwapTokenList: View {
     .background(Color.clear)
     .onChange(of: focused) { _, value in onFocusChange(value) }
     .sheet(isPresented: $showingNetworks) {
-      NetworkSelector(selected: $store.selectedChain) { _ in showingNetworks = false }
+      NetworkSelector(selected: $store.selectedChain, onSelect: { _ in showingNetworks = false },
+                      allowedNetworks: allowedNetworks, orderAllowedNetworks: true,
+                      canEdit: false, canSelectAllNetworks: side == .sell)
         .presentationBackground(.clear)
+    }
+    .task(id: app.account?.address) {
+      guard let address = app.account?.address else { return }
+      await positions.load(address: address, currency: NativeCurrency.selected.code,
+                           chainIds: BackendNetworksStore.shared.networks.map(\.id))
     }
     .task {
       async let networks: Void = store.loadNetworks()
@@ -275,7 +372,7 @@ struct SwapTokenList: View {
       .accessibilityLabel("\(token.name), \(token.symbol)")
       .accessibilityIdentifier("token-to-buy-\(token.name.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: "-"))-\(token.chainId)")
       NativeContextMenu(
-        title: "\(L.t(token.isVerified ? "token_search.section_header.verified" : "token_search.section_header.unverified")) \(L.t("exchange.coin_row.token"))",
+        title: "\(L.t(token.isVerified || token.isNativeAsset ? "token_search.section_header.verified" : "token_search.section_header.unverified")) \(L.t("exchange.coin_row.token"))",
         primaryAction: true,
         actions: {
           var actions: [UIMenuElement] = [

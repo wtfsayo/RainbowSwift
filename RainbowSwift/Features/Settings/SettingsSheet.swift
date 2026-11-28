@@ -1113,7 +1113,8 @@ struct SettingsSheet: View {
               RText(item.label, itemType, token: .primary, numberOfLines: 1)
               Spacer()
               if item.code == L.shared.language {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(RColor.Legacy.appleBlue)
+                SettingsCheckmarkCircled()
+                  .shadow(color: (colorScheme == .dark ? Color.black : RColor.Legacy.appleBlue).opacity(0.4), radius: 6, y: 4)
               }
             }.padding(.horizontal, 16).frame(height: 52).contentShape(Rectangle())
           }
@@ -1234,7 +1235,8 @@ struct SettingsSheet: View {
               RText(icon.name, itemType, token: .primary)
               Spacer()
               if (selectedIcon ?? "og") == icon.id {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(RColor.Legacy.appleBlue)
+                SettingsCheckmarkCircled()
+                  .shadow(color: (colorScheme == .dark ? Color.black : RColor.Legacy.appleBlue).opacity(0.4), radius: 6, y: 4)
               }
             }.padding(.horizontal, 16).frame(height: 60).contentShape(Rectangle())
           }.buttonStyle(.pressAnimation(scaleTo: 0.96))

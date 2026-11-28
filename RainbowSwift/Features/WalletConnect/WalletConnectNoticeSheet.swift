@@ -52,7 +52,9 @@ struct WalletConnectNoticeSheet: View {
             .font(.custom(RainbowWeight.bold.rawValue, size: 23))
             .foregroundStyle(RColor.Legacy.dark).padding(.top, 9)
           Text(L.t("walletconnect.go_back_to_your_browser"))
-            .font(.custom(RainbowWeight.medium.rawValue, size: 17))
+            .font(.custom(RainbowWeight.regular.rawValue, size: 23))
+            .tracking(0.6)
+            .lineSpacing(max(0, 28 - (FontMetrics.ascent + FontMetrics.descent) / FontMetrics.unitsPerEm * 23))
             .foregroundStyle(RColor.secondary60).multilineTextAlignment(.center)
             .padding(.top, 4).padding(.bottom, 23)
         }

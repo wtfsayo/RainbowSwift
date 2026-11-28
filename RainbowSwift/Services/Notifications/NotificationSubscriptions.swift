@@ -57,12 +57,23 @@ struct NotificationSubscriptionWallet: Encodable {
   }
 
   static func publish(wallets: [NotificationSubscriptionWallet]) async throws {
-    guard FirebaseApp.app() != nil, !Env.notificationsAPIKey.isEmpty else { throw URLError(.userAuthenticationRequired) }
-    let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-    guard status == .authorized || status == .provisional else { throw URLError(.userAuthenticationRequired) }
-    UIApplication.shared.registerForRemoteNotifications()
-    var token = try await Messaging.messaging().token()
-    guard !token.isEmpty else { throw URLError(.userAuthenticationRequired) }
+    guard !Env.notificationsAPIKey.isEmpty else { throw URLError(.userAuthenticationRequired) }
+    func refreshToken() async throws -> String {
+      guard FirebaseApp.app() != nil else { throw URLError(.userAuthenticationRequired) }
+      let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+      guard status == .authorized || status == .provisional else { throw URLError(.userAuthenticationRequired) }
+      UIApplication.shared.registerForRemoteNotifications()
+      let token = try await Messaging.messaging().token()
+      guard !token.isEmpty else { throw URLError(.userAuthenticationRequired) }
+      UserDefaults.standard.set(token, forKey: "rainbowFcmToken")
+      return token
+    }
+    var token: String
+    if let savedToken = UserDefaults.standard.string(forKey: "rainbowFcmToken"), !savedToken.isEmpty {
+      token = savedToken
+    } else {
+      token = try await refreshToken()
+    }
     let globalSettings = UserDefaults.standard.dictionary(forKey: "globalNotificationSettings") as? [String: Bool] ?? [:]
     let marketingTopics = globalSettings.filter { $0.value }.map(\.key).sorted()
     struct Body: Encodable {
@@ -78,12 +89,10 @@ struct NotificationSubscriptionWallet: Encodable {
     var (data, response) = try await URLSession.shared.data(for: request)
     if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode),
        String(data: data, encoding: .utf8)?.contains("failed to validate FCM token: invalid or expired FCM token") == true {
-      try await Messaging.messaging().deleteToken()
-      token = try await Messaging.messaging().token()
+      token = try await refreshToken()
       request.httpBody = try JSONEncoder().encode(Body(firebase_token: token, marketing_topics: marketingTopics, wallets: wallets))
       (data, response) = try await URLSession.shared.data(for: request)
     }
     guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw URLError(.badServerResponse) }
-    UserDefaults.standard.set(token, forKey: "rainbowFcmToken")
   }
 }

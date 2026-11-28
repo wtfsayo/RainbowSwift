@@ -622,10 +622,21 @@ struct ReplacementSheet: View {
     .panModalContent()
     .background(RColor.surfacePrimary)
     .task {
-      do {
-        guard let network = TransferNetwork.broadcasting(chainId: pending.chainID) else { throw RPCError.badResponse }
-        suggestions = try await SendGasSuggestions.fetch(network: network)
-      } catch { self.error = error.localizedDescription }
+      guard let network = TransferNetwork.broadcasting(chainId: pending.chainID) else {
+        error = RPCError.badResponse.localizedDescription
+        return
+      }
+      while !Task.isCancelled {
+        do {
+          let updated = try await SendGasSuggestions.fetch(network: network)
+          guard !Task.isCancelled else { return }
+          suggestions = updated
+        } catch {
+          guard !Task.isCancelled else { return }
+          if suggestions == nil { self.error = error.localizedDescription }
+        }
+        do { try await Task.sleep(for: .seconds(15)) } catch { return }
+      }
     }
     .panModalSheet(isPresented: $editingGas, longFormHeight: .content,
                    backdropOpacity: 1, background: .clear, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
@@ -764,8 +775,13 @@ private struct PendingTransactionDetailsSheet: View {
         RText(pending.resolution == nil ? "􀖇" : pending.resolution == "failed" ? "􀆄" : "􀆅", .heading30, weight: .heavy, token: statusToken)
           .frame(width: 60, height: 60)
           .background(RadialGradient(colors: [statusGradientColor.opacity(0.18), statusGradientColor.opacity(0.02)], center: .center, startRadius: 0, endRadius: 30), in: Circle())
-        RText(L.t("transactions.type.\(pending.action == "speed_up" ? "speed_up" : pending.action == "cancel" ? "cancel" : pending.action == "swap" ? "swap" : "send").\(pending.resolution == "confirmed" ? "confirmed" : pending.resolution == "failed" ? "failed" : "pending")"), .heading22, weight: .heavy, token: statusToken)
-          .padding(.top, 16).padding(.bottom, 24)
+        VStack(spacing: 24) {
+          RText(L.t("transactions.type.\(pending.action == "speed_up" ? "speed_up" : pending.action == "cancel" ? "cancel" : pending.action == "swap" ? "swap" : "send").\(pending.resolution == "confirmed" ? "confirmed" : pending.resolution == "failed" ? "failed" : "pending")"), .heading22, weight: .heavy, token: statusToken)
+          if let date = pending.resolvedAt {
+            RText(date.formatted(.dateTime.month(.abbreviated).day().year()) + " at " + date.formatted(.dateTime.hour().minute()), .body17, weight: .bold, token: .labelTertiary)
+          }
+        }
+        .padding(.top, 16).padding(.bottom, 24)
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
         VStack(spacing: 19) {
           Rectangle().rainbowForeground(.divider40).frame(height: 2)

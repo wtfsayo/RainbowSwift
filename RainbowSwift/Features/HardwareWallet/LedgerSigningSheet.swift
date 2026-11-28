@@ -71,7 +71,7 @@ struct LedgerSigningSheet: View {
       LedgerBlindSigningInstructions(label: "hardware_wallets.blind_signing_enabled", disabled: false) { state.cancel() }
     }
     .onAppear {
-      withAnimation(.linear(duration: 1).delay(1).repeatForever(autoreverses: true)) { indicatorVisible = false }
+      withAnimation(.timingCurve(0.455, 0.03, 0.515, 0.955, duration: 0.3).delay(1).repeatForever(autoreverses: true)) { indicatorVisible = false }
     }
     .onDisappear { if state.presented && state.phase != .blindSigning { state.cancel() } }
   }

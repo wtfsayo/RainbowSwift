@@ -16,6 +16,9 @@ struct NetworkSelector: View {
   var onSelect: (Int?) -> Void
   var preferredNetworks: [BackendNetwork]? = nil
   var allowedNetworks: [Int]? = nil
+  var orderAllowedNetworks = false
+  var canEdit = true
+  var canSelectAllNetworks: Bool? = nil
   var readOnly = false
   var selectorTitle: String? = nil
   var mastheadAction: NetworkSelectorAction? = nil
@@ -75,8 +78,11 @@ struct NetworkSelector: View {
     if let allowedNetworks {
       let favorites = pinnedNetworks.filter { allowedNetworks.contains($0.id) }
       let remainder = unpinnedNetworks.filter { allowedNetworks.contains($0.id) }
-      let ordered = favorites + remainder
-      let capacity = max(0, Int((panelHeight - 66 - 68 - (mastheadAction == nil ? 0 : 76)) / 60)) * 2
+      let ordered = orderAllowedNetworks
+        ? allowedNetworks.compactMap { id in networks.first { $0.id == id } }
+        : favorites + remainder
+      let showAll = canSelectAllNetworks ?? false
+      let capacity = max(0, Int((panelHeight - 66 - 68 - (mastheadAction == nil && !showAll ? 0 : 76)) / 60)) * 2
       let initial = Array(ordered.prefix(capacity))
       let excess = Array(ordered.dropFirst(capacity))
       VStack(spacing: 0) {
@@ -89,9 +95,11 @@ struct NetworkSelector: View {
                 searchFocused = false
                 search = ""
               }
-              .font(.custom(RainbowWeight.bold.rawValue, size: 14)).foregroundStyle(RColor.label)
+              .font(.custom(RainbowWeight.bold.rawValue, size: 17)).foregroundStyle(RColor.blue)
+              .shadow(color: RColor.blue.opacity(0.4), radius: 12)
               .padding(.horizontal, 10).frame(height: 28)
-              .background(RColor.fill, in: Capsule()).buttonStyle(.pressAnimation())
+              .overlay(Capsule().stroke(RColor.blue.opacity(0.08), lineWidth: 4.0 / 3.0))
+              .buttonStyle(.pressAnimation())
             }
           }
         ScrollView {
@@ -99,6 +107,9 @@ struct NetworkSelector: View {
             if isSearching {
               grid(searchResults.filter { allowedNetworks.contains($0.id) })
             } else {
+              if showAll {
+                allNetworksButton.padding(.bottom, 28)
+              }
               if let mastheadAction {
                 Button(action: mastheadAction.perform) {
                   RText(L.t("claimables.panel.reset"), .body17, weight: .bold)
@@ -147,7 +158,7 @@ struct NetworkSelector: View {
         Spacer()
       }
       .overlay(alignment: .trailing) {
-        if !readOnly || isSearching {
+        if (!readOnly && canEdit) || isSearching {
           Button(L.t(isSearching ? "button.cancel" : editing ? "button.done" : "network_selector.edit")) {
             if isSearching {
               isSearching = false
@@ -161,32 +172,18 @@ struct NetworkSelector: View {
               }
             }
           }
-          .font(.custom(RainbowWeight.bold.rawValue, size: 14)).foregroundStyle(RColor.label)
+          .font(.custom(RainbowWeight.bold.rawValue, size: 17)).foregroundStyle(RColor.blue)
+          .shadow(color: RColor.blue.opacity(0.4), radius: 12)
           .padding(.horizontal, 10).frame(height: 28)
-          .background(RColor.fill, in: Capsule()).buttonStyle(.pressAnimation())
+          .overlay(Capsule().stroke(RColor.blue.opacity(0.08), lineWidth: 4.0 / 3.0))
+          .buttonStyle(.pressAnimation())
         }
       }
       .frame(height: 66)
       ScrollView {
         VStack(spacing: 14) {
-          if !editing && !isSearching {
-            Button { choose(nil) } label: {
-              RText(L.t("network_selector.all_networks"), .body17, weight: .bold, align: .center)
-                .frame(maxWidth: .infinity).frame(height: 48)
-                .overlay(alignment: .leading) {
-                  HStack(spacing: -9) {
-                    ForEach([8453, 1, 10, 42161], id: \.self) { id in
-                      AsyncImage(url: networks.first(where: { $0.id == id })?.icons?.badgeURL.flatMap(URL.init(string:))) { image in
-                        image.resizable().scaledToFit()
-                      } placeholder: { Circle().fill(RColor.fill) }
-                      .frame(width: 16, height: 16).clipShape(Circle())
-                      .overlay(Circle().stroke(Color(hex: selected == nil ? (colorScheme == .dark ? 0x1E2E40 : 0xD7E9FD) : (colorScheme == .dark ? 0xFFFFFF : 0xF2F3F4)), lineWidth: 2))
-                    }
-                  }.padding(.leading, 12)
-                }
-                .background(selected == nil ? selectedBackground(RColor.blue) : chipBackground, in: Capsule())
-                .overlay(Capsule().stroke(selected == nil ? RColor.blue.opacity(0.16) : RColor.separatorSecondary, lineWidth: 4.0 / 3.0))
-            }.buttonStyle(.pressAnimation(scaleTo: 0.96)).disabled(readOnly)
+          if !editing && !isSearching && (canSelectAllNetworks ?? true) {
+            allNetworksButton
           }
           if isSearching {
             grid(searchResults)
@@ -234,7 +231,7 @@ struct NetworkSelector: View {
     .padding(.horizontal, 18)
     .networkSelectorPanel(height: panelHeight, colorScheme: colorScheme)
     .overlay(alignment: .bottom) {
-      if showBanner && !editing && !isSearching && bannerVisible {
+      if canEdit && showBanner && !editing && !isSearching && bannerVisible {
         customizeBanner
           .padding(.horizontal, 8)
           .offset(y: -(panelHeight + 14))
@@ -250,6 +247,26 @@ struct NetworkSelector: View {
     }
   }
 
+  private var allNetworksButton: some View {
+    Button { choose(nil) } label: {
+      RText(L.t("network_selector.all_networks"), .body17, weight: .bold, align: .center)
+        .frame(maxWidth: .infinity).frame(height: 48)
+        .overlay(alignment: .leading) {
+          HStack(spacing: -9) {
+            ForEach([8453, 1, 10, 42161], id: \.self) { id in
+              AsyncImage(url: networks.first(where: { $0.id == id })?.icons?.badgeURL.flatMap(URL.init(string:))) { image in
+                image.resizable().scaledToFit()
+              } placeholder: { Circle().fill(RColor.fill) }
+              .frame(width: 16, height: 16).clipShape(Circle())
+              .overlay(Circle().stroke(Color(hex: selected == nil ? (colorScheme == .dark ? 0x1E2E40 : 0xD7E9FD) : (colorScheme == .dark ? 0xFFFFFF : 0xF2F3F4)), lineWidth: 2))
+            }
+          }.padding(.leading, 12)
+        }
+        .background(selected == nil ? selectedBackground(RColor.blue) : chipBackground, in: Capsule())
+        .overlay(Capsule().stroke(selected == nil ? RColor.blue.opacity(0.16) : RColor.separatorSecondary, lineWidth: 4.0 / 3.0))
+    }.buttonStyle(.pressAnimation(scaleTo: 0.96)).disabled(readOnly)
+  }
+
   private func preferredSelector(_ available: [BackendNetwork]) -> some View {
     let supported = available.filter { !$0.isInternal }
     let favorites = pinned.compactMap { id in supported.first { $0.id == id } }
@@ -263,11 +280,36 @@ struct NetworkSelector: View {
     let visibleCount = min(ordered.count, rows * 2)
     let visible = Array(ordered.prefix(expanded ? ordered.count : visibleCount))
     let firstCount = min(visible.count, max(6, ((favorites.count + 1) / 2) * 2))
+    let query = search.lowercased()
+    let results = supported.filter { query.isEmpty || $0.label.lowercased().contains(query) }.sorted {
+      let firstPrefix = $0.label.lowercased().hasPrefix(query)
+      let secondPrefix = $1.label.lowercased().hasPrefix(query)
+      return firstPrefix == secondPrefix
+        ? $0.label.localizedStandardCompare($1.label) == .orderedAscending
+        : firstPrefix
+    }
     return VStack(spacing: 0) {
       RText(L.t("expanded_state.swap_details_v2.preferred_network"), .title20, weight: .heavy)
         .frame(maxWidth: .infinity).frame(height: 66)
+        .overlay(alignment: .trailing) {
+          if isSearching {
+            Button(L.t("button.cancel")) {
+              isSearching = false
+              searchFocused = false
+              search = ""
+            }
+            .font(.custom(RainbowWeight.bold.rawValue, size: 17)).foregroundStyle(RColor.blue)
+            .shadow(color: RColor.blue.opacity(0.4), radius: 12)
+            .padding(.horizontal, 10).frame(height: 28)
+            .overlay(Capsule().stroke(RColor.blue.opacity(0.08), lineWidth: 4.0 / 3.0))
+            .buttonStyle(.pressAnimation())
+          }
+        }
       ScrollView {
         VStack(spacing: 0) {
+          if isSearching {
+            preferredGrid(results)
+          } else {
           Button { choose(nil) } label: {
             RText(L.t("expanded_state.swap_details_v2.automatic"), .body17, weight: .bold)
               .frame(maxWidth: .infinity).frame(height: 48)
@@ -285,7 +327,10 @@ struct NetworkSelector: View {
             preferredGrid(Array(visible.dropFirst(firstCount)))
           }
           if ordered.count > visibleCount {
-            Button { withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { expanded.toggle() } } label: {
+            Button {
+              UISelectionFeedbackGenerator().selectionChanged()
+              withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { expanded.toggle() }
+            } label: {
               HStack(spacing: 8) {
                 if !expanded {
                   RText("\(ordered.count - visibleCount)", .sub15, weight: .bold, token: .labelQuaternary)
@@ -297,9 +342,22 @@ struct NetworkSelector: View {
               }.frame(maxWidth: .infinity).frame(height: 68)
             }.buttonStyle(.pressAnimation(scaleTo: 0.925))
           }
+          }
         }
         .padding(.bottom, 18)
-      }.scrollIndicators(.hidden)
+      }
+      .scrollIndicators(.hidden)
+      .scrollDismissesKeyboard(.interactively)
+      .safeAreaInset(edge: .bottom) {
+        if expanded {
+          TextField(L.t("network_selector.search"), text: $search)
+            .focused($searchFocused)
+            .onChange(of: searchFocused) { _, focused in if focused { isSearching = true } }
+            .textInputAutocapitalization(.never)
+            .padding(12).background(RColor.fill, in: RoundedRectangle(cornerRadius: 16))
+            .padding(.bottom, 18)
+        }
+      }
     }
     .padding(.horizontal, 18)
     .frame(maxHeight: height * 0.875 - topInset - 10)
@@ -336,6 +394,7 @@ struct NetworkSelector: View {
         .buttonStyle(.pressAnimation(scaleTo: 0.96))
         .onDrag {
           guard editing, !(pinned.count == 1 && pinned.contains(network.id)) else { return NSItemProvider() }
+          UIImpactFeedbackGenerator(style: .soft).impactOccurred()
           dragging = network.id
           return NSItemProvider(object: String(network.id) as NSString)
         }
@@ -345,7 +404,10 @@ struct NetworkSelector: View {
     }
   }
   private func moreButton(asChip: Bool, count: Int? = nil) -> some View {
-    Button { withAnimation { expanded.toggle() } } label: {
+    Button {
+      UISelectionFeedbackGenerator().selectionChanged()
+      withAnimation { expanded.toggle() }
+    } label: {
       HStack(spacing: 8) {
         if !expanded {
           RText("\(count ?? unpinnedNetworks.count)", .sub15, weight: .bold, token: .labelQuaternary)
@@ -390,7 +452,11 @@ struct NetworkSelector: View {
     .frame(height: 75, alignment: .top)
   }
 
-  private func choose(_ id: Int?) { selected = id; onSelect(id) }
+  private func choose(_ id: Int?) {
+    UISelectionFeedbackGenerator().selectionChanged()
+    selected = id
+    onSelect(id)
+  }
   private func save() { UserDefaults.standard.set(pinned, forKey: "networkSelectorPinned") }
   private func dismissBanner() {
     bannerDismissedAt = Date().timeIntervalSince1970
@@ -440,6 +506,8 @@ private struct NetworkDropDelegate: DropDelegate {
     if pinnedSection {
       if let old = pinned.firstIndex(of: id) {
         guard let target, let destination = pinned.firstIndex(of: target) else { return }
+        guard old != destination else { return }
+        UISelectionFeedbackGenerator().selectionChanged()
         pinned.move(fromOffsets: IndexSet(integer: old), toOffset: destination > old ? destination + 1 : destination)
       } else {
         pinned.append(id)

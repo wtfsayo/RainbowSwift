@@ -16,6 +16,8 @@ struct ProfileSheet: View {
   @Environment(AppRouter.self) private var router
   @Environment(\.dismiss) private var dismiss
   @Environment(\.openURL) private var openURL
+  @AppStorage("experimental.ENS Profiles") private var profilesEnabled = true
+  @State private var linkedProfile: String?
   @State private var name: String?
   @State private var address: String?
   @State private var records: [String: String] = [:]
@@ -34,6 +36,26 @@ struct ProfileSheet: View {
   @State private var contacts = ContactsStore.shared
   @State private var showingContactEditor = false
   @State private var removingContact: Contact?
+
+  private var profileTarget: String { linkedProfile ?? addressOrName }
+
+  private func descriptionText(_ description: String) -> AttributedString {
+    var result = AttributedString(description)
+    let regex = try! NSRegularExpression(pattern: "[^\\s]+\\.(eth|com|net|xyz|org|co|us|me)")
+    for match in regex.matches(in: description, range: NSRange(description.startIndex..., in: description)) {
+      guard let range = Range(match.range, in: description),
+            let start = AttributedString.Index(range.lowerBound, within: result),
+            let end = AttributedString.Index(range.upperBound, within: result) else { continue }
+      let value = String(description[range])
+      var components = URLComponents()
+      components.scheme = "rainbow-profile-link"
+      components.host = "link"
+      components.queryItems = [URLQueryItem(name: "value", value: value)]
+      result[start..<end].link = components.url
+      result[start..<end].font = RainbowType(size: 16, lineHeight: 22, tracking: 0.6, weight: .regular).font
+    }
+    return result
+  }
 
   private var ownedWallet: Account? {
     app.wallets.first { !$0.isReadOnly && $0.address.caseInsensitiveCompare(address ?? "") == .orderedSame }
@@ -105,9 +127,23 @@ struct ProfileSheet: View {
         }
         .padding(.horizontal, 19).padding(.top, -38)
         VStack(alignment: .leading, spacing: 19) {
-          RText(name ?? addressOrName, RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .heavy), token: .primary)
+          RText(name ?? profileTarget, RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .heavy), token: .primary)
           if let description = records["description"] {
-            RText(description, RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .medium), token: .secondary80)
+            Text(descriptionText(description))
+              .font(RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .medium).font)
+              .tracking(0.6)
+              .foregroundStyle(RColor.secondary80)
+              .tint(accent)
+              .environment(\.openURL, OpenURLAction { url in
+                guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                      let value = components.queryItems?.first(where: { $0.name == "value" })?.value else { return .discarded }
+                if value.range(of: "[^\\s]+.eth", options: .regularExpression) != nil {
+                  linkedProfile = value
+                } else if let target = URL(string: (value.contains("https") ? "" : "https://") + value) {
+                  openURL(target)
+                }
+                return .handled
+              })
           }
           if showHeaderLoading {
             Skeleton {
@@ -146,7 +182,7 @@ struct ProfileSheet: View {
         if !isPreview {
           if nftLoaded, let address {
             NFTFamilies(store: nftStore, address: address, onSelect: nil)
-          } else if error == nil {
+          } else if error == nil && profilesEnabled {
             Skeleton {
               VStack(alignment: .leading, spacing: 15) {
                 ForEach(0..<5, id: \.self) { _ in
@@ -168,7 +204,7 @@ struct ProfileSheet: View {
     .alert("Unable to update wallet", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
       Button("OK", role: .cancel) { actionError = nil }
     } message: { Text(actionError ?? "") }
-    .task(id: addressOrName) { await load() }
+    .task(id: "\(profileTarget)|\(profilesEnabled)") { await load() }
     .fullScreenCover(item: $zoomedImage) { image in
       ProfileImageZoom(url: image.url)
     }
@@ -232,7 +268,7 @@ struct ProfileSheet: View {
             Button(L.t("profiles.details.view_on_etherscan"), systemImage: "link") { openURL(url) }
           }
         }
-        if let url = URL(string: "https://rainbow.me/\(name ?? addressOrName)") {
+        if let url = URL(string: "https://rainbow.me/\(name ?? profileTarget)") {
           ShareLink(item: url) { Label(L.t("profiles.details.share"), systemImage: "square.and.arrow.up") }
         }
       } label: {
@@ -258,7 +294,7 @@ struct ProfileSheet: View {
       } else {
         if let wallet = watchedWallet {
           Menu {
-            Button(L.t("profiles.actions.unwatch_ens", ["ensName": name ?? addressOrName]), role: .destructive) {
+            Button(L.t("profiles.actions.unwatch_ens", ["ensName": name ?? profileTarget]), role: .destructive) {
               do { try app.remove(wallet) } catch { actionError = error.localizedDescription }
             }
           } label: {
@@ -413,14 +449,19 @@ struct ProfileSheet: View {
     firstTransaction = nil
     avatarURL = nil
     headerURL = nil
+    guard profilesEnabled else {
+      nftLoaded = true
+      loading = false
+      return
+    }
     do {
       let resolver = EnsResolver()
-      if AddressValidation.isValidAddress(addressOrName) {
-        address = addressOrName
-        name = try await resolver.name(forAddress: addressOrName)
+      if AddressValidation.isValidAddress(profileTarget) {
+        address = profileTarget
+        name = try await resolver.name(forAddress: profileTarget)
       } else {
-        name = addressOrName
-        address = try await resolver.address(forName: addressOrName)
+        name = profileTarget
+        address = try await resolver.address(forName: profileTarget)
       }
       if let name {
         try await withThrowingTaskGroup(of: (String, String?).self) { group in

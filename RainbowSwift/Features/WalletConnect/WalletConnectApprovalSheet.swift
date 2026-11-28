@@ -55,7 +55,9 @@ struct WalletConnectApprovalSheet: View {
         RText(displayName.isEmpty ? "?" : displayName.split(separator: " ").compactMap(\.first).map(String.init).joined(), .sub15, weight: .semibold, color: .white)
           .frame(maxWidth: .infinity, maxHeight: .infinity).background(RColor.Legacy.dark)
       }
-      .frame(width: 72, height: 72).background(RColor.fill).clipShape(RoundedRectangle(cornerRadius: 12)).padding(.bottom, 24)
+      .frame(width: 60, height: 60).background(RColor.fill).clipShape(RoundedRectangle(cornerRadius: 18))
+      .shadow(color: RColor.Legacy.shadow.opacity(0.14), radius: 5, x: 0, y: 6)
+      .padding(.bottom, 24)
       RText(displayName, RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .heavy), numberOfLines: 1)
       RText(!isConnect && request != nil
         ? L.t("walletconnect.wants_to_connect_to_network", ["network": networks.first(where: { $0.id == request?.chainID })?.label ?? String(request?.chainID ?? 1)])
@@ -103,7 +105,7 @@ struct WalletConnectApprovalSheet: View {
                     Text(account.emoji).frame(width: 22, height: 22).background(account.accentColor, in: Circle())
                   }
                 }.frame(width: account.avatarURL == nil ? 22 : 20, height: account.avatarURL == nil ? 22 : 20)
-                RText(account.displayName, .sub15, weight: .bold, numberOfLines: 1)
+                RText(account.displayName, RainbowType(size: 18, lineHeight: 27, tracking: 0, weight: .bold), numberOfLines: 1)
               }
               if isConnect { RText("􀁰", RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .bold)) }
             }.frame(height: 38)

@@ -50,7 +50,8 @@ struct ConnectedAppsSheet: View {
                   RText(session.peer.name.isEmpty ? "?" : session.peer.name.split(separator: " ").compactMap(\.first).map(String.init).joined(), .sub15, weight: .semibold, color: .white)
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(RColor.Legacy.dark)
                 }
-                .frame(width: 50, height: 50).background(RColor.fill).clipShape(RoundedRectangle(cornerRadius: 12))
+                .frame(width: 50, height: 50).background(RColor.fill).clipShape(RoundedRectangle(cornerRadius: 16.25))
+                .shadow(color: RColor.Legacy.shadow.opacity(0.06), radius: 6, x: 0, y: 4)
                 VStack(alignment: .leading, spacing: 5) {
                   RText(session.peer.name.isEmpty ? "Unknown Dapp" : session.peer.name, .sub15, weight: .heavy, numberOfLines: 1)
                   if let address = session.namespaces["eip155"]?.accounts.first?.address,

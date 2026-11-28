@@ -260,7 +260,7 @@ struct WalletView: View {
         showAvatarPicker = false
       }
     }
-    .task(id: "\(app.account?.address ?? "")|\(app.account?.ens ?? "")") {
+    .task(id: "\(app.account?.address ?? "")|\(app.account?.ens ?? "")|\(profilesEnabled)") {
       await loadAvatarProfile()
     }
     .task(id: "\(app.account?.id.uuidString ?? "")|\(app.account?.avatarURL?.absoluteString ?? "")") {
@@ -381,7 +381,13 @@ struct WalletView: View {
   private var profileName: String {
     guard let account = app.account else { return "" }
     let customLabel = account.label != account.ens && account.label != account.address ? account.label : nil
-    var label = customLabel ?? account.ens ?? ""
+    let abbreviatedENS: String? = account.ens.map { name in
+      let parts = name.components(separatedBy: ".")
+      guard parts.count > 1, !name.hasPrefix("0x"), let first = parts.first, first.utf16.count > 22 else { return name }
+      let label = first as NSString
+      return label.substring(to: 16) + "..." + label.substring(from: label.length - 4) + "." + parts.dropFirst().joined(separator: ".")
+    }
+    var label = customLabel ?? abbreviatedENS ?? ""
     if let first = label.first, first.unicodeScalars.contains(where: { scalar in
       let value = scalar.value
       return value > 0xFFFF || (0x2700...0x27BF).contains(value) ||
@@ -395,7 +401,7 @@ struct WalletView: View {
       label = String(label.dropFirst(2))
     }
     if !label.isEmpty && label != account.address { return label }
-    if let ens = account.ens, !ens.isEmpty { return ens }
+    if let ens = abbreviatedENS, !ens.isEmpty { return ens }
     return AccountProfile.abbreviateAddress(account.address, truncationLength: 4, firstSectionLength: 4)
   }
 
@@ -406,7 +412,7 @@ struct WalletView: View {
     VStack(spacing: 0) {
       Color.clear.frame(height: 24)
       Group {
-        if hasENSAvatar && app.account?.ens != nil {
+        if profilesEnabled && hasENSAvatar && app.account?.ens != nil {
           Button { showProfile = true } label: { avatar }
         } else {
           Menu { avatarMenuItems } label: { avatar }
@@ -429,6 +435,7 @@ struct WalletView: View {
       ProfileActionButtonsRow(
         accent: accent,
         isCashEnabled: router.isCashEnabled,
+        isDamagedWallet: isDamagedWallet,
         onBuy: { if isDamagedWallet { showWalletError = true } else { router.presentBuy() } },
         onSwap: { router.presentSwap(nil) },
         onSend: { router.presentSend(nil) },
@@ -844,7 +851,7 @@ struct WalletView: View {
   private func loadAvatarProfile() async {
     ownsENS = false
     hasENSAvatar = false
-    guard let account = app.account, let name = account.ens,
+    guard profilesEnabled, let account = app.account, let name = account.ens,
           let node = EnsResolver.namehash(name) else { return }
     let resolver = EnsResolver()
     async let avatar = try? resolver.text(forName: name, key: "avatar")
@@ -853,7 +860,7 @@ struct WalletView: View {
       data: "0x02571be3" + node.dropFirst(2)
     )
     let (avatarRecord, ownerResult) = await (avatar, owner)
-    guard !Task.isCancelled, app.account?.id == account.id, app.account?.ens == name else { return }
+    guard !Task.isCancelled, profilesEnabled, app.account?.id == account.id, app.account?.ens == name else { return }
     hasENSAvatar = !(avatarRecord ?? "").isEmpty
     if let ownerResult, ownerResult.count == 66 {
       ownsENS = String(ownerResult.suffix(40)).lowercased() == String(account.address.dropFirst(2)).lowercased()
@@ -1031,7 +1038,7 @@ struct ProfileNameRow: View {
   let name: String
   var onPress: () -> Void = {}
   var onLongPress: () -> Void = {}
-
+  @State private var emojiTrigger = 0
   var body: some View {
     Button(action: onPress) {
       HStack(spacing: 4) {
@@ -1050,7 +1057,11 @@ struct ProfileNameRow: View {
     .buttonStyle(.pressAnimation(scaleTo: 0.84))
     .padding(16) // Bleed/Inset HIT_SLOP 16
     .contentShape(Rectangle())
-    .onLongPressGesture(perform: onLongPress)
+    .onLongPressGesture {
+      onLongPress()
+      emojiTrigger += 1
+    }
+    .modifier(WalletFloatingEmojis(trigger: emojiTrigger, emoji: nil, distance: 150))
     .padding(-16)
     .accessibilityIdentifier("profile-name-\(name)")
   }
@@ -1103,6 +1114,7 @@ struct ProfileActionButtonsRow: View {
   @Environment(RemoteConfigStore.self) private var remoteConfig
   let accent: Color
   let isCashEnabled: Bool
+  let isDamagedWallet: Bool
   let onBuy: (() -> Void)?
   let onSwap: (() -> Void)?
   let onSend: () -> Void
@@ -1118,7 +1130,7 @@ struct ProfileActionButtonsRow: View {
         ActionButton(icon: "\u{100585}", title: L.t("button.swap"), accent: accent, onPress: onSwap, identifier: "swap-button")
       }
       ActionButton(icon: "\u{10021F}", title: L.t("button.send"), accent: accent, onPress: onSend, identifier: "send-button")
-      ActionButton(icon: "\u{100405}", title: L.t("wallet.copy"), accent: accent, onPress: onCopy, identifier: "receive-button")
+      ActionButton(icon: "\u{100405}", title: L.t("wallet.copy"), accent: accent, onPress: onCopy, identifier: "receive-button", emojiEnabled: !isDamagedWallet)
     }
     .rainbowAccentColor(accent)
     .padding(.horizontal, 17)
@@ -1133,12 +1145,17 @@ private struct ActionButton: View {
   let accent: Color
   let onPress: (() -> Void)?
   var identifier: String?
+  var emojiEnabled = false
+  @State private var emojiTrigger = 0
 
   private static let iconType = RainbowType(size: 23, lineHeight: 27, tracking: 0, weight: .bold)
   private static let labelType = RainbowType(size: 14, lineHeight: 19, tracking: 0.6, weight: .medium)
 
   var body: some View {
-    Button { onPress?() } label: {
+    Button {
+      onPress?()
+      if emojiEnabled { emojiTrigger += 1 }
+    } label: {
       VStack(spacing: 10) {
         ZStack {
           Circle().fill(accent)
@@ -1154,10 +1171,81 @@ private struct ActionButton: View {
       }
       .frame(maxWidth: .infinity)
     }
+    .modifier(WalletFloatingEmojis(trigger: emojiTrigger, emoji: "👍", distance: 250))
     .buttonStyle(.pressAnimation())
     .disabled(onPress == nil)
     .accessibilityLabel(title)
     .accessibilityIdentifier(identifier ?? "\(title.lowercased())-button")
+  }
+}
+
+// FloatingEmojis.tsx and FloatingEmoji.tsx: one emoji per press, cleared 550 ms after the last press.
+private struct WalletFloatingEmojis: ViewModifier {
+  let trigger: Int
+  let emoji: String?
+  let distance: Double
+  @State private var emojis: [WalletFloatingEmoji] = []
+
+  func body(content: Content) -> some View {
+    content
+      .overlay(alignment: .topLeading) {
+        ForEach(emojis) { item in
+          WalletFloatingEmojiView(item: item, distance: distance)
+        }
+      }
+      .onChange(of: trigger) { _, _ in
+        let index = emojis.count
+        let glyph = (index + 1).isMultiple(of: 7) ? "🌈" : emoji
+        emojis.append(WalletFloatingEmoji(index: index, glyph: glyph, x: .random(in: 0...80), started: Date()))
+      }
+      .task(id: trigger) {
+        guard trigger > 0 else { return }
+        do { try await Task.sleep(for: .milliseconds(550)) } catch { return }
+        emojis.removeAll()
+      }
+  }
+}
+
+private struct WalletFloatingEmoji: Identifiable {
+  let id = UUID()
+  let index: Int
+  let glyph: String?
+  let x: CGFloat
+  let started: Date
+}
+
+private struct WalletFloatingEmojiView: View {
+  let item: WalletFloatingEmoji
+  let distance: Double
+
+  var body: some View {
+    TimelineView(.animation) { timeline in
+      let progress = min(max(timeline.date.timeIntervalSince(item.started) / 0.5, 0), 1)
+      let traveled = progress * distance
+      let scale = interpolate(traveled, points: [(0, 0), (15, 1.2), (30, 1.1), (50, 1), (distance, 0)])
+      let rotation = interpolate(traveled, points: [(0, 0), (distance / 4, -2), (distance / 3, 0), (distance / 2, 2), (distance, 0)])
+      let horizontal = progress * 50 * (item.index.isMultiple(of: 2) ? -1 : 1)
+        * (item.index.isMultiple(of: 3) ? 3 : 2)
+      if let glyph = item.glyph {
+        Text(glyph)
+          .font(.system(size: 50))
+          .offset(x: horizontal, y: -traveled)
+          .scaleEffect(scale)
+          .rotationEffect(.degrees(rotation))
+          .offset(x: item.x, y: -25)
+          .allowsHitTesting(false)
+          .accessibilityHidden(true)
+      }
+    }
+  }
+
+  private func interpolate(_ value: Double, points: [(Double, Double)]) -> Double {
+    for index in 1..<points.count where value <= points[index].0 {
+      let (x0, y0) = points[index - 1]
+      let (x1, y1) = points[index]
+      return y0 + (y1 - y0) * (value - x0) / (x1 - x0)
+    }
+    return points.last!.1
   }
 }
 

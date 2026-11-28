@@ -17,7 +17,7 @@ struct RainbowToast: Identifiable {
   private(set) var toasts: [RainbowToast] = []
   var expanded = false
   @ObservationIgnored var hitRegions: [CGRect] = []
-  @ObservationIgnored var showingDetails = false
+  var showingDetails = false
   private var timers: [String: Task<Void, Never>] = [:]
   private var deferred: Set<String> = []
 
@@ -111,6 +111,9 @@ struct RainbowToastDisplay: View {
     }
     .offset(y: verticalOffset)
     .opacity(verticalOpacity)
+    .opacity(store.showingDetails ? 0 : 1)
+    .allowsHitTesting(!store.showingDetails)
+    .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.showingDetails)
     .simultaneousGesture(verticalDismiss(height: UIScreen.main.bounds.height, sensitivity: 0.5, upwardMultiplier: 2) { store.removeAll() })
     .padding(.top, 10)
     .frame(maxWidth: .infinity, alignment: .top)
