@@ -46,10 +46,9 @@ struct WalletProfileModal: View {
 
   var body: some View {
     GeometryReader { geometry in
-      // KeyboardFixedOpenLayout.tsx:26-36 subtracts keyboard height from the shortened box.
+      // KeyboardFixedOpenLayout.tsx:26-30 avoids only the keyboard overlap with the shortened box.
       let boxHeight = geometry.size.height - (additionalKeyboardPadding ? 80 : 0)
-      let keyboardHeight = UIScreen.main.bounds.height - keyboard.top
-      let avoidingHeight = boxHeight - keyboardHeight
+      let avoidingHeight = min(boxHeight, keyboard.top)
       let safeTop = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? geometry.safeAreaInsets.top
       ZStack(alignment: .top) {

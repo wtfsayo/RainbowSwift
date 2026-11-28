@@ -89,8 +89,7 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
             let type = payload["transaction_type"] as? String, !type.isEmpty,
             let wallet = app.wallets.first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame }) else { return }
       if app.account?.address.caseInsensitiveCompare(address) != .orderedSame { app.select(wallet) }
-      router.sheet = nil
-      router.selectedTab = .activity
+      router.dismissThen { self.openActivity(router) }
       Task {
         do {
           let response: NotificationTransactionResponse = try await PlatformClient().get(
@@ -155,7 +154,7 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
   private func navigate(_ route: String, props: [String: Any], router: AppRouter) {
     switch route {
     case "STACK", "SWIPE_LAYOUT": router.selectedTab = .wallet
-    case "PROFILE_SCREEN": router.sheet = nil; router.selectedTab = .activity
+    case "PROFILE_SCREEN": openActivity(router)
     case "WALLET_SCREEN": router.sheet = nil; router.selectedTab = .wallet
     case "DISCOVER_SCREEN": router.sheet = nil; router.selectedTab = .discover
     case "DAPP_BROWSER_SCREEN":
@@ -240,7 +239,7 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
       router.present(.wcNotice)
     case "PERPS_NAVIGATOR": router.present(.perps)
     case "PERPS_SEARCH_SCREEN":
-      router.perpsDestination = .search
+      router.perpsDestination = (props["type"] as? String) == "search" ? .search : .searchNewPosition
       router.present(.perps)
     case "PERPS_ACCOUNT_SCREEN": router.present(.perps)
     case "PERPS_DEPOSIT_SCREEN": router.perpsDestination = .deposit; router.present(.perps)
@@ -274,6 +273,16 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
       router.notificationENSAvatar = (props["externalAvatarUrl"] as? String).flatMap(URL.init(string:))
       router.present(.registerENS)
     default: break
+    }
+  }
+
+  private func openActivity(_ router: AppRouter) {
+    let showSports = !AppEnvironment.isTest &&
+      (RemoteConfigStore.shared.bool("polymarket_enabled") || ExperimentalFlags.isOn(.polymarket))
+    if showSports {
+      router.present(.activity)
+    } else {
+      router.selectedTab = .activity
     }
   }
 

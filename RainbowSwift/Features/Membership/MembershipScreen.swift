@@ -13,7 +13,7 @@ struct MembershipScreen: View {
   @State private var showUnstake = false
   @State private var showStakingLearn = false
   @State private var showRewardsClaim = false
-  @State private var pendingRewardsClaim = false
+  @State private var claimBalance = RewardsBalance(claimableRnbw: "0", claimableValueInCurrency: "0", decimals: 18, hasPendingClaim: false)
   @State private var badgeWidth: CGFloat = 0
 
   var body: some View {
@@ -50,7 +50,7 @@ struct MembershipScreen: View {
           if let rewards = store.rewards, rewards.claimableRnbw != "0" {
             claimCard(title: L.t("rnbw_membership.claim_card.rewards"),
                       amount: RewardsBalance(claimableRnbw: rewards.claimableRnbw, claimableValueInCurrency: rewards.claimableValueInCurrency, decimals: rewards.decimals, hasPendingClaim: rewards.hasPendingClaim).tokenAmount,
-                      value: rewards.claimableValueInCurrency) { showRewardsClaim = true }
+                      value: rewards.claimableValueInCurrency) { presentRewardsClaim() }
           }
           if let airdrop = store.airdrop, airdrop.available.amountInDecimal != "0" {
             claimCard(title: L.t("rnbw_membership.claim_card.airdrop"),
@@ -69,18 +69,12 @@ struct MembershipScreen: View {
       case .tiers: showTiers = true
       case .unstake: showUnstake = true
       case .stakingLearn: showStakingLearn = true
-      case .rewardsClaim: pendingRewardsClaim = true
+      case .rewardsClaim: presentRewardsClaim()
       case nil: break
       }
       router.membershipDestination = nil
     }
-    .task(id: app.account?.address) {
-      await refresh()
-      if pendingRewardsClaim, store.rewards != nil {
-        pendingRewardsClaim = false
-        showRewardsClaim = true
-      }
-    }
+    .task(id: app.account?.address) { await refresh() }
     .refreshable { await refresh() }
     .sheet(isPresented: $showTiers) { MembershipTiersSheet(store: store) }
     .sheet(isPresented: $showUnstake) {
@@ -99,16 +93,27 @@ struct MembershipScreen: View {
         .presentationDragIndicator(.hidden)
     }
     .sheet(isPresented: $showRewardsClaim, onDismiss: { Task { await refresh() } }) {
-      if let rewards = store.rewards {
-        RewardsClaimSheet(balance: RewardsBalance(claimableRnbw: rewards.claimableRnbw,
-          claimableValueInCurrency: rewards.claimableValueInCurrency, decimals: rewards.decimals,
-          hasPendingClaim: rewards.hasPendingClaim))
-      }
+      RewardsClaimSheet(balance: claimBalance)
     }
   }
 
   private func refresh() async {
     if let address = app.account?.address { await store.load(address: address, currency: NativeCurrency.selected.code.lowercased()) }
+  }
+
+  private func presentRewardsClaim() {
+    if let rewards = store.rewards {
+      claimBalance = RewardsBalance(claimableRnbw: rewards.claimableRnbw,
+        claimableValueInCurrency: rewards.claimableValueInCurrency, decimals: rewards.decimals,
+        hasPendingClaim: rewards.hasPendingClaim)
+    } else if let address = app.account?.address,
+              let cached = WalletDataCache.load(RewardsBalance.self, name: "rewards", address: address,
+                                                currency: NativeCurrency.selected.code, version: 1) {
+      claimBalance = cached
+    } else {
+      claimBalance = RewardsBalance(claimableRnbw: "0", claimableValueInCurrency: "0", decimals: 18, hasPendingClaim: false)
+    }
+    showRewardsClaim = true
   }
 
   private func claimCard(title: String, amount: String, value: String, action: @escaping () -> Void) -> some View {

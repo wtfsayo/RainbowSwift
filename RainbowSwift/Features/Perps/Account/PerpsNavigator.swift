@@ -8,6 +8,7 @@ struct PerpsNavigator: View {
   @Environment(\.scenePhase) private var scenePhase
   @State private var initialMarket: PerpsMarket?
   @State private var initialSearch = false
+  @State private var initialSearchChoosePosition = false
   @State private var initialDeposit = false
   @State private var initialWithdrawal = false
   @State private var initialHistory = false
@@ -19,7 +20,7 @@ struct PerpsNavigator: View {
       PerpsPager()
       .background(perpsBackground.ignoresSafeArea())
       .toolbar(.hidden, for: .navigationBar)
-      .navigationDestination(isPresented: $initialSearch) { PerpsSearchScreen() }
+      .navigationDestination(isPresented: $initialSearch) { PerpsSearchScreen(choosePosition: initialSearchChoosePosition) }
       .navigationDestination(isPresented: $initialDeposit) { PerpsDepositScreen() }
       .navigationDestination(isPresented: $initialWithdrawal) { PerpsWithdrawalScreen() }
       .navigationDestination(isPresented: $initialHistory) { PerpsTradeHistoryScreen() }
@@ -31,7 +32,12 @@ struct PerpsNavigator: View {
     .environment(store)
     .onAppear {
       switch router.perpsDestination {
-      case .search: initialSearch = true
+      case .search:
+        initialSearchChoosePosition = false
+        initialSearch = true
+      case .searchNewPosition:
+        initialSearchChoosePosition = true
+        initialSearch = true
       case .deposit: initialDeposit = true
       case .withdrawal: initialWithdrawal = true
       case .history: initialHistory = true

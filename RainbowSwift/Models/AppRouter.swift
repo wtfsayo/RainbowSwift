@@ -194,7 +194,7 @@ final class AppRouter {
   var discoverSearchRequest = 0
   var scannerRequested = false
   enum PerpsDestination {
-    case search, deposit, withdrawal, history, explain
+    case search, searchNewPosition, deposit, withdrawal, history, explain
     case market(PerpsMarket)
   }
   var perpsDestination: PerpsDestination?
