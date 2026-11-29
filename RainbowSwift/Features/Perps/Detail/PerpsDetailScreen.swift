@@ -352,12 +352,11 @@ private struct PerpsPriceChart: View {
   let price: String
   @Environment(PerpsStore.self) private var store
   @AppStorage(.candleResolution) private var resolutionValue: String
-  private var range: ChartRange { ChartRange(rawValue: resolutionValue) ?? .hour }
+  private var range: PerpsChartRange { PerpsChartRange(rawValue: resolutionValue) ?? .hour }
   @State private var snapSignal = 0
   @State private var historyLoading = false
   @State private var historyExhausted = false
   @State private var candleGeneration = UUID()
-  @State private var candleCache: [String: (candles: [PerpsCandle], fetchedAt: Date)] = [:]
   @State private var candles: [PerpsCandle] = []
   @State private var loading = true
   @State private var displayedPrice: Double?
@@ -384,28 +383,6 @@ private struct PerpsPriceChart: View {
       result.append(ChartPriceIndicator(label: "TP", price: price, color: RColor.Perps.tradeInfo))
     }
     return result
-  }
-  enum ChartRange: String, CaseIterable {
-    case minute = "RESOLUTION_1_MIN", fiveMinutes = "RESOLUTION_5_MIN", fifteenMinutes = "RESOLUTION_15_MIN", hour = "RESOLUTION_60_MIN"
-    case fourHours = "RESOLUTION_4_HR", twelveHours = "RESOLUTION_12_HR", day = "RESOLUTION_1_DAY", week = "RESOLUTION_7_DAY"
-    var label: String {
-      switch self {
-      case .minute: "1M"; case .fiveMinutes: "5M"; case .fifteenMinutes: "15M"; case .hour: "1H"
-      case .fourHours: "4H"; case .twelveHours: "12H"; case .day: "1D"; case .week: "1W"
-      }
-    }
-    var seconds: Int64 {
-      switch self {
-      case .minute: 60; case .fiveMinutes: 300; case .fifteenMinutes: 900; case .hour: 3600
-      case .fourHours: 14400; case .twelveHours: 43200; case .day: 86400; case .week: 604800
-      }
-    }
-    var interval: String {
-      switch self {
-      case .minute: "1m"; case .fiveMinutes: "5m"; case .fifteenMinutes: "15m"; case .hour: "1h"
-      case .fourHours: "4h"; case .twelveHours: "12h"; case .day: "1d"; case .week: "1w"
-      }
-    }
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
@@ -456,7 +433,7 @@ private struct PerpsPriceChart: View {
         }
       }
       ScrollView(.horizontal, showsIndicators: false) {
-        HStack { ForEach(ChartRange.allCases, id: \.self) { item in
+        HStack { ForEach(PerpsChartRange.allCases, id: \.self) { item in
           Button {
             UIImpactFeedbackGenerator(style: .soft).impactOccurred()
             if range == item { snapSignal += 1 } else { resolutionValue = item.rawValue }
@@ -472,28 +449,34 @@ private struct PerpsPriceChart: View {
       candleGeneration = UUID()
       let selected = range
       let key = "\(symbol):\(selected.rawValue)"
-      let cached = candleCache[key]
-      candles = cached?.candles ?? []
-      loading = candles.isEmpty
+      let cached = store.candleQuery.cached(key)
+      candles = cached?.value ?? []
+      loading = cached == nil
       error = nil
       historyLoading = false
       historyExhausted = false
       guard scenePhase == .active else { return }
-      if let cached {
-        let remaining = max(0, 2 - Date().timeIntervalSince(cached.fetchedAt))
-        if remaining > 0 {
-          do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
-        }
-      }
+      var firstFetch = true
       while !Task.isCancelled {
         let end = Int64(Date().timeIntervalSince1970 * 1000)
-        let lastFetch = candleCache[key].map { Int64($0.fetchedAt.timeIntervalSince1970 * 1000) } ?? 0
+        let lastFetch = store.candleQuery.cached(key).map { Int64($0.fetchedAt.timeIntervalSince1970 * 1000) } ?? 0
         let lastTimestamp = max(candles.last?.t ?? 0, lastFetch)
         let interval = selected.seconds * 1000
         let count = candles.isEmpty ? Int64(200) : min(200, max(3, (end - lastTimestamp + interval - 1) / interval + 2))
         var delay = 2.0
         do {
-          let result = try await store.candles(symbol: symbol, interval: selected.interval, startTime: end - interval * count, endTime: end)
+          // RN candlestickStore.ts:65-76 shares the navigation prefetch with the chart query.
+          let result = try await store.candleQuery.fetch(key, force: !firstFetch) {
+            let result = try await self.store.candles(symbol: self.symbol, interval: selected.interval, startTime: end - interval * count, endTime: end)
+            var merged = self.store.candleQuery.cached(key)?.value ?? []
+            let sorted = result.sorted { $0.t < $1.t }
+            if let first = sorted.first {
+              let overlap = merged.firstIndex { $0.t >= first.t } ?? merged.endIndex
+              merged.replaceSubrange(overlap..., with: sorted)
+              if merged.count > 5000 { merged.removeFirst(merged.count - 5000) }
+            }
+            return merged
+          }
           guard !Task.isCancelled else { return }
           let sorted = result.sorted { $0.t < $1.t }
           if let first = sorted.first {
@@ -501,13 +484,14 @@ private struct PerpsPriceChart: View {
             candles.replaceSubrange(overlap..., with: sorted)
             if candles.count > 5000 { candles.removeFirst(candles.count - 5000) }
           }
-          candleCache[key] = (candles, Date())
+          store.candleQuery.set(candles, for: key)
           error = nil
         } catch {
           guard !Task.isCancelled else { return }
           if candles.isEmpty { self.error = error.localizedDescription }
           delay = 5
         }
+        firstFetch = false
         loading = false
         do { try await Task.sleep(for: .seconds(delay)) } catch { return }
       }
@@ -528,7 +512,7 @@ private struct PerpsPriceChart: View {
       let additions = older.filter { $0.t < first.t && !existing.contains($0.t) }
       historyExhausted = additions.count < count
       candles = Array((additions + candles).sorted { $0.t < $1.t }.suffix(5000))
-      candleCache[key] = (candles, candleCache[key]?.fetchedAt ?? Date())
+      store.candleQuery.set(candles, for: key, fetchedAt: store.candleQuery.cached(key)?.fetchedAt ?? Date())
     } catch {
       if generation == candleGeneration { Log.warn("[perps] historical candles failed: \(error.localizedDescription)") }
     }

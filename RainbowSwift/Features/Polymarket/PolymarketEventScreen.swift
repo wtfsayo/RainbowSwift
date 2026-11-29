@@ -73,7 +73,8 @@ struct PolymarketEventScreen: View {
           } else if store.error != nil {
             VStack(spacing: 20) {
               RText(L.t("sports.event_error"), .body17, weight: .bold, token: .labelSecondary, align: .center)
-              Button { Task { await store.load(eventId: eventId) } } label: {
+              // PolymarketEventScreen.tsx:121 retries with force.
+              Button { Task { await store.load(eventId: eventId, force: true) } } label: {
                 RText(L.t("sports.retry"), .body17, weight: .bold, token: .accent)
                   .frame(height: 44).padding(.horizontal, 20)
                   .rainbowBackground(.fillTertiary, in: RoundedRectangle(cornerRadius: 22))

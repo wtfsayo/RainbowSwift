@@ -79,6 +79,7 @@ struct AirdropsSheet: View {
           chainName: networks[item.claimable.network]?.label, symbol: item.asset.symbol, name: item.asset.name,
           decimals: item.asset.decimals, iconURL: item.asset.iconURL.flatMap(URL.init(string:)),
           primaryColor: item.asset.colors?.primary)
+        AssetCandleCache.prefetch(selectedAsset)
       }) { store.markClaimed(item.id) }
       .expandedAssetSheet(item: $selectedAsset) { asset in
         ExpandedAssetSheet(asset: asset, hideClaimSection: true) { selectedAsset = nil }

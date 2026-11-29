@@ -1372,6 +1372,42 @@ private struct CandleResponse: Decodable {
   }
 }
 
+@MainActor enum AssetCandleCache {
+  struct Value {
+    let candles: [ChartCandle]
+    let hasHistory: Bool
+  }
+
+  // RN candlestickStore.ts:49-50 retains entries for two minutes and marks them stale after five seconds.
+  static let query = QueryCache<String, Value>(staleTime: 5, cacheTime: 120)
+
+  static func key(asset: WalletAsset, resolution: String, currency: String) -> String {
+    "\(asset.id)|\(resolution)|\(currency)"
+  }
+
+  static func prefetch(_ asset: WalletAsset?) {
+    guard let asset, Preference<Bool>.showCandles.value,
+          ExperimentalFlags.isOn(.candlestickCharts) || RemoteConfigStore.shared.bool("candlestick_charts_enabled") else { return }
+    // RN candlestickStore.ts:130-142 skips prefetch when the stored chart type is line.
+    let resolution = CandleResolution(rawValue: Preference<String>.candleResolution.value) ?? .hour
+    let currency = NativeCurrency.selected.code
+    let key = key(asset: asset, resolution: resolution.rawValue, currency: currency)
+    query.prefetch(key) {
+      let response = try await request(asset: asset, resolution: resolution.rawValue, currency: currency, count: 200)
+      return Value(candles: response.bars, hasHistory: response.count >= 200)
+    }
+  }
+
+  fileprivate static func request(asset: WalletAsset, resolution: String, currency: String, count: Int, start: TimeInterval? = nil) async throws -> CandleResponse {
+    var query = [URLQueryItem(name: "currency", value: currency.lowercased()),
+                 URLQueryItem(name: "requested_candles", value: String(count)),
+                 URLQueryItem(name: "resolution", value: resolution),
+                 URLQueryItem(name: "token_id", value: "\(asset.address):\(asset.chainId)")]
+    if let start { query.append(URLQueryItem(name: "start_time", value: String(Int(start)))) }
+    return try await PlatformClient().get("/tokens/charts/GetCandleChart", query: query)
+  }
+}
+
 private struct AssetCandlestickChart: View {
   let asset: WalletAsset
   @Environment(\.colorScheme) private var colorScheme
@@ -1435,29 +1471,48 @@ private struct AssetCandlestickChart: View {
     .onChange(of: resolution, initial: true) { _, value in timeframeLabel = value.label }
     .task(id: "\(asset.id):\(resolution.rawValue):\(retry):\(NativeCurrency.selected.code)") {
       let requested = resolution
-      loading = true; failed = false; candles = []; hasHistory = true
+      let currency = NativeCurrency.selected.code
+      let key = AssetCandleCache.key(asset: asset, resolution: requested.rawValue, currency: currency)
+      let cached = AssetCandleCache.query.cached(key)?.value
+      candles = cached?.candles ?? []
+      hasHistory = cached?.hasHistory ?? true
+      loading = cached == nil; failed = false
       historyFailed = false; refreshFailed = false
       do {
-        let response = try await fetch(requested, count: 200)
-        guard !Task.isCancelled, requested == resolution else { return }
-        candles = response.bars
-        hasHistory = response.count >= 200
+        let response = try await AssetCandleCache.query.fetch(key) {
+          let response = try await AssetCandleCache.request(asset: asset, resolution: requested.rawValue, currency: currency, count: 200)
+          return AssetCandleCache.Value(candles: response.bars, hasHistory: response.count >= 200)
+        }
+        guard !Task.isCancelled, requested == resolution, currency == NativeCurrency.selected.code else { return }
+        if cached == nil {
+          candles = response.candles
+          hasHistory = response.hasHistory
+        } else {
+          merge(response.candles)
+        }
+        if let entry = AssetCandleCache.query.cached(key) {
+          AssetCandleCache.query.set(.init(candles: candles, hasHistory: hasHistory), for: key, fetchedAt: entry.fetchedAt)
+        }
         loading = false
       } catch {
-        guard !Task.isCancelled, requested == resolution else { return }
-        loading = false; failed = true
+        guard !Task.isCancelled, requested == resolution, currency == NativeCurrency.selected.code else { return }
+        loading = false; failed = candles.isEmpty
       }
       while !Task.isCancelled {
         // RN candlestickStore.ts:50 uses a five-second default stale time.
         do { try await Task.sleep(for: .seconds(5)) } catch { break }
         do {
-          let response = try await fetch(requested, count: 200)
-          guard !Task.isCancelled, requested == resolution else { return }
-          merge(response.bars)
+          let response = try await AssetCandleCache.query.fetch(key, force: true) {
+            let response = try await AssetCandleCache.request(asset: asset, resolution: requested.rawValue, currency: currency, count: 200)
+            return AssetCandleCache.Value(candles: response.bars, hasHistory: response.count >= 200)
+          }
+          guard !Task.isCancelled, requested == resolution, currency == NativeCurrency.selected.code else { return }
+          merge(response.candles)
+          AssetCandleCache.query.set(.init(candles: candles, hasHistory: hasHistory), for: key)
           refreshFailed = false
           if !candles.isEmpty { failed = false; loading = false }
         } catch {
-          guard !Task.isCancelled, requested == resolution else { return }
+          guard !Task.isCancelled, requested == resolution, currency == NativeCurrency.selected.code else { return }
           refreshFailed = true
         }
       }
@@ -1469,16 +1524,21 @@ private struct AssetCandlestickChart: View {
     loadingHistory = true
     defer { loadingHistory = false }
     let requested = resolution
+    let currency = NativeCurrency.selected.code
+    let key = AssetCandleCache.key(asset: asset, resolution: requested.rawValue, currency: currency)
     let count = min(500, 5000 - candles.count)
     do {
-      let response = try await fetch(requested, count: count, start: first.date.timeIntervalSince1970)
-      guard requested == resolution else { return }
+      let response = try await AssetCandleCache.request(asset: asset, resolution: requested.rawValue, currency: currency, count: count, start: first.date.timeIntervalSince1970)
+      guard requested == resolution, currency == NativeCurrency.selected.code else { return }
       let previous = candles.first?.date
       merge(response.bars)
       historyFailed = false
       hasHistory = response.count >= count && candles.count < 5000 && candles.first?.date != previous
+      if let entry = AssetCandleCache.query.cached(key) {
+        AssetCandleCache.query.set(.init(candles: candles, hasHistory: hasHistory), for: key, fetchedAt: entry.fetchedAt)
+      }
     } catch {
-      if requested == resolution { historyFailed = true }
+      if requested == resolution, currency == NativeCurrency.selected.code { historyFailed = true }
     }
   }
 
@@ -1488,14 +1548,6 @@ private struct AssetCandlestickChart: View {
     candles = Array(byDate.values.sorted { $0.date < $1.date }.suffix(5000))
   }
 
-  private func fetch(_ resolution: CandleResolution, count: Int, start: TimeInterval? = nil) async throws -> CandleResponse {
-    var query = [URLQueryItem(name: "currency", value: NativeCurrency.selected.code.lowercased()),
-                 URLQueryItem(name: "requested_candles", value: String(count)),
-                 URLQueryItem(name: "resolution", value: resolution.rawValue),
-                 URLQueryItem(name: "token_id", value: "\(asset.address):\(asset.chainId)")]
-    if let start { query.append(URLQueryItem(name: "start_time", value: String(Int(start)))) }
-    return try await PlatformClient().get("/tokens/charts/GetCandleChart", query: query)
-  }
 }
 
 private struct HolderIdentity: View {

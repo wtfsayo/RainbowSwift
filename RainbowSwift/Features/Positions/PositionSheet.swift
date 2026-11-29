@@ -80,6 +80,7 @@ struct PositionSheet: View {
             chainBadgeURL: chain?.icons?.badgeURL.flatMap(URL.init(string:)),
             priceUSD: asset.price?.value, relativeChange24h: asset.price?.relativeChange24h, type: asset.type,
             transferable: asset.transferable, creationDate: WalletAsset.parseCreationDate(asset.creationDate))
+          AssetCandleCache.prefetch(selectedAsset)
         } label: { row(item, asset: asset, showTokenVersion: showTokenVersion) }
         .buttonStyle(.pressAnimation())
       }

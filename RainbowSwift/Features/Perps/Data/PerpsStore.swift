@@ -227,8 +227,33 @@ enum PerpsMarketSortOrder: String, CaseIterable {
   case volume, change, price
 }
 
+enum PerpsChartRange: String, CaseIterable {
+  case minute = "RESOLUTION_1_MIN", fiveMinutes = "RESOLUTION_5_MIN", fifteenMinutes = "RESOLUTION_15_MIN", hour = "RESOLUTION_60_MIN"
+  case fourHours = "RESOLUTION_4_HR", twelveHours = "RESOLUTION_12_HR", day = "RESOLUTION_1_DAY", week = "RESOLUTION_7_DAY"
+  var label: String {
+    switch self {
+    case .minute: "1M"; case .fiveMinutes: "5M"; case .fifteenMinutes: "15M"; case .hour: "1H"
+    case .fourHours: "4H"; case .twelveHours: "12H"; case .day: "1D"; case .week: "1W"
+    }
+  }
+  var seconds: Int64 {
+    switch self {
+    case .minute: 60; case .fiveMinutes: 300; case .fifteenMinutes: 900; case .hour: 3600
+    case .fourHours: 14400; case .twelveHours: 43200; case .day: 86400; case .week: 604800
+    }
+  }
+  var interval: String {
+    switch self {
+    case .minute: "1m"; case .fiveMinutes: "5m"; case .fifteenMinutes: "15m"; case .hour: "1h"
+    case .fourHours: "4h"; case .twelveHours: "12h"; case .day: "1d"; case .week: "1w"
+    }
+  }
+}
+
 @MainActor @Observable final class PerpsStore {
   static let shared = PerpsStore()
+  // RN candlestickStore.ts:49-51,545-546 uses a two-second Hyperliquid stale time and two-minute cache.
+  let candleQuery = QueryCache<String, [PerpsCandle]>(staleTime: 2, cacheTime: 120)
   private(set) var markets: [PerpsMarket] = []
   var marketSortOrder = PerpsMarketSortOrder(rawValue: Preference<String>.perpsMarketSortOrder.value) ?? .volume {
     didSet { Preference<String>.perpsMarketSortOrder.set(marketSortOrder.rawValue) }
@@ -469,6 +494,24 @@ enum PerpsMarketSortOrder: String, CaseIterable {
           loadedAddress?.caseInsensitiveCompare(address) == .orderedSame,
           WalletDataCache.selectedAddress?.caseInsensitiveCompare(address) == .orderedSame else { return }
     portfolio = result
+  }
+
+  func prefetchCandles(symbol: String) {
+    let range = PerpsChartRange(rawValue: Preference<String>.candleResolution.value) ?? .hour
+    let key = "\(symbol):\(range.rawValue)"
+    // RN prefetchRegistry.ts:18-20 and charts/constants.ts:6 warm 200 candles on navigation.
+    candleQuery.prefetch(key) {
+      let end = Int64(Date().timeIntervalSince1970 * 1000)
+      let result = try await self.candles(symbol: symbol, interval: range.interval, startTime: end - range.seconds * 1000 * 200, endTime: end)
+      var merged = self.candleQuery.cached(key)?.value ?? []
+      let sorted = result.sorted { $0.t < $1.t }
+      if let first = sorted.first {
+        let overlap = merged.firstIndex { $0.t >= first.t } ?? merged.endIndex
+        merged.replaceSubrange(overlap..., with: sorted)
+        if merged.count > 5000 { merged.removeFirst(merged.count - 5000) }
+      }
+      return merged
+    }
   }
 
   func candles(symbol: String, interval: String, startTime: Int64, endTime: Int64) async throws -> [PerpsCandle] {

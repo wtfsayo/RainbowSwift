@@ -51,6 +51,7 @@ struct DiscoverScreen: View {
                   scrollOffset: Binding(get: { scrollOffsets[tab.id, default: 0] }, set: { scrollOffsets[tab.id] = $0 }), onSelect: { token in
                     selectedAsset = app.assetStore.userAssets?.first { $0.chainId == token.chainId && $0.address.lowercased() == token.address.lowercased() }
                       ?? token.walletAsset(networks: store.networks)
+                    AssetCandleCache.prefetch(selectedAsset)
                   }, onTapSearch: {
                     searching = true
                     searchFocused = true
@@ -71,6 +72,7 @@ struct DiscoverScreen: View {
               searchFocused = false
               selectedAsset = app.assetStore.userAssets?.first { $0.chainId == token.chainId && $0.address.lowercased() == token.address.lowercased() }
                 ?? token.walletAsset(networks: store.networks)
+              AssetCandleCache.prefetch(selectedAsset)
             }
             .task(id: query) { await store.search(query) }
           }

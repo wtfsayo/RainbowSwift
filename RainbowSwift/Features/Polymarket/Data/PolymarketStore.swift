@@ -319,6 +319,7 @@ enum PolymarketWalletCache {
   private var balanceChanges: [String: [UUID: BalanceChange]] = [:]
   private var balanceRevision: [String: UUID] = [:]
   private(set) var event: PolymarketEvent?
+  private var eventKey: String?
   private(set) var isLoading = false
   private(set) var error: String?
   private var requestID = UUID()
@@ -444,31 +445,20 @@ enum PolymarketWalletCache {
 
 
 
-  // prefetchRegistry.ts:23-30: navigating to POLYMARKET_EVENT_SCREEN warms the shared event
-  // query store before the sheet mounts. This cache is the port's equivalent of
-  // usePolymarketEventStore (polymarketEventStore.ts:29-39): 2-minute staleness, 10-minute retention.
-  private struct CachedEvent {
-    var event: PolymarketEvent
-    var teams: [PolymarketTeam]?
-    var color: PolymarketThemeColor
-    var fetchedAt: Date
+  // prefetchRegistry.ts:23-30 and polymarketEventStore.ts:29-35: share the navigation
+  // prefetch with the screen, with 2-minute staleness and 10-minute retention.
+  private struct EventPayload {
+    let event: PolymarketEvent
+    let teams: [PolymarketTeam]?
+    let color: PolymarketThemeColor
   }
-  private static var cachedEvents: [String: CachedEvent] = [:]
+  private static let eventQuery = QueryCache<String, EventPayload>(staleTime: 120, cacheTime: 600)
 
-  /// Warms the shared event cache so an event sheet opens populated. Called at the same moment RN
-  /// dispatches navigation (Navigation.tsx:210), i.e. when the user opens the event.
   static func prefetchEvent(_ eventId: String) {
-    let cached = cachedEvents[eventId]
-    guard cached == nil || Date().timeIntervalSince(cached!.fetchedAt) > 120 else { return }
-    Task { @MainActor in
-      if let fetched = try? await fetchEvent(eventId: eventId) {
-        cachedEvents[eventId] = CachedEvent(event: fetched.event, teams: fetched.teams, color: fetched.color, fetchedAt: Date())
-        cachedEvents = cachedEvents.filter { Date().timeIntervalSince($0.value.fetchedAt) < 600 }
-      }
-    }
+    eventQuery.prefetch(eventId) { try await fetchEvent(eventId: eventId) }
   }
 
-  private static func fetchEvent(eventId: String) async throws -> (event: PolymarketEvent, teams: [PolymarketTeam]?, color: PolymarketThemeColor) {
+  private static func fetchEvent(eventId: String) async throws -> EventPayload {
     var components = URLComponents(string: "https://gamma-api.polymarket.com")!
     components.path = "/events/" + eventId
     guard let url = components.url else { throw URLError(.badURL) }
@@ -483,36 +473,45 @@ enum PolymarketWalletCache {
     let teams: [PolymarketTeam]? = event.hasGame ? await PolymarketTeamsAPI.fetchTeams(for: event) : nil
     let color = await PolymarketRedeemImageColor.card(url: (event.image ?? event.icon).flatMap(URL.init(string:)))
       ?? PolymarketTeamColors.colorBySeed(event.id)
-    return (event, teams, color)
+    return EventPayload(event: event, teams: teams, color: color)
   }
 
-  func load(eventId: String) async {
+  func load(eventId: String, force: Bool = false) async {
     let requestID = UUID()
     self.requestID = requestID
-    if let cached = PolymarketStore.cachedEvents[eventId], Date().timeIntervalSince(cached.fetchedAt) < 120 {
+    if let cached = Self.eventQuery.cached(eventId)?.value {
       event = cached.event
       teams = cached.teams
       eventColor = cached.color
-      isLoading = false
-      error = nil
-      return
+      eventKey = eventId
+    } else if eventKey != eventId {
+      event = nil
+      teams = nil
+      eventColor = nil
+      eventKey = nil
     }
-    isLoading = true
+    isLoading = event == nil
     error = nil
+    guard force || !Self.eventQuery.isFresh(eventId) else { return }
     do {
-      let fetched = try await PolymarketStore.fetchEvent(eventId: eventId)
-      PolymarketStore.cachedEvents[eventId] = PolymarketStore.CachedEvent(event: fetched.event, teams: fetched.teams, color: fetched.color, fetchedAt: Date())
+      let fetched = try await Self.eventQuery.fetch(eventId, force: force) {
+        try await Self.fetchEvent(eventId: eventId)
+      }
       guard self.requestID == requestID else { return }
-      self.event = fetched.event
-      self.teams = fetched.teams
+      event = fetched.event
+      teams = fetched.teams
       eventColor = fetched.color
+      eventKey = eventId
       isLoading = false
     } catch {
       guard self.requestID == requestID else { return }
-      self.event = nil
-      self.teams = nil
-      eventColor = nil
-      self.error = error.localizedDescription
+      if eventKey != eventId || event == nil {
+        event = nil
+        teams = nil
+        eventColor = nil
+        eventKey = nil
+        self.error = error.localizedDescription
+      }
       isLoading = false
     }
   }

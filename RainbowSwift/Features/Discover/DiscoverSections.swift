@@ -282,6 +282,8 @@ struct DiscoverSections: View {
   }
 
   private func navigateToPerps(_ destination: AppRouter.PerpsDestination? = nil) {
+    // RN navigation/prefetchRegistry.ts:18-20 warms the market at navigation intent.
+    if case .market(let market) = destination { PerpsStore.shared.prefetchCandles(symbol: market.symbol) }
     if hasSeenPerpsExplainSheet {
       openPerps(destination)
     } else {

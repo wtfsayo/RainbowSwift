@@ -450,6 +450,7 @@ struct WalletView: View {
           onPressAsset: {
             if let price = ethCard.price {
               selectedAsset = WalletAsset(externalETHPrice: price, change: ethCard.priceChange24h)
+              AssetCandleCache.prefetch(selectedAsset)
             }
           },
           onPressBuy: { if isDamagedWallet { showWalletError = true } else { router.presentBuy() } }
@@ -669,7 +670,7 @@ struct WalletView: View {
                    isPinned: coinPreferences.pinned.contains(asset.id),
                    isSelected: coinPreferences.selected.contains(asset.id)) {
       if coinPreferences.isEditing { coinPreferences.toggleSelection(asset.id) }
-      else { selectedAsset = asset }
+      else { AssetCandleCache.prefetch(asset); selectedAsset = asset }
     }
   }
 

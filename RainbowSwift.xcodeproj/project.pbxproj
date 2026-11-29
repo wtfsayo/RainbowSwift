@@ -474,6 +474,7 @@
 		E0D0A5526DA1CBB2E0B7EF8F /* PolymarketDepositExecutor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3851501C03A040601769D3E9 /* PolymarketDepositExecutor.swift */; };
 		E175BBE2760CB8E1DFCC375D /* NotificationOverlayCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4509DE6DE0BBEE0669397C5 /* NotificationOverlayCoordinator.swift */; };
 		E20037F1844244EF2312EF8A /* WalletSummaryClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11B0495F3055768C504EB61B /* WalletSummaryClient.swift */; };
+		E20BE8A966BADE76BCB8CA1C /* QueryCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF3B16251796EAF090049607 /* QueryCache.swift */; };
 		E22B8D78061468AA2709C534 /* NetworkExplainContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24D6578D461BBE5E148D9267 /* NetworkExplainContent.swift */; };
 		E23B44ED4C65D1F7E88597BC /* ExternalTokenCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7FFC35969C1D4B1C8A2B58D /* ExternalTokenCache.swift */; };
 		E291849EC4D4ECE88CADEE93 /* UniqueTokenExpandedSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 802E9C4162477ACB40937A87 /* UniqueTokenExpandedSheet.swift */; };
@@ -991,6 +992,7 @@
 		DD1F0250FF94DB8EC938A62D /* TabBarUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabBarUITests.swift; sourceTree = "<group>"; };
 		DE0EB4220114017137BFA9C8 /* AddressValidationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressValidationTests.swift; sourceTree = "<group>"; };
 		DE85D6A912B140E6AA564E5F /* LedgerSigningWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerSigningWindow.swift; sourceTree = "<group>"; };
+		DF3B16251796EAF090049607 /* QueryCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryCache.swift; sourceTree = "<group>"; };
 		DF99237F840489DC58BACC76 /* DelegationStatusClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DelegationStatusClient.swift; sourceTree = "<group>"; };
 		E01F412379C68F5354AA3E09 /* WelcomeScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeScreen.swift; sourceTree = "<group>"; };
 		E0AE87994D3F12B6BA82DBC6 /* PairHardwareWalletSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairHardwareWalletSheet.swift; sourceTree = "<group>"; };
@@ -1663,6 +1665,7 @@
 				48129773062751E834BE5842 /* FirestoreClient.swift */,
 				177AD987A80069C65478939B /* PlatformClient.swift */,
 				07EE065B57EA80AE528279A1 /* PlatformModels.swift */,
+				DF3B16251796EAF090049607 /* QueryCache.swift */,
 				D5F5808BB836535D085C109E /* QueryRetry.swift */,
 				2C6CA303A263A4C6E95EA8E7 /* RainbowPreferences.swift */,
 				11B0495F3055768C504EB61B /* WalletSummaryClient.swift */,
@@ -2969,6 +2972,7 @@
 				1ECB6062C51E22771BFB9E0A /* Preference.swift in Sources */,
 				573D9186A37843CAE643D311 /* ProfileSheet.swift in Sources */,
 				26A99E4942BAD919ECC2011B /* QRScannerScreen.swift in Sources */,
+				E20BE8A966BADE76BCB8CA1C /* QueryCache.swift in Sources */,
 				0953BEEF8885454998EFEAB0 /* QueryRetry.swift in Sources */,
 				3370BB6D9D730DF42FFC9DE3 /* RDivider.swift in Sources */,
 				10F088F08A2F5E7E01040A84 /* RText.swift in Sources */,

@@ -66,6 +66,8 @@ struct PerpsNavigator: View {
 
   var body: some View {
     PerpsPager(destination: destination, initialPosition: initialPosition, requestedPosition: $requestedPosition) { symbol, market in
+      // RN navigation/prefetchRegistry.ts:18-20 warms the chart before opening detail.
+      store.prefetchCandles(symbol: symbol)
       detail = PerpsDetailRoute(symbol: symbol, market: market)
     }
     .background(perpsBackground.ignoresSafeArea())
@@ -85,6 +87,7 @@ struct PerpsNavigator: View {
       guard !didInitializeDestination else { return }
       didInitializeDestination = true
       if case .market(let market) = destination {
+        store.prefetchCandles(symbol: market.symbol)
         detail = PerpsDetailRoute(symbol: market.symbol, market: market)
       } else {
         initialDestination = destination
