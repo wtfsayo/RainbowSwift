@@ -204,7 +204,9 @@ final class RemoteConfigStore {
       "rewards_claim_networks": [10], "op_nft_network": "op-mainnet",
       "trace_call_block_number_offset": 20, "cash_pending_view_delay_ms": 30000, "cash_kyc_review_delay_ms": 60000,
       "top_holders_wallet_filter": ["categories": ["NORMIE"], "excludedLabels": ["BOT", "MEV_BOT", "BRIDGE", "DEX"]],
-      "candlestick_charts_enabled": !isStore, "rainbow_toasts_enabled": !isStore, "dev_section_enabled": isDev
+      "candlestick_charts_enabled": !isStore, "rainbow_toasts_enabled": !isStore,
+      // RN remoteConfig.ts:237 defaults to IS_DEV; its release test build is not a dev build.
+      "dev_section_enabled": isDev && !AppEnvironment.isTest
     ]
     let enabled = ["f2c_enabled", "swagg_enabled", "profiles_enabled", "arbitrum_enabled", "bsc_enabled",
       "polygon_enabled", "optimism_enabled", "zora_enabled", "base_enabled", "op_chains_enabled",

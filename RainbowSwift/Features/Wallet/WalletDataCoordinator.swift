@@ -102,7 +102,7 @@ final class WalletDataCoordinator {
     // RN useRefreshAccountData.ts:22-23,34-35 keeps pull-to-refresh visible for at least 1250ms.
     async let minimum: Void = { do { try await Task.sleep(for: .milliseconds(1250)) } catch {} }()
     async let assets: Void = app.assetStore.refresh(account: { app.account })
-    async let eth: Void = ethCard.load()
+    // RN useRefreshAccountData.ts:25-45 does not invalidate EthCard.tsx:40's external-token query.
     async let walletInfo: Void = app.refreshWalletInfo()
     async let networks = try? BackendNetworksClient().fetchNetworks()
     if let address = app.account?.address {
@@ -117,6 +117,7 @@ final class WalletDataCoordinator {
         }
       }
       async let nfts: Void = nftStore.load(address: address, staleTime: 5)
+      // RN useRefreshAccountData.ts:37-40 refreshes both stores unconditionally.
       async let perpRefresh: Void = perps.refresh(address: address)
       async let marketRefresh: Void = {
         await polymarketWallet.loadWallet(owner: address)
@@ -130,7 +131,7 @@ final class WalletDataCoordinator {
     if let loadedNetworks = await networks {
       ethBadgeURL = loadedNetworks.first { $0.id == 1 }?.icons?.badgeURL.flatMap(URL.init(string:))
     }
-    _ = await (minimum, assets, eth, walletInfo)
+    _ = await (minimum, assets, walletInfo)
     await app.refreshWalletInfo(useCachedENS: true)
   }
 }

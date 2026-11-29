@@ -237,8 +237,8 @@ struct ClaimClaimablePanel: View {
             direct.hash == nil, (sequence?.completed ?? 0) == 0, sequence?.pendingHash == nil else { return }
       await updateQuoteAndGas()
       while !Task.isCancelled {
-        // RN meteorology.ts:85 uses a 12-second gas-data stale time.
-        do { try await Task.sleep(for: .seconds(10)) } catch { return }
+        // RN meteorology.ts:84 refetches gas data every 12 seconds.
+        do { try await Task.sleep(for: .seconds(12)) } catch { return }
         guard !busy, !submitted, !swapFailed, (sequence?.completed ?? 0) == 0,
               sequence?.pendingHash == nil, !requiresSwap || quote != nil else { continue }
         await estimateGas()

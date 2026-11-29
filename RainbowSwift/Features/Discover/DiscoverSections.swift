@@ -266,6 +266,40 @@ private struct DiscoverScrollOffsetKey: PreferenceKey {
   static let defaultValue: CGFloat = 0
   static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
+// RN hyperliquidPriceService.ts:8-22 and hyperliquidMarketsStore.ts:198-214 share prices by dex.
+@MainActor @Observable private final class DiscoverPerpPrices {
+  static let shared = DiscoverPerpPrices()
+  private(set) var prices: [String: [String: String]] = [:]
+  private var subscribers: [String: Int] = [:]
+  private var tasks: [String: Task<Void, Never>] = [:]
+
+  func subscribe(dex: String) async {
+    subscribers[dex, default: 0] += 1
+    if tasks[dex] == nil {
+      tasks[dex] = Task {
+        while !Task.isCancelled {
+          let mids: [String: String]? = try? await HyperliquidInfoClient().request(["type": "allMids", "dex": dex])
+          guard !Task.isCancelled else { return }
+          if let mids { prices[dex, default: [:]].merge(mids) { _, new in new } }
+          do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
+        }
+      }
+    }
+    defer {
+      let remaining = (subscribers[dex] ?? 1) - 1
+      if remaining == 0 {
+        subscribers[dex] = nil
+        tasks.removeValue(forKey: dex)?.cancel()
+      } else {
+        subscribers[dex] = remaining
+      }
+    }
+    while !Task.isCancelled {
+      do { try await Task.sleep(for: .seconds(3600)) } catch { return }
+    }
+  }
+}
+
 
 private struct DiscoverPerpCard: View {
   let market: PerpsMarket
@@ -273,8 +307,10 @@ private struct DiscoverPerpCard: View {
   var flexible = false
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
-  @State private var livePrice: String?
-  private var price: String { livePrice ?? market.price }
+  @State private var livePrices = DiscoverPerpPrices.shared
+  private var price: String {
+    livePrices.prices[market.dex]?[market.symbol] ?? livePrices.prices[market.dex]?[market.asset.name] ?? market.price
+  }
   private var accent: Color {
     guard let hex = market.metadata?.colors.color ?? market.metadata?.colors.fallbackColor,
           let value = UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) else {
@@ -339,14 +375,9 @@ private struct DiscoverPerpCard: View {
         .overlay(Capsule().strokeBorder((colorScheme == .dark ? RColor.Wallet.white05 : RColor.Wallet.white80)))
       }
     }
-    .task(id: "\(market.symbol)-\(scenePhase)") {
+    .task(id: "\(market.dex)-\(scenePhase)") {
       guard scenePhase == .active else { return }
-      while !Task.isCancelled {
-        let mids: [String: String]? = try? await HyperliquidInfoClient().request(["type": "allMids", "dex": market.dex])
-        if !Task.isCancelled, let mid = mids?[market.symbol] ?? mids?[market.asset.name] { livePrice = mid }
-        // RN liveTokensStore.ts:21,68-70 refreshes live prices on a five-second stale time.
-        do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
-      }
+      await livePrices.subscribe(dex: market.dex)
     }
   }
 
@@ -415,8 +446,10 @@ private struct DiscoverPerpSparkline: View {
 private struct DiscoverPerpRow: View {
   let market: PerpsMarket
   @Environment(\.scenePhase) private var scenePhase
-  @State private var livePrice: String?
-  private var price: String { livePrice ?? market.price }
+  @State private var livePrices = DiscoverPerpPrices.shared
+  private var price: String {
+    livePrices.prices[market.dex]?[market.symbol] ?? livePrices.prices[market.dex]?[market.asset.name] ?? market.price
+  }
   private var change: Double {
     let previous = Double(market.context.prevDayPx) ?? 0
     return previous > 0 ? ((Double(price) ?? 0) / previous - 1) * 100 : 0
@@ -437,14 +470,9 @@ private struct DiscoverPerpRow: View {
     }
     .padding(.leading, 12).padding(.trailing, 18).frame(height: 64)
     .background(RColor.surfaceSecondaryElevated.opacity(0.4), in: RoundedRectangle(cornerRadius: 24))
-    .task(id: "\(market.symbol)-\(scenePhase)") {
+    .task(id: "\(market.dex)-\(scenePhase)") {
       guard scenePhase == .active else { return }
-      while !Task.isCancelled {
-        let mids: [String: String]? = try? await HyperliquidInfoClient().request(["type": "allMids", "dex": market.dex])
-        if !Task.isCancelled, let mid = mids?[market.symbol] ?? mids?[market.asset.name] { livePrice = mid }
-        // RN liveTokensStore.ts:21,68-70 refreshes live prices on a five-second stale time.
-        do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
-      }
+      await livePrices.subscribe(dex: market.dex)
     }
   }
 }

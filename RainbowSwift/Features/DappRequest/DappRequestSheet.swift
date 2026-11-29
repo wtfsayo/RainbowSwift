@@ -33,6 +33,7 @@ struct DappRequestSheet: View {
   @State private var detailsContentHeight: CGFloat = 56
   @State private var simulationContentHeight: CGFloat = 56
   @State private var balanceWei: Decimal?
+  @State private var balanceFetchFailed = false
   @State private var network: BackendNetwork?
   @State private var methodName: String?
   @State private var externalAssets: [String: DappExternalAsset] = [:]
@@ -76,6 +77,7 @@ struct DappRequestSheet: View {
     return app.assetStore.userAssets?.first { $0.isNativeAsset && $0.chainId == chainID }
   }
   private var nativeBalanceDisplay: String? {
+    if balanceFetchFailed { return "0 \(nativeSymbol)" }
     if let balanceWei {
       return AmountFormatting.balanceDisplay(balanceWei / pow(Decimal(10), 18), decimals: 18, symbol: nativeSymbol)
     }
@@ -219,7 +221,7 @@ struct DappRequestSheet: View {
 
   private var simulationCard: some View {
     let scan = simulation?.scanning?.result
-    let insufficient = !simulationLoading && hasEnoughBalance == false
+    let insufficient = !simulationLoading && hasEnoughBalance != true
     let expanded = !simulationLoading && !isPersonalSign && (insufficient || simulationFailed || simulation?.error != nil || (simulation?.simulation != nil && !noChanges))
     let title: String = {
       if simulationLoading { return "simulating" }
@@ -348,7 +350,7 @@ struct DappRequestSheet: View {
   }
 
   @ViewBuilder private var transactionCard: some View {
-    if case .sendTransaction(let transaction) = request.kind, hasEnoughBalance != false || simulationLoading {
+    if case .sendTransaction(let transaction) = request.kind, hasEnoughBalance == true || simulationLoading {
       ScrollView {
       VStack(alignment: .leading, spacing: 24) {
         Button { withAnimation(.timingCurve(0.2, 0, 0, 1, duration: 0.3)) { detailsExpanded = true } } label: {
@@ -419,7 +421,7 @@ struct DappRequestSheet: View {
         if isTransaction && hasEnoughBalance != true { showingFiatOnRamp = true }
         else { Task { await approve() } }
       } label: {
-        Text(submitting ? L.t("walletconnect.simulation.buttons.confirming") : isTransaction && !simulationLoading && hasEnoughBalance == false ? L.t("walletconnect.simulation.buttons.buy_native_token", ["symbol": nativeSymbol]) : confirmLabel).font(.custom(RainbowWeight.heavy.rawValue, size: 17))
+        Text(submitting ? L.t("walletconnect.simulation.buttons.confirming") : isTransaction && !simulationLoading && hasEnoughBalance != true ? L.t("walletconnect.simulation.buttons.buy_native_token", ["symbol": nativeSymbol]) : confirmLabel).font(.custom(RainbowWeight.heavy.rawValue, size: 17))
       }.foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 52)
         .background(simulation?.scanning?.result == "WARNING" ? RColor.Legacy.orange : simulation?.scanning?.result == "MALICIOUS" || simulation?.error != nil ? RColor.Legacy.red : RColor.Legacy.appleBlue, in: RoundedRectangle(cornerRadius: 26))
         .opacity(confirmDisabled ? 0.6 : 1)
@@ -572,10 +574,15 @@ struct DappRequestSheet: View {
     }
   }
   @MainActor private func refreshBalance() async {
-    guard case .sendTransaction(let transaction) = request.kind,
-          let network = TransferNetwork.broadcasting(chainId: chainID) else { return }
-    if let balance = try? await network.rpc.balance(address: transaction.from) {
-      balanceWei = balance
+    guard case .sendTransaction(let transaction) = request.kind else { return }
+    do {
+      guard let network = TransferNetwork.broadcasting(chainId: chainID) else { throw RPCError.badResponse }
+      balanceWei = try await network.rpc.balance(address: transaction.from)
+      balanceFetchFailed = false
+    } catch {
+      // RN useHasEnoughBalance.ts:19-29 starts unknown balances as insufficient.
+      balanceWei = nil
+      balanceFetchFailed = true
     }
   }
 
@@ -601,7 +608,14 @@ struct DappRequestSheet: View {
       guard let network = TransferNetwork.broadcasting(chainId: chainID) else { throw RPCError.badResponse }
       let rpc = network.rpc
       guard try await rpc.chainID() == chainID else { throw RPCError.badResponse }
-      balanceWei = try await rpc.balance(address: transaction.from)
+      do {
+        balanceWei = try await rpc.balance(address: transaction.from)
+        balanceFetchFailed = false
+      } catch {
+        balanceWei = nil
+        balanceFetchFailed = true
+        throw error
+      }
       async let fetchedSuggestions: GasSuggestions = {
         if let recoveredSuggestions { return recoveredSuggestions }
         return try await GasSuggestions.fetch(network: network)

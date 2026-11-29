@@ -331,6 +331,7 @@
 		9BCD665134C0F9E473FB58B4 /* BrowserHomepage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C4F406B2CA2426365665B9D /* BrowserHomepage.swift */; };
 		9D399B512CB734BA59975BBC /* CashTestMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED4789A0DA5F5D0A0579D257 /* CashTestMode.swift */; };
 		9D65D4746BB1E59A1F3B97FD /* SelectUniqueTokenSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 299E15DD8DB7FAEB6D413CE7 /* SelectUniqueTokenSheet.swift */; };
+		9DFF735B40E250991578E113 /* GasMetadataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6D32AE20C820C37FB100C78 /* GasMetadataTests.swift */; };
 		9EB7637642BCC729C71FCEF3 /* SepoliaSendLiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 616B89289274A16867892630 /* SepoliaSendLiveTests.swift */; };
 		9FD4629230CE00AE7ECD289B /* PolymarketLivePrices.swift in Sources */ = {isa = PBXBuildFile; fileRef = E87A2443CA9DFC9E1091A8C2 /* PolymarketLivePrices.swift */; };
 		9FDB331DEA9ECB931B536BB9 /* pooly@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 9A652F92F117075D13392B9F /* pooly@2x.png */; };
@@ -902,6 +903,7 @@
 		B43453E3A6CCB47BC9C663D4 /* SwapSigner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwapSigner.swift; sourceTree = "<group>"; };
 		B43E06FC7FF445DFFD9E21CD /* ENSRecords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ENSRecords.swift; sourceTree = "<group>"; };
 		B5B1AF43F6118C386A5145D9 /* AssetColorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssetColorTests.swift; sourceTree = "<group>"; };
+		B6D32AE20C820C37FB100C78 /* GasMetadataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GasMetadataTests.swift; sourceTree = "<group>"; };
 		B7586AF397687FCA67F2CB70 /* Colors+Shell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Colors+Shell.swift"; sourceTree = "<group>"; };
 		B7B19589FC18DC93C11C22FD /* poolboy@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "poolboy@2x.png"; sourceTree = "<group>"; };
 		B87B2648550686624D3960ED /* ClaimSequence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaimSequence.swift; sourceTree = "<group>"; };
@@ -1703,6 +1705,7 @@
 				BEEFA764C3C31C96DAC5E5D0 /* ForkSendLiveTests.swift */,
 				79D5EFF45F3E5C904A087C78 /* ForkSwapLiveTests.swift */,
 				BE2833480531ED0CAF1E2ED3 /* ForkTestSupport.swift */,
+				B6D32AE20C820C37FB100C78 /* GasMetadataTests.swift */,
 				A6341C0F2BE68CF3CA6A8C2C /* HyperliquidSigningTests.swift */,
 				CA925BF4DAA4276A6E4E7EC2 /* LedgerAPDUTests.swift */,
 				4713DE55A7984DFC161FE2C8 /* MembershipDecodeTests.swift */,
@@ -3101,6 +3104,7 @@
 				468CC75BBA40A6C05E93A92F /* ForkSendLiveTests.swift in Sources */,
 				94785446E6D4449FA936C983 /* ForkSwapLiveTests.swift in Sources */,
 				AE9B4734A1CEC03E258E9497 /* ForkTestSupport.swift in Sources */,
+				9DFF735B40E250991578E113 /* GasMetadataTests.swift in Sources */,
 				D77DA8D6D78175B4E043B9B6 /* HyperliquidSigningTests.swift in Sources */,
 				B45A8D4C6DDC81600FC3839D /* LedgerAPDUTests.swift in Sources */,
 				330904098174699701824DA5 /* MembershipDecodeTests.swift in Sources */,

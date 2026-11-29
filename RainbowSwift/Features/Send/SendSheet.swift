@@ -481,8 +481,8 @@ struct SendSheet: View {
         } catch {
           if !Task.isCancelled { gasSuggestions = nil }
         }
-        // RN features/gas/redux/gas.ts:459-468.
-        try? await Task.sleep(for: .seconds(15))
+        // RN features/gas/redux/gas.ts:459-473.
+        try? await Task.sleep(for: GasPolicy.pollingInterval(chainID: network.chainID))
       }
     }
     .task(id: "\(selected?.id ?? "")|\(resolved ?? "")|\(app.account?.address ?? "")|\(amount)|\(maxEnabled)|\(sponsorshipSupported)") {

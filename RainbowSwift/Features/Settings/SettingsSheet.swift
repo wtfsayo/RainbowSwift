@@ -14,14 +14,6 @@ import UniformTypeIdentifiers
 
 extension Preference where Value == Bool {
   static var doNotTrack: Self { Self(key: "doNotTrack", defaultValue: false) }
-  static var developerEnabled: Self {
-    // RN remoteConfig.ts:237 defaults the developer section to IS_DEV.
-    #if DEBUG
-    Self(key: "dev_section_enabled", defaultValue: !AppEnvironment.isTest)
-    #else
-    Self(key: "dev_section_enabled", defaultValue: false)
-    #endif
-  }
 }
 
 enum SettingsRoute {
@@ -167,7 +159,6 @@ struct SettingsSheet: View {
   @AppStorage(.watcherNotifications) private var watcherNotifications: Bool
   @AppStorage(.experimental(.notifications)) private var notificationsEnabled: Bool
   @AppStorage(.experimental(.profiles)) private var profilesEnabled: Bool
-  @AppStorage(.developerEnabled) private var developerEnabled: Bool
 
   @Observable fileprivate final class SecretState {
     var secret: String?
@@ -507,7 +498,8 @@ struct SettingsSheet: View {
             dismissSettings()
             ReviewPrompt.handle(.userPrompt) { requestReview() }
           }
-          if developerEnabled {
+          // RN SettingsSection.tsx:277 reads remote config; test mode excludes the developer section.
+          if !AppEnvironment.isTest && remoteConfig.bool("dev_section_enabled") {
             separator
             row(L.t("settings.developer"), emoji: "🚧", height: 52) { navigation.path.append(.developer) }
           }

@@ -44,6 +44,7 @@ final class PolymarketWithdrawalFlow {
   var alert: AlertContent?
 
   private static let quoteStaleAfter: TimeInterval = 30
+  private var quoteCache: [String: (quote: PolymarketWithdrawalQuote?, fetchedAt: Date)] = [:]
 
   // MARK: Derived values
 
@@ -121,39 +122,36 @@ final class PolymarketWithdrawalFlow {
     }
   }
 
-  /// usePolymarketBalanceStore query: one read per wallet (no refetch interval); a failed read is retried. After a withdrawal
-  /// RN applies no optimistic change, only the forced refetch that `submit` triggers once the transaction confirmed.
+  /// RN polymarketBalanceStore.ts:75-82 auto-refetches on the 10-second stale timer.
   func refreshBalance() async {
     guard let address = wallet?.address else { return }
     while !Task.isCancelled {
       do {
-        let value = try await PolymarketWithdrawalBalance.available(of: address)
+        let value = try await QueryRetry.run { try await PolymarketWithdrawalBalance.available(of: address) }
         guard !Task.isCancelled else { return }
         setBalance(value)
-        return
       } catch {
         if Task.isCancelled { return }
         Log.warn("[polymarket] withdrawal balance unavailable: \(error.localizedDescription)")
       }
-      // RN polymarketBalanceStore.ts:55 sets staleTime to 10 s; this retry interval is Swift-specific.
-      try? await Task.sleep(for: .seconds(10))
+      do { try await Task.sleep(for: .seconds(10)) } catch { return }
     }
   }
 
-  /// createTokenNetworksStore.
+  /// RN createWithdrawalTokenStore.ts:20-26 auto-refetches on the five-minute stale timer.
   func loadTokens() async {
-    while !Task.isCancelled, tokens == nil {
+    while !Task.isCancelled {
       do {
-        if let fetched = try await TokenNetworkCatalogue.fetch(address: PolymarketWithdrawalConfig.targetTokenAddress, chainID: PolymarketWithdrawalConfig.targetTokenChainID) {
-          tokens = fetched
-          return
+        let fetched = try await QueryRetry.run {
+          try await TokenNetworkCatalogue.fetch(address: PolymarketWithdrawalConfig.targetTokenAddress, chainID: PolymarketWithdrawalConfig.targetTokenChainID)
         }
+        guard !Task.isCancelled else { return }
+        tokens = fetched
       } catch {
         if Task.isCancelled { return }
         Log.warn("[polymarket] withdrawal token networks unavailable: \(error.localizedDescription)")
       }
-      // RN createWithdrawalTokenStore.ts:25 sets staleTime to 5 min; this retry interval is Swift-specific.
-      try? await Task.sleep(for: .seconds(10))
+      do { try await Task.sleep(for: .seconds(300)) } catch { return }
     }
   }
 
@@ -239,39 +237,44 @@ final class PolymarketWithdrawalFlow {
       quote = .insufficientBalance
       return
     }
-    quote = .loading
-    quoteUpdatedAt = nil
     let chainID = selectedChainID
-    do {
-      // Swift-specific debounce; RN useWithdrawalController.ts:93-99 synchronizes amounts without one.
-      try await Task.sleep(for: .milliseconds(200))
-      while !Task.isCancelled {
-        await fetchQuote(proxy: wallet.address, recipient: owner, buyToken: buyToken, chainID: chainID, amount: amount)
-        // RN createWithdrawalQuoteStore.ts:64 uses a 15-second quote staleness window.
-        try await Task.sleep(for: .seconds(15))
+    let key = "\(wallet.address)|\(owner)|\(buyToken)|\(chainID)|\(amount)|\(balance)"
+    // RN createWithdrawalQuoteStore.ts:53-65 auto-refetches stale quotes and caches by parameters.
+    while !Task.isCancelled {
+      if let cached = quoteCache[key], Date().timeIntervalSince(cached.fetchedAt) < 15 {
+        if let result = cached.quote {
+          quote = .ready(result)
+          quoteUpdatedAt = cached.fetchedAt
+        } else {
+          quote = .failed
+          quoteUpdatedAt = nil
+        }
+        do { try await Task.sleep(for: .seconds(max(0, 15 - Date().timeIntervalSince(cached.fetchedAt)))) } catch { return }
+        continue
       }
-    } catch {
-      return
-    }
-  }
-
-  private func fetchQuote(proxy: String, recipient: String, buyToken: String, chainID: Int, amount: String) async {
-    do {
-      let result = try await PolymarketWithdrawalQuoteClient().quote(
-        proxy: proxy, recipient: recipient, buyToken: buyToken, targetChainID: chainID, amount: amount)
-      guard !Task.isCancelled else { return }
-      if let result {
-        quote = .ready(result)
-        quoteUpdatedAt = Date()
-      } else {
+      quote = .loading
+      quoteUpdatedAt = nil
+      do {
+        let result = try await QueryRetry.run {
+          try await PolymarketWithdrawalQuoteClient().quote(
+            proxy: wallet.address, recipient: owner, buyToken: buyToken, targetChainID: chainID, amount: amount)
+        }
+        guard !Task.isCancelled else { return }
+        let now = Date()
+        quoteCache = quoteCache.filter { now.timeIntervalSince($0.value.fetchedAt) < 30 }
+        quoteCache[key] = (result, now)
+        if let result {
+          quote = .ready(result)
+          quoteUpdatedAt = now
+        } else {
+          quote = .failed
+        }
+      } catch {
+        guard !Task.isCancelled else { return }
+        Log.warn("[polymarket] withdrawal quote failed: \(error.localizedDescription)")
         quote = .failed
       }
-    } catch is CancellationError {
-      return
-    } catch {
-      guard !Task.isCancelled else { return }
-      Log.warn("[polymarket] withdrawal quote failed: \(error.localizedDescription)")
-      quote = .failed
+      do { try await Task.sleep(for: .seconds(15)) } catch { return }
     }
   }
 

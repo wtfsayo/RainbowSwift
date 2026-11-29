@@ -42,27 +42,37 @@ final class StakingStore {
   private(set) var error: String?
   private(set) var loading = false
   private(set) var pendingTransactionHash: String?
+  private var loadGeneration = 0
 
   var exitFeePercentage: String? {
     exitFeeBps.map { AmountFormatting.plainString($0 / 100) }
   }
 
   func load(address: String) async {
+    guard !Task.isCancelled,
+          WalletDataCache.selectedAddress?.caseInsensitiveCompare(address) == .orderedSame else { return }
+    // RN rnbwStakingPositionStore.ts:45-64 keys the query by wallet and currency.
+    loadGeneration &+= 1
+    let generation = loadGeneration
     loading = true
     error = nil
     position = nil
     exitFeeBps = nil
-    defer { loading = false }
+    defer { if generation == loadGeneration { loading = false } }
     do {
       async let positionResponse: StakingPosition = RnbwClient().position(address: address, currency: NativeCurrency.selected.code)
       let rpc = TransferNetwork.broadcasting(chainId: Self.chainID)?.rpc ?? EthereumRPC(endpoint: URL(string: "https://base-rpc.publicnode.com")!)
       let selector = "0x" + Data(Hash.keccak256(data: Data("exitFeeBps()".utf8)).prefix(4)).hexString
       async let rawFee = rpc.ethCall(to: Self.contract, data: selector)
       let (response, fee) = try await (positionResponse, rawFee)
+      guard !Task.isCancelled, generation == loadGeneration,
+            WalletDataCache.selectedAddress?.caseInsensitiveCompare(address) == .orderedSame else { return }
       guard let bps = Decimal(hexQuantity: fee), bps >= 0, bps <= 10_000 else { throw RPCError.badResponse }
       position = response
       exitFeeBps = bps
     } catch {
+      guard !Task.isCancelled, generation == loadGeneration,
+            WalletDataCache.selectedAddress?.caseInsensitiveCompare(address) == .orderedSame else { return }
       self.error = error.localizedDescription
     }
   }
@@ -227,11 +237,14 @@ final class StakingStore {
       try await waitForConfirmation(hash: hash, network: network)
     }
     await load(address: account.address)
+    let generation = loadGeneration
     // pollForStakingUpdate.ts:6-23 polls indexed shares once per second, at most five times.
     for attempt in 0..<5 {
       try Task.checkCancellation()
       do {
         let indexed: StakingPosition = try await RnbwClient().position(address: account.address, currency: NativeCurrency.selected.code.lowercased())
+        guard !Task.isCancelled, generation == loadGeneration,
+              WalletDataCache.selectedAddress?.caseInsensitiveCompare(account.address) == .orderedSame else { return }
         position = indexed
         if let originalShares, let currentShares = indexed.poolShares, currentShares != originalShares { break }
         if !indexed.hasPosition { break }

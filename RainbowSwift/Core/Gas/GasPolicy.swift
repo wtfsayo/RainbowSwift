@@ -2,12 +2,13 @@ import Foundation
 
 enum GasPolicy {
   static let basicApproval = 55_000
-  private static let basicSwap: [Int: Int] = [
-    1: 200_000, 42161: 350_000, 10: 350_000, 8453: 350_000, 7777777: 1_000_000,
-    56: 600_000, 137: 600_000, 43114: 350_000, 666666666: 350_000, 81457: 300_000
-  ]
-
-  static func defaultSwapLimit(chainID: Int) -> Int { basicSwap[chainID] ?? 200_000 }
+  static func defaultSwapLimit(chainID: Int) -> Int {
+    // RN features/network/stores/backendNetworksStore.ts:353-362.
+    let networks = BackendNetworksStore.currentNetworks
+    let units = networks.first { $0.id == chainID }?.gasUnits
+      ?? networks.first { $0.id == 1 }?.gasUnits
+    return units?.basic?.swap.flatMap(Int.init) ?? 200_000
+  }
 
   static func approveData(spender: String) -> Data? {
     guard AddressValidation.looksLikeAddress(spender), let address = Data(hexString: String(spender.dropFirst(2))) else { return nil }
@@ -19,6 +20,7 @@ enum GasPolicy {
     (try? await rpc.estimateGas(from: from, to: token, value: 0, data: data)) ?? Decimal(basicApproval)
   }
 
+  // RN features/network/stores/backendNetworksStore.ts:424-433.
   static func pollingInterval(chainID: Int) -> Duration {
     switch chainID {
     case 137: return .seconds(2)
@@ -50,5 +52,8 @@ enum GasPolicy {
     }
   }
 
-  static func supportsL1Fee(chainID: Int) -> Bool { chainID == 8453 }
+  // RN features/network/stores/backendNetworksStore.ts:173-176.
+  static func supportsL1Fee(chainID: Int) -> Bool {
+    BackendNetworksStore.currentNetworks.first { $0.id == chainID }?.opStack ?? false
+  }
 }

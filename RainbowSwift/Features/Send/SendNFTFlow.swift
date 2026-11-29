@@ -197,8 +197,8 @@ struct SendNFTFlow: View {
             suggestions = nil
           }
         }
-        // RN features/gas/redux/gas.ts:459-468.
-        try? await Task.sleep(for: .seconds(15))
+        // RN features/gas/redux/gas.ts:459-473.
+        try? await Task.sleep(for: GasPolicy.pollingInterval(chainID: network.chainID))
       }
     }
     .panModalSheet(isPresented: $editingGas, longFormHeight: .content, backdropOpacity: 1,

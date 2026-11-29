@@ -108,6 +108,7 @@ struct BackendNetwork: Decodable, Hashable {
   let name: String
   let label: String
   let testnet: Bool
+  let opStack: Bool
   let isInternal: Bool
   let icons: Icons?
   let colors: Colors?
@@ -119,12 +120,13 @@ struct BackendNetwork: Decodable, Hashable {
   // backendNetworksStore.ts:399-408.
   var sponsorshipEligible: Bool { enabledServices?.sponsorship?.enabled ?? (id != 1) }
 
-  private enum CodingKeys: String, CodingKey { case id, name, label, testnet, icons, colors, defaultExplorer, nativeAsset, defaultRPC, gasUnits, enabledServices; case isInternal = "internal" }
+  private enum CodingKeys: String, CodingKey { case id, name, label, testnet, opStack, icons, colors, defaultExplorer, nativeAsset, defaultRPC, gasUnits, enabledServices; case isInternal = "internal" }
   private init(id: Int, name: String) {
     self.id = id
     self.name = name
     self.label = name
     self.testnet = true
+    self.opStack = false
     self.isInternal = false
     self.icons = nil
     self.colors = nil
@@ -145,6 +147,7 @@ struct BackendNetwork: Decodable, Hashable {
     name = try c.decode(String.self, forKey: .name)
     label = try c.decode(String.self, forKey: .label)
     testnet = try c.decodeIfPresent(Bool.self, forKey: .testnet) ?? false
+    opStack = try c.decodeIfPresent(Bool.self, forKey: .opStack) ?? false
     isInternal = try c.decodeIfPresent(Bool.self, forKey: .isInternal) ?? false
     icons = try c.decodeIfPresent(Icons.self, forKey: .icons)
     colors = try c.decodeIfPresent(Colors.self, forKey: .colors)
@@ -154,6 +157,10 @@ struct BackendNetwork: Decodable, Hashable {
     gasUnits = try c.decodeIfPresent(GasUnits.self, forKey: .gasUnits)
     enabledServices = try c.decodeIfPresent(EnabledServices.self, forKey: .enabledServices)
   }
+}
+
+enum BackendNetworksError: Error {
+  case http(Int)
 }
 
 struct BackendNetworksClient {
@@ -168,6 +175,7 @@ struct BackendNetworksClient {
       label
       internal
       testnet
+      opStack
       icons { badgeURL }
       colors { light dark }
       defaultExplorer { url label transactionURL tokenURL }
@@ -197,7 +205,10 @@ struct BackendNetworksClient {
       "query": Self.query,
       "variables": ["device": "APP", "includeTestnets": true],
     ])
-    let (data, _) = try await session.data(for: request)
+    let (data, response) = try await session.data(for: request)
+    guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+    // RN fetchBackendNetworks.ts:21-29 decodes without checking status; preserve HTTP failures explicitly.
+    guard (200..<300).contains(http.statusCode) else { throw BackendNetworksError.http(http.statusCode) }
     let networks = try Self.decode(data)
     let supported = Self.withTestNetworks(networks)
     await MainActor.run { BackendNetworksStore.shared.update(supported) }

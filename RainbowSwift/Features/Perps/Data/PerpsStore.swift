@@ -247,6 +247,7 @@ enum PerpsMarketSortOrder: String, CaseIterable {
   private let platform: PlatformClient
   private var dexIDs: [String] = []
   private var loadedAddress: String?
+  private var addressGeneration = 0
   private struct CachedAccount: Codable {
     let accounts: [String: PerpsClearinghouse]
     let spot: PerpsSpotState?
@@ -287,6 +288,7 @@ enum PerpsMarketSortOrder: String, CaseIterable {
 
   func restore(address: String) {
     guard loadedAddress?.caseInsensitiveCompare(address) != .orderedSame else { return }
+    addressGeneration &+= 1
     loadedAddress = address
     let cached = WalletDataCache.load(CachedAccount.self, name: "perps", address: address, version: 1, maxAge: 24 * 60 * 60)
     accounts = cached?.accounts ?? [:]
@@ -419,6 +421,7 @@ enum PerpsMarketSortOrder: String, CaseIterable {
   }
 
   func refreshOrders(address: String) async throws {
+    let generation = addressGeneration
     let orders = try await withThrowingTaskGroup(of: [PerpsOpenOrder].self) { group in
       for dex in dexIDs {
         group.addTask { [client] in
@@ -429,13 +432,22 @@ enum PerpsMarketSortOrder: String, CaseIterable {
       for try await orders in group { all.append(contentsOf: orders) }
       return all
     }
+    // RN hlOpenOrdersStore.ts:86-93 keys the query by the active address.
+    guard !Task.isCancelled, generation == addressGeneration,
+          loadedAddress?.caseInsensitiveCompare(address) == .orderedSame,
+          WalletDataCache.selectedAddress?.caseInsensitiveCompare(address) == .orderedSame else { return }
     openOrders = orders
   }
 
   func refreshHistory(address: String) async throws {
+    let generation = addressGeneration
     async let newFills: [PerpsFill] = client.request(["type": "userFills", "user": address, "aggregateByTime": true])
     async let newOrders: [PerpsHistoricalOrder] = client.request(["type": "historicalOrders", "user": address])
     let (fills, orders) = try await (newFills, newOrders)
+    // RN hlTradesStore.ts:41-46 keys history by the active address.
+    guard !Task.isCancelled, generation == addressGeneration,
+          loadedAddress?.caseInsensitiveCompare(address) == .orderedSame,
+          WalletDataCache.selectedAddress?.caseInsensitiveCompare(address) == .orderedSame else { return }
     self.fills = fills
     historicalOrders = orders
   }
@@ -451,7 +463,12 @@ enum PerpsMarketSortOrder: String, CaseIterable {
   }
 
   func refreshPortfolio(address: String) async throws {
-    portfolio = try await client.request(["type": "portfolio", "user": address])
+    let generation = addressGeneration
+    let result: [PerpsPortfolioPeriod] = try await client.request(["type": "portfolio", "user": address])
+    guard !Task.isCancelled, generation == addressGeneration,
+          loadedAddress?.caseInsensitiveCompare(address) == .orderedSame,
+          WalletDataCache.selectedAddress?.caseInsensitiveCompare(address) == .orderedSame else { return }
+    portfolio = result
   }
 
   func candles(symbol: String, interval: String, startTime: Int64, endTime: Int64) async throws -> [PerpsCandle] {

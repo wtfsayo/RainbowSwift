@@ -79,20 +79,17 @@ enum CloudBackupService {
     for attempt in 0...3 {
       let sequence = nextSequence()
       do {
-        _ = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[CloudBackupFile], Error>) in
+        let files = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[CloudBackupFile], Error>) in
           let listing = CloudBackupListing(continuation)
           DispatchQueue.global().async {
-            let result = Result { try list() }
-            Task { @MainActor in
-              if case .success(let files) = result { onSuccess(files, sequence) }
-              listing.finish(result)
-            }
+            listing.finish(Result { try list() })
           }
           // RN backupsStore.ts:27,125-131 races each listing against a ten-second timeout.
           DispatchQueue.global().asyncAfter(deadline: .now() + 10) {
             listing.finish(.failure(URLError(.timedOut)))
           }
         }
+        onSuccess(files, sequence)
         return
       } catch CloudBackupError.unavailable {
         throw CloudBackupError.unavailable

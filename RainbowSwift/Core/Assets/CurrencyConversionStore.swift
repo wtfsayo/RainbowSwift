@@ -31,10 +31,16 @@ import Observation
   }
 
   func poll(currency: String) async {
+    let code = currency.uppercased()
+    guard code != "USD" else { return }
+    await refresh(currency: code)
     while !Task.isCancelled {
-      await refresh(currency: currency)
-      // RN currencyConversionStore.ts:38 marks rates stale after ten minutes.
-      do { try await Task.sleep(for: .seconds(60)) } catch { return }
+      let fetchedAt = entries[code]?.fetchedAt
+      // RN currencyConversionStore.ts:31-39 schedules subscribed queries at staleTime.
+      let remaining = fetchedAt.map { Self.staleTime - Date().timeIntervalSince($0) } ?? 0
+      let delay = remaining > 0 ? remaining : Self.staleTime
+      do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+      await refresh(currency: code)
     }
   }
 

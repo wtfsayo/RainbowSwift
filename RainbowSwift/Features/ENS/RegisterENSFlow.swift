@@ -498,13 +498,10 @@ struct RegisterENSFlow: View {
         search = available ? .available : .taken
       }
       if available, case .available = search, let owner = app.account?.address {
-        while !Task.isCancelled {
-          if let fee = try? await service.estimatedNetworkFee(name: name, owner: owner, records: [:], setReverseRecord: false) {
-            try Task.checkCancellation()
-            estimatedFee = fee
-          }
-          // RN createEnsGasEstimateStore.ts:50-52 uses a 15-second stale time without auto-refetching.
-          try await Task.sleep(for: .seconds(5))
+        // RN createEnsGasEstimateStore.ts:50-52 disables automatic refetching.
+        if let fee = try? await service.estimatedNetworkFee(name: name, owner: owner, records: [:], setReverseRecord: false) {
+          try Task.checkCancellation()
+          estimatedFee = fee
         }
       } else if !available {
         async let expiry = try? EnsResolver(rpc: TransferNetwork.mainnet.rpc).configuration(forName: name + ".eth")?.expiry
@@ -707,32 +704,29 @@ struct RegisterENSFlow: View {
     estimatedFee = nil
     guard page == .confirm, let step = authorizationStep, let owner = app.account?.address else { return }
     let values = confirmation == .editing ? changedRecords : records.filter { !$0.value.isEmpty }
-    while !Task.isCancelled {
-      do {
-        async let fetched = GasSuggestions.fetch(network: .mainnet)
-        async let balance = TransferNetwork.mainnet.rpc.balance(address: owner)
-        async let estimate = service.estimateStep(step, name: fullName, owner: owner, duration: years * yearSeconds,
-                                                  records: values, reverse: setReverseRecord, commitment: commitment)
-        let (fees, available, limits) = try await (fetched, balance, estimate)
-        try Task.checkCancellation()
-        gasSuggestions = fees
-        gasBalance = available
-        gasLimit = limits.step
-        gasValue = limits.value
-        let perGas = gasSpeed == .custom
-          ? min((customGas?.base ?? 0) + (customGas?.priority ?? 0), (Decimal(string: fees.data.currentBaseFee) ?? 0) + (customGas?.priority ?? 0))
-          : fees.estimatedFee(for: gasSpeed)
-        estimatedFee = limits.total.map { Decimal($0) * perGas }
-      } catch is CancellationError { return }
-      catch {
-        if Task.isCancelled { return }
-        gasLimit = nil
-        gasBalance = nil
-        estimatedFee = nil
-        self.error = error.localizedDescription
-      }
-      // RN createEnsGasEstimateStore.ts:50-52 uses a 15-second stale time without auto-refetching.
-      do { try await Task.sleep(for: .seconds(5)) } catch { return }
+    // RN createEnsGasEstimateStore.ts:50-52 refetches on input changes, not a timer.
+    do {
+      async let fetched = GasSuggestions.fetch(network: .mainnet)
+      async let balance = TransferNetwork.mainnet.rpc.balance(address: owner)
+      async let estimate = service.estimateStep(step, name: fullName, owner: owner, duration: years * yearSeconds,
+                                                records: values, reverse: setReverseRecord, commitment: commitment)
+      let (fees, available, limits) = try await (fetched, balance, estimate)
+      try Task.checkCancellation()
+      gasSuggestions = fees
+      gasBalance = available
+      gasLimit = limits.step
+      gasValue = limits.value
+      let perGas = gasSpeed == .custom
+        ? min((customGas?.base ?? 0) + (customGas?.priority ?? 0), (Decimal(string: fees.data.currentBaseFee) ?? 0) + (customGas?.priority ?? 0))
+        : fees.estimatedFee(for: gasSpeed)
+      estimatedFee = limits.total.map { Decimal($0) * perGas }
+    } catch is CancellationError { return }
+    catch {
+      if Task.isCancelled { return }
+      gasLimit = nil
+      gasBalance = nil
+      estimatedFee = nil
+      self.error = error.localizedDescription
     }
   }
 
