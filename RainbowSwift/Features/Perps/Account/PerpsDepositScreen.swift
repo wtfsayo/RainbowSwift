@@ -8,6 +8,7 @@ struct PerpsDepositScreen: View {
   @Environment(AppRouter.self) private var router
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.panModalTopInset) private var topInset
   @Environment(\.colorScheme) private var colorScheme
   @State private var selected: WalletAsset?
   @State private var amount = "0"
@@ -68,6 +69,7 @@ struct PerpsDepositScreen: View {
 
   var body: some View {
     VStack(spacing: 0) {
+      VStack(spacing: 0) {
       Capsule().fill(RColor.labelQuaternary).frame(width: 36, height: 5).padding(.top, 8)
       HStack {
         if let account = app.account {
@@ -79,6 +81,7 @@ struct PerpsDepositScreen: View {
         Spacer()
         Color.clear.frame(width: 36, height: 36)
       }.padding(.horizontal, 20).padding(.vertical, 8)
+      }.padding(.top, topInset + 4).panModalDragRegion()
       ZStack {
       VStack(spacing: 20) {
         HStack(spacing: 10) {

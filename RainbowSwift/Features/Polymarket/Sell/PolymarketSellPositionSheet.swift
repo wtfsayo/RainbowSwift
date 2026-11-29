@@ -118,8 +118,9 @@ struct PolymarketSellPositionSheet: View {
       ZStack {
         mode.isDark ? Color.black : RColor.Polymarket.fundingBackgroundLight
         LinearGradient(colors: mode.isDark ? [accent.opacity(0.22), .clear] : [.clear, accent.opacity(0.06)], startPoint: .top, endPoint: .bottom)
-      }.ignoresSafeArea()
+      }
     }
+    .polymarketPanel()
     .task { await loadDetails() }
     .task(id: position.tokenId) { await pollBook() }
     .alert(alertTitle, isPresented: $showingAlert) { Button(L.t("button.ok"), role: .cancel) {} } message: { Text(alertMessage) }

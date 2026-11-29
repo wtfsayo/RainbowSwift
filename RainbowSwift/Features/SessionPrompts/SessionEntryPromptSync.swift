@@ -29,10 +29,11 @@ struct SessionEntryPromptSync: ViewModifier {
         ReviewPrompt.handle(.viewedWalletScreen) { requestReview() }
         unlockedIcon = await SettingsAppIcon.checkUnlocks(wallets: app.wallets)
       }
-      .rainbowSheet(isPresented: $showBackup, onDismiss: {
+      .panModalSheet(isPresented: $showBackup, onDismiss: {
         BackupsStore.recordPromptDismissal()
         ReviewPrompt.handle(.viewedWalletScreen) { requestReview() }
-      }) {
+      }, longFormHeight: .fixed(BackupsStore.backupProvider == nil ? 550 : 424),
+         background: RColor.surfaceSecondary, handleStyle: .sheet, interactWithScrollView: false) {
         if BackupsStore.backupProvider == .cloud {
           BackupPrompt(variant: .cloud) { showBackup = false }
         } else if BackupsStore.backupProvider == .manual {
@@ -41,15 +42,17 @@ struct SessionEntryPromptSync: ViewModifier {
           BackupChoicePrompt { showBackup = false }
         }
       }
-      .sheet(item: $unlockedIcon, onDismiss: {
+      .panModalSheet(item: $unlockedIcon, onDismiss: {
         if openSettingsAfterUnlock { openSettingsAfterUnlock = false; showIconSettings = true }
-      }) { icon in
+      }, longFormHeight: .content, background: RColor.surfacePrimary,
+         handleStyle: .sheet, interactWithScrollView: false) { icon in
         AppIconUnlockSheet(icon: icon) {
           openSettingsAfterUnlock = true
           unlockedIcon = nil
         }
       }
-      .sheet(isPresented: $showIconSettings) { SettingsSheet(openAppIcons: true) }
+      .panModalSheet(isPresented: $showIconSettings, backdropOpacity: 1, showsHandle: false,
+                     interactWithScrollView: false, springDamping: 1) { SettingsSheet(openAppIcons: true) }
   }
 }
 
@@ -75,6 +78,6 @@ struct AppIconUnlockSheet: View {
       }.buttonStyle(.plain)
     }.padding(.horizontal, 20).padding(.top, 36).padding(.bottom, 20)
       .background(RColor.surfacePrimary)
-      .presentationDetents([.medium])
+      .panModalContent()
   }
 }

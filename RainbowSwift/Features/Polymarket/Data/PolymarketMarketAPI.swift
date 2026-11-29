@@ -14,7 +14,7 @@ struct PolymarketMarketMetadata: Decodable {
 }
 
 private struct MarketMetadataEvent: Decodable { let markets: [PolymarketMarketMetadata]? }
-struct PolymarketPricePoint: Decodable { let t: Double; let p: Double }
+struct PolymarketPricePoint: Decodable, Sendable { let t: Double; let p: Double }
 private struct PriceHistory: Decodable { let history: [PolymarketPricePoint] }
 struct PolymarketOrderBook: Decodable {
   struct Level: Decodable { let price: String; let size: String }

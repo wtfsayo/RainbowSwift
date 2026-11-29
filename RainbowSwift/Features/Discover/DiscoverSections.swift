@@ -2,6 +2,7 @@
 // DiscoverSection.tsx:38-43; MarketList.tsx:58-73; MarketCell.tsx:22,46-47,65-135.
 // Sections follow the Firestore surface; loading cards preserve RN's dimensions.
 import SwiftUI
+import UIKit
 
 struct DiscoverSections: View {
   let surface: DiscoverSurfaceStore
@@ -212,17 +213,18 @@ struct DiscoverSections: View {
     }
     .refreshable { await surface.refresh() }
     .scrollIndicators(.hidden)
-    .sheet(item: $selectedEvent) { event in
+    .panModalSheet(item: $selectedEvent, topOffset: 0, cornerRadius: screenCornerRadius,
+                   backdropOpacity: 1, showsHandle: true, transitionDuration: 0.3, springDamping: 1) { event in
       NavigationStack { PolymarketEventScreen(eventId: event.id) }
     }
-    .sheet(isPresented: $showingPerpsExplain, onDismiss: {
+    .panModalSheet(isPresented: $showingPerpsExplain, onDismiss: {
       hasSeenPerpsExplainSheet = true
       let destination = pendingPerpsDestination
       pendingPerpsDestination = nil
       router.present(.perps(destination))
-    }) {
+    }, topOffset: 0, cornerRadius: 0, backdropOpacity: 0.8, background: .clear,
+       showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
       PerpsExplainSheet()
-        .presentationDetents([.large])
     }
     }
   }
@@ -632,7 +634,9 @@ private struct DiscoverPredictionCard: View {
     .shadow(color: (isDark ? Color.clear : RColor.Wallet.black06), radius: 24, y: 4)
     .contentShape(RoundedRectangle(cornerRadius: 30))
     .onTapGesture(perform: onPress)
-    .sheet(item: $trade) { selected in
+    .panModalSheet(item: $trade, topOffset: 0, cornerRadius: 0, backdropOpacity: 0.7,
+                   background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1,
+                   avoidsKeyboard: true) { selected in
       PolymarketTradeSheet(market: selected.market, event: event, outcomeIndex: selected.index, tokenID: selected.market.tokenIDs[selected.index])
     }
     .task(id: "\(isActive):\(scenePhase):\(outcomes.map { $0.0.tokenIDs[$0.1] }.joined(separator: ","))") {
@@ -782,6 +786,7 @@ struct DiscoverSearchResults: View {
   let onSelect: (DiscoverToken) -> Void
   @State private var unverifiedToken: DiscoverToken?
   @State private var showingUnverified = false
+  @State private var safeBottom: CGFloat = 0
 
   private var favoriteTokens: [DiscoverToken] {
     let text = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -827,9 +832,18 @@ struct DiscoverSearchResults: View {
     .scrollDismissesKeyboard(.interactively)
     }
     }
-    .sheet(isPresented: $showingUnverified, onDismiss: {
+    .background {
+      GeometryReader { geometry in
+        Color.clear
+          .onAppear { safeBottom = max(geometry.safeAreaInsets.bottom, UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.safeAreaInsets.bottom ?? 0) }
+          .onChange(of: geometry.safeAreaInsets.bottom) { _, value in
+            safeBottom = max(value, UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.safeAreaInsets.bottom ?? 0)
+          }
+      }
+    }
+    .panModalSheet(isPresented: $showingUnverified, onDismiss: {
       unverifiedToken = nil
-    }) {
+    }, longFormHeight: .fixed(552 + safeBottom), showsHandle: true, handleStyle: .slackBlur) {
       if let token = unverifiedToken {
         ExplainSheet(content: .unverified(symbol: token.symbol, explorerURL: store.networks[token.chainId]?.defaultExplorer?.url.flatMap {
           URL(string: $0.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/address/" + token.address)

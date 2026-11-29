@@ -96,6 +96,7 @@ struct PerpsSearchScreen: View {
   var externalQuery: Binding<String>? = nil
   var onBack: (() -> Void)? = nil
   var onSelectMarket: ((String) -> Void)? = nil
+  var onOpenMarket: ((String, PerpsMarket?) -> Void)? = nil
   var hideFooter = false
   @State private var query = ""
   private let accent = perpsGreen
@@ -126,20 +127,17 @@ struct PerpsSearchScreen: View {
               let alreadyOpen = store.accounts.values.contains { $0.assetPositions.contains { $0.position.coin == market.symbol && numeric($0.position.szi) != 0 } }
               if alreadyOpen {
                 PerpsMarketDisabledRow(market: market)
-              } else if choosePosition, let onSelectMarket {
-                Button { onSelectMarket(market.symbol) } label: {
+              } else if choosePosition {
+                Button { onSelectMarket?(market.symbol) } label: {
                   PerpsMarketRow(market: market, verticalPadding: 12)
                 }.buttonStyle(.pressAnimation(scaleTo: 0.975))
               } else {
-                NavigationLink {
-                  if choosePosition { PerpsNewPositionScreen(symbol: market.symbol, onSuccess: onPositionCreated) }
-                  else { PerpsDetailScreen(symbol: market.symbol, initialMarket: market) }
-                } label: {
+                Button { onOpenMarket?(market.symbol, market) } label: {
                   PerpsMarketRow(market: market, verticalPadding: 12)
                 }.buttonStyle(.pressAnimation(scaleTo: 0.975))
               }
             }
-          }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 80)
+          }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 80).panModalContent()
         }
         Menu {
           ForEach(PerpsMarketSortOrder.allCases, id: \.self) { value in Button(value.label) { store.marketSortOrder = value } }

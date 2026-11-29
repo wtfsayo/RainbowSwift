@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SpotPnlExcludedTokensSheet: View {
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.panModalBottomInset) private var bottomInset
   var body: some View {
     VStack(alignment: .leading, spacing: 36) {
       RText("\u{100174}", .heading26, weight: .heavy, token: .labelSecondary)
@@ -30,5 +31,7 @@ struct SpotPnlExcludedTokensSheet: View {
         .padding(.top, 14)
         .accessibilityHidden(true)
     }
+    .padding(.bottom, max(bottomInset, 8))
+    .frame(maxHeight: .infinity, alignment: .bottom)
   }
 }

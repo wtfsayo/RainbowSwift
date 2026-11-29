@@ -1,11 +1,20 @@
 // Port of src/components/asset-list/RecyclerAssetList2/WrappedPositionsListHeader.tsx
 import SwiftUI
+import UIKit
 
 struct PositionsSection: View {
   let address: String
   let store: PositionsStore
   @State private var isOpen = false
   @State private var selected: DisplayPosition?
+  @State private var safeBottom: CGFloat = 0
+
+  private var sheetHeight: CGFloat {
+    guard let selected else { return 0 }
+    let counts = [selected.deposits.count, selected.pools.count, selected.borrows.count,
+                  selected.rewards.count, selected.stakes.count]
+    return 120 + safeBottom + CGFloat(counts.reduce(0) { $0 + ($1 > 0 ? 40 + $1 * 64 : 0) })
+  }
 
   var body: some View {
     Group {
@@ -45,7 +54,18 @@ struct PositionsSection: View {
     .task(id: address) {
       isOpen = Preference<Bool>.positionsOpen(address).value
     }
-    .sheet(item: $selected) { position in PositionSheet(position: position) }
+    .background {
+      GeometryReader { geometry in
+        Color.clear
+          .onAppear { safeBottom = max(geometry.safeAreaInsets.bottom, UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.safeAreaInsets.bottom ?? 0) }
+          .onChange(of: geometry.safeAreaInsets.bottom) { _, value in
+            safeBottom = max(value, UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.safeAreaInsets.bottom ?? 0)
+          }
+      }
+    }
+    .panModalSheet(item: $selected, longFormHeight: .fixed(sheetHeight),
+                   background: RColor.surfaceSecondaryElevated, showsHandle: true,
+                   handleStyle: .sheet) { position in PositionSheet(position: position) }
   }
 }
 

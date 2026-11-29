@@ -16,6 +16,7 @@ struct AssetChart: View {
   @State private var points: [ChartPoint] = []
   @State private var chartLoading = true
   @State private var selectedPoint: ChartPoint?
+  @State private var chartChange: Double?
   @AppStorage(.showCandles) private var storedShowCandles: Bool
   @AppStorage(.experimental(.candlestickCharts)) private var experimentalCandles: Bool
   private var showCandles: Bool {
@@ -24,6 +25,12 @@ struct AssetChart: View {
   @State private var candlePrice: Double?
   @State private var candleChange: Double?
   @State private var candleInspecting = false
+
+  private func updateChartChange() {
+    guard let first = points.first?.value, first != 0,
+          let last = selectedPoint?.value ?? points.last?.value, last != 0 else { return }
+    chartChange = (last - first) / first * 100
+  }
   @State private var candleTimeframe = "1H"
 
   private var fallbackPrice: Double? {
@@ -40,6 +47,12 @@ struct AssetChart: View {
 
   var body: some View {
     chart
+    .onAppear {
+      chartChange = asset.relativeChange24h
+      updateChartChange()
+    }
+    .onChange(of: points) { _, _ in updateChartChange() }
+    .onChange(of: selectedPoint) { _, _ in updateChartChange() }
     .task(id: "\(asset.id)-\(period.rawValue)-\(currencyCode)") {
       selectedPoint = nil
       chartLoading = true
@@ -210,8 +223,7 @@ struct AssetChart: View {
     if showCandles { return candleChange ?? liveTokens.quote?.dayChange ?? asset.relativeChange24h }
     if selectedPoint == nil && period == .day { return liveTokens.quote?.dayChange ?? asset.relativeChange24h }
     if selectedPoint == nil && period == .hour { return liveTokens.quote?.hourChange ?? asset.relativeChange24h }
-    guard let first = points.first?.value, first != 0, let last = selectedPoint?.value ?? points.last?.value else { return nil }
-    return (last - first) / first * 100
+    return chartChange
   }
 }
 private enum AssetChartPeriod: String, CaseIterable, Identifiable {

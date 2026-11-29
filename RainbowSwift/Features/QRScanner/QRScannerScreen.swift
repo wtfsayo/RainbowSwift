@@ -8,7 +8,8 @@ struct QRScannerScreen: View {
   var onScan: (String) -> Void
 
   @Environment(AppModel.self) private var model
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.panModalDismiss) private var dismiss
+  @Environment(\.panModalTopInset) private var topInset
   @Environment(\.scenePhase) private var scenePhase
   @State private var permission = AVCaptureDevice.authorizationStatus(for: .video)
   @State private var torch = false
@@ -65,6 +66,7 @@ struct QRScannerScreen: View {
           }
           .foregroundStyle(RColor.label)
           .padding(.horizontal, 16)
+          .padding(.top, topInset)
           Spacer()
         }
       }
@@ -166,6 +168,7 @@ struct QRScannerScreen: View {
     if value.hasPrefix("ethereum:") {
       torch = false
       onScan(value)
+      dismiss()
       return
     }
     if let uri = value.hasPrefix("wc:") ? value : URL(string: value).flatMap(DeepLinks.walletConnectURI(from:)) {
@@ -201,6 +204,7 @@ struct QRScannerScreen: View {
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         torch = false
         onScan(name ?? profile)
+        dismiss()
       } else if let service = AddressValidation.getNameService(profile) {
         let resolved: String?
         switch service {
@@ -211,6 +215,7 @@ struct QRScannerScreen: View {
           UINotificationFeedbackGenerator().notificationOccurred(.success)
           torch = false
           onScan(profile)
+          dismiss()
         }
       }
     }

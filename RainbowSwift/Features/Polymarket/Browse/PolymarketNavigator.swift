@@ -7,6 +7,7 @@ struct PolymarketNavigator: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.panModalTopInset) private var topInset
   private let initialPage: AppRouter.PolymarketPage
   private let destination: AppRouter.PolymarketDestination?
   private let initialCategory: String?
@@ -67,15 +68,17 @@ struct PolymarketNavigator: View {
   var body: some View {
     NavigationStack {
     VStack(spacing: 0) {
-      Capsule().fill(RColor.labelQuaternary).frame(width: 36, height: 5).padding(.top, 8)
-      navbar
-      if page == .browse { categorySelector }
-      Group {
-        switch page {
-        case .browse:
+      Capsule().fill(RColor.labelQuaternary).frame(width: 36, height: 5).padding(.top, topInset + 3)
+        .frame(maxWidth: .infinity).panModalDragRegion()
+      navbar.panModalDragRegion()
+      TabView(selection: $page) {
+        VStack(spacing: 0) {
+          categorySelector
           if category == "sports" { SportsScreen(initialScope: sportsScope, predictionsHost: true).id(sportsScope) }
           else { eventList(store.events, loading: store.loading, error: store.error, loadMore: { await store.loadMore() }) }
-        case .search:
+        }.tag(Page.browse)
+        portfolio.tag(Page.portfolio)
+        Group {
           if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             emptyMessage(L.t("predictions.search.placeholder"))
           } else if store.searchEvents.isEmpty && !store.searchLoading && store.searchError == nil {
@@ -83,9 +86,8 @@ struct PolymarketNavigator: View {
           } else {
             eventList(store.searchEvents, loading: store.searchLoading, error: store.searchError, loadMore: { await store.searchMore() })
           }
-        case .portfolio: portfolio
-        }
-      }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.tag(Page.search)
+      }.tabViewStyle(.page(indexDisplayMode: .never)).frame(maxWidth: .infinity, maxHeight: .infinity)
       footer
     }
     .background(background.ignoresSafeArea())
@@ -117,19 +119,19 @@ struct PolymarketNavigator: View {
       await livePrices.poll(tokenIDs: visibleEventTokens.values.flatMap { $0 }, interval: .seconds(5), includeBuy: false)
     }
     .modifier(PolymarketHostLifecycle(wallet: wallet, positions: positions, active: true, pollPrices: page == .portfolio))
-    .rainbowSheet(isPresented: $showingDeposit) {
+    .panModalSheet(isPresented: $showingDeposit, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, showsHandle: false, interactWithScrollView: false, transitionDuration: 0.3, springDamping: 1) {
       PolymarketDepositScreen(refreshBalance: { await refreshBalance() })
     }
-    .rainbowSheet(isPresented: $showingWithdrawal) {
+    .panModalSheet(isPresented: $showingWithdrawal, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
       PolymarketWithdrawalScreen(refreshBalance: { proxy in await wallet.refreshWithdrawalBalance(proxyAddress: proxy) })
     }
-    .sheet(isPresented: $showingExplain) { PolymarketExplainSheet() }
-    .sheet(item: $selectedPosition, onDismiss: {
+    .panModalSheet(isPresented: $showingExplain, topOffset: 0, cornerRadius: 0, backdropOpacity: 0.8, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { PolymarketExplainSheet() }
+    .panModalSheet(item: $selectedPosition, onDismiss: {
       Task {
         await positions.loadPositions(address: wallet.walletAddress)
         await refreshBalance()
       }
-    }) { position in
+    }, topOffset: 0, cornerRadius: 0, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { position in
       if position.redeemable {
         PolymarketRedeemPositionSheet(position: position)
       } else {
@@ -142,7 +144,9 @@ struct PolymarketNavigator: View {
       do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
       await store.search(searchText)
     }
-    .navigationDestination(item: $selectedEvent) { link in PolymarketEventScreen(eventId: link.id) }
+    .panModalSheet(item: $selectedEvent, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, showsHandle: true, transitionDuration: 0.3, springDamping: 1) { link in
+      PolymarketEventScreen(eventId: link.id)
+    }
     }
   }
 
@@ -199,7 +203,7 @@ struct PolymarketNavigator: View {
             .onDisappear { visibleEventTokens.removeValue(forKey: event.id) }
             .task { if event.id == events.last?.id { await loadMore() } }
         }
-      }.padding(12)
+      }.padding(12).panModalContent()
       if loading { ProgressView().padding(20) }
       if error != nil {
         VStack(spacing: 12) {
@@ -308,7 +312,7 @@ struct PolymarketNavigator: View {
             }
           }
         }.padding(.horizontal, 8)
-      }.padding(.horizontal, 16).padding(.top, 8)
+      }.padding(.horizontal, 16).padding(.top, 8).panModalContent()
     }.refreshable {
       async let refreshedPositions: Void = positions.loadPositions(address: wallet.walletAddress)
       async let balance: Void = refreshBalance()

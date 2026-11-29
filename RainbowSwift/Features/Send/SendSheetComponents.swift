@@ -164,7 +164,6 @@ struct CustomGasSheet: View {
   @State private var showingWarning = false
   @State private var explanation: ExplainContent?
   @State private var network: BackendNetwork?
-  @State private var keyboardHeight: CGFloat = 0
   // GasSpeedButton.tsx:179,489: the Done border is makeColorMoreChill(useColorForAsset(asset, fallbackColor, false, true), shadowBlack) || colors.appleBlue.
   private let asset: WalletAsset?
   private let nft: UniqueToken?
@@ -333,7 +332,6 @@ struct CustomGasSheet: View {
       }
       .padding(.horizontal, 19).padding(.top, 18).padding(.bottom, 20)
       .frame(height: 79)
-      Color.clear.frame(height: keyboardHeight)
     }
     .panModalContent()
     .background(Color.clear)
@@ -350,13 +348,6 @@ struct CustomGasSheet: View {
     .task(id: chainId) {
       // RN features/network/stores/backendNetworksStore.ts:118-136 retains bundled network data on refresh failure.
       network = try? await BackendNetworksClient().fetchNetworks().first { $0.id == chainId }
-    }
-    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notification in
-      guard let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-      keyboardHeight = max(0, UIScreen.main.bounds.maxY - frame.minY)
-    }
-    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-      keyboardHeight = 0
     }
     .explainSheet(item: $explanation)
     .alert(L.t(baseWarning != nil ? "gas.alert_title_higher_max_base_fee_needed" : (priorityWarning == L.t("gas.higher_than_suggested") ? "gas.alert_title_lower_miner_tip_needed" : "gas.alert_title_higher_miner_tip_needed")), isPresented: $showingWarning) {

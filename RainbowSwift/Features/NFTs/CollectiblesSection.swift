@@ -168,7 +168,7 @@ struct NFTFamilies: View {
     }
     .panModalSheet(item: $selectedToken, longFormHeight: .full, topOffset: 0, cornerRadius: 30,
                    backdropOpacity: 1, background: .clear, showsHandle: false,
-                   transitionDuration: 0.28, springDamping: 1) { token in
+                   interactWithScrollView: true, transitionDuration: 0.28, springDamping: 1) { token in
       UniqueTokenExpandedSheet(token: token, ownerAddress: address, store: store, presentingColorScheme: colorScheme)
     }
   }

@@ -186,15 +186,17 @@ struct ExpandedAssetSheet: View {
     .rainbowSheet(isPresented: $showSendSheet) {
       SendSheet(prefill: SendPrefill(recipient: nil, assetAddress: asset.address, chainId: asset.chainId, amount: nil))
     }
-    .sheet(item: $selectedClaim) { claim in
+    .panModalSheet(item: $selectedClaim, topOffset: 0, cornerRadius: 0, backdropOpacity: 0.8,
+                   background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { claim in
       ClaimAirdropSheet(airdrop: claim, network: claimNetwork) { airdrops.markClaimed(claim.id) }
     }
-    .sheet(item: $selectedPnl) { selection in
+    .panModalSheet(item: $selectedPnl, topOffset: 0, cornerRadius: 0, backdropOpacity: 0.7,
+                   background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { selection in
       SpotPnlSheet(asset: asset, wallet: selection.address, initialTrade: selection.trade, marketCap: metadata?.marketCap?.value)
     }
     .panModalSheet(isPresented: $showSwapSheet, longFormHeight: .full, topOffset: 0, cornerRadius: 0,
                    backdropOpacity: 0.9, background: .clear, showsHandle: false,
-                   transitionDuration: 0.3, springDamping: 1) {
+                   transitionDuration: 0.3, springDamping: 1, avoidsKeyboard: false) {
       SwapScreen(prefill: swapPrefill, onSubmitted: dismissAsset)
     }
     .watchingModeAlert(inSheet: true)
@@ -1129,7 +1131,7 @@ private struct ExpandedAssetSheetModifier<Sheet: View>: ViewModifier {
   func body(content: Content) -> some View {
     content
       .panModalSheet(item: $item, onDismiss: onDismiss, longFormHeight: .full, topOffset: 0,
-                     cornerRadius: 30, backdropOpacity: 1,
+                     cornerRadius: screenCornerRadius, backdropOpacity: 1,
                      background: colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white,
                      showsHandle: false, transitionDuration: 0.3, springDamping: 1,
                      content: sheetContent)
@@ -1392,6 +1394,7 @@ private struct AssetCandlestickChart: View {
   @State private var hasHistory = true
   @State private var loadingHistory = false
   @State private var retry = 0
+  @State private var snapSignal = 0
 
   var body: some View {
     VStack(spacing: 0) {
@@ -1400,12 +1403,14 @@ private struct AssetCandlestickChart: View {
                        loading: loading, failed: failed, onRetry: { retry += 1 },
                        onLoadHistory: { Task { await loadHistory() } },
                        displayedPrice: $displayedPrice, displayedChange: $displayedChange,
-                       isInspecting: $isInspecting)
+                       isInspecting: $isInspecting, snapSignal: snapSignal)
         .id(resolution)
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 3) {
           ForEach(CandleResolution.allCases, id: \.self) { item in
-            Button { resolution = item } label: {
+            Button {
+              if item == resolution { snapSignal += 1 } else { resolution = item }
+            } label: {
               RText(item.label, .sub15, weight: item == resolution ? .heavy : .bold,
                     resolvedColor: { [self] mode, contextAccent in item == resolution ? accent : RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) })
                 .frame(width: 56, height: 34)
@@ -1459,13 +1464,14 @@ private struct AssetCandlestickChart: View {
     loadingHistory = true
     defer { loadingHistory = false }
     let requested = resolution
+    let count = min(500, 5000 - candles.count)
     do {
-      let response = try await fetch(requested, count: 500, start: first.date.timeIntervalSince1970)
+      let response = try await fetch(requested, count: count, start: first.date.timeIntervalSince1970)
       guard requested == resolution else { return }
       let previous = candles.first?.date
       merge(response.bars)
       historyFailed = false
-      hasHistory = response.count >= 500 && candles.first?.date != previous
+      hasHistory = response.count >= count && candles.count < 5000 && candles.first?.date != previous
     } catch {
       if requested == resolution { historyFailed = true }
     }
@@ -1474,7 +1480,7 @@ private struct AssetCandlestickChart: View {
   private func merge(_ incoming: [ChartCandle]) {
     var byDate = Dictionary(candles.map { ($0.date, $0) }, uniquingKeysWith: { _, new in new })
     for candle in incoming { byDate[candle.date] = candle }
-    candles = byDate.values.sorted { $0.date < $1.date }
+    candles = Array(byDate.values.sorted { $0.date < $1.date }.suffix(5000))
   }
 
   private func fetch(_ resolution: CandleResolution, count: Int, start: TimeInterval? = nil) async throws -> CandleResponse {

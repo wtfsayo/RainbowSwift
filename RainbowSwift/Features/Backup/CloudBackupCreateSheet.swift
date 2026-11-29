@@ -98,6 +98,7 @@ struct CloudBackupCreateSheet: View {
     .scrollDismissesKeyboard(.interactively)
     .rainbowBackground(.surfaceSecondary)
     .interactiveDismissDisabled(isBackingUp)
+    .panModalDismissDisabled(isBackingUp)
     .task { focus = .password }
     .alert(L.t("back_up.cloud.backup_failed"), isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
       Button(L.t("button.ok"), role: .cancel) {}

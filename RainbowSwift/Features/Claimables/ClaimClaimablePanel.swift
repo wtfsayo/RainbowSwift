@@ -22,7 +22,7 @@ struct ClaimClaimablePanel: View {
   var onSponsoredSettled: () -> Void = {}
   @Environment(AppModel.self) private var model
   @Environment(AppRouter.self) private var router
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.panModalDismiss) private var dismiss
   @State private var busy = false
   @State private var submitted = false
   @State private var sponsoredPending = false
@@ -334,7 +334,8 @@ struct ClaimClaimablePanel: View {
       }
     }
     .disabled(busy || submitted || swapFailed || direct.hash != nil || (sequence?.completed ?? 0) > 0 || sequence?.pendingHash != nil)
-    .sheet(isPresented: $showingNetworks) {
+    .panModalSheet(isPresented: $showingNetworks, topOffset: 0, cornerRadius: 0, backdropOpacity: 0.7,
+                   background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
       NetworkSelector(
         selected: Binding(get: { outputChain }, set: { _ in }),
         onSelect: { chain in

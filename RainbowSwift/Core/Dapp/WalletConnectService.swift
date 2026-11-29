@@ -144,6 +144,15 @@ final class WalletConnectService {
     proposals.removeAll { $0.id == proposal.id }
   }
 
+  func rejectDismissedProposal(_ proposal: Proposal) async {
+    proposals.removeAll { $0.id == proposal.id }
+    do {
+      try await reject(proposal)
+    } catch {
+      Log.warn("[walletconnect] failed to reject dismissed proposal: \(error.localizedDescription)")
+    }
+  }
+
   private func processRequests() {
     for pending in requests where !processing.contains(pending.id) {
       processing.insert(pending.id)

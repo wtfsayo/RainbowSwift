@@ -8,7 +8,7 @@ import CoreImage.CIFilterBuiltins
 
 struct ReceiveModal: View {
   @Environment(AppModel.self) private var app
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.panModalDismiss) private var dismiss
   @State private var matrix: [[Bool]] = []
   @State private var toastVisible = false
   @State private var copyCount = 0
@@ -110,8 +110,6 @@ struct ReceiveModal: View {
         .padding(.top, 6)
         .accessibilityHidden(true)
     }
-    .presentationBackground(RColor.shellBlackAlpha0_85)
-    .presentationDragIndicator(.hidden)
   }
 
   private static func generateQR(_ address: String) -> [[Bool]] {

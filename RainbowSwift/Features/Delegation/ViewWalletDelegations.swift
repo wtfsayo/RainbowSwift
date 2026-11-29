@@ -97,12 +97,11 @@ struct ViewWalletDelegations: View {
       }
     }
     .onAppear { isSmartWalletDisabled = !isEnabled(address) }
-    .fullScreenCover(item: $revokeRequest, onDismiss: {
+    .panModalSheet(item: $revokeRequest, onDismiss: {
       isSmartWalletDisabled = !isEnabled(address)
       reloadToken += 1
-    }) { request in
+    }, topOffset: 0, cornerRadius: 0, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { request in
       RevokeDelegationPanel(request: request, networks: networks, nativeCurrency: nativeCurrency, service: revokeService, gas: gas)
-        .presentationBackground(.clear)
     }
     .alert(item: $devAlert) { alert in
       Alert(title: Text(alert.title), message: Text(alert.message), dismissButton: .default(Text("OK")))

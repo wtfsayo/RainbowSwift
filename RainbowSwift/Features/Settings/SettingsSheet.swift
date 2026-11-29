@@ -61,6 +61,7 @@ enum SettingsRoute {
   var cloudUnavailable = false
   var showingCloudBackup = false
   var selectedCloudBackup: CloudBackupFile?
+  var restoringCloudBackup = false
   var cloudCreating = false
   var showingCloudManagement = false
   var confirmingCloudDeletion = false
@@ -245,9 +246,10 @@ struct SettingsSheet: View {
         }
     }
     .tint(RColor.Legacy.appleBlue)
-    .presentationDragIndicator(navigation.path.isEmpty && backupGroupID == nil ? .hidden : .visible)
-    .sheet(isPresented: $developerState.diagnosticsPresented) { WalletDiagnosticsSheet() }
-    .sheet(isPresented: $privacyState.showingProfile) {
+    .panModalSheet(isPresented: $developerState.diagnosticsPresented, background: RColor.surfacePrimaryElevated,
+                   handleStyle: .sheet, transitionDuration: 0.3, springDamping: 1) { WalletDiagnosticsSheet() }
+    .panModalSheet(isPresented: $privacyState.showingProfile, backdropOpacity: 1,
+                   handleStyle: .sheet, transitionDuration: 0.3, springDamping: 1) {
       if let name = app.account?.ens { ProfileSheet(addressOrName: name, isPreview: false) }
     }
     .alert(L.t("wallet.new.alert.oops"), isPresented: Binding(get: { privacyState.showcaseError != nil }, set: { if !$0 { privacyState.showcaseError = nil } })) {
@@ -268,17 +270,23 @@ struct SettingsSheet: View {
     .alert(L.t("settings.notifications_section.error_alert_title"), isPresented: Binding(get: { notificationState.error != nil }, set: { if !$0 { notificationState.error = nil } })) {
       Button(L.t("button.ok"), role: .cancel) { notificationState.error = nil }
     } message: { Text(notificationState.error ?? "") }
-    .sheet(isPresented: $cloudState.showingCloudBackup, onDismiss: {
+    .panModalSheet(isPresented: $cloudState.showingCloudBackup, onDismiss: {
       cloudState.cloudBackupAccount = nil
       cloudState.cloudBackupAddToCurrent = false
       refreshCloudBackups()
-    }) {
+    }, background: RColor.surfaceSecondary, handleStyle: .sheet, interactWithScrollView: false,
+       avoidsKeyboard: true) {
       CloudBackupCreateSheet(account: cloudState.cloudBackupAccount, addToCurrentBackup: cloudState.cloudBackupAddToCurrent)
     }
-    .sheet(item: $cloudState.selectedCloudBackup, onDismiss: refreshCloudBackups) { file in
+    .panModalSheet(item: $cloudState.selectedCloudBackup, onDismiss: refreshCloudBackups,
+                   background: RColor.surfaceSecondary, handleStyle: .sheet,
+                   avoidsKeyboard: true) { file in
       NavigationStack {
-        RestorePasswordStep(file: file) { cloudState.selectedCloudBackup = nil }
+        RestorePasswordStep(file: file, onRestoringChange: { cloudState.restoringCloudBackup = $0 }) {
+          cloudState.selectedCloudBackup = nil
+        }
       }
+      .panModalDismissDisabled(cloudState.restoringCloudBackup)
     }
     .confirmationDialog(L.t("settings.manage_backups", ["cloudPlatformOrEmail": "iCloud"]), isPresented: $cloudState.showingCloudManagement) {
       Button(L.t("settings.delete_backups", ["cloudPlatform": "iCloud"]), role: .destructive) { cloudState.confirmingCloudDeletion = true }
@@ -293,10 +301,12 @@ struct SettingsSheet: View {
     .alert(L.t("back_up.backup_deleted_successfully"), isPresented: $cloudState.cloudDeletionComplete) {
       Button(L.t("button.ok"), role: .cancel) {}
     }
-    .sheet(isPresented: $cloudState.showingBackupLearn) {
+    .panModalSheet(isPresented: $cloudState.showingBackupLearn, backdropOpacity: 1,
+                   handleStyle: .sheet, interactWithScrollView: false,
+                   transitionDuration: 0.3, springDamping: 1) {
       LearnWebViewScreen(url: URL(string: "https://learn.rainbow.me/the-importance-of-backups")!)
     }
-    .rainbowSheet(isPresented: $creationState.showingNewWalletBackup, onDismiss: {
+    .panModalSheet(isPresented: $creationState.showingNewWalletBackup, onDismiss: {
       BackupsStore.recordPromptDismissal()
       if let account = creationState.pendingNewWalletManualBackup {
         creationState.pendingNewWalletManualBackup = nil
@@ -308,7 +318,8 @@ struct SettingsSheet: View {
         secretState.isBackingUp = true
         navigation.path.append(.warning)
       }
-    }) {
+    }, longFormHeight: .fixed(424), background: RColor.surfaceSecondary, handleStyle: .sheet,
+       interactWithScrollView: false) {
       BackupPrompt(variant: BackupsStore.backupProvider == .cloud ? .cloud : .manual, onDone: {
         creationState.showingNewWalletBackup = false
       }, onBackup: {

@@ -54,7 +54,8 @@ struct AddWalletSheet: View {
     .background(RColor.surfaceSecondary)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("add-wallet-sheet")
-    .sheet(isPresented: $showRestore) {
+    .panModalSheet(isPresented: $showRestore, background: RColor.surfaceSecondary,
+                   handleStyle: .sheet, avoidsKeyboard: true) {
       // RestoreCloudStep.tsx:118-121 pops every screen after a restore, including this sheet's navigator.
       RestoreSheet { dismiss() }
     }

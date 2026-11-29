@@ -6,15 +6,15 @@ struct PerpsDetailScreen: View {
   @Environment(\.colorScheme) private var colorScheme
   let symbol: String
   var initialMarket: PerpsMarket? = nil
+  var onOpenPosition: (String) -> Void = { _ in }
+  @Environment(\.panModalBottomInset) private var bottomInset
   @Environment(PerpsStore.self) private var store
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
-  @Environment(PerpsPollingState.self) private var polling
   @State private var aboutExpanded = true
   @State private var historyExpanded = true
   @State private var showAll = false
   @State private var selectedTrade: PerpsTrade?
-  @State private var showNewPosition = false
   @State private var historyError: String?
   @State private var showClosePosition = false
   @State private var showAddPosition = false
@@ -188,7 +188,8 @@ struct PerpsDetailScreen: View {
               }
             }
           }
-          .padding(.horizontal, 24).padding(.top, 96).padding(.bottom, 112)
+          .padding(.horizontal, 24).padding(.top, 96).padding(.bottom, 92 + bottomInset)
+          .panModalContent()
         }
         HStack(spacing: 12) {
           if position != nil {
@@ -205,18 +206,22 @@ struct PerpsDetailScreen: View {
               if app.assetStore.userAssets?.isEmpty == true { router.presentBuy() }
               else if store.availableBalance == 0 {
                 showDeposit = true
-              } else { showNewPosition = true }
+              } else { onOpenPosition(symbol) }
             } label: {
               let label = app.assetStore.userAssets?.isEmpty == true ? "perps.actions.fund_wallet" : store.availableBalance == 0 ? "perps.deposit.title" : "perps.actions.open_position"
               RText(L.t(label), .title20, weight: .black, color: colorScheme == .dark ? .black : .white)
                 .frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16))
             }.disabled(store.availableBalance == nil && app.assetStore.userAssets?.isEmpty != true).buttonStyle(.pressAnimation(scaleTo: 0.96))
           }
-        }.padding(.horizontal, 24).padding(.bottom, 12).background(perpsBackground)
+        }.padding(.horizontal, 24).padding(.bottom, 12 + bottomInset).background(perpsBackground)
+          .overlay(alignment: .top) {
+            LinearGradient(colors: [.clear, perpsBackground], startPoint: .top, endPoint: .bottom)
+              .frame(height: 32).offset(y: -32).allowsHitTesting(false)
+          }
       } else if store.isLoading { ProgressView().tint(RColor.label) }
       else { EmptyView() }
     }
-    .sheet(isPresented: $showAbout) {
+    .panModalSheet(isPresented: $showAbout, topOffset: 0, cornerRadius: 0, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
       PerpsAboutSheet(symbol: symbol, name: annotation?.displayName ?? market?.metadata?.name, description: annotation?.description, iconURL: market?.metadata?.iconUrl.flatMap(URL.init(string:)))
     }
     .task(id: symbol) {
@@ -226,24 +231,19 @@ struct PerpsDetailScreen: View {
         if !Task.isCancelled { Log.warn("[perps] annotation lookup failed: \(error.localizedDescription)") }
       }
     }
-    .sheet(item: $selectedTrade) { trade in PerpsTradeDetailsSheet(trade: trade) }
-    .sheet(isPresented: $showNewPosition) {
-      PerpsNewPositionScreen(symbol: symbol)
-        .onAppear { polling.isNewPositionScreenActive = true }
-        .onDisappear { polling.isNewPositionScreenActive = false }
+    .panModalSheet(item: $selectedTrade, topOffset: 0, cornerRadius: 0, background: .clear, showsHandle: false, interactWithScrollView: false, transitionDuration: 0.3, springDamping: 1) { trade in PerpsTradeDetailsSheet(trade: trade) }
+    .panModalSheet(isPresented: $showClosePosition, topOffset: 0, cornerRadius: 0, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
+      if let position { VStack { Spacer(); PerpsClosePositionSheet(position: position) } }
     }
-    .panModalSheet(isPresented: $showClosePosition, longFormHeight: .content, cornerRadius: 0, background: .clear, showsHandle: false) {
-      if let position { PerpsClosePositionSheet(position: position).panModalContent() }
+    .panModalSheet(isPresented: $showAddPosition, topOffset: 0, cornerRadius: 0, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1, avoidsKeyboard: true) {
+      if let position, let market { VStack { Spacer(); PerpsAddToPositionSheet(market: market, position: position) } }
     }
-    .panModalSheet(isPresented: $showAddPosition, longFormHeight: .content, cornerRadius: 0, background: .clear, showsHandle: false, avoidsKeyboard: true) {
-      if let position, let market { PerpsAddToPositionSheet(market: market, position: position).panModalContent() }
+    .panModalSheet(isPresented: $showDeposit, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, background: perpsBackground, showsHandle: false, interactWithScrollView: false, transitionDuration: 0.3, springDamping: 1) { PerpsDepositScreen() }
+    .panModalSheet(isPresented: $showTakeProfit, topOffset: 0, cornerRadius: 0, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1, avoidsKeyboard: true) {
+      if let position, let market { VStack { Spacer(); PerpsTriggerOrderSheet(market: market, position: position, takeProfit: true) } }
     }
-    .rainbowSheet(isPresented: $showDeposit) { NavigationStack { PerpsDepositScreen() } }
-    .panModalSheet(isPresented: $showTakeProfit, longFormHeight: .content, cornerRadius: 0, background: .clear, showsHandle: false, avoidsKeyboard: true) {
-      if let position, let market { PerpsTriggerOrderSheet(market: market, position: position, takeProfit: true).panModalContent() }
-    }
-    .panModalSheet(isPresented: $showStopLoss, longFormHeight: .content, cornerRadius: 0, background: .clear, showsHandle: false, avoidsKeyboard: true) {
-      if let position, let market { PerpsTriggerOrderSheet(market: market, position: position, takeProfit: false).panModalContent() }
+    .panModalSheet(isPresented: $showStopLoss, topOffset: 0, cornerRadius: 0, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1, avoidsKeyboard: true) {
+      if let position, let market { VStack { Spacer(); PerpsTriggerOrderSheet(market: market, position: position, takeProfit: false) } }
     }
     .alert(L.t("perps.trigger_orders.cancel_failed"), isPresented: Binding(get: { orderError != nil }, set: { if !$0 { orderError = nil } })) {
       Button("OK", role: .cancel) { orderError = nil }
@@ -340,10 +340,17 @@ struct PerpsDetailScreen: View {
 
 private struct PerpsPriceChart: View {
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.scenePhase) private var scenePhase
   let symbol: String
   let price: String
   @Environment(PerpsStore.self) private var store
-  @State private var range = ChartRange.hour
+  @AppStorage(.candleResolution) private var resolutionValue: String
+  private var range: ChartRange { ChartRange(rawValue: resolutionValue) ?? .hour }
+  @State private var snapSignal = 0
+  @State private var historyLoading = false
+  @State private var historyExhausted = false
+  @State private var candleGeneration = UUID()
+  @State private var candleCache: [String: (candles: [PerpsCandle], fetchedAt: Date)] = [:]
   @State private var candles: [PerpsCandle] = []
   @State private var loading = true
   @State private var displayedPrice: Double?
@@ -372,8 +379,14 @@ private struct PerpsPriceChart: View {
     return result
   }
   enum ChartRange: String, CaseIterable {
-    case minute = "1M", fiveMinutes = "5M", fifteenMinutes = "15M", hour = "1H"
-    case fourHours = "4H", twelveHours = "12H", day = "1D", week = "1W"
+    case minute = "RESOLUTION_1_MIN", fiveMinutes = "RESOLUTION_5_MIN", fifteenMinutes = "RESOLUTION_15_MIN", hour = "RESOLUTION_60_MIN"
+    case fourHours = "RESOLUTION_4_HR", twelveHours = "RESOLUTION_12_HR", day = "RESOLUTION_1_DAY", week = "RESOLUTION_7_DAY"
+    var label: String {
+      switch self {
+      case .minute: "1M"; case .fiveMinutes: "5M"; case .fifteenMinutes: "15M"; case .hour: "1H"
+      case .fourHours: "4H"; case .twelveHours: "12H"; case .day: "1D"; case .week: "1W"
+      }
+    }
     var seconds: Int64 {
       switch self {
       case .minute: 60; case .fiveMinutes: 300; case .fifteenMinutes: 900; case .hour: 3600
@@ -392,7 +405,7 @@ private struct PerpsPriceChart: View {
       VStack(alignment: .leading, spacing: 20) {
         RText(displayedPrice.map { perpsAssetPrice(AmountFormatting.plainString(Decimal($0))) } ?? perpsAssetPrice(price), .heading34, weight: .heavy)
         if let change = displayedChange {
-          RText(String(format: "%+.2f%%  %@", change, range.rawValue), .title20, weight: .heavy,
+          RText(String(format: "%+.2f%%  %@", change, range.label), .title20, weight: .heavy,
                 color: change >= 0 ? RColor.Legacy.green : RColor.Legacy.red)
         }
       }.opacity(inspecting ? 0 : 1)
@@ -428,29 +441,98 @@ private struct PerpsPriceChart: View {
                                  open: open, high: high, low: low, close: close, volume: volume)
             },
             symbol: symbol, accent: colorScheme == .dark ? RColor.Perps.neutral : RColor.labelSecondary, background: perpsBackground,
+            onLoadHistory: { Task { await loadHistory() } },
             displayedPrice: $displayedPrice, displayedChange: $displayedChange, isInspecting: $inspecting,
-            currency: .usd, indicators: indicators
+            currency: .usd, indicators: indicators, snapSignal: snapSignal
           )
+          .id(range)
         }
       }
       ScrollView(.horizontal, showsIndicators: false) {
         HStack { ForEach(ChartRange.allCases, id: \.self) { item in
-          Button { range = item } label: { RText(item.rawValue, .caption13, weight: .heavy, resolvedColor: { [self] mode, contextAccent in range == item ? perpsGreen : RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) }).frame(minWidth: 44, minHeight: 44) }.buttonStyle(.plain)
+          Button {
+            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+            if range == item { snapSignal += 1 } else { resolutionValue = item.rawValue }
+          } label: {
+            RText(item.label, .caption13, weight: .heavy, resolvedColor: { [self] mode, contextAccent in range == item ? perpsGreen : RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) })
+              .frame(minWidth: 44, minHeight: 44)
+              .background(range == item ? perpsGreen.opacity(0.06) : .clear, in: Capsule())
+          }.buttonStyle(.plain).accessibilityAddTraits(range == item ? .isSelected : [])
+            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: range)
         }}
       }.padding(.horizontal, 16)
-    }.task(id: "\(symbol):\(range.rawValue)") {
-      loading = true; error = nil
-      let end = Int64(Date().timeIntervalSince1970 * 1000)
-      do { let result = try await store.candles(symbol: symbol, interval: range.interval, startTime: end - range.seconds * 200 * 1000, endTime: end); if !Task.isCancelled { candles = result.sorted { $0.t < $1.t } } }
-      catch { if !Task.isCancelled { self.error = error.localizedDescription } }
-      if !Task.isCancelled { loading = false }
+    }.task(id: "\(symbol):\(range.rawValue):\(scenePhase == .active)") {
+      candleGeneration = UUID()
+      let selected = range
+      let key = "\(symbol):\(selected.rawValue)"
+      let cached = candleCache[key]
+      candles = cached?.candles ?? []
+      loading = candles.isEmpty
+      error = nil
+      historyLoading = false
+      historyExhausted = false
+      guard scenePhase == .active else { return }
+      if let cached {
+        let remaining = max(0, 2 - Date().timeIntervalSince(cached.fetchedAt))
+        if remaining > 0 {
+          do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+        }
+      }
+      while !Task.isCancelled {
+        let end = Int64(Date().timeIntervalSince1970 * 1000)
+        let lastFetch = candleCache[key].map { Int64($0.fetchedAt.timeIntervalSince1970 * 1000) } ?? 0
+        let lastTimestamp = max(candles.last?.t ?? 0, lastFetch)
+        let interval = selected.seconds * 1000
+        let count = candles.isEmpty ? Int64(200) : min(200, max(3, (end - lastTimestamp + interval - 1) / interval + 2))
+        var delay = 2.0
+        do {
+          let result = try await store.candles(symbol: symbol, interval: selected.interval, startTime: end - interval * count, endTime: end)
+          guard !Task.isCancelled else { return }
+          let sorted = result.sorted { $0.t < $1.t }
+          if let first = sorted.first {
+            let overlap = candles.firstIndex { $0.t >= first.t } ?? candles.endIndex
+            candles.replaceSubrange(overlap..., with: sorted)
+            if candles.count > 5000 { candles.removeFirst(candles.count - 5000) }
+          }
+          candleCache[key] = (candles, Date())
+          error = nil
+        } catch {
+          guard !Task.isCancelled else { return }
+          if candles.isEmpty { self.error = error.localizedDescription }
+          delay = 5
+        }
+        loading = false
+        do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+      }
     }
+  }
+
+  @MainActor private func loadHistory() async {
+    guard !historyLoading, !historyExhausted, candles.count < 5000, let first = candles.first else { return }
+    let selected = range
+    let key = "\(symbol):\(selected.rawValue)"
+    let generation = candleGeneration
+    let count = min(500, 5000 - candles.count)
+    historyLoading = true
+    do {
+      let older = try await store.candles(symbol: symbol, interval: selected.interval, startTime: first.t - selected.seconds * Int64(count) * 1000, endTime: first.t - 1)
+      guard generation == candleGeneration else { return }
+      let existing = Set(candles.map(\.t))
+      let additions = older.filter { $0.t < first.t && !existing.contains($0.t) }
+      historyExhausted = additions.count < count
+      candles = Array((additions + candles).sorted { $0.t < $1.t }.suffix(5000))
+      candleCache[key] = (candles, candleCache[key]?.fetchedAt ?? Date())
+    } catch {
+      if generation == candleGeneration { Log.warn("[perps] historical candles failed: \(error.localizedDescription)") }
+    }
+    if generation == candleGeneration { historyLoading = false }
   }
 }
 
 struct PerpsTradeDetailsSheet: View {
   let trade: PerpsTrade
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.panModalBottomInset) private var bottomInset
   @Environment(PerpsStore.self) private var store
   @State private var cardIndex = 0
   @State private var visibleCard: Int? = 0
@@ -463,8 +545,10 @@ struct PerpsTradeDetailsSheet: View {
   private var opening: Bool { fill.dir.contains("Open") }
   private var entry: Decimal? { PerpsRules.entryPrice(fill) }
   var body: some View {
-    ZStack { perpsBackground.ignoresSafeArea()
-      ScrollView {
+    GeometryReader { geometry in
+      VStack(spacing: 0) {
+        Spacer(minLength: 0)
+        ScrollView {
       VStack(spacing: 20) {
         GeometryReader { geometry in
           ZStack(alignment: .top) {
@@ -513,8 +597,17 @@ struct PerpsTradeDetailsSheet: View {
           stat(L.t("perps.trade_details_sheet.date"), tradeDate(fill.time), highlighted: true)
         }
       }.padding(.horizontal, 24).padding(.vertical, 36)
-      }
-    }.presentationDetents([.medium, .large])
+        }
+        .frame(maxHeight: geometry.size.height * 0.85)
+        .background(perpsBackground, in: RoundedRectangle(cornerRadius: 42))
+        .overlay(alignment: .top) {
+          Capsule().fill(RColor.labelQuaternary).frame(width: 36, height: 5)
+            .frame(maxWidth: .infinity).frame(height: 32, alignment: .top)
+            .padding(.top, 14).panModalDragRegion()
+        }
+        .padding(.horizontal, 8).padding(.bottom, max(8, bottomInset))
+      }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+    }
       .sheet(isPresented: $showingShare) { if let shareImage { PerpsShareActivity(image: shareImage) } }
   }
 
@@ -540,26 +633,37 @@ struct PerpsAboutSheet: View {
   let symbol: String
   let name: String?
   let description: String?
+  @Environment(\.panModalBottomInset) private var bottomInset
   let iconURL: URL?
   var body: some View {
-    ZStack { perpsBackground.ignoresSafeArea()
+    VStack {
+      Spacer()
       VStack(alignment: .leading, spacing: 20) {
         RainbowCoinIcon(icon: iconURL, symbol: symbol, size: 44)
         RText(name ?? symbol, .heading26)
         if let description { RText(description, .body17, weight: .medium, token: .labelTertiary) }
       }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.vertical, 36)
-    }.presentationDetents([.medium, .large])
+        .background(perpsBackground, in: RoundedRectangle(cornerRadius: 42))
+        .overlay(alignment: .top) {
+          Capsule().fill(RColor.labelQuaternary).frame(width: 36, height: 5)
+            .frame(maxWidth: .infinity).frame(height: 32, alignment: .top)
+            .padding(.top, 14).panModalDragRegion()
+        }
+        .padding(.horizontal, 8).padding(.bottom, max(8, bottomInset))
+    }
   }
 }
 
 struct PerpsExplainSheet: View {
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.panModalDismiss) private var dismiss
+  @Environment(\.panModalBottomInset) private var bottomInset
   @State private var step = 0
   private var subtitles: [String] {
     (1...3).map { L.t("perps.explain_sheet.steps.step_\($0).subtitle_parts.0") }
   }
   var body: some View {
-    ZStack { RColor.Perps.darkCard.ignoresSafeArea()
+    VStack {
+      Spacer(minLength: 0)
       VStack(spacing: 24) {
         RText(L.t("perps.common.title"), .title20, weight: .black)
         GeometryReader { geometry in
@@ -599,6 +703,13 @@ struct PerpsExplainSheet: View {
         HStack(spacing: 6) { ForEach(0..<3) { index in Circle().fill(index == step ? perpsGreen : RColor.labelQuaternary).frame(width: 6, height: 6) } }
         Button { if step < 2 { step += 1 } else { dismiss() } } label: { RText(L.t(step == 2 ? "perps.explain_sheet.got_it" : "perps.explain_sheet.next"), .title20, weight: .black, color: .black).frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16)) }.buttonStyle(.pressAnimation(scaleTo: 0.96))
       }.padding(24).frame(maxHeight: 675)
+        .background(RColor.Perps.darkCard, in: RoundedRectangle(cornerRadius: 42))
+        .overlay(alignment: .top) {
+          Capsule().fill(RColor.labelQuaternary).frame(width: 36, height: 5)
+            .frame(maxWidth: .infinity).frame(height: 32, alignment: .top)
+            .padding(.top, 9).panModalDragRegion()
+        }
+        .padding(.horizontal, 8).padding(.bottom, max(8, bottomInset))
     }.environment(\.colorScheme, .dark).rainbowColorMode(.dark)
   }
 }

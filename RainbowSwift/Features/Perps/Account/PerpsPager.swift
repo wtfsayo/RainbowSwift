@@ -11,7 +11,11 @@ struct PerpsPager: View {
   @Environment(PerpsStore.self) private var store
   @Environment(PerpsPollingState.self) private var polling
   @Environment(\.colorScheme) private var colorScheme
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.panModalDismiss) private var dismiss
+  @Environment(\.panModalTopInset) private var topInset
+  var destination: AppRouter.PerpsDestination?
+  @Binding var requestedPosition: String?
+  var onOpenMarket: (String, PerpsMarket?) -> Void
   @State private var page: PerpsPage = .account
   @State private var history: [PerpsPage] = []
   @State private var future: [PerpsPage] = []
@@ -19,6 +23,7 @@ struct PerpsPager: View {
   @State private var drag: CGFloat = 0
   @State private var choosingPosition = false
   @State private var selectedSymbol: String?
+  @State private var didInitializeDestination = false
   @State private var query = ""
   @FocusState private var searchFocused: Bool
   @State private var showingHistory = false
@@ -30,10 +35,10 @@ struct PerpsPager: View {
         GeometryReader { pager in
           ZStack(alignment: .bottom) {
             ZStack {
-              PerpsAccountScreen { choose in
+              PerpsAccountScreen(onSearch: { choose in
                 choosingPosition = choose
                 navigate(.search)
-              }
+              }, onOpenMarket: onOpenMarket)
               .offset(x: offset(for: .account, width: pager.size.width))
               .allowsHitTesting(page == .account)
               .accessibilityHidden(page != .account)
@@ -47,6 +52,7 @@ struct PerpsPager: View {
                   selectedSymbol = symbol
                   navigate(.newPosition)
                 },
+                onOpenMarket: onOpenMarket,
                 hideFooter: true
               )
               .offset(x: offset(for: .search, width: pager.size.width))
@@ -92,8 +98,20 @@ struct PerpsPager: View {
       }
       .ignoresSafeArea(.keyboard, edges: .bottom)
     }
-    .sheet(isPresented: $showingHistory) { PerpsTradeHistoryScreen() }
-    .onAppear { polling.isNewPositionScreenActive = page == .newPosition }
+    .panModalSheet(isPresented: $showingHistory, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, background: perpsBackground, transitionDuration: 0.3, springDamping: 1) { PerpsTradeHistoryScreen() }
+    .onAppear {
+      polling.isNewPositionScreenActive = page == .newPosition
+      guard !didInitializeDestination else { return }
+      didInitializeDestination = true
+      if case .search = destination { navigate(.search) }
+      if case .searchNewPosition = destination { choosingPosition = true; navigate(.search) }
+    }
+    .onChange(of: requestedPosition) { _, symbol in
+      guard let symbol else { return }
+      selectedSymbol = symbol
+      navigate(.newPosition)
+      requestedPosition = nil
+    }
     .onDisappear { polling.isNewPositionScreenActive = false }
   }
 
@@ -201,19 +219,19 @@ struct PerpsPager: View {
     }
     .frame(maxWidth: .infinity)
     .frame(height: 60)
-    .padding(.top, 8)
+    .padding(.top, topInset + 8)
     .overlay(alignment: .top) {
       Capsule()
         .fill(colorScheme == .dark ? RColor.cashGrabberP3Dark : RColor.cashGrabberP3Light)
         .frame(width: 36, height: 5)
         .frame(width: 120, height: 32, alignment: .top)
         .contentShape(Rectangle())
-        .offset(y: 3)
-        .gesture(DragGesture(minimumDistance: 12).onEnded { if $0.translation.height > 40 { dismiss() } })
+        .offset(y: topInset + 7)
         .accessibilityLabel(L.t("perps.common.close"))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { dismiss() }
     }
+    .panModalDragRegion()
   }
 
   private var avatar: some View {

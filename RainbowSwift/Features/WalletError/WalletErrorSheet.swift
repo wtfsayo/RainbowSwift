@@ -43,8 +43,7 @@ struct WalletErrorSheet: View {
     .rainbowBackgroundMode(.surfaceSecondary)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .background(RColor.surfaceSecondaryElevated)
-    .presentationDetents([.height(370)])
-    .presentationDragIndicator(.visible)
+    .accessibilityIdentifier("wallet-error-sheet")
     .onChange(of: scenePhase) { _, phase in
       if phase == .active { passcodeEnabled = LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) }
     }

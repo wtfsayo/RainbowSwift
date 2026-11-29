@@ -21,11 +21,6 @@ struct OnboardingFlow: View {
       showingWalletSheet = true
     }
     .overlay {
-      if showingWalletSheet {
-        Color.black.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
-      }
-    }
-    .overlay {
       if isCreatingWallet {
         GeometryReader { geometry in
           ZStack {
@@ -62,12 +57,13 @@ struct OnboardingFlow: View {
         }
       }
     }
-    .sheet(isPresented: $showingWalletSheet, onDismiss: {
+    .panModalSheet(isPresented: $showingWalletSheet, onDismiss: {
       if importedWallet {
         importedWallet = false
         Task { if await app.navigateAfterOnboarding() { notificationHandoff() } }
       }
-    }) {
+    }, backdropOpacity: 1, background: RColor.surfaceSecondary, showsHandle: false,
+       transitionDuration: 0.3, springDamping: 1, avoidsKeyboard: false) {
       AddWalletNavigator(isFirstWallet: true) { _ in
         importedWallet = true
         showingWalletSheet = false

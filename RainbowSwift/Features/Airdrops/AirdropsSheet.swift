@@ -3,9 +3,11 @@ import SwiftUI
 
 struct AirdropsSheet: View {
   @Environment(AppModel.self) private var model
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.panModalDismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.colorMode) private var colorMode
+  @Environment(\.panModalTopInset) private var topInset
+  @Environment(\.panModalBottomInset) private var bottomInset
   @AppStorage(.nativeCurrency) private var currencyCode: String
   private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var store = AirdropsStore()
@@ -60,6 +62,8 @@ struct AirdropsSheet: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(RColor.surfaceSecondaryElevated, in: RoundedRectangle(cornerRadius: 42))
     .padding(.horizontal, 8)
+    .padding(.top, max(topInset, 20))
+    .padding(.bottom, bottomInset)
     .task(id: model.account?.address) {
       guard let address = model.account?.address else { return }
       do {
@@ -68,7 +72,8 @@ struct AirdropsSheet: View {
         await store.load(address: address, currency: NativeCurrency.selected.code, chainIDs: result.map(\.id))
       } catch { networkError = error.localizedDescription }
     }
-    .sheet(item: $selected) { item in
+    .panModalSheet(item: $selected, topOffset: 0, cornerRadius: 0, backdropOpacity: 0.8,
+                   background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { item in
       ClaimAirdropSheet(airdrop: item, network: networks[item.claimable.network], onViewToken: {
         selectedAsset = WalletAsset(token: item.asset.assetCode, chainId: item.claimable.network,
           chainName: networks[item.claimable.network]?.label, symbol: item.asset.symbol, name: item.asset.name,

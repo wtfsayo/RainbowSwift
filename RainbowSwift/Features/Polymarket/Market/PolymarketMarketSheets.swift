@@ -1,11 +1,40 @@
 // Port of src/features/polymarket/screens/polymarket-market-sheet/PolymarketMarketSheet.tsx
 import SwiftUI
+import UIKit
+
+@MainActor private final class PolymarketHistoryCache {
+  static let shared = PolymarketHistoryCache()
+  var entries: [String: (date: Date, series: [[PolymarketPricePoint]])] = [:]
+}
+private struct PolymarketPanelModifier: ViewModifier {
+  @Environment(\.panModalBottomInset) private var bottomInset
+
+  func body(content: Content) -> some View {
+    content
+      .clipShape(RoundedRectangle(cornerRadius: 42, style: .continuous))
+      .overlay(alignment: .top) {
+        Capsule().fill(RColor.labelQuaternary).frame(width: 36, height: 5)
+          .padding(.top, 14).frame(maxWidth: .infinity).panModalDragRegion()
+      }
+      .padding(.horizontal, 8)
+      .padding(.bottom, max(bottomInset, 8))
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+  }
+}
+
+extension View {
+  func polymarketPanel() -> some View { modifier(PolymarketPanelModifier()) }
+}
 
 
 struct PolymarketHistoryChart: View {
   let tokenIDs: [String]
   var labels: [String] = []
-  @State private var interval = "1d"
+  var isMarketChart = false
+  @AppStorage("polymarket.chartInterval") private var interval = "1d"
+  @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Namespace private var selectionNamespace
   @State private var series: [[PolymarketPricePoint]] = []
   @State private var loading = true
   @State private var chartError: String?
@@ -31,41 +60,78 @@ struct PolymarketHistoryChart: View {
            valueFormatter: { "\(Int(($0 * 100).rounded()))%" })
         .frame(height: 272)
         .accessibilityLabel("Prediction market price history")
+        .transition(.opacity)
       } else if loading {
-        ProgressView().frame(maxWidth: .infinity).frame(height: 272)
+        ProgressView().frame(maxWidth: .infinity).frame(height: 272).transition(.opacity)
       } else {
         RText(chartError ?? "􀋪  " + L.t("expanded_state.chart.no_chart_data"), .body17, weight: .heavy, token: .labelQuaternary)
-          .frame(maxWidth: .infinity).frame(height: 272)
+          .frame(maxWidth: .infinity).frame(height: 272).transition(.opacity)
       }
       HStack {
         ForEach(intervals, id: \.0) { item in
-          Button { interval = item.0 } label: {
+          Button {
+            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+            withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.8)) { interval = item.0 }
+          } label: {
             RText(item.1, .caption13, weight: .bold, resolvedColor: { [self] mode, contextAccent in interval == item.0 ? RForeground.label.resolve(mode: mode, accent: contextAccent) : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
               .frame(maxWidth: .infinity).frame(height: 36)
-              .background(interval == item.0 ? RColor.fill : Color.clear, in: Capsule())
-          }.buttonStyle(.pressAnimation())
+              .background {
+                if interval == item.0 {
+                  Capsule().fill(RColor.fill).matchedGeometryEffect(id: "timeframe", in: selectionNamespace)
+                }
+              }
+          }.buttonStyle(.plain)
         }
       }
     }
-    .task(id: tokenIDs.joined(separator: ",") + interval) {
-      loading = true
-      chartError = nil
-      series = []
-      let fidelity = intervals.first { $0.0 == interval }?.2 ?? 15
+    .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.8), value: loading)
+    .task(id: "\(tokenIDs.joined(separator: ","))|\(interval)|\(scenePhase)") {
+      guard scenePhase == .active else { return }
+      let selectedInterval = interval
       let ids = Array(tokenIDs.prefix(3))
-      var loaded: [[PolymarketPricePoint]] = []
-      for id in ids {
-        guard !Task.isCancelled else { return }
-        do {
-          loaded.append(try await PolymarketMarketAPI.history(tokenID: id, interval: interval, fidelity: fidelity))
-        } catch {
-          guard !Task.isCancelled else { return }
-          chartError = error.localizedDescription
-          loaded.append([])
+      let key = "\(isMarketChart)|\(ids.joined(separator: ","))|\(selectedInterval)"
+      let cache = PolymarketHistoryCache.shared
+      let cached = cache.entries[key].flatMap { Date().timeIntervalSince($0.date) < 120 ? $0 : nil }
+      series = cached?.series ?? []
+      chartError = nil
+      let staleTime: TimeInterval = isMarketChart ? 20 : 10
+      if let cached, Date().timeIntervalSince(cached.date) < staleTime {
+        loading = false
+        return
+      }
+      loading = cached == nil
+      let fidelity = intervals.first { $0.0 == selectedInterval }?.2 ?? 15
+      let outcomes = await withTaskGroup(of: (Int, [PolymarketPricePoint]?, String?).self) { group in
+        for (index, id) in ids.enumerated() {
+          group.addTask {
+            do {
+              return (index, try await PolymarketMarketAPI.history(tokenID: id, interval: selectedInterval, fidelity: fidelity), nil)
+            } catch {
+              return (index, nil, error.localizedDescription)
+            }
+          }
         }
+        var results = Array(repeating: [PolymarketPricePoint](), count: ids.count)
+        var hasUsableSeries = false
+        var firstError: String?
+        for await (index, points, error) in group {
+          if let points {
+            results[index] = points
+            hasUsableSeries = hasUsableSeries || !points.isEmpty
+          } else if firstError == nil {
+            firstError = error
+          }
+        }
+        return (results, hasUsableSeries, firstError)
       }
       guard !Task.isCancelled else { return }
-      series = loaded
+      if outcomes.1 || outcomes.2 == nil {
+        cache.entries = cache.entries.filter { Date().timeIntervalSince($0.value.date) < 120 }
+        cache.entries[key] = (Date(), outcomes.0)
+        series = outcomes.0
+      } else {
+        chartError = outcomes.2
+      }
       loading = false
     }
   }
@@ -88,7 +154,7 @@ struct PolymarketMarketSheet: View {
         }
       }
       Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
-      PolymarketHistoryChart(tokenIDs: metadata?.tokenIDs ?? [], labels: market.outcomeNames)
+      PolymarketHistoryChart(tokenIDs: metadata?.tokenIDs ?? [], labels: market.outcomeNames, isMarketChart: true)
       VStack(spacing: 12) {
         ForEach(Array(market.outcomeNames.enumerated()), id: \.offset) { index, outcome in
           let color: Color = index == 0 ? RColor.positive : RColor.negative
@@ -105,8 +171,9 @@ struct PolymarketMarketSheet: View {
       }.padding(.top, 4)
     }
     .padding(.horizontal, 24).padding(.top, 33).padding(.bottom, 24)
-    .background(RColor.surfacePrimary.ignoresSafeArea())
-    .sheet(isPresented: Binding(get: { selectedOutcome != nil }, set: { if !$0 { selectedOutcome = nil } })) {
+    .background(RColor.surfacePrimary)
+    .polymarketPanel()
+    .panModalSheet(isPresented: Binding(get: { selectedOutcome != nil }, set: { if !$0 { selectedOutcome = nil } }), topOffset: 0, cornerRadius: 0, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1, avoidsKeyboard: true) {
       if let index = selectedOutcome {
         PolymarketTradeSheet(market: market, event: event, outcomeIndex: index, tokenID: metadata?.tokenIDs[index], onSuccess: { dismiss() })
       }
@@ -165,10 +232,11 @@ struct PolymarketTradeSheet: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal, 32).padding(.top, 43).padding(.bottom, 24)
     .background { background }
+    .polymarketPanel()
     .task(id: detailsAttempt) { await resolveDetails() }
     .task(id: balanceAttempt) { await loadBalance() }
     .task(id: event.id) { await wallet.loadTeams(for: event) }
-    .rainbowSheet(isPresented: $showingDeposit, onDismiss: { balanceAttempt += 1 }) {
+    .panModalSheet(isPresented: $showingDeposit, onDismiss: { balanceAttempt += 1 }, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, showsHandle: false, interactWithScrollView: false, transitionDuration: 0.3, springDamping: 1) {
       PolymarketDepositScreen(refreshBalance: { await loadBalance() })
     }
   }
@@ -889,11 +957,12 @@ struct PolymarketMarketDescriptionSheet: View {
       ScrollView {
         Text((try? AttributedString(markdown: description)) ?? AttributedString(description))
           .font(.custom(RainbowWeight.medium.rawValue, size: 20)).foregroundStyle(RColor.labelSecondary)
-          .frame(maxWidth: .infinity, alignment: .leading)
+          .frame(maxWidth: .infinity, alignment: .leading).panModalContent()
       }
     }.padding(.horizontal, 24).padding(.top, 40).padding(.bottom, 44)
       .frame(maxHeight: UIScreen.main.bounds.height * 0.725)
-      .background(RColor.surfacePrimaryElevated.ignoresSafeArea())
+      .background(RColor.surfacePrimaryElevated)
+      .polymarketPanel()
   }
 }
 
@@ -924,8 +993,9 @@ struct PolymarketExplainSheet: View {
         ZStack {
           Color.black
           LinearGradient(colors: [RColor.Polymarket.white08, .clear], startPoint: .top, endPoint: .bottom)
-        }.ignoresSafeArea()
+        }
       }
+      .polymarketPanel()
       .environment(\.colorScheme, .dark)
       .rainbowColorMode(.dark)
   }

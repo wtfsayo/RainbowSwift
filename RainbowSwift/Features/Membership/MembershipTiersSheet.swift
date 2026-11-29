@@ -4,38 +4,65 @@ import SwiftUI
 struct MembershipTiersSheet: View {
   let store: MembershipStore
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.panModalBottomInset) private var bottomInset
+  @Environment(\.panModalDismiss) private var close
   @State private var page = 0
+  @State private var pageHeights: [Int: CGFloat] = [:]
+
+  private var pageHeight: CGFloat { pageHeights[page] ?? 400 }
 
   var body: some View {
-    VStack(spacing: 0) {
-      TabView(selection: $page) {
-        ForEach(Array(store.tiers.enumerated()), id: \.element.id) { index, tier in
-          VStack(spacing: 32) {
-            MembershipBadge(tier: tier, height: 42)
-            VStack(spacing: 20) {
-              RText(L.t("rnbw_membership.shared.tier_label", ["tierName": tier.name]), .heading34, weight: .heavy, align: .center)
-              HStack(spacing: 4) {
-                RText("\(AmountFormatting.plainString(Decimal(tier.cashbackBps) / 100))%", .body17, weight: .heavy)
-                RText(L.t("rnbw_membership.shared.fee_cashback"), .body17, weight: .semibold, token: .labelTertiary)
+    GeometryReader { geometry in
+      ZStack(alignment: .bottom) {
+        Color.clear.contentShape(Rectangle()).onTapGesture { close() }
+        ScrollView {
+          VStack(spacing: 0) {
+            TabView(selection: $page) {
+              ForEach(Array(store.tiers.enumerated()), id: \.element.id) { index, tier in
+                VStack(spacing: 32) {
+                  MembershipBadge(tier: tier, height: 42)
+                  VStack(spacing: 20) {
+                    RText(L.t("rnbw_membership.shared.tier_label", ["tierName": tier.name]), .heading34, weight: .heavy, align: .center)
+                    HStack(spacing: 4) {
+                      RText("\(AmountFormatting.plainString(Decimal(tier.cashbackBps) / 100))%", .body17, weight: .heavy)
+                      RText(L.t("rnbw_membership.shared.fee_cashback"), .body17, weight: .semibold, token: .labelTertiary)
+                    }
+                  }
+                  MembershipProgress(tier: tier, index: index, count: store.tiers.count, progress: 0)
+                  VStack(spacing: 16) {
+                    membershipRow(L.t("rnbw_membership.shared.fee_cashback"), "\(AmountFormatting.plainString(Decimal(tier.cashbackBps) / 100))%")
+                    Divider()
+                    membershipRow(L.t("rnbw_membership.membership_tiers_sheet.stake_to_unlock"), "\(membershipNumber(AmountFormatting.decimalAmount(raw: tier.minStakeAmount, decimals: 18) ?? 0)) RNBW")
+                  }.padding(.horizontal, 8)
+                }
+                .padding(.horizontal, 32).padding(.bottom, 42)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                  pageHeights[index] = height
+                }
+                .tag(index)
               }
             }
-            MembershipProgress(tier: tier, index: index, count: store.tiers.count, progress: 0)
-            VStack(spacing: 16) {
-              membershipRow(L.t("rnbw_membership.shared.fee_cashback"), "\(AmountFormatting.plainString(Decimal(tier.cashbackBps) / 100))%")
-              Divider()
-              membershipRow(L.t("rnbw_membership.membership_tiers_sheet.stake_to_unlock"), "\(membershipNumber(AmountFormatting.decimalAmount(raw: tier.minStakeAmount, decimals: 18) ?? 0)) RNBW")
-            }.padding(.horizontal, 8)
-            Spacer(minLength: 0)
-          }.padding(.horizontal, 32).padding(.bottom, 42).tag(index)
+            .tabViewStyle(.page(indexDisplayMode: .always))
+            .frame(height: pageHeight)
+          }
+          .panModalContent()
+          .padding(.top, 53).padding(.bottom, 20)
+          .background {
+            LinearGradient(colors: tierBackground, startPoint: .top, endPoint: .init(x: 0.5, y: 0.31))
+              .background(colorScheme == .dark ? RColor.browserCardNoImage : RColor.surfacePrimary)
+          }
+          .overlay(alignment: .top) {
+            Capsule().fill(RColor.labelTertiary).frame(width: 36, height: 5).padding(.top, 14)
+              .frame(maxWidth: .infinity).contentShape(Rectangle()).panModalDragRegion()
+          }
+          .clipShape(RoundedRectangle(cornerRadius: 42, style: .continuous))
         }
-      }.tabViewStyle(.page(indexDisplayMode: .always))
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: max(0, min(geometry.size.height - max(bottomInset, 8), pageHeight + 73)))
+        .padding(.horizontal, 8).padding(.bottom, max(bottomInset, 8))
+      }
     }
-    .padding(.top, 53).padding(.bottom, 20)
-    .background {
-      LinearGradient(colors: tierBackground, startPoint: .top, endPoint: .init(x: 0.5, y: 0.31))
-        .background(colorScheme == .dark ? RColor.browserCardNoImage : .white)
-    }
-    .presentationDetents([.height(550)])
     .onAppear { page = store.tierIndex }
   }
 

@@ -8,6 +8,7 @@ import SwiftUI
 struct PerpsTradeHistoryScreen: View {
   @Environment(PerpsStore.self) private var store
   @Environment(AppModel.self) private var app
+  @Environment(\.panModalTopInset) private var topInset
   @State private var selectedTrade: PerpsTrade?
   @State private var isInitialLoad = true
   @State private var error: String?
@@ -20,7 +21,7 @@ struct PerpsTradeHistoryScreen: View {
         RText(L.t("perps.activity.trades_count", ["count": trades.count]), .mini11, weight: .heavy, token: .labelQuaternary, align: .center)
       }
       .frame(maxWidth: .infinity).frame(height: 60)
-      .padding(.top, 16)
+      .padding(.top, topInset + 8)
       PerpsSeparator().padding(.top, 8).padding(.horizontal, 24)
       if isInitialLoad && trades.isEmpty {
         ProgressView().controlSize(.large).tint(RColor.label)
@@ -41,14 +42,13 @@ struct PerpsTradeHistoryScreen: View {
                 PerpsTradeRow(trade: trade, market: store.markets.first { $0.symbol == trade.fill.coin }, showIcon: true)
               }.buttonStyle(.pressAnimation(scaleTo: 0.94))
             }
-          }.padding(.horizontal, 24).padding(.bottom, 32)
+          }.padding(.horizontal, 24).padding(.bottom, 32).panModalContent()
         }
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(perpsBackground.ignoresSafeArea())
-    .presentationDragIndicator(.visible)
-    .sheet(item: $selectedTrade) { trade in PerpsTradeDetailsSheet(trade: trade) }
+    .panModalSheet(item: $selectedTrade, topOffset: 0, cornerRadius: 0, background: .clear, showsHandle: false, interactWithScrollView: false, transitionDuration: 0.3, springDamping: 1) { trade in PerpsTradeDetailsSheet(trade: trade) }
     .task(id: app.account?.address) {
       guard let address = app.account?.address else { isInitialLoad = false; return }
       do { try await store.refreshHistory(address: address); error = nil } catch { self.error = error.localizedDescription }

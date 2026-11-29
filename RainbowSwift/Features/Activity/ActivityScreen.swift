@@ -124,14 +124,14 @@ struct ActivityScreen: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .background(RColor.surfacePrimary.ignoresSafeArea())
     .navigationBarBackButtonHidden(true)
-    .fullScreenCover(isPresented: $showChangeWallet) { ChangeWalletSheet().presentationBackground(.clear) }
+    .panModalSheet(isPresented: $showChangeWallet, topOffset: 0, cornerRadius: 0, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { ChangeWalletSheet() }
     .panModalSheet(item: $selectedTransaction, onDismiss: {
       if let address = app.account?.address { Task { await store.refresh(address: address) } }
       if let retry = retrySwap {
         retrySwap = nil
         router.retrySwap(after: retry.generation, prefill: retry.prefill)
       }
-    }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7, background: RColor.surfacePrimaryElevated, handleStyle: .slackBlur) { row in
+    }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7, background: RColor.surfacePrimaryElevated, handleStyle: .slackBlur, interactWithScrollView: false) { row in
       let current = store.rows.first(where: { $0.id == row.id }) ?? row
       TransactionDetailsSheet(row: current) {
         retrySwap = (router.notificationOverlay.generation, current.swapRetryPrefill(assets: app.assetStore.userAssets ?? []))
@@ -194,7 +194,9 @@ struct ActivityScreen: View {
       }
       .frame(width: geometry.size.width, height: geometry.size.height)
     }
-    .frame(minHeight: max(300, UIScreen.main.bounds.height - 220))
+    .frame(height: max(0, UIScreen.main.bounds.height - 2 * (60 + (UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+      .first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0))))
   }
 }
 

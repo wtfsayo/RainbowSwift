@@ -15,6 +15,7 @@ struct SpotPnlSheet: View {
   @AppStorage(.nativeCurrency) private var currencyCode: String
   @State private var conversionStore = CurrencyConversionStore.shared
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.panModalBottomInset) private var bottomInset
   @State private var ensName: String?
   @State private var ensAvatar: URL?
   @State private var liveTokens = LiveTokenStore()
@@ -79,8 +80,15 @@ struct SpotPnlSheet: View {
       }
     }
     .padding(.bottom, 14).background(RColor.surfaceSecondaryElevated, in: RoundedRectangle(cornerRadius: 38))
-    .presentationDetents([.medium, .large])
-    .sheet(isPresented: $showExcluded) { SpotPnlExcludedTokensSheet() }
+    .padding(.horizontal, 8)
+    .overlay(alignment: .top) {
+      Capsule().fill(colorScheme == .dark ? RColor.cashGrabberP3Dark : RColor.cashGrabberP3Light)
+        .frame(width: 36, height: 5).padding(.top, 14).accessibilityHidden(true)
+    }
+    .padding(.bottom, max(bottomInset, 8))
+    .frame(maxHeight: .infinity, alignment: .bottom)
+    .panModalSheet(isPresented: $showExcluded, topOffset: 0, cornerRadius: 0, backdropOpacity: 0.7,
+                   background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { SpotPnlExcludedTokensSheet() }
     .task(id: wallet) {
       let identity = await AssetIdentity.resolve(address: wallet, includeAvatar: account?.avatarURL == nil)
       guard !Task.isCancelled else { return }

@@ -50,17 +50,18 @@ struct PerpsClosePositionSheet: View {
     }.padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 20)
       .background(colorScheme == .dark ? RColor.Perps.sheetBackgroundUIKit : RColor.Perps.closeSheetLight, in: RoundedRectangle(cornerRadius: 42))
       .overlay(alignment: .top) {
-        Capsule().fill(Color.primary.opacity(0.3)).frame(width: 36, height: 5).padding(.top, 14)
+        Capsule().fill(Color.primary.opacity(0.3)).frame(width: 36, height: 5)
+          .frame(maxWidth: .infinity).frame(height: 32, alignment: .top).padding(.top, 14).panModalDragRegion()
       }
       .padding(.horizontal, 8)
       Color.clear.frame(height: max(8, bottomInset + 5))
     }
-      .sheet(item: $selectedTrade, onDismiss: {
+      .panModalSheet(item: $selectedTrade, onDismiss: {
         Task {
           if let address = app.account?.address { await store.refresh(address: address) }
           dismiss()
         }
-      }) { trade in PerpsTradeDetailsSheet(trade: trade) }
+      }, topOffset: 0, cornerRadius: 0, background: .clear, showsHandle: false, interactWithScrollView: false, transitionDuration: 0.3, springDamping: 1) { trade in PerpsTradeDetailsSheet(trade: trade) }
       .alert(L.t("perps.common.error_submitting_order"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
         Button("OK", role: .cancel) { error = nil }
       } message: { Text(error ?? "") }

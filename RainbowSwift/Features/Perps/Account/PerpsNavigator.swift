@@ -5,6 +5,12 @@ import SwiftUI
   var isNewPositionScreenActive = false
 }
 
+private struct PerpsDetailRoute: Identifiable {
+  let symbol: String
+  let market: PerpsMarket?
+  var id: String { symbol }
+}
+
 
 struct PerpsNavigator: View {
   @Environment(AppModel.self) private var app
@@ -13,30 +19,41 @@ struct PerpsNavigator: View {
   @State private var initialDestination: AppRouter.PerpsDestination?
   @State private var store = PerpsStore.shared
   @State private var polling = PerpsPollingState()
+  @State private var detail: PerpsDetailRoute?
+  @State private var requestedPosition: String?
+  @State private var didInitializeDestination = false
+
 
   private func isDestination(_ matches: @escaping (AppRouter.PerpsDestination) -> Bool) -> Binding<Bool> {
     Binding(get: { initialDestination.map(matches) ?? false }, set: { if !$0 { initialDestination = nil } })
   }
 
   var body: some View {
-    NavigationStack {
-      PerpsPager()
-      .background(perpsBackground.ignoresSafeArea())
-      .toolbar(.hidden, for: .navigationBar)
-      .navigationDestination(isPresented: isDestination { if case .search = $0 { true } else if case .searchNewPosition = $0 { true } else { false } }) {
-        PerpsSearchScreen(choosePosition: { if case .searchNewPosition = initialDestination { true } else { false } }())
-      }
-      .navigationDestination(isPresented: isDestination { if case .deposit = $0 { true } else { false } }) { PerpsDepositScreen() }
-      .navigationDestination(isPresented: isDestination { if case .withdrawal = $0 { true } else { false } }) { PerpsWithdrawalScreen() }
-      .navigationDestination(isPresented: isDestination { if case .history = $0 { true } else { false } }) { PerpsTradeHistoryScreen() }
-      .sheet(isPresented: isDestination { if case .explain = $0 { true } else { false } }) { PerpsExplainSheet() }
-      .navigationDestination(isPresented: isDestination { if case .market = $0 { true } else { false } }) {
-        if case .market(let market) = initialDestination { PerpsDetailScreen(symbol: market.symbol, initialMarket: market) }
+    PerpsPager(destination: destination, requestedPosition: $requestedPosition) { symbol, market in
+      detail = PerpsDetailRoute(symbol: symbol, market: market)
+    }
+    .background(perpsBackground.ignoresSafeArea())
+    .panModalSheet(item: $detail, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, background: perpsBackground, transitionDuration: 0.3, springDamping: 1) { route in
+      PerpsDetailScreen(symbol: route.symbol, initialMarket: route.market) { symbol in
+        detail = nil
+        requestedPosition = symbol
       }
     }
+    .panModalSheet(isPresented: isDestination { if case .deposit = $0 { true } else { false } }, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, background: perpsBackground, showsHandle: false, interactWithScrollView: false, transitionDuration: 0.3, springDamping: 1) { PerpsDepositScreen() }
+    .panModalSheet(isPresented: isDestination { if case .withdrawal = $0 { true } else { false } }, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, background: perpsBackground, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { PerpsWithdrawalScreen() }
+    .panModalSheet(isPresented: isDestination { if case .history = $0 { true } else { false } }, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, background: perpsBackground, transitionDuration: 0.3, springDamping: 1) { PerpsTradeHistoryScreen() }
+    .panModalSheet(isPresented: isDestination { if case .explain = $0 { true } else { false } }, topOffset: 0, cornerRadius: 0, backdropOpacity: 0.8, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { PerpsExplainSheet() }
     .environment(store)
     .environment(polling)
-    .onAppear { initialDestination = destination }
+    .onAppear {
+      guard !didInitializeDestination else { return }
+      didInitializeDestination = true
+      if case .market(let market) = destination {
+        detail = PerpsDetailRoute(symbol: market.symbol, market: market)
+      } else {
+        initialDestination = destination
+      }
+    }
     .task(id: app.account?.address) {
       if let address = app.account?.address { await store.refresh(address: address) }
     }
@@ -60,10 +77,12 @@ struct PerpsAccountScreen: View {
   @State private var showingDeposit = false
   @State private var showingWithdrawal = false
   var onSearch: (Bool) -> Void
+  var onOpenMarket: (String, PerpsMarket?) -> Void
   @State private var closePosition: PerpsClearinghouse.PositionEntry.Position?
 
-  init(onSearch: @escaping (Bool) -> Void) {
+  init(onSearch: @escaping (Bool) -> Void, onOpenMarket: @escaping (String, PerpsMarket?) -> Void) {
     self.onSearch = onSearch
+    self.onOpenMarket = onOpenMarket
   }
   private let accent = perpsGreen
 
@@ -97,7 +116,7 @@ struct PerpsAccountScreen: View {
             Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
             marketsSection
           }
-        }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 118)
+        }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 118).panModalContent()
       }
       Button {
         if store.availableBalance == 0 {
@@ -118,13 +137,13 @@ struct PerpsAccountScreen: View {
         if colorScheme == .dark { accent.opacity(0.1).frame(height: 2) }
       }
     }.background(colorScheme == .dark ? RColor.Perps.navigationDark : RColor.Perps.navigationLight)
-      .sheet(isPresented: $showingExplain) { PerpsExplainSheet() }
-      .panModalSheet(isPresented: Binding(get: { closePosition != nil }, set: { if !$0 { closePosition = nil } }), longFormHeight: .content, cornerRadius: 0, background: .clear, showsHandle: false) {
-        if let closePosition { PerpsClosePositionSheet(position: closePosition).panModalContent() }
+      .panModalSheet(isPresented: $showingExplain, topOffset: 0, cornerRadius: 0, backdropOpacity: 0.8, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { PerpsExplainSheet() }
+      .panModalSheet(isPresented: Binding(get: { closePosition != nil }, set: { if !$0 { closePosition = nil } }), topOffset: 0, cornerRadius: 0, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
+        if let closePosition { VStack { Spacer(); PerpsClosePositionSheet(position: closePosition) } }
       }
       .watchingModeAlert(inSheet: true)
-      .navigationDestination(isPresented: $showingDeposit) { PerpsDepositScreen() }
-      .navigationDestination(isPresented: $showingWithdrawal) { PerpsWithdrawalScreen() }
+      .panModalSheet(isPresented: $showingDeposit, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, background: perpsBackground, showsHandle: false, interactWithScrollView: false, transitionDuration: 0.3, springDamping: 1) { PerpsDepositScreen() }
+      .panModalSheet(isPresented: $showingWithdrawal, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, background: perpsBackground, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { PerpsWithdrawalScreen() }
   }
 
   private var balanceCard: some View {
@@ -212,7 +231,7 @@ struct PerpsAccountScreen: View {
       } else {
         VStack(spacing: 20) {
           ForEach(positions, id: \.coin) { position in
-            NavigationLink { PerpsDetailScreen(symbol: position.coin, initialMarket: store.markets.first { $0.symbol == position.coin }) } label: {
+            Button { onOpenMarket(position.coin, store.markets.first { $0.symbol == position.coin }) } label: {
               positionCard(position)
             }.buttonStyle(.pressAnimation(scaleTo: 0.975))
               .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
@@ -299,7 +318,7 @@ struct PerpsAccountScreen: View {
       }.padding(.leading, 4)
       VStack(spacing: 0) {
         ForEach(Array(markets.prefix(8))) { market in
-          NavigationLink { PerpsDetailScreen(symbol: market.symbol, initialMarket: market) } label: {
+          Button { onOpenMarket(market.symbol, market) } label: {
             PerpsMarketRow(market: market)
           }.buttonStyle(.pressAnimation(scaleTo: 0.975))
         }

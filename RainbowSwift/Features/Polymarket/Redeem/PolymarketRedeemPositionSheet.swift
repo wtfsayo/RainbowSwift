@@ -9,6 +9,7 @@ struct PolymarketRedeemPositionSheet: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
   @State private var processing = false
+  @State private var isPresented = true
   @State private var showingError = false
   @State private var progress: CGFloat = 0
   @State private var imageColor: PolymarketThemeColor?
@@ -31,34 +32,41 @@ struct PolymarketRedeemPositionSheet: View {
 
   var body: some View {
     let dark = colorScheme == .dark
-    ScrollView {
-      VStack(spacing: 24) {
-        VStack(spacing: 18) {
-          RText(L.t("predictions.manage_position.position_value"), .title20, weight: .heavy, token: .labelTertiary)
-          Text(position.currentValue.formatted(.currency(code: "USD")))
-            .font(.system(size: 44, weight: .heavy)).monospacedDigit().foregroundStyle(RColor.label)
-          RText((position.unrealizedPnl >= 0 ? "+" : "-") + abs(position.unrealizedPnl).formatted(.currency(code: "USD")), .title20, weight: .bold,
-                color: (position.unrealizedPnl >= 0 ? RColor.Polymarket.outcomeGreen : RColor.Polymarket.outcomeThemeRed).resolve(dark: dark))
-        }
-        .frame(maxWidth: .infinity).padding(.top, 71).padding(.bottom, 54)
-        positionCard
-        holdButton
-      }
-      .padding(.horizontal, 24).padding(.bottom, 24)
+    ViewThatFits(in: .vertical) {
+      panelContent.fixedSize(horizontal: false, vertical: true)
+      ScrollView { panelContent.panModalContent() }
     }
     .background {
       ZStack {
         (dark ? RColor.Polymarket.redeemBackgroundDark : RColor.surfaceSecondary)
         LinearGradient(colors: [accent.opacity(dark ? 0.22 : 0), accent.opacity(dark ? 0 : 0.06)], startPoint: .top, endPoint: .bottom)
-      }.ignoresSafeArea()
+      }
     }
+    .polymarketPanel()
+    .onDisappear { isPresented = false }
     .task(id: position.event?.icon ?? position.market?.icon) {
       imageColor = await PolymarketRedeemImageColor.load(url: (position.event?.icon ?? position.market?.icon).flatMap(URL.init(string:)))
     }
-    .interactiveDismissDisabled(processing)
     .alert(L.t("predictions.errors.title"), isPresented: $showingError) {
       Button("OK", role: .cancel) { }
     } message: { Text(L.t("predictions.errors.failed_to_claim")) }
+  }
+
+  private var panelContent: some View {
+    let dark = colorScheme == .dark
+    return VStack(spacing: 24) {
+      VStack(spacing: 18) {
+        RText(L.t("predictions.manage_position.position_value"), .title20, weight: .heavy, token: .labelTertiary)
+        Text(position.currentValue.formatted(.currency(code: "USD")))
+          .font(.system(size: 44, weight: .heavy)).monospacedDigit().foregroundStyle(RColor.label)
+        RText((position.unrealizedPnl >= 0 ? "+" : "-") + abs(position.unrealizedPnl).formatted(.currency(code: "USD")), .title20, weight: .bold,
+              color: (position.unrealizedPnl >= 0 ? RColor.Polymarket.outcomeGreen : RColor.Polymarket.outcomeThemeRed).resolve(dark: dark))
+      }
+      .frame(maxWidth: .infinity).padding(.top, 71).padding(.bottom, 54)
+      positionCard
+      holdButton
+    }
+    .padding(.horizontal, 24).padding(.bottom, 24)
   }
 
   private var positionCard: some View {
@@ -174,7 +182,7 @@ struct PolymarketRedeemPositionSheet: View {
     Task {
       do {
         try await PolymarketRedeemExecutor.submit(position)
-        dismiss()
+        if isPresented { dismiss() }
       } catch {
         processing = false
         showingError = true

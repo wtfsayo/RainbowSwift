@@ -36,8 +36,6 @@ struct ExternalLinkWarningSheet: View {
     }
     .padding(19).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .background(RColor.surfacePrimaryElevated)
-    .presentationDetents([.height(380)])
-    .presentationDragIndicator(.visible)
   }
 
   private var displayURL: String {

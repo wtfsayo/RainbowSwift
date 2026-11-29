@@ -26,6 +26,7 @@ struct WalletView: View {
   @Environment(\.colorScheme) private var colorScheme
   @State private var scrollY: CGFloat = 0
   @State private var scrollState = WalletScrollState()
+  @State private var safeBottom: CGFloat = 0
   @State private var toastVisible = false
   @State private var data = WalletDataCoordinator()
   private var ethCard: EthCardLoader { data.ethCard }
@@ -124,17 +125,21 @@ struct WalletView: View {
         }
       }
       .background(RColor.surfacePrimary.ignoresSafeArea())
+      .onAppear { safeBottom = geo.safeAreaInsets.bottom }
+      .onChange(of: geo.safeAreaInsets.bottom) { _, value in safeBottom = value }
     }
     // WalletScreen.tsx:87 testID="wallet-screen"
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("wallet-screen")
-    .sheet(isPresented: $showLearn) {
+    .panModalSheet(isPresented: $showLearn, backdropOpacity: 1, showsHandle: false,
+                   interactWithScrollView: false, transitionDuration: 0.3, springDamping: 1) {
       if let learnURL { LearnWebViewScreen(url: learnURL) }
     }
-    .sheet(item: $selectedPolymarketPosition) { position in
+    .panModalSheet(item: $selectedPolymarketPosition, topOffset: 0, cornerRadius: screenCornerRadius,
+                   backdropOpacity: 1, showsHandle: true, transitionDuration: 0.3, springDamping: 1) { position in
       PolymarketEventScreen(eventId: position.eventId)
     }
-    .panModalSheet(isPresented: Binding(get: { closePerpsPosition != nil }, set: { if !$0 { closePerpsPosition = nil } }), longFormHeight: .content, cornerRadius: 0, background: .clear, showsHandle: false) {
+    .panModalSheet(isPresented: Binding(get: { closePerpsPosition != nil }, set: { if !$0 { closePerpsPosition = nil } }), longFormHeight: .full, topOffset: 0, cornerRadius: 0, backdropOpacity: 0.7, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
       if let closePerpsPosition {
         PerpsClosePositionSheet(position: closePerpsPosition).environment(perps).panModalContent()
       }
@@ -154,38 +159,40 @@ struct WalletView: View {
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("expanded-asset-sheet")
     }
-    .sheet(isPresented: $showProfile, onDismiss: { scannedProfile = nil }) {
+    .panModalSheet(isPresented: $showProfile, onDismiss: { scannedProfile = nil }, backdropOpacity: 1, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
       if let name = scannedProfile ?? app.account?.ens { ProfileSheet(addressOrName: name, isPreview: false) }
     }
-    .sheet(isPresented: $showRegistration, onDismiss: {
+    .panModalSheet(isPresented: $showRegistration, onDismiss: {
       let completion = ensDismissCompletion
       ensDismissCompletion = nil
       completion?()
-    }) {
+    }, backdropOpacity: 1, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
       RegisterENSFlow(initialName: ownsENS ? app.account?.ens : nil, afterDismiss: { ensDismissCompletion = $0 })
     }
-    .sheet(isPresented: $showWalletError, onDismiss: {
+    .panModalSheet(isPresented: $showWalletError, onDismiss: {
       if restoreAfterError {
         restoreAfterError = false
         showRestore = true
       }
-    }) {
+    }, longFormHeight: .fixed(370 + safeBottom), background: RColor.surfaceSecondaryElevated,
+       showsHandle: true, handleStyle: .sheet, interactWithScrollView: false) {
       WalletErrorSheet(onRestore: { restoreAfterError = true })
     }
-    .sheet(isPresented: $showRestore, onDismiss: {
+    .panModalSheet(isPresented: $showRestore, onDismiss: {
       if backupAfterRestore {
         backupAfterRestore = false
         showBackupPrompt = true
       }
-    }) {
+    }, showsHandle: false, avoidsKeyboard: false) {
       ImportOrWatchWalletSheet(type: .import) { completion in
         backupAfterRestore = completion == .backupCloud
         showRestore = false
       }
     }
-    .rainbowSheet(isPresented: $showBackupPrompt, onDismiss: {
+    .panModalSheet(isPresented: $showBackupPrompt, onDismiss: {
       BackupsStore.recordPromptDismissal()
-    }) {
+    }, longFormHeight: .fixed(424), background: RColor.surfaceSecondaryElevated,
+       showsHandle: true, handleStyle: .sheet, interactWithScrollView: false) {
       BackupPrompt(variant: .cloud) { showBackupPrompt = false }
     }
     .sheet(isPresented: $showAvatarPicker) {
@@ -206,17 +213,16 @@ struct WalletView: View {
     .onChange(of: router.scannerRequested) { _, requested in
       if requested { router.scannerRequested = false; showScanner = true }
     }
-    .fullScreenCover(isPresented: $showScanner, onDismiss: {
+    .panModalSheet(isPresented: $showScanner, onDismiss: {
       if scannedProfile != nil { showProfile = true }
       else if let url = scanEthereumURL {
         scanEthereumURL = nil
         openPaymentRequest(url)
       }
-    }) {
+    }, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, showsHandle: false, transitionDuration: 0.25, springDamping: 1) {
       QRScannerScreen { value in
         if value.hasPrefix("ethereum:") { scanEthereumURL = value }
         else { scannedProfile = value }
-        showScanner = false
       }
     }
     .alert("Unable to open payment request", isPresented: Binding(

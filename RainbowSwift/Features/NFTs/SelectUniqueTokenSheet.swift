@@ -4,7 +4,7 @@ import SwiftUI
 struct SelectUniqueTokenSheet: View {
   let onSelect: (UniqueToken) -> Void
   @Environment(AppModel.self) private var app
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.panModalDismiss) private var dismiss
   @State private var store = NFTStore()
 
   var body: some View {
@@ -15,7 +15,7 @@ struct SelectUniqueTokenSheet: View {
         .padding(.vertical, 10)
         .accessibilityHidden(true)
       if let address = app.account?.address {
-        ScrollView {
+        PanModalScrollView {
           NFTFamilies(store: store, address: address) { token in
             onSelect(token)
             dismiss()

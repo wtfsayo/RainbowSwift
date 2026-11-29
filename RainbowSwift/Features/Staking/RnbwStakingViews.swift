@@ -5,6 +5,8 @@ struct RnbwStakingLearnScreen: View {
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.panModalTopInset) private var topInset
+  @Environment(\.panModalBottomInset) private var bottomInset
   @State private var store = StakingStore()
   @State private var showStake = false
 
@@ -19,7 +21,7 @@ struct RnbwStakingLearnScreen: View {
         .frame(height: 300).ignoresSafeArea(edges: .top)
       if let fee = store.exitFeePercentage {
         VStack(spacing: 0) {
-          Capsule().fill(RColor.labelTertiary).frame(width: 36, height: 5).padding(.top, 6)
+          Color.clear.frame(height: topInset + 40)
           ScrollView {
             VStack(spacing: 64) {
               VStack(spacing: 24) {
@@ -44,12 +46,12 @@ struct RnbwStakingLearnScreen: View {
                   }.frame(width: 62, alignment: .leading)
                 }
               }
-            }.padding(.top, 40).padding(.bottom, 30)
+            }.padding(.bottom, 30).panModalContent()
           }
           Button { showStake = true } label: {
             RText(L.t("rnbw_staking.learn_screen.enable_staking"), .heading22, weight: .heavy, color: RColor.RnbwButton.text[0]).frame(maxWidth: .infinity).frame(height: 48)
               .modifier(RnbwPrimaryButtonSurface())
-          }.buttonStyle(.pressAnimation(scaleTo: 0.96)).padding(.bottom, 8)
+          }.buttonStyle(.pressAnimation(scaleTo: 0.96)).padding(.bottom, bottomInset + 8)
         }.padding(.horizontal, 32)
       } else if store.loading {
         ProgressView().tint(RColor.labelSecondary).frame(maxHeight: .infinity)
@@ -59,6 +61,11 @@ struct RnbwStakingLearnScreen: View {
           Button("Try again") { Task { await load() } }
         }.padding(32).frame(maxHeight: .infinity)
       }
+    }
+    .overlay(alignment: .top) {
+      Capsule().fill(RColor.labelTertiary).frame(width: 36, height: 5)
+        .padding(.top, topInset + 6).frame(maxWidth: .infinity)
+        .contentShape(Rectangle()).panModalDragRegion()
     }
     .task(id: model.account?.address) { await load() }
       }
@@ -110,6 +117,8 @@ struct RnbwStakingScreen: View {
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.panModalTopInset) private var topInset
+  @Environment(\.panModalBottomInset) private var bottomInset
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @State private var store = StakingStore()
   @State private var rewards = RewardsStore()
@@ -202,7 +211,7 @@ struct RnbwStakingScreen: View {
           }
         }
       }
-    }.padding(.horizontal, 20).padding(.bottom, 20)
+    }.padding(.horizontal, 20).padding(.top, topInset).padding(.bottom, bottomInset + 20)
       .background((colorScheme == .dark ? RColor.Rnbw.darkBackground : .white).ignoresSafeArea())
       .alert(flow.alert?.title ?? "", isPresented: Binding(get: { flow.alert != nil }, set: { if !$0 { flow.alert = nil } }), presenting: flow.alert) { _ in
         Button(L.t("button.close"), role: .cancel) {}

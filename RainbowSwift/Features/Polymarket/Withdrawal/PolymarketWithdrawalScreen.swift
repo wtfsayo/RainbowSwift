@@ -12,6 +12,7 @@ struct PolymarketWithdrawalScreen: View {
   @Environment(AppRouter.self) private var router
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.panModalTopInset) private var topInset
   @State private var flow = PolymarketWithdrawalFlow()
   @State private var selectingChain = false
 
@@ -34,8 +35,9 @@ struct PolymarketWithdrawalScreen: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      Capsule().fill(RColor.labelQuaternary).frame(width: 36, height: 5).padding(.top, 8)
-      navbar
+      Capsule().fill(RColor.labelQuaternary).frame(width: 36, height: 5).padding(.top, topInset + 3)
+        .frame(maxWidth: .infinity).panModalDragRegion()
+      navbar.panModalDragRegion()
       balanceLabel
       VStack(spacing: 20) {
         Spacer(minLength: 0)

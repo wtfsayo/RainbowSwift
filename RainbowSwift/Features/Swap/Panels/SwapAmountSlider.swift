@@ -79,6 +79,7 @@ struct SwapAmountSlider: View {
               dragging = true
               onDraggingChanged(true)
               dragStart = position
+              endpoint = position >= 0.995 ? 1 : position < 0.005 ? -1 : 0
               UIImpactFeedbackGenerator(style: .soft).impactOccurred()
             }
             let raw = dragStart + Double(gesture.translation.width / max(width, 1))

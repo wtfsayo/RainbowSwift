@@ -81,7 +81,7 @@ struct WalletDiagnosticsSheet: View {
         }
         Button { dismiss() } label: { actionLabel(L.t("button.got_it"), filled: false) }
           .buttonStyle(.pressAnimation()).padding(.bottom, 16)
-      }.padding(20)
+      }.padding(20).panModalContent()
     }
     .rainbowBackground(.surfacePrimaryElevated)
     .overlay { Toast(text: L.t("wallet.diagnostics.uuid_copied"), isVisible: copied) }
@@ -136,7 +136,6 @@ struct WalletDiagnosticsSheet: View {
     )) {
       Button(L.t("button.ok"), role: .cancel) { operationError = nil }
     } message: { Text(operationError ?? "") }
-    .presentationDragIndicator(.visible)
     .sheet(item: $shareFile) { file in
       DiagnosticsActivitySheet(url: file.url)
     }

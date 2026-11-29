@@ -14,6 +14,7 @@ struct RainbowSwiftApp: App {
 
   init() {
     _ = KeyboardFrameTracker.shared
+    _ = PanModalKeyboardFrameTracker.shared
     let model = AppModel()
     TestLaunch.prepare(model)
     _app = State(initialValue: model)
@@ -23,27 +24,40 @@ struct RainbowSwiftApp: App {
   var body: some Scene {
     WindowGroup {
       observedRootContent
-        .sheet(item: Binding<WalletConnectService.Proposal?>(get: {
+        .panModalSheet(item: Binding<WalletConnectService.Proposal?>(get: {
           guard case .proposal(let proposal) = walletConnect.requestQueue.presentation(proposals: walletConnect.proposals, notice: walletConnect.notice) else { return nil }
           return proposal
-        }, set: { _ in })) { proposal in
+        }, set: { _ in }), topOffset: 0, background: .clear, showsHandle: false, interactWithScrollView: false) { proposal in
           WalletConnectApprovalSheet(input: .proposal(proposal)).environment(app)
+        }
+        .panModalSheet(item: Binding<DappRequest?>(get: {
+          guard case .request(let request) = walletConnect.requestQueue.presentation(proposals: walletConnect.proposals, notice: walletConnect.notice) else { return nil }
+          switch request.kind {
+          case .connect, .switchNetwork: return request
+          default: return nil
+          }
+        }, set: { _ in }), topOffset: 0, background: .clear, showsHandle: false, interactWithScrollView: false) { request in
+          DappRequestPresenter(request: request, queue: walletConnect.requestQueue).environment(app).id(request.id)
         }
         .sheet(item: Binding<DappRequest?>(get: {
           guard case .request(let request) = walletConnect.requestQueue.presentation(proposals: walletConnect.proposals, notice: walletConnect.notice) else { return nil }
-          return request
+          switch request.kind {
+          case .connect, .switchNetwork: return nil
+          default: return request
+          }
         }, set: { _ in })) { request in
           DappRequestPresenter(request: request, queue: walletConnect.requestQueue).environment(app)
             .id(request.id).interactiveDismissDisabled()
         }
-        .sheet(item: Binding<WalletConnectService.Notice?>(get: {
+        .panModalSheet(item: Binding<WalletConnectService.Notice?>(get: {
           guard case .notice(let notice) = walletConnect.requestQueue.presentation(proposals: walletConnect.proposals, notice: walletConnect.notice) else { return nil }
           return notice
         }, set: { value in
           if value == nil, case .notice = walletConnect.requestQueue.presentation(proposals: walletConnect.proposals, notice: walletConnect.notice) {
             walletConnect.dismissNotice()
           }
-        }), onDismiss: { walletConnect.noticeDidDismiss() }) { notice in
+        }), onDismiss: { walletConnect.noticeDidDismiss() }, longFormHeight: noticeHeight, topOffset: 0,
+           showsHandle: false, interactWithScrollView: false) { notice in
           WalletConnectNoticeSheet(notice: notice)
         }
         .alert("WalletConnect", isPresented: Binding(get: { walletConnect.errorMessage != nil }, set: { if !$0 { walletConnect.errorMessage = nil } })) {
@@ -53,6 +67,13 @@ struct RainbowSwiftApp: App {
         .preferredColorScheme(theme == "dark" ? .dark : theme == "light" ? .light : nil)
         .tint(Color.blue50)
     }
+  }
+
+  private var noticeHeight: PanModalHeight {
+    if case .error(let key) = walletConnect.notice {
+      return .fixed(key == "request_unsupported_methods" ? 250 : 270)
+    }
+    return .content
   }
 
   private var observedRootContent: some View {
@@ -138,7 +159,7 @@ private struct NotificationActivityWindowContent: View {
         router.retrySwap(after: retry.generation, prefill: retry.prefill)
       }
     }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7,
-       background: RColor.surfacePrimaryElevated, handleStyle: .slackBlur) { row in
+       background: RColor.surfacePrimaryElevated, handleStyle: .slackBlur, interactWithScrollView: false) { row in
       TransactionDetailsSheet(row: row) {
         retrySwap = (router.notificationOverlay.generation, row.swapRetryPrefill(assets: app.assetStore.userAssets ?? []))
         router.notificationOverlay.transaction = nil
@@ -249,7 +270,8 @@ struct RootView: View {
     .shouldRevokeDelegation(account: app.account) { request in
       revokeRequest = request
     }
-    .fullScreenCover(item: $revokeRequest) { request in
+    .panModalSheet(item: $revokeRequest, topOffset: 0, cornerRadius: 0, background: .clear,
+                   showsHandle: false, interactWithScrollView: false, transitionDuration: 0.3, springDamping: 1) { request in
       RevokeDelegationPanel(request: request, networks: delegationNetworks,
         service: DelegationExecutionRevokeService(service: DelegationExecutionService(remoteConfig: remoteConfig), wallet: app.walletService),
         gas: DelegationMeteorologyGasSource())
@@ -304,6 +326,7 @@ struct MainTabView: View {
   @AppStorage(.experimental(.rnbwMembership)) private var membership: Bool
   @AppStorage(.experimental(.rnbwRewards)) private var rewards: Bool
   @State private var discoverSearch = DiscoverSearchIntent()
+  @State private var bottomInset: CGFloat = 0
 
   var body: some View {
     ZStack(alignment: .bottom) {
@@ -347,25 +370,115 @@ struct MainTabView: View {
       ), onDismiss: router.sheetDidDismiss)
     }
     .background(router.selectedTab.backgroundColor(isDark: colorScheme == .dark).ignoresSafeArea())
+    .background(GeometryReader { geometry in
+      Color.clear.onAppear { bottomInset = geometry.safeAreaInsets.bottom }
+        .onChange(of: geometry.safeAreaInsets.bottom) { _, value in bottomInset = value }
+    })
     // AppRouter.presentAfterDismiss: RN goBack → navigate handoffs present the next route once this one is gone.
-    .rainbowSheet(item: route(fullScreen: false), onDismiss: router.sheetDidDismiss, content: present)
-    .rainbowFullScreenCover(item: route(fullScreen: true), onDismiss: router.sheetDidDismiss, content: present)
-    // navigation/config.tsx:252-263: swap uses a full-height PanModal, .3s and damping 1.
-    .panModalSheet(isPresented: swapPresented, onDismiss: router.sheetDidDismiss, longFormHeight: .full, topOffset: 0, cornerRadius: 0,
-                   backdropOpacity: 0.9, background: .clear, showsHandle: false,
-                   transitionDuration: 0.3, springDamping: 1) {
-      if case .some(.swap(let prefill)) = router.sheet { present(.swap(prefill)) }
-    }
+    .rainbowSheet(item: route(kind: .sheet), onDismiss: router.sheetDidDismiss, content: present)
+    .rainbowFullScreenCover(item: route(kind: .cover), onDismiss: router.sheetDidDismiss, content: present)
+    .panModalSheet(item: route(kind: .pan), onDismiss: router.sheetDidDismiss,
+                   longFormHeight: modalHeight, topOffset: modalTopOffset,
+                   cornerRadius: modalCornerRadius, backdropOpacity: modalBackdrop,
+                   background: modalBackground, showsHandle: modalShowsHandle,
+                   handleStyle: modalHandleStyle, allowsDragToDismiss: modalDismissible,
+                   allowsTapToDismiss: modalDismissible, interactWithScrollView: modalScrollInteraction,
+                   shortFormHeight: modalShortHeight, transitionDuration: 0.3, springDamping: 1,
+                   avoidsKeyboard: modalAvoidsKeyboard, content: present)
     .watchingModeAlert(inSheet: false)
   }
 
-  /// Router binding filtered by presentation style, so one `router.sheet` drives both sheets and full-screen routes.
-  private func route(fullScreen: Bool) -> Binding<AppRouter.Sheet?> {
-    Binding(get: { router.sheet.flatMap { $0 != .activity && $0 != .swap(nil) && $0.isFullScreen == fullScreen ? $0 : nil } }, set: { router.sheet = $0 })
+  private enum RouteKind { case sheet, cover, pan }
+
+  private func kind(_ sheet: AppRouter.Sheet) -> RouteKind {
+    switch sheet {
+    case .send: .sheet
+    case .cash, .rewards, .membership: .cover
+    default: .pan
+    }
   }
 
-  private var swapPresented: Binding<Bool> {
-    Binding(get: { router.sheet == .swap(nil) }, set: { if !$0 && router.sheet == .swap(nil) { router.sheet = nil } })
+  private func route(kind: RouteKind) -> Binding<AppRouter.Sheet?> {
+    Binding(get: { router.sheet.flatMap { $0 != .activity && self.kind($0) == kind ? $0 : nil } },
+            set: { value in if value != nil || router.sheet.map({ self.kind($0) == kind }) == true { router.sheet = value } })
+  }
+
+  private var modalHeight: PanModalHeight {
+    switch router.sheet {
+    case .walletError: .fixed(370 + bottomInset)
+    case .externalLink: .fixed(380)
+    case .wcNotice(.error(let key)): .fixed(key == "request_unsupported_methods" ? 250 : 270)
+    case .wcNotice, .noNeedWC, .iconUnlock: .content
+    default: .full
+    }
+  }
+
+  private var modalTopOffset: CGFloat? {
+    switch router.sheet {
+    case .swap, .perps, .polymarket, .staking, .rnbwAirdrop, .fiatOnRamp,
+         .changeWallet, .airdrops, .rewardsEstimate, .polymarketDescription, .spotExcluded,
+         .wcNotice, .noNeedWC: 0
+    default: nil
+    }
+  }
+
+  private var modalCornerRadius: CGFloat {
+    switch router.sheet {
+    case .perps, .polymarket, .staking, .rnbwAirdrop, .fiatOnRamp: screenCornerRadius
+    case .swap, .changeWallet, .airdrops, .rewardsEstimate, .polymarketDescription, .spotExcluded: 0
+    default: 39
+    }
+  }
+
+  private var modalBackdrop: Double {
+    switch router.sheet {
+    case .swap: 0.9
+    case .perps, .polymarket, .staking, .rnbwAirdrop, .fiatOnRamp, .receive, .settings,
+         .registerENS, .addWallet, .chooseWalletGroup, .importWallet, .pairHardware, .learn, .notificationPermission: 1
+    case .profile(_, false): 1
+    default: 0.7
+    }
+  }
+
+  private var modalBackground: Color {
+    switch router.sheet {
+    case .swap, .changeWallet, .airdrops, .rewardsEstimate, .polymarketDescription, .spotExcluded: .clear
+    case .walletError: RColor.surfaceSecondaryElevated
+    default: RColor.surfacePrimaryElevated
+    }
+  }
+
+  private var modalShowsHandle: Bool {
+    switch router.sheet {
+    case .walletError, .restore, .externalLink, .profile, .iconUnlock: true
+    default: false
+    }
+  }
+
+  private var modalHandleStyle: PanModalHandleStyle {
+    if case .externalLink = router.sheet { return .slackBlur }
+    return .sheet
+  }
+
+  private var modalDismissible: Bool { router.sheet != .notificationPermission }
+
+  private var modalScrollInteraction: Bool {
+    switch router.sheet {
+    case .registerENS, .profile: true
+    default: false
+    }
+  }
+
+  private var modalAvoidsKeyboard: Bool {
+    switch router.sheet {
+    case .swap, .perps, .addWallet, .importWallet: false
+    default: true
+    }
+  }
+
+  private var modalShortHeight: CGFloat? {
+    if case .profile(_, true) = router.sheet { return 281 }
+    return nil
   }
 
   private func present(_ sheet: AppRouter.Sheet) -> some View {
@@ -373,7 +486,7 @@ struct MainTabView: View {
       switch sheet {
       case .send(let prefill): SendSheet(prefill: prefill)
       case .receive: ReceiveModal()
-      case .changeWallet: ChangeWalletSheet().presentationBackground(.clear)
+      case .changeWallet: ChangeWalletSheet()
       case .settings(let route): SettingsSheet(route: route)
       case .activity: EmptyView()
       case .swap(let prefill): SwapScreen(prefill: prefill)
@@ -440,9 +553,6 @@ struct MainTabView: View {
         }
       case .connectedApps:
         ConnectedAppsSheet()
-          .presentationDetents([.height(CGFloat(83 + 80 * min(WalletConnectService.shared.sessions.count, 7)))])
-          .presentationCornerRadius(30)
-          .presentationDragIndicator(.hidden)
       case .noNeedWC:
         NoNeedWCSheet()
       case .importWallet(let watch):
@@ -451,8 +561,6 @@ struct MainTabView: View {
             Capsule().fill(RColor.Legacy.blueGreyDark30).frame(width: 36, height: 5)
               .padding(.top, 6).allowsHitTesting(false).accessibilityHidden(true)
           }
-          .presentationDetents([.large])
-          .presentationDragIndicator(.hidden)
       }
     }
     .accessibilityElement(children: .contain)

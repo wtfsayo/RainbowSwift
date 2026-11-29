@@ -130,9 +130,8 @@ struct DappBrowserScreen: View {
         DispatchQueue.main.async { UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil) }
       } else { syncAddress() }
     }
-    .rainbowFullScreenCover(isPresented: $showingControlPanel) {
+    .panModalSheet(isPresented: $showingControlPanel, topOffset: 0, cornerRadius: 0, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
       DappControlPanel(origin: store.active.isHome ? nil : store.active.url)
-        .presentationBackground(.clear)
     }
     .sheet(item: Binding(get: { store.requestQueue.current }, set: { _ in })) { request in
       DappRequestPresenter(request: request, queue: store.requestQueue)

@@ -19,6 +19,7 @@ struct WalletConnectApprovalSheet: View {
   @Environment(AppModel.self) private var app
   @Environment(\.colorScheme) private var colorScheme
   @State private var submitting = false
+  @State private var resolved = false
   @State private var error: String?
   @State private var errorTitle = ""
   @State private var explanation: ExplainContent?
@@ -152,7 +153,17 @@ struct WalletConnectApprovalSheet: View {
     .background(RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 39, style: .continuous))
     .padding(.horizontal, 8).padding(.vertical, 20)
     .background(RColor.shellBlackAlpha0_7)
-    .interactiveDismissDisabled()
+    .panModalDismissDisabled(submitting)
+    .onDisappear {
+      guard !resolved, !submitting, !showingWallets, !showingNetworks, explanation == nil else { return }
+      resolved = true
+      switch input {
+      case let .proposal(proposal):
+        Task { await WalletConnectService.shared.rejectDismissedProposal(proposal) }
+      case let .request(request, queue):
+        queue.reject(request)
+      }
+    }
     .onAppear {
       if case let .connect(address?) = request?.kind,
          let account = app.wallets.first(where: { $0.address.caseInsensitiveCompare(address) == .orderedSame }) {
@@ -163,24 +174,28 @@ struct WalletConnectApprovalSheet: View {
     }
     .task { await loadDappMetadata() }
     .task { _ = try? await BackendNetworksClient().fetchNetworks() }
-    .fullScreenCover(isPresented: $showingWallets) {
+    .panModalSheet(isPresented: $showingWallets, topOffset: 0, cornerRadius: 0, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
       ChangeWalletSheet(currentAccountAddress: approvalAccount?.address, onChangeWallet: { approvalAccount = $0 }, watchOnly: true)
-        .presentationBackground(.clear)
     }
-    .sheet(isPresented: $showingNetworks) {
+    .panModalSheet(isPresented: $showingNetworks, topOffset: 0, cornerRadius: 0, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
       NetworkSelector(selected: .constant(nil), onSelect: { _ in },
         allowedNetworks: isConnect && request != nil ? networks.filter { !$0.testnet }.map(\.id) : chainIDs, readOnly: true,
         selectorTitle: chainIDs.count > 1 ? L.t("walletconnect.approval_sheet_networks", ["length": String(chainIDs.count)]) : L.t("walletconnect.approval_sheet_network"))
     }
-    .sheet(item: $explanation, onDismiss: {
+    .panModalSheet(item: $explanation, onDismiss: {
       if let proposal { WalletConnectService.shared.finishInvalidProposal(proposal) }
-    }) { ExplainSheet(content: $0) }
+    }, longFormHeight: .fixed(432 + (UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+      .first(where: \.isKeyWindow)?.safeAreaInsets.bottom ?? 0) + (explanation?.extraHeight ?? 0)),
+      handleStyle: .slackBlur) { ExplainSheet(content: $0) }
     .alert(errorTitle, isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
       Button(L.t("walletconnect.go_back")) { error = nil }
     } message: { Text(error ?? "") }
   }
 
   private func resolve(approved: Bool) async {
+    guard !submitting, !resolved else { return }
+    resolved = true
     submitting = true
     defer { submitting = false }
     do {
@@ -200,6 +215,7 @@ struct WalletConnectApprovalSheet: View {
         } else { try await WalletConnectService.shared.reject(proposal) }
       }
     } catch {
+      resolved = false
       if let serviceError = error as? WalletConnectService.ServiceError, case .invalidNamespaces(let message) = serviceError {
         explanation = .walletConnectInvalidNamespaces(message: message)
       } else if proposal != nil {

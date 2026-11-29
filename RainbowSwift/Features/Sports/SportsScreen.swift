@@ -45,10 +45,10 @@ struct SportsScreen: View {
       sportsContent
     }
     .background((predictionsHost ? (colorScheme == .dark ? RColor.Polymarket.fundingBackgroundDark : RColor.surfaceSecondary) : (colorScheme == .dark ? RColor.Polymarket.sportsBackgroundDark : RColor.Polymarket.sportsBackgroundLight)).ignoresSafeArea())
-    .sheet(item: $selectedGame, onDismiss: refreshPredictions) { game in
+    .panModalSheet(item: $selectedGame, onDismiss: refreshPredictions, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, showsHandle: true, transitionDuration: 0.3, springDamping: 1) { game in
       PolymarketEventScreen(eventId: game.id, game: game, competition: game.competitionIds.first.flatMap { store.catalog?.scope($0) })
     }
-    .sheet(item: $selectedOutcome, onDismiss: refreshPredictions) { selection in
+    .panModalSheet(item: $selectedOutcome, onDismiss: refreshPredictions, topOffset: 0, cornerRadius: 0, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1, avoidsKeyboard: true) { selection in
       PolymarketTradeEntrySheet(entry: selection)
     }
     .modifier(PolymarketHostLifecycle(wallet: predictionsWallet, positions: predictionsPositions, active: !predictionsHost, pollPrices: true))
@@ -83,9 +83,13 @@ struct SportsScreen: View {
       GeometryReader { geometry in
         ScrollView {
           if predictionsHost {
-            if searching { searchBar } else { header }
+            VStack(spacing: 0) {
+              if searching { searchBar } else { header }
+              sportsList(height: geometry.size.height)
+            }.panModalContent()
+          } else {
+            sportsList(height: geometry.size.height)
           }
-          sportsList(height: geometry.size.height)
         }
         .refreshable { if searching { await store.search(query) } else { await store.load(store.destination) } }
         .overlay(alignment: .bottom) {

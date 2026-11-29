@@ -550,22 +550,24 @@ struct SendSheet: View {
       if let contact = removingContact { Text("Are you sure you want to delete \"\(contact.nickname)\" from your contacts?") }
     }
     .explainSheet(item: $explanation)
-    .sheet(isPresented: $showWalletError, onDismiss: {
+    .panModalSheet(isPresented: $showWalletError, onDismiss: {
       if restoreAfterError { restoreAfterError = false; showRestore = true }
-    }) {
+    }, longFormHeight: .fixed(370 + (UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+      .first(where: \.isKeyWindow)?.safeAreaInsets.bottom ?? 0)), background: RColor.surfaceSecondary, handleStyle: .sheet) {
       WalletErrorSheet(onRestore: { restoreAfterError = true })
     }
-    .sheet(isPresented: $showRestore, onDismiss: {
+    .panModalSheet(isPresented: $showRestore, onDismiss: {
       if backupAfterRestore { backupAfterRestore = false; showBackupPrompt = true }
-    }) {
-      ImportOrWatchWalletSheet(type: .import) { completion in
+    }, backdropOpacity: 1, background: RColor.surfaceSecondary, showsHandle: false, transitionDuration: 0.3, springDamping: 1, avoidsKeyboard: false) {
+      AddWalletNavigator(isFirstWallet: true, onImported: { completion in
         backupAfterRestore = completion == .backupCloud
         showRestore = false
-      }
+      }, onGroupCreated: { showRestore = false })
     }
-    .rainbowSheet(isPresented: $showBackupPrompt, onDismiss: {
+    .panModalSheet(isPresented: $showBackupPrompt, onDismiss: {
       BackupsStore.recordPromptDismissal()
-    }) {
+    }, longFormHeight: .fixed(424), background: RColor.surfaceSecondary, handleStyle: .sheet) {
       BackupPrompt(variant: .cloud) { showBackupPrompt = false }
     }
     .panModalSheet(isPresented: $editingGas, longFormHeight: .content, backdropOpacity: 1,

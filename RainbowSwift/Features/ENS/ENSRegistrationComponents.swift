@@ -798,7 +798,8 @@ struct ENSSelectImageControl<Content: View>: View {
       .ignoresSafeArea()
       .statusBarHidden()
     }
-    .sheet(isPresented: $showNFTs) {
+    .panModalSheet(isPresented: $showNFTs, longFormHeight: .full, cornerRadius: 39,
+                   backdropOpacity: 0.7, showsHandle: false, transitionDuration: 0.28, springDamping: 1) {
       SelectUniqueTokenSheet { token in
         uploads.next()
         actions.onUploading(false)

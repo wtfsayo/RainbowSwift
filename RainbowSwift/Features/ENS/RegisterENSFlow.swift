@@ -250,7 +250,9 @@ struct RegisterENSFlow: View {
                    background: RColor.surfacePrimary, showsHandle: false, transitionDuration: 0.5) { kind in
       if let pendingCommit { ReplacementSheet(pending: pendingCommit, kind: kind) }
     }
-    .sheet(item: Binding(get: { previewName.map(ENSPreview.init) }, set: { previewName = $0?.name })) { item in
+    .panModalSheet(item: Binding(get: { previewName.map(ENSPreview.init) }, set: { previewName = $0?.name }),
+                   longFormHeight: .full, cornerRadius: 39, backdropOpacity: 0.7,
+                   showsHandle: false, shortFormHeight: 281, transitionDuration: 0.3, springDamping: 1) { item in
       ProfileSheet(addressOrName: item.name, isPreview: true)
     }
     .alert(L.t("profiles.pending_registrations.alert_title"), isPresented: Binding(
@@ -561,9 +563,9 @@ struct RegisterENSFlow: View {
             }.padding(.horizontal, 19).padding(.top, 30)
           }
         }
+        .padding(.bottom, 55)
+        .panModalContent()
       }
-      // HideKeyboardButton: Inset bottom/right 19 above the keyboard (ENSAssignRecordsSheet.tsx:275-281).
-      .overlay(alignment: .bottomTrailing) { ENSHideKeyboardButton().padding(.trailing, 19).padding(.bottom, 19) }
       // Bottom actions stay hidden until the edit-mode records exist (ENSAssignRecordsSheet.tsx:250-256, :275).
       if !recordsLoading {
         VStack(spacing: 19) {
@@ -591,6 +593,11 @@ struct RegisterENSFlow: View {
         .rainbowBackground(.body)
         .background(alignment: .top) { ENSBottomActionsShadow() }
         .zIndex(1)
+      }
+    }
+    .overlay(alignment: .bottomTrailing) {
+      if !recordsLoading {
+        ENSHideKeyboardButton().padding(.trailing, 19).padding(.bottom, 19)
       }
     }
     .onChange(of: focusedField) { _, field in if field != nil { handleFocus() } }

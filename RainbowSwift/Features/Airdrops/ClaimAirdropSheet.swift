@@ -7,7 +7,8 @@ struct ClaimAirdropSheet: View {
   var onViewToken: (() -> Void)?
   var onClaimed: () -> Void = {}
   @Environment(AppModel.self) private var model
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.panModalDismiss) private var dismiss
+  @Environment(\.panModalBottomInset) private var bottomInset
   @AppStorage(.nativeCurrency) private var currencyCode: String
   private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var gas: Decimal?
@@ -66,8 +67,10 @@ struct ClaimAirdropSheet: View {
       Spacer(minLength: 0)
     }
     .rainbowColorMode(.dark)
-    .padding(.horizontal, 24).frame(maxWidth: .infinity).frame(height: 593)
+    .padding(.horizontal, 24).frame(maxWidth: .infinity).frame(height: onViewToken == nil ? 529 : 593)
     .background(RColor.surfaceSecondaryElevated, in: RoundedRectangle(cornerRadius: 42))
+    .padding(.bottom, bottomInset)
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     .task { await estimate() }
   }
 

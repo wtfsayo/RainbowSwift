@@ -45,6 +45,8 @@ struct ChangeWalletSheet: View {
   @State private var draggingAddress: String?
   @State private var showEditHint = false
   @State private var dragOffset: CGFloat = 0
+  @State private var scrollState = WalletListScrollState()
+  @State private var panelDragActive: Bool?
 
   var body: some View {
     GeometryReader { geo in
@@ -70,6 +72,7 @@ struct ChangeWalletSheet: View {
           .frame(height: 14)
           .padding(.top, 32).padding(.bottom, 12)
           ScrollView {
+            WalletListScrollProbe(state: scrollState).frame(height: 0)
             VStack(spacing: 0) {
               if pinnedWallets.isEmpty {
                 Color.clear.frame(height: 20)
@@ -143,13 +146,26 @@ struct ChangeWalletSheet: View {
         .padding(.bottom, max(geo.safeAreaInsets.bottom + 5, 8))
       }
       .ignoresSafeArea()
-      // panelConfig → buildCoolModalConfig (navigation/config.tsx:63-66,197-207): allowsDragToDismiss + allowsTapToDismiss
-      // over the whole modal (backdrop included); the panel tracks the drag and the wallet list keeps its own scroll.
-      .simultaneousGesture(DragGesture(minimumDistance: 10)
-        .onChanged { dragOffset = $0.translation.height }
+      .simultaneousGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
+        .onChanged { value in
+          if panelDragActive == nil {
+            let scroll = scrollState.scrollView
+            let velocity = scroll?.panGestureRecognizer.velocity(in: scroll) ?? .zero
+            let atTop = scroll.map { $0.contentOffset.y <= -$0.adjustedContentInset.top + 0.5 } ?? true
+            let startedInList = scroll.map { $0.convert($0.bounds, to: nil).contains(value.startLocation) } ?? false
+            panelDragActive = (!startedInList || atTop) && value.translation.height > 0
+              && value.translation.height > abs(value.translation.width)
+              && (!startedInList || velocity == .zero || (velocity.y > 0 && velocity.y > abs(velocity.x)))
+          }
+          if panelDragActive == true { dragOffset = max(0, value.translation.height) }
+        }
         .onEnded { value in
-          if value.translation.height > 60 || value.predictedEndTranslation.height > 200 { dismiss() }
-          else { withAnimation(.spring(response: 0.3, dampingFraction: 1)) { dragOffset = 0 } }
+          if panelDragActive == true && (value.translation.height > 60 || value.predictedEndTranslation.height > 200) {
+            dismiss()
+          } else {
+            withAnimation(.spring(response: 0.3, dampingFraction: 1)) { dragOffset = 0 }
+          }
+          panelDragActive = nil
         }, including: editMode ? .subviews : .all)
     }
     .onAppear {
@@ -171,12 +187,13 @@ struct ChangeWalletSheet: View {
         } onCancel: { editing = nil }
       }
     }
-    .sheet(isPresented: $showAdd, onDismiss: {
+    .panModalSheet(isPresented: $showAdd, onDismiss: {
       if backupAfterAdd {
         backupAfterAdd = false
         showBackupPrompt = true
       }
-    }) {
+    }, backdropOpacity: 1, background: RColor.surfaceSecondary, showsHandle: false,
+       transitionDuration: 0.3, springDamping: 1, avoidsKeyboard: false) {
       AddWalletNavigator(isFirstWallet: false) { completion in
         backupAfterAdd = completion == .backupCloud
         showAdd = false
@@ -185,10 +202,13 @@ struct ChangeWalletSheet: View {
         dismiss()
       }
     }
-    .rainbowSheet(isPresented: $showBackupPrompt, onDismiss: { BackupsStore.recordPromptDismissal() }) {
+    .panModalSheet(isPresented: $showBackupPrompt, onDismiss: { BackupsStore.recordPromptDismissal() },
+                   longFormHeight: .fixed(424), background: RColor.surfaceSecondary, handleStyle: .sheet,
+                   interactWithScrollView: false) {
       BackupPrompt(variant: .cloud) { showBackupPrompt = false }
     }
-    .sheet(item: $settingsDestination) { destination in
+    .panModalSheet(item: $settingsDestination, backdropOpacity: 1, showsHandle: false,
+                   interactWithScrollView: false, springDamping: 1) { destination in
       SettingsSheet(route: destination.route)
     }
     .confirmationDialog(L.t("wallet.action.remove_confirm"), isPresented: Binding(
@@ -493,6 +513,35 @@ struct ChangeWalletSheet: View {
         if Task.isCancelled { return }
         Logger().error("[ChangeWallet] Balance refresh failed: \(error.localizedDescription, privacy: .public)")
       }
+    }
+  }
+}
+
+private final class WalletListScrollState {
+  weak var scrollView: UIScrollView?
+}
+
+private struct WalletListScrollProbe: UIViewRepresentable {
+  let state: WalletListScrollState
+
+  func makeUIView(context: Context) -> UIView {
+    let view = UIView()
+    DispatchQueue.main.async { attach(view) }
+    return view
+  }
+
+  func updateUIView(_ view: UIView, context: Context) {
+    DispatchQueue.main.async { attach(view) }
+  }
+
+  private func attach(_ view: UIView) {
+    var ancestor = view.superview
+    while let current = ancestor {
+      if let scroll = current as? UIScrollView {
+        state.scrollView = scroll
+        return
+      }
+      ancestor = current.superview
     }
   }
 }

@@ -650,13 +650,13 @@ struct SwapScreen: View {
     }
     .overlay(alignment: .bottom) {
       if editingGas {
-        gasPanel.padding(.horizontal, 12).padding(.bottom, 34)
+        gasPanel.padding(.horizontal, 12).padding(.bottom, max(28, UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.bottom ?? 0))
           .offset(y: panelDragOffset).simultaneousGesture(panelDismissGesture)
       } else if showingSettings {
-        settings.padding(.horizontal, 12).padding(.bottom, 34)
+        settings.padding(.horizontal, 12).padding(.bottom, max(28, UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.bottom ?? 0))
           .offset(y: panelDragOffset).simultaneousGesture(panelDismissGesture)
       } else if reviewing {
-        review.padding(.horizontal, 12).padding(.bottom, 34)
+        review.padding(.horizontal, 12).padding(.bottom, max(28, UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.bottom ?? 0))
           .offset(y: panelDragOffset).simultaneousGesture(panelDismissGesture)
       }
     }
@@ -766,8 +766,8 @@ struct SwapScreen: View {
       }
     }
     .explainSheet(item: $explain)
-    .sheet(isPresented: $showingRewardsEstimate) { RewardsEstimateSheet(estimatedAmount: rewardsAmount) }
-    .sheet(isPresented: $showingWallets) { ChangeWalletSheet() }
+    .panModalSheet(isPresented: $showingRewardsEstimate, topOffset: 0, cornerRadius: 0, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { RewardsEstimateSheet(estimatedAmount: rewardsAmount) }
+    .panModalSheet(isPresented: $showingWallets, topOffset: 0, cornerRadius: 0, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { ChangeWalletSheet() }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("swap-screen")
   }

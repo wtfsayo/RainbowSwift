@@ -103,7 +103,7 @@ struct ConnectedAppsSheet: View {
       Capsule().fill(RColor.Legacy.blueGreyDark30).frame(width: 36, height: 5)
         .padding(.top, 6).allowsHitTesting(false).accessibilityHidden(true)
     }
-    .fullScreenCover(isPresented: Binding(get: { changingTopic != nil }, set: { if !$0 { changingTopic = nil } })) {
+    .panModalSheet(isPresented: Binding(get: { changingTopic != nil }, set: { if !$0 { changingTopic = nil } }), topOffset: 0, cornerRadius: 0, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
       ChangeWalletSheet(
         currentAccountAddress: walletConnect.sessions.first(where: { $0.topic == changingTopic })?.namespaces["eip155"]?.accounts.first?.address,
         onChangeWallet: { account in
@@ -115,7 +115,7 @@ struct ConnectedAppsSheet: View {
           }
         },
         watchOnly: true
-      ).presentationBackground(.clear)
+      )
     }
     .task {
       if let updated = try? await BackendNetworksClient().fetchNetworks() { networks = updated }

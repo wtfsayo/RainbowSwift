@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 private struct ChartExtremeLabel: View {
   let text: String
@@ -127,9 +128,9 @@ struct AssetLineChart: View {
         }
         .animation(.interpolatingSpring(mass: 1, stiffness: 600, damping: 15), value: scrubPosition == nil)
         .overlay {
-          ChartScrubGesture { location in
+          ChartScrubGesture { state, location in
             guard let location else {
-              if scrubPosition != nil { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
+              if state == .ended { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
               selectedPoint = nil
               scrubPosition = nil
               pulseStart = Date()
@@ -139,11 +140,14 @@ struct AssetLineChart: View {
             let raw = location.x
             let x = raw < 30 ? max(3 * raw - 60, 0) : width - raw < 30 ? min(30 + 2 * raw - width, width) : raw
             if scrubPosition == nil { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
-            scrubPosition = min(max(x, 0), width)
-            guard let first = points.first, let last = points.last, last.timestamp >= first.timestamp else { return }
+            let cursor = min(max(x, 0), width)
+            scrubPosition = cursor
+            let data = line.interpolated
+            guard let first = data.first, let last = data.last, last.timestamp >= first.timestamp else { return }
             let domain = timeDomain ?? (first.timestamp...last.timestamp)
-            let time = domain.lowerBound + (domain.upperBound - domain.lowerBound) * Double(scrubPosition! / width)
-            selectedPoint = points.min { abs($0.timestamp - time) < abs($1.timestamp - time) }
+            let time = domain.lowerBound + (domain.upperBound - domain.lowerBound) * Double(cursor / width)
+            selectedPoint = points.filter { !excludeZero || $0.value != 0 }
+              .min { abs($0.timestamp - time) < abs($1.timestamp - time) }
           }
         }
       } else if loading {
@@ -310,9 +314,20 @@ struct MultiSeriesLineChart: View {
                 context.stroke(crosshair, with: .color(.white.opacity(0.25)), lineWidth: 2)
               }
             }
-            ChartScrubGesture(duration: 0.16) { location in
-              selectedX = location.map { min(max($0.x, 0), rect.width) }
-              selectedTime = selectedX.map { first + (last - first) * Double($0 / rect.width) }
+            ChartScrubGesture(duration: 0.16, cancelsOutside: true) { state, location in
+              guard let location else {
+                if state == .ended { UIImpactFeedbackGenerator(style: .rigid).impactOccurred() }
+                selectedX = nil
+                selectedTime = nil
+                return
+              }
+              if selectedX == nil { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
+              let x = min(max(location.x, 0), rect.width)
+              let time = first + (last - first) * Double(x / rect.width)
+              let nearest = all.min { abs($0.timestamp - time) < abs($1.timestamp - time) }?.timestamp
+              if nearest != selectedTime, nearest != nil { UISelectionFeedbackGenerator().selectionChanged() }
+              selectedX = x
+              selectedTime = nearest
             }
           }
         }
@@ -323,28 +338,77 @@ struct MultiSeriesLineChart: View {
 
 private struct ChartScrubGesture: UIViewRepresentable {
   var duration: TimeInterval = 0.06
-  let update: (CGPoint?) -> Void
+  var cancelsOutside = false
+  let update: (UIGestureRecognizer.State, CGPoint?) -> Void
   func makeCoordinator() -> Coordinator { Coordinator(update: update) }
   func makeUIView(context: Context) -> UIView {
     let view = UIView()
-    let recognizer = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handle(_:)))
+    let recognizer = DirectionalChartPress(target: context.coordinator, action: #selector(Coordinator.handle(_:)))
     recognizer.minimumPressDuration = duration
-    recognizer.allowableMovement = .greatestFiniteMagnitude
-    recognizer.cancelsTouchesInView = true
+    recognizer.allowableMovement = cancelsOutside ? 10000 : 100000
+    recognizer.numberOfTouchesRequired = 1
+    recognizer.cancelsTouchesInView = false
+    recognizer.delegate = context.coordinator
+    recognizer.cancelsOutside = cancelsOutside
+    recognizer.activateOnHorizontalMove = !cancelsOutside
     view.addGestureRecognizer(recognizer)
     return view
   }
   func updateUIView(_ view: UIView, context: Context) { context.coordinator.update = update }
-  final class Coordinator: NSObject {
-    var update: (CGPoint?) -> Void
-    init(update: @escaping (CGPoint?) -> Void) { self.update = update }
+  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    var update: (UIGestureRecognizer.State, CGPoint?) -> Void
+    init(update: @escaping (UIGestureRecognizer.State, CGPoint?) -> Void) { self.update = update }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+      false
+    }
     @objc func handle(_ recognizer: UILongPressGestureRecognizer) {
       switch recognizer.state {
-      case .began, .changed: update(recognizer.location(in: recognizer.view))
-      case .ended, .cancelled, .failed: update(nil)
+      case .began, .changed: update(recognizer.state, recognizer.location(in: recognizer.view))
+      case .ended, .cancelled, .failed: update(recognizer.state, nil)
       default: break
       }
     }
+  }
+}
+
+private final class DirectionalChartPress: UILongPressGestureRecognizer {
+  var cancelsOutside = false
+  var activateOnHorizontalMove = false
+  private var origin: CGPoint?
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    if origin == nil, let touch = touches.first { origin = touch.location(in: view) }
+    super.touchesBegan(touches, with: event)
+  }
+
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+    guard let touch = touches.first, let view, let origin else {
+      super.touchesMoved(touches, with: event)
+      return
+    }
+    let point = touch.location(in: view)
+    if cancelsOutside && !view.bounds.contains(point) {
+      state = state == .possible ? .failed : .cancelled
+      return
+    }
+    if state == .possible {
+      let dx = abs(point.x - origin.x), dy = abs(point.y - origin.y)
+      if dy > 4 && dy > dx {
+        state = .failed
+        return
+      }
+      if activateOnHorizontalMove && dx > 4 && dx > dy {
+        state = .began
+        return
+      }
+    }
+    super.touchesMoved(touches, with: event)
+  }
+
+  override func reset() {
+    origin = nil
+    super.reset()
   }
 }
 

@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 // Port of src/features/charts/candlestick and its platform candle endpoint.
 struct ChartPriceIndicator {
@@ -15,6 +16,7 @@ struct CandlestickChart: View {
   var failed: Bool
   var onRetry: () -> Void
   var onLoadHistory: () -> Void
+  var snapSignal: Int
   private let symbol: String
   let accent: Color
   let background: Color
@@ -31,12 +33,13 @@ struct CandlestickChart: View {
        displayedChange: Binding<Double?> = .constant(nil),
        isInspecting: Binding<Bool> = .constant(false),
        currency: NativeCurrency? = nil,
-       indicators: [ChartPriceIndicator] = []) {
+       indicators: [ChartPriceIndicator] = [], snapSignal: Int = 0) {
     self.candles = candles
     self.loading = loading
     self.failed = failed
     self.onRetry = onRetry
     self.onLoadHistory = onLoadHistory
+    self.snapSignal = snapSignal
     self.symbol = symbol
     self.accent = accent
     self.background = background
@@ -53,6 +56,7 @@ struct CandlestickChart: View {
   @State private var panStart: CGFloat?
   @State private var selected: Int?
   @State private var crosshairY: CGFloat = 0
+  @State private var inertia: Task<Void, Never>?
   private let green = RColor.candleGain
   private let red = RColor.candleLoss
   private var grid: Color { accent.opacity(0.12) }
@@ -62,15 +66,64 @@ struct CandlestickChart: View {
       GeometryReader { geometry in
         let size = geometry.size
         let plotHeight = max(1, size.height - 33)
-        let plotWidth = max(1, size.width - 75)
+        let axisWidth = candles.last.map { candle -> CGFloat in
+          let font = UIFont(name: "SFRounded-Bold", size: 11) ?? .systemFont(ofSize: 11, weight: .bold)
+          return (price(candle.close) as NSString).size(withAttributes: [.font: font, .kern: 0.56]).width + 20
+        } ?? 75
+        let plotWidth = max(1, size.width - axisWidth)
         ZStack {
           if !candles.isEmpty {
             chart(size: CGSize(width: size.width, height: plotHeight), plotWidth: plotWidth)
               .frame(height: size.height, alignment: .top)
-              .contentShape(Rectangle())
-              .gesture(panGesture(plotWidth: plotWidth))
-              .simultaneousGesture(zoomGesture(plotWidth: plotWidth))
-              .simultaneousGesture(selectionGesture(plotWidth: plotWidth))
+              .overlay {
+                CandleGestures(
+                  pan: { state, translation, velocity in
+                    switch state {
+                    case .began:
+                      inertia?.cancel()
+                      panStart = offset
+                    case .changed:
+                      moveOffset((panStart ?? offset) + translation, plotWidth: plotWidth, isPan: true)
+                    case .ended:
+                      panStart = nil
+                      startInertia(velocity: velocity, plotWidth: plotWidth)
+                    case .cancelled, .failed:
+                      panStart = nil
+                    default: break
+                    }
+                  },
+                  pinch: { state, scale in
+                    switch state {
+                    case .began:
+                      inertia?.cancel()
+                      zoomStart = width
+                    case .changed:
+                      let oldWidth = width
+                      width = min(20, max(2, (zoomStart ?? width) * scale))
+                      guard width != oldWidth else { return }
+                      offset = clampOffset(offset * width / oldWidth, plotWidth: plotWidth)
+                      requestHistoryIfNeeded(plotWidth: plotWidth)
+                    case .ended, .cancelled, .failed: zoomStart = nil
+                    default: break
+                    }
+                  },
+                  press: { state, location in
+                    switch state {
+                    case .began:
+                      inertia?.cancel()
+                      UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+                      selectCandle(at: location, plotWidth: plotWidth)
+                    case .changed:
+                      selectCandle(at: location, plotWidth: plotWidth)
+                    case .ended:
+                      UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+                      selected = nil
+                    case .cancelled, .failed: selected = nil
+                    default: break
+                    }
+                  }
+                )
+              }
               .accessibilityElement(children: .ignore)
               .accessibilityLabel(symbol)
               .accessibilityValue(accessibilityValue)
@@ -109,7 +162,8 @@ struct CandlestickChart: View {
       if old != nil && new != nil && old != new { UISelectionFeedbackGenerator().selectionChanged() }
       publishPrice()
     }
-    .onDisappear { isInspecting = false }
+    .onDisappear { inertia?.cancel(); isInspecting = false }
+    .onChange(of: snapSignal) { _, _ in inertia?.cancel(); offset = 0 }
     .onChange(of: candles, initial: true) { old, new in
       if let selected, old.indices.contains(selected) {
         self.selected = new.firstIndex { $0.date == old[selected].date }
@@ -185,7 +239,7 @@ struct CandlestickChart: View {
         let lineY = size.height * CGFloat(i) / 4
         gridPath.move(to: CGPoint(x: 0, y: lineY)); gridPath.addLine(to: CGPoint(x: size.width, y: lineY))
         let value = minPrice + Double(1 - lineY / candleHeight) * (maxPrice - minPrice)
-        context.draw(Text(price(value)).font(.custom("SFRounded-Bold", size: 11)).tracking(0.56).foregroundColor(accent.opacity(0.5)), at: CGPoint(x: plotWidth + 4, y: lineY + (i == 0 ? 7 : 0)), anchor: .leading)
+        context.draw(Text(price(value)).font(.custom("SFRounded-Bold", size: 11)).tracking(0.56).foregroundColor(accent.opacity(0.5)), at: CGPoint(x: plotWidth + 12, y: lineY + (i == 0 ? 7 : 0)), anchor: .leading)
       }
       let gridStep = max(1, Int((plotWidth / stride / 6).rounded()))
       for index in start...end where index % gridStep == 0 {
@@ -273,43 +327,57 @@ struct CandlestickChart: View {
           .background(color.opacity(0.24), in: Capsule())
           .overlay(Capsule().stroke(color.opacity(0.15), lineWidth: 1))
           .fixedSize()
-          .offset(x: plotWidth + 3, y: y(last.close) - 9)
+          .offset(x: plotWidth + 12, y: y(last.close) - 9)
           .animation(.interpolatingSpring(mass: 0.1, stiffness: 50, damping: 50), value: last.close)
           .allowsHitTesting(false)
       }
     }
   }
 
-  private func panGesture(plotWidth: CGFloat) -> some Gesture {
-    DragGesture(minimumDistance: 8).onChanged { value in
-      guard selected == nil else { return }
-      if panStart == nil { panStart = offset }
-      offset = clampOffset((panStart ?? 0) + value.translation.width, plotWidth: plotWidth)
-      if offset > max(0, CGFloat(candles.count) * width * (1 + 3.4 / 12) - plotWidth * 4) {
-        onLoadHistory()
+  private func moveOffset(_ value: CGFloat, plotWidth: CGFloat, isPan: Bool = false) {
+    let next = clampOffset(value, plotWidth: plotWidth)
+    let previous = offset
+    guard next != previous else { return }
+    offset = next
+    guard isPan else { return }
+    let maximum = clampOffset(.greatestFiniteMagnitude, plotWidth: plotWidth)
+    if (next == 0 || next == maximum), previous != panStart {
+      UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+    } else {
+      requestHistoryIfNeeded(plotWidth: plotWidth)
+    }
+  }
+
+  private func requestHistoryIfNeeded(plotWidth: CGFloat) {
+    let remaining = CGFloat(candles.count) * width * (1 + 3.4 / 12) - plotWidth - offset
+    if remaining < UIScreen.main.bounds.width * 4 { onLoadHistory() }
+  }
+
+  private func startInertia(velocity: CGFloat, plotWidth: CGFloat) {
+    guard abs(velocity) > 100 else { return }
+    inertia?.cancel()
+    inertia = Task { @MainActor in
+      var speed = velocity
+      var previous = CACurrentMediaTime()
+      while !Task.isCancelled && abs(speed) > 1 {
+        do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+        let now = CACurrentMediaTime()
+        let elapsed = min(now - previous, 0.05)
+        previous = now
+        let before = offset
+        moveOffset(offset + speed * CGFloat(elapsed), plotWidth: plotWidth)
+        if offset == before { break }
+        speed *= CGFloat(pow(0.9975, elapsed * 1000))
       }
-    }.onEnded { _ in panStart = nil }
+    }
   }
 
-  private func zoomGesture(plotWidth: CGFloat) -> some Gesture {
-    MagnificationGesture().onChanged { scale in
-      if zoomStart == nil { zoomStart = width }
-      let oldWidth = width
-      width = min(20, max(2, (zoomStart ?? 9) * scale))
-      offset = clampOffset(offset * width / oldWidth, plotWidth: plotWidth)
-    }.onEnded { _ in zoomStart = nil }
-  }
-
-  private func selectionGesture(plotWidth: CGFloat) -> some Gesture {
-    LongPressGesture(minimumDuration: 0.16).sequenced(before: DragGesture(minimumDistance: 0))
-      .onChanged { value in
-        if case .second(true, let drag) = value, let drag {
-          let stride = width * (1 + 3.4 / 12)
-          let origin = plotWidth - CGFloat(candles.count) * stride + offset
-          crosshairY = drag.location.y
-          selected = min(candles.count - 1, max(0, Int((drag.location.x - origin) / stride)))
-        }
-      }.onEnded { _ in selected = nil }
+  private func selectCandle(at location: CGPoint, plotWidth: CGFloat) {
+    guard !candles.isEmpty else { return }
+    let stride = width * (1 + 3.4 / 12)
+    let origin = plotWidth - CGFloat(candles.count) * stride + offset
+    crosshairY = location.y
+    selected = min(candles.count - 1, max(0, Int((location.x - origin) / stride)))
   }
 
   private func clampOffset(_ value: CGFloat, plotWidth: CGFloat) -> CGFloat {
@@ -329,6 +397,82 @@ struct CandlestickChart: View {
     isInspecting = active != nil
   }
 
+}
+
+private struct CandleGestures: UIViewRepresentable {
+  let pan: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
+  let pinch: (UIGestureRecognizer.State, CGFloat) -> Void
+  let press: (UIGestureRecognizer.State, CGPoint) -> Void
+
+  func makeCoordinator() -> Coordinator { Coordinator(pan: pan, pinch: pinch, press: press) }
+  func makeUIView(context: Context) -> UIView {
+    let view = UIView()
+    let pan = CandlePan(target: context.coordinator, action: #selector(Coordinator.handlePan(_:)))
+    pan.maximumNumberOfTouches = 1
+    let pinch = UIPinchGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePinch(_:)))
+    let press = CandlePress(target: context.coordinator, action: #selector(Coordinator.handlePress(_:)))
+    press.minimumPressDuration = 0.16
+    press.allowableMovement = 10000
+    press.numberOfTouchesRequired = 1
+    for recognizer in [pan, pinch, press] as [UIGestureRecognizer] {
+      recognizer.cancelsTouchesInView = false
+      view.addGestureRecognizer(recognizer)
+    }
+    return view
+  }
+  func updateUIView(_ view: UIView, context: Context) {
+    context.coordinator.pan = pan
+    context.coordinator.pinch = pinch
+    context.coordinator.press = press
+  }
+
+  final class Coordinator: NSObject {
+    var pan: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
+    var pinch: (UIGestureRecognizer.State, CGFloat) -> Void
+    var press: (UIGestureRecognizer.State, CGPoint) -> Void
+    init(pan: @escaping (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void,
+         pinch: @escaping (UIGestureRecognizer.State, CGFloat) -> Void,
+         press: @escaping (UIGestureRecognizer.State, CGPoint) -> Void) {
+      self.pan = pan; self.pinch = pinch; self.press = press
+    }
+    @objc func handlePan(_ gesture: CandlePan) {
+      pan(gesture.state, gesture.translation(in: gesture.view).x, gesture.velocity(in: gesture.view).x)
+    }
+    @objc func handlePinch(_ gesture: UIPinchGestureRecognizer) { pinch(gesture.state, gesture.scale) }
+    @objc func handlePress(_ gesture: CandlePress) { press(gesture.state, gesture.location(in: gesture.view)) }
+  }
+}
+
+private final class CandlePan: UIPanGestureRecognizer {
+  private var start: CGPoint?
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    if start == nil, let touch = touches.first { start = touch.location(in: view) }
+    if (event.allTouches?.count ?? touches.count) > 1 { state = .failed; return }
+    super.touchesBegan(touches, with: event)
+  }
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+    if state == .possible, let start, let point = touches.first?.location(in: view) {
+      if abs(point.y - start.y) > 12 { state = .failed; return }
+      if abs(point.x - start.x) > 4 {
+        super.touchesMoved(touches, with: event)
+        if state == .possible { state = .began }
+        return
+      }
+      return
+    }
+    super.touchesMoved(touches, with: event)
+  }
+  override func reset() { start = nil; super.reset() }
+}
+
+private final class CandlePress: UILongPressGestureRecognizer {
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+    if let point = touches.first?.location(in: view), let view, !view.bounds.contains(point) {
+      state = state == .possible ? .failed : .cancelled
+      return
+    }
+    super.touchesMoved(touches, with: event)
+  }
 }
 
 

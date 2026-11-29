@@ -12,6 +12,7 @@ struct PolymarketDepositScreen: View {
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.panModalTopInset) private var topInset
   @State private var flow = PolymarketDepositFlow()
   @State private var selectingAsset = false
 
@@ -28,8 +29,9 @@ struct PolymarketDepositScreen: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      Capsule().fill(RColor.labelQuaternary).frame(width: 36, height: 5).padding(.top, 8)
-      navbar
+      Capsule().fill(RColor.labelQuaternary).frame(width: 36, height: 5).padding(.top, topInset + 3)
+        .frame(maxWidth: .infinity).panModalDragRegion()
+      navbar.panModalDragRegion()
       if selectingAsset {
         tokenList
       } else {

@@ -35,6 +35,7 @@ struct ProfileSheet: View {
   @State private var showingContactEditor = false
   @State private var removingContact: Contact?
   @State private var emptyAddressWatching = false
+  @State private var descriptionHeight: CGFloat = 0
 
   private var profileTarget: String { addressOrName }
   private var headerAddress: String? { profilesEnabled ? address : nil }
@@ -127,6 +128,7 @@ struct ProfileSheet: View {
               .tracking(0.6)
               .foregroundStyle(RColor.secondary80)
               .tint(accent)
+              .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { descriptionHeight = $0 }
               .environment(\.openURL, OpenURLAction { url in
                 guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
                       let value = components.queryItems?.first(where: { $0.name == "value" })?.value else { return .discarded }
@@ -191,7 +193,9 @@ struct ProfileSheet: View {
           }
         }
       }
+      .panModalContent()
     }
+    .panModalShortFormHeight(isPreview ? 281 + descriptionHeight : nil)
     .rainbowAccentColor(accent)
     .rainbowBackground(.body)
     .alert("Unable to update wallet", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
@@ -206,12 +210,13 @@ struct ProfileSheet: View {
                    transitionDuration: 0.28, springDamping: 1) { token in
       if let address { UniqueTokenExpandedSheet(token: token, ownerAddress: address, store: nftStore, presentingColorScheme: colorScheme) }
     }
-    .sheet(isPresented: $editingProfile, onDismiss: {
+    .panModalSheet(isPresented: $editingProfile, onDismiss: {
       let completion = ensDismissCompletion
       ensDismissCompletion = nil
       completion?()
       Task { await load() }
-    }) {
+    }, longFormHeight: .full, cornerRadius: 39, backdropOpacity: 1,
+       showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
       if let name { RegisterENSFlow(editing: name, afterDismiss: { ensDismissCompletion = $0 }) }
     }
     .accessibilityHidden(showingContactEditor)

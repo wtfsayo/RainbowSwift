@@ -66,9 +66,9 @@ private struct LedgerSigningWindowContent: View {
   @ObservedObject private var state = LedgerSigningState.shared
   var body: some View {
     Color.clear.panModalSheet(isPresented: $state.presented, onDismiss: { state.cancel() },
-      longFormHeight: .content, backdropOpacity: 1, background: RColor.surfaceSecondary,
-      transitionDuration: 0.2, springDamping: 1) {
-        LedgerSigningSheet(state: state).frame(height: 534).panModalContent()
+      longFormHeight: .fixed(534), backdropOpacity: 1, background: RColor.surfaceSecondary,
+      handleStyle: .sheet, interactWithScrollView: false, transitionDuration: 0.2, springDamping: 1) {
+        LedgerSigningSheet(state: state)
       }
   }
 }

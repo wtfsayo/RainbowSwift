@@ -85,20 +85,32 @@ struct MembershipScreen: View {
     }
     .task(id: app.account?.address) { await refresh() }
     .refreshable { await refresh() }
-    .sheet(isPresented: $showTiers) { MembershipTiersSheet(store: store) }
-    .sheet(isPresented: $showUnstake) {
-      RnbwUnstakeSheet { address in
-        guard app.account?.address == address else { return }
-        await store.load(address: address, currency: NativeCurrency.selected.code.lowercased())
+    .panModalSheet(isPresented: $showTiers, longFormHeight: .full, topOffset: 0,
+                   cornerRadius: 0, backdropOpacity: 0.8, background: .clear, showsHandle: false,
+                   transitionDuration: 0.3, springDamping: 1) {
+      MembershipTiersSheet(store: store)
+    }
+    .panModalSheet(isPresented: $showUnstake, longFormHeight: .full, topOffset: 0,
+                   cornerRadius: 0, backdropOpacity: 0.7, background: .clear, showsHandle: false,
+                   transitionDuration: 0.3, springDamping: 1) {
+      MembershipBottomPanel {
+        RnbwUnstakeSheet { address in
+          guard app.account?.address == address else { return }
+          await store.load(address: address, currency: NativeCurrency.selected.code.lowercased())
+        }
       }
     }
-    .sheet(isPresented: $showStakingLearn) {
+    .panModalSheet(isPresented: $showStakingLearn, longFormHeight: .full, topOffset: 0,
+                   cornerRadius: screenCornerRadius, backdropOpacity: 1, background: .clear, showsHandle: false,
+                   transitionDuration: 0.3, springDamping: 1) {
       RnbwStakingLearnScreen()
-        .presentationDetents([.large])
-        .presentationDragIndicator(.hidden)
     }
-    .sheet(isPresented: $showRewardsClaim, onDismiss: { Task { await refresh() } }) {
-      RewardsClaimSheet(balance: claimBalance)
+    .panModalSheet(isPresented: $showRewardsClaim, onDismiss: { Task { await refresh() } },
+                   longFormHeight: .full, topOffset: 0, cornerRadius: 0, backdropOpacity: 0.7,
+                   background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
+      MembershipBottomPanel {
+        RewardsClaimSheet(balance: claimBalance)
+      }
     }
   }
 
@@ -374,5 +386,24 @@ private struct MembershipCardModifier: ViewModifier {
 extension View {
   fileprivate func membershipCard(horizontal: CGFloat, vertical: CGFloat) -> some View {
     modifier(MembershipCardModifier(horizontal: horizontal, vertical: vertical))
+  }
+}
+
+private struct MembershipBottomPanel<Content: View>: View {
+  @Environment(\.panModalBottomInset) private var bottomInset
+  @Environment(\.panModalDismiss) private var close
+  @ViewBuilder var content: () -> Content
+
+  var body: some View {
+    ZStack(alignment: .bottom) {
+      Color.clear.contentShape(Rectangle()).onTapGesture { close() }
+      content()
+        .overlay(alignment: .top) {
+          Capsule().fill(RColor.labelTertiary).frame(width: 36, height: 5).padding(.top, 14)
+            .frame(maxWidth: .infinity).contentShape(Rectangle()).panModalDragRegion()
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 42, style: .continuous))
+        .padding(.horizontal, 8).padding(.bottom, max(bottomInset, 8))
+    }
   }
 }

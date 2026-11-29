@@ -36,6 +36,7 @@ struct NetworkSelector: View {
   @State private var error = false
   @State private var dragging: Int?
   @State private var bannerDismissedAt = Preference<Double>.customizeNetworksBannerDismissedAt.value
+  @State private var listContentHeight: CGFloat = 0
 
   private var showBanner: Bool { Date().timeIntervalSince1970 - bannerDismissedAt > 14 * 24 * 60 * 60 }
 
@@ -124,6 +125,7 @@ struct NetworkSelector: View {
               }
             }
           }.padding(.top, 14).padding(.bottom, 18)
+          .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listContentHeight = $0 }
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
@@ -137,6 +139,7 @@ struct NetworkSelector: View {
               .padding(.bottom, 18)
           }
         }
+        .frame(height: min(panelHeight - 66, (listContentHeight > 0 ? listContentHeight : panelHeight - 66) + (expanded ? 60 : 0)))
       }
       .padding(.horizontal, 18)
       .networkSelectorPanel(height: panelHeight, colorScheme: colorScheme)
@@ -207,6 +210,7 @@ struct NetworkSelector: View {
               .foregroundStyle(RColor.Legacy.appleBlue)
           }
         }.padding(.bottom, 18)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listContentHeight = $0 }
       }
       .scrollIndicators(.hidden)
       .scrollDismissesKeyboard(.interactively)
@@ -220,6 +224,7 @@ struct NetworkSelector: View {
             .padding(.bottom, 18)
         }
       }
+      .frame(height: min(panelHeight - 66, (listContentHeight > 0 ? listContentHeight : panelHeight - 66) + (expanded && !editing ? 60 : 0)))
     }
     .padding(.horizontal, 18)
     .networkSelectorPanel(height: panelHeight, colorScheme: colorScheme)
@@ -335,6 +340,7 @@ struct NetworkSelector: View {
           }
         }
         .padding(.bottom, 18)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listContentHeight = $0 }
       }
       .scrollIndicators(.hidden)
       .scrollDismissesKeyboard(.interactively)
@@ -348,6 +354,7 @@ struct NetworkSelector: View {
             .padding(.bottom, 18)
         }
       }
+      .frame(height: min(panelHeight - 66, (listContentHeight > 0 ? listContentHeight : panelHeight - 66) + (expanded ? 60 : 0)))
     }
     .padding(.horizontal, 18)
     .frame(maxHeight: height * 0.875 - topInset - 10)
@@ -458,6 +465,7 @@ struct NetworkSelector: View {
 private struct NetworkSelectorPanel: ViewModifier {
   let height: CGFloat
   let colorScheme: ColorScheme
+  @Environment(\.panModalBottomInset) private var bottomInset
 
   func body(content: Content) -> some View {
     content
@@ -468,11 +476,8 @@ private struct NetworkSelectorPanel: ViewModifier {
         Capsule().fill(RColor.secondary60.opacity(0.4)).frame(width: 36, height: 5).padding(.top, 6)
       }
       .clipShape(RoundedRectangle(cornerRadius: 42, style: .continuous))
-      .padding(.horizontal, 8).padding(.bottom, 8)
+      .padding(.horizontal, 8).padding(.bottom, max(bottomInset + 5, 8))
       .frame(maxHeight: .infinity, alignment: .bottom)
-      .presentationDetents([.large])
-      .presentationDragIndicator(.hidden)
-      .presentationBackground(.clear)
   }
 }
 

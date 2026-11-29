@@ -21,7 +21,7 @@ struct PositionSheet: View {
   }
 
   var body: some View {
-    ScrollView {
+    PanModalScrollView {
       VStack(alignment: .leading, spacing: 24) {
         HStack(spacing: 10) {
           AsyncImage(url: position.dapp?.iconUrl.flatMap(URL.init(string:))) { image in

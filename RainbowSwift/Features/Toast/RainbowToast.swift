@@ -106,12 +106,12 @@ struct RainbowToastDisplay: View {
     .onChange(of: selected?.id) { _, id in store.showingDetails = id != nil }
     .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.toasts.map(\.id))
     .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.expanded)
-    .sheet(item: $selected, onDismiss: {
+    .panModalSheet(item: $selected, onDismiss: {
       if let retry = retrySwap {
         retrySwap = nil
         router.retrySwap(after: retry.generation, prefill: retry.prefill)
       }
-    }) { transaction in
+    }, longFormHeight: .content, handleStyle: .slackBlur, interactWithScrollView: false) { transaction in
       let row = ActivityRowModel(source: .pending(transaction))
       let current = activity.rows.first(where: { $0.id == row.id }) ?? row
       TransactionDetailsSheet(row: current) {

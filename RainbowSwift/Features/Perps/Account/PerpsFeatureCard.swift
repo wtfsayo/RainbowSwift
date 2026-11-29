@@ -46,7 +46,7 @@ struct PerpsFeatureCard: View {
             RText("\u{100184}", RainbowType(size: 12, lineHeight: 12, tracking: 0, weight: .black), weight: .black, token: .labelQuaternary).frame(width: 24, height: 24).background(accent.opacity(0.08), in: Circle())
           }.buttonStyle(.pressAnimation(scaleTo: 0.8)).padding(16)
         }
-      }.rainbowAccentColor(accent).rainbowSheet(isPresented: $showingPerps) { PerpsNavigator(destination: nil) }
+      }.rainbowAccentColor(accent).panModalSheet(isPresented: $showingPerps, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, background: perpsBackground, showsHandle: false, transitionDuration: 0.3, springDamping: 1, avoidsKeyboard: false) { PerpsNavigator(destination: nil) }
     }
   }
 }

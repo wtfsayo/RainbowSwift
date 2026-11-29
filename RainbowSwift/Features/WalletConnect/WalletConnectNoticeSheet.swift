@@ -5,7 +5,6 @@ struct WalletConnectNoticeSheet: View {
   let notice: WalletConnectService.Notice
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
-  @State private var contentHeight: CGFloat = 1
 
   private var titleKey: String {
     switch notice {
@@ -43,7 +42,6 @@ struct WalletConnectNoticeSheet: View {
         }
         .padding(.horizontal, 32).padding(.vertical, 44)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .presentationDetents([.height(key == "request_unsupported_methods" ? 250 : 270)])
       } else {
         VStack(spacing: 0) {
           Text(notice.id == WalletConnectService.Notice.signCanceled.id || notice.id == WalletConnectService.Notice.transactionCanceled.id ? "👻" : "🥳")
@@ -60,14 +58,12 @@ struct WalletConnectNoticeSheet: View {
         }
         .padding(.horizontal, 24)
         .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        .panModalContent()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .accessibilityIdentifier("wc-redirect-sheet")
-        .presentationDetents([.height(max(1, contentHeight))])
         .onChange(of: scenePhase) { _, phase in if phase == .background { dismiss() } }
       }
     }
     .background(RColor.surfacePrimaryElevated)
-    .presentationDragIndicator(.hidden)
   }
 }

@@ -29,7 +29,6 @@ struct PolymarketEventScreen: View {
   @State private var initialTradeToken: String?
   @State private var entryError = false
   @State private var showResolved = false
-  @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
 
@@ -81,10 +80,9 @@ struct PolymarketEventScreen: View {
               }
             }.frame(maxWidth: .infinity).padding(.vertical, 28)
           }
-        }.padding(.horizontal, 24).padding(.top, 96).padding(.bottom, 24)
+        }.padding(.horizontal, 24).padding(.top, 96).padding(.bottom, 24).panModalContent()
       }
       .background((colorScheme == .dark ? RColor.Polymarket.fundingBackgroundDark : RColor.surfaceSecondary).ignoresSafeArea())
-      .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(L.t("perps.common.close")) { dismiss() } } }
       .task(id: app.account?.address) {
         guard let owner = app.account?.address else {
           await positions.loadPositions(address: nil)
@@ -121,7 +119,7 @@ struct PolymarketEventScreen: View {
         guard scenePhase == .active else { return }
         await livePrices.poll(tokenIDs: Array(visibleMarketTokens.values), includeBuy: false)
       }
-      .sheet(item: $selectedMarket, onDismiss: { initialTradeToken = nil }) { market in
+      .panModalSheet(item: $selectedMarket, onDismiss: { initialTradeToken = nil }, topOffset: 0, cornerRadius: 0, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1, avoidsKeyboard: true) { market in
         if let event = store.event {
           if let index = selectedOutcome {
             let ids = market.tokenIDs
@@ -131,9 +129,9 @@ struct PolymarketEventScreen: View {
           }
         }
       }
-      .sheet(item: $selectedPosition, onDismiss: {
+      .panModalSheet(item: $selectedPosition, onDismiss: {
         Task { await positions.loadPositions(address: store.walletAddress) }
-      }) { position in
+      }, topOffset: 0, cornerRadius: 0, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { position in
         if position.redeemable {
           PolymarketRedeemPositionSheet(position: position)
         } else {
@@ -143,7 +141,7 @@ struct PolymarketEventScreen: View {
       .onReceive(PolymarketPositionRefresh.publisher) { proxy in
         refreshPositionChange(proxy)
       }
-      .sheet(isPresented: $showRules) {
+      .panModalSheet(isPresented: $showRules, topOffset: 0, cornerRadius: 0, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
         if let description = store.event?.description { PolymarketMarketDescriptionSheet(description: description) }
       }
       .alert(L.t("sports.entry_error"), isPresented: $entryError) {

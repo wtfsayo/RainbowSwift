@@ -263,11 +263,10 @@ struct SwapTokenList: View {
         failedChain = nil
       }
     }
-    .sheet(isPresented: $showingNetworks) {
+    .panModalSheet(isPresented: $showingNetworks, topOffset: 0, cornerRadius: 0, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
       NetworkSelector(selected: $store.selectedChain, onSelect: { _ in showingNetworks = false },
                       allowedNetworks: allowedNetworks, fillPinnedSection: false,
                       canEdit: false, canSelectAllNetworks: side == .sell)
-        .presentationBackground(.clear)
     }
     .task(id: app.account?.address) {
       guard let address = app.account?.address else { return }

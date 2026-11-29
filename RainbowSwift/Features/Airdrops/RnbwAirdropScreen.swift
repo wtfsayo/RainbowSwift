@@ -4,6 +4,8 @@ import SwiftUI
 struct RnbwAirdropScreen: View {
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.panModalTopInset) private var topInset
+  @Environment(\.panModalBottomInset) private var bottomInset
   @AppStorage(.nativeCurrency) private var currencyCode: String
   private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var balance: RnbwAirdropResponse.Result?
@@ -19,8 +21,10 @@ struct RnbwAirdropScreen: View {
 
   var body: some View {
     GeometryReader { geometry in
+      let claimedCoinTop: CGFloat = 246
+      let claimedCoinSize: CGFloat = 108
+      let sceneHeight = max(0, geometry.size.height - topInset - bottomInset)
       ZStack(alignment: .top) {
-        RColor.Rnbw.rewardsBackground.ignoresSafeArea()
         Capsule().fill(RColor.cashGrabberP3Dark).frame(width: 36, height: 5).padding(.top, 6)
         ZStack(alignment: .bottomTrailing) {
           Image("RnbwCoin").resizable().scaledToFit()
@@ -32,8 +36,8 @@ struct RnbwAirdropScreen: View {
               .transition(.scale.combined(with: .opacity))
           }
         }
-        .frame(width: claimed ? 108 : (claiming ? 90 : 160), height: claimed ? 108 : (claiming ? 90 : 160))
-        .padding(.top, claimed ? 246 : (claiming ? 262 : 75))
+        .frame(width: claimed ? claimedCoinSize : (claiming ? 90 : 160), height: claimed ? claimedCoinSize : (claiming ? 90 : 160))
+        .padding(.top, claimed ? claimedCoinTop : (claiming ? 262 : 75))
         .animation(.timingCurve(0.2, 0.9, 0.2, 1, duration: 1).delay(0.1), value: claiming)
         .animation(.timingCurve(0.2, 0.9, 0.2, 1, duration: 1).delay(0.1), value: claimed)
         if claimed {
@@ -45,7 +49,7 @@ struct RnbwAirdropScreen: View {
              Text(" \(tokenAmount(balance?.airdropped.amountInDecimal ?? "0")) RNBW")
               .foregroundColor(RColor.label).bold())
               .font(.system(size: 17, weight: .semibold)).multilineTextAlignment(.center)
-          }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.top, 374)
+          }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.top, claimedCoinTop + claimedCoinSize + 20)
             .transition(.opacity.combined(with: .offset(y: -24)).combined(with: .scale(scale: 0.96)))
           VStack {
             Spacer()
@@ -55,7 +59,7 @@ struct RnbwAirdropScreen: View {
                 .background(RColor.Rnbw.lightFill06, in: Capsule())
                 .overlay(Capsule().strokeBorder(RColor.separatorTertiary, lineWidth: 1))
             }.buttonStyle(.pressAnimation(scaleTo: 0.96))
-          }.padding(.horizontal, 42).padding(.bottom, 24).frame(height: geometry.size.height)
+          }.padding(.horizontal, 42).padding(.bottom, 24).frame(height: sceneHeight)
         } else if claiming {
           Circle().trim(from: 0, to: 0.72).stroke(RColor.Rnbw.claimRing, style: StrokeStyle(lineWidth: 2, lineCap: .round))
             .frame(width: 112, height: 112).rotationEffect(.degrees(spinning ? 360 : 0))
@@ -77,7 +81,7 @@ struct RnbwAirdropScreen: View {
                 .background(RColor.ethereumBrand.opacity(0.06), in: RoundedRectangle(cornerRadius: 32))
                 .transition(.opacity)
             }
-          }.padding(.horizontal, 24).padding(.top, 384).padding(.bottom, 32).frame(height: geometry.size.height)
+          }.padding(.horizontal, 24).padding(.top, 384).padding(.bottom, 32).frame(height: sceneHeight)
             .task {
               claimLabelIndex = 0
               // RN ActionStatusScene.tsx:13-14,33-44 cycles labels and delays exit.
@@ -112,9 +116,12 @@ struct RnbwAirdropScreen: View {
               height: 51, textColor: .black, progressColor: .black) {
                 Task { await claim() }
               }.frame(width: 260)
-          }.padding(.horizontal, 40).padding(.bottom, 32).frame(height: geometry.size.height)
+          }.padding(.horizontal, 40).padding(.bottom, 32).frame(height: sceneHeight)
         }
       }
+      .padding(.top, topInset)
+      .padding(.bottom, bottomInset)
+      .background(RColor.Rnbw.rewardsBackground.ignoresSafeArea())
     }
     .rainbowColorMode(.dark)
     .accessibilityIdentifier("rnbw-airdrop-screen")

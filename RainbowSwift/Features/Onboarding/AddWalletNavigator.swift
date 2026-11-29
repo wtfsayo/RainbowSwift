@@ -51,7 +51,5 @@ struct AddWalletNavigator: View {
           .allowsHitTesting(false)
           .accessibilityHidden(true)
     }
-    .presentationDragIndicator(.hidden)
-    .presentationDetents([.large])
   }
 }

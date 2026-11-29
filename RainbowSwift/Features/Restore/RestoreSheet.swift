@@ -10,6 +10,7 @@ struct RestoreSheet: View {
   @Environment(\.dismiss) private var dismiss
   @State private var phase: Phase = .loading
   @State private var path: [String] = []
+  @State private var isRestoring = false
   private enum Phase { case loading, loaded([CloudBackupFile]), failed }
 
   init(onRestored: (() -> Void)? = nil) {
@@ -39,7 +40,7 @@ struct RestoreSheet: View {
       .navigationBarTitleDisplayMode(.inline)
       .navigationDestination(for: String.self) { name in
         if let file = files.first(where: { $0.name == name }) {
-          RestorePasswordStep(file: file) {
+          RestorePasswordStep(file: file, onRestoringChange: { isRestoring = $0 }) {
             dismiss()
             onRestored?()
           }
@@ -47,6 +48,7 @@ struct RestoreSheet: View {
       }
       .task { await refresh() }
     }
+    .panModalDismissDisabled(isRestoring)
   }
 
   @ViewBuilder private var content: some View {
@@ -162,9 +164,12 @@ struct RestoreSheet: View {
 struct RestorePasswordStep: View {
   let file: CloudBackupFile
   let onRestored: () -> Void
+  var onRestoringChange: (Bool) -> Void
 
-  init(file: CloudBackupFile, onRestored: @escaping () -> Void) {
+  init(file: CloudBackupFile, onRestoringChange: @escaping (Bool) -> Void = { _ in },
+       onRestored: @escaping () -> Void) {
     self.file = file
+    self.onRestoringChange = onRestoringChange
     self.onRestored = onRestored
   }
   @Environment(AppModel.self) private var app
@@ -212,13 +217,15 @@ struct RestorePasswordStep: View {
           action: restore
         ).padding(.top, 16)
       }
-      .padding(.horizontal, 24).padding(.top, 12)
+      .padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 24)
     }
     .scrollDismissesKeyboard(.interactively)
     .rainbowBackground(.surfaceSecondary)
     .navigationBarTitleDisplayMode(.inline)
     .navigationBarBackButtonHidden(isRestoring)
     .interactiveDismissDisabled(isRestoring)
+    .panModalDismissDisabled(isRestoring)
+    .onChange(of: isRestoring) { _, value in onRestoringChange(value) }
     .task {
       focused = true
       do {

@@ -109,6 +109,9 @@ struct DiscoverScreen: View {
       visitedTabs.insert(activeTab)
     }
     .onChange(of: activeTab) { _, tab in visitedTabs.insert(tab) }
+    .onChange(of: router.reselections[.discover]) { _, _ in
+      scrollToTop[activeTab, default: 0] += 1
+    }
     .onChange(of: searchIntent.requested, initial: true) { _, requested in
       guard requested else { return }
       searchIntent.requested = false

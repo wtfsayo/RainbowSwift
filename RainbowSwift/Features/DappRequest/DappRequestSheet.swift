@@ -134,7 +134,7 @@ struct DappRequestSheet: View {
         }
       }
     }
-    .sheet(isPresented: $showingFiatOnRamp, onDismiss: { Task { await refreshBalance() } }) {
+    .panModalSheet(isPresented: $showingFiatOnRamp, onDismiss: { Task { await refreshBalance() } }, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
       if let signingAddress {
         GeometryReader { geo in
           FiatOnRampSheet(walletAddress: signingAddress, onClose: { showingFiatOnRamp = false }, safeAreaTop: geo.safeAreaInsets.top)

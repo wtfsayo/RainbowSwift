@@ -342,21 +342,19 @@ struct UniqueTokenExpandedSheet: View {
     .alert(L.t("expanded_state.unique.save.failed_to_save_image"), isPresented: Binding(get: { photoError != nil }, set: { if !$0 { photoError = nil } })) {
       Button(L.t("button.ok"), role: .cancel) { photoError = nil }
     } message: { SwiftUI.Text(photoError ?? "") }
-    .sheet(isPresented: $editingENS, onDismiss: { let completion = ensDismissCompletion; ensDismissCompletion = nil; completion?() }) {
+    .panModalSheet(isPresented: $editingENS, onDismiss: { let completion = ensDismissCompletion; ensDismissCompletion = nil; completion?() }, backdropOpacity: 1, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
       if let name = token.name { RegisterENSFlow(editing: name, focus: editingRecord, afterDismiss: { ensDismissCompletion = $0 }) }
     }
-    .sheet(isPresented: $renewingENS, onDismiss: { let completion = ensDismissCompletion; ensDismissCompletion = nil; completion?() }) {
+    .panModalSheet(isPresented: $renewingENS, onDismiss: { let completion = ensDismissCompletion; ensDismissCompletion = nil; completion?() }, backdropOpacity: 1, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
       if let name = token.name {
         RegisterENSFlow(renewing: String(name.split(separator: " ").first ?? Substring(name)),
                         expiry: ensConfiguration?.expiry, avatarURL: token.images.lowResUrl.flatMap(URL.init(string:)),
                         afterDismiss: { ensDismissCompletion = $0 })
-          .presentationDetents([.height(token.images.lowResUrl == nil ? 560 : 630)])
       }
     }
-    .sheet(isPresented: $confirmingPrimary) {
+    .panModalSheet(isPresented: $confirmingPrimary, backdropOpacity: 1, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
       if let name = token.name {
         RegisterENSFlow(settingPrimary: name, avatarURL: token.images.lowResUrl.flatMap(URL.init(string:))) { primaryName = name }
-          .presentationDetents([.height(token.images.lowResUrl == nil ? 290 : 360)])
       }
     }
     .sheet(isPresented: $showingHeader) {

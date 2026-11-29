@@ -70,8 +70,6 @@ struct ExplainSheet: View {
       }
       .padding(.vertical, 44).padding(.horizontal, 32)
       .background(RColor.surfacePrimaryElevated)
-      .presentationDetents([.height(400)])
-      .presentationDragIndicator(.visible)
     } else {
       ScrollView {
         VStack(spacing: 15) {
@@ -107,8 +105,6 @@ struct ExplainSheet: View {
         }.padding(19).frame(maxWidth: .infinity)
       }
       .background(RColor.surfacePrimaryElevated)
-      .presentationDetents([.height(max(250, 435 + content.extraHeight))])
-      .presentationDragIndicator(.visible)
     }
   }
 
@@ -164,6 +160,9 @@ struct ExplainSheet: View {
 
 extension View {
   func explainSheet(item: Binding<ExplainContent?>, onContinue: (() -> Void)? = nil) -> some View {
-    sheet(item: item) { ExplainSheet(content: $0, onContinue: onContinue) }
+    panModalSheet(item: item, longFormHeight: .fixed(432 + (UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+      .first(where: \.isKeyWindow)?.safeAreaInsets.bottom ?? 0) + (item.wrappedValue?.extraHeight ?? 0)),
+      handleStyle: .slackBlur) { ExplainSheet(content: $0, onContinue: onContinue) }
   }
 }

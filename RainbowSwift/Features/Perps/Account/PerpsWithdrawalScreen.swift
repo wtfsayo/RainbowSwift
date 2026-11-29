@@ -7,6 +7,7 @@ struct PerpsWithdrawalScreen: View {
   @Environment(AppRouter.self) private var router
   @Environment(PerpsStore.self) private var store
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.panModalTopInset) private var topInset
   @Environment(\.colorScheme) private var colorScheme
   @State private var amount = "0"
   @State private var progress = 25.0
@@ -28,6 +29,7 @@ struct PerpsWithdrawalScreen: View {
 
   var body: some View {
     VStack(spacing: 0) {
+      VStack(spacing: 0) {
       Capsule().fill(RColor.labelQuaternary).frame(width: 36, height: 5).padding(.top, 8)
       HStack {
         if let account = app.account {
@@ -39,6 +41,7 @@ struct PerpsWithdrawalScreen: View {
         Spacer()
         Color.clear.frame(width: 36, height: 36)
       }.padding(.horizontal, 20).padding(.vertical, 8)
+      }.padding(.top, topInset + 4).panModalDragRegion()
       Group {
         if let balance = store.availableBalance {
           (Text("$" + FundingWithdrawalAmount.addCommas(FundingWithdrawalAmount.fixed(balance, places: 2))).foregroundColor(RColor.labelTertiary)

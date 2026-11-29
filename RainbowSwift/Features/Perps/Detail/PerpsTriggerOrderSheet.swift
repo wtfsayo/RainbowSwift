@@ -94,7 +94,10 @@ struct PerpsTriggerOrderSheet: View {
       }
     }.padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 20).frame(height: 360, alignment: .top)
       .background(colorScheme == .dark ? RColor.Perps.sheetBackgroundUIKit : .white, in: RoundedRectangle(cornerRadius: 42))
-      .overlay(alignment: .top) { Capsule().fill(Color.primary.opacity(0.3)).frame(width: 36, height: 5).padding(.top, 14) }
+      .overlay(alignment: .top) {
+        Capsule().fill(Color.primary.opacity(0.3)).frame(width: 36, height: 5)
+          .frame(maxWidth: .infinity).frame(height: 32, alignment: .top).padding(.top, 14).panModalDragRegion()
+      }
       .padding(.horizontal, 8)
       Color.clear.frame(height: max(8, bottomInset))
     }
