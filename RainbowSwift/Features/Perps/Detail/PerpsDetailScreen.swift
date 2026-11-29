@@ -19,6 +19,7 @@ struct PerpsDetailScreen: View {
   @State private var showClosePosition = false
   @State private var showAddPosition = false
   @State private var showDeposit = false
+  @State private var showAddCash = false
   @State private var showTakeProfit = false
   @State private var showStopLoss = false
   @State private var cancellingOrders: Set<Int64> = []
@@ -35,6 +36,7 @@ struct PerpsDetailScreen: View {
     store.openOrders.filter { $0.coin == symbol && PerpsRules.triggerKind($0.orderType) != nil }
   }
   private var trades: [PerpsTrade] { perpsTrades(store).filter { $0.fill.coin == symbol } }
+  private var hasNoWalletAssets: Bool { perpsHasNoWalletAssets(app.assetStore.userAssets) }
 
   var body: some View {
     ZStack(alignment: .bottom) {
@@ -205,15 +207,17 @@ struct PerpsDetailScreen: View {
             }.buttonStyle(.pressAnimation(scaleTo: 0.96))
           } else {
             Button {
-              if app.assetStore.userAssets?.isEmpty == true { router.presentBuy() }
+              if hasNoWalletAssets {
+                if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showAddCash = true }
+              }
               else if store.availableBalance == 0 {
                 showDeposit = true
               } else { onOpenPosition(symbol) }
             } label: {
-              let label = app.assetStore.userAssets?.isEmpty == true ? "perps.actions.fund_wallet" : store.availableBalance == 0 ? "perps.deposit.title" : "perps.actions.open_position"
+              let label = hasNoWalletAssets ? "perps.actions.fund_wallet" : store.availableBalance == 0 ? "perps.deposit.title" : "perps.actions.open_position"
               RText(L.t(label), .title20, weight: .black, color: colorScheme == .dark ? .black : .white)
                 .frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16))
-            }.disabled(store.availableBalance == nil && app.assetStore.userAssets?.isEmpty != true).buttonStyle(.pressAnimation(scaleTo: 0.96))
+            }.disabled(store.availableBalance == nil && !hasNoWalletAssets).buttonStyle(.pressAnimation(scaleTo: 0.96))
           }
         }.padding(.horizontal, 24).padding(.bottom, 12 + bottomInset).background(perpsBackground)
           .overlay(alignment: .top) {
@@ -241,6 +245,7 @@ struct PerpsDetailScreen: View {
       if let position, let market { VStack { Spacer(); PerpsAddToPositionSheet(market: market, position: position) } }
     }
     .panModalSheet(isPresented: $showDeposit, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, background: perpsBackground, showsHandle: false, interactWithScrollView: false, transitionDuration: 0.3, springDamping: 1) { PerpsDepositScreen() }
+    .panModalSheet(isPresented: $showAddCash, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { PerpsAddCashSheet() }
     .panModalSheet(isPresented: $showTakeProfit, topOffset: 0, cornerRadius: 0, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1, avoidsKeyboard: true) {
       if let position, let market { VStack { Spacer(); PerpsTriggerOrderSheet(market: market, position: position, takeProfit: true) } }
     }

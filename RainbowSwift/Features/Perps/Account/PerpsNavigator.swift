@@ -4,6 +4,41 @@ import SwiftUI
 @MainActor @Observable final class PerpsPollingState {
   var isNewPositionScreenActive = false
 }
+func perpsHasNoWalletAssets(_ assets: [WalletAsset]?) -> Bool {
+  let threshold: Decimal
+  switch NativeCurrency.selected.code {
+  case "ETH": threshold = Decimal(5) / 1_000_000
+  case "CNY": threshold = 1
+  case "KRW": threshold = 100
+  case "RUB", "INR", "JPY": threshold = 10
+  case "TRY": threshold = 4
+  case "NZD": threshold = Decimal(1) / 10
+  case "ZAR": threshold = 2
+  default: threshold = Decimal(5) / 100
+  }
+  return !(assets ?? []).contains { $0.nativeValue > threshold }
+}
+
+struct PerpsAddCashSheet: View {
+  @Environment(AppModel.self) private var app
+  @Environment(AppRouter.self) private var router
+  @Environment(RemoteConfigStore.self) private var remoteConfig
+  @Environment(\.panModalDismiss) private var dismiss
+  @Environment(\.panModalTopInset) private var topInset
+
+  var body: some View {
+    if let account = app.account {
+      if router.isCashEnabled {
+        CashFlowScreen(walletAddress: account.address, walletService: app.walletService,
+                       signupEnabled: remoteConfig.bool("cash_signup_enabled"),
+                       isHardwareWallet: account.ledgerDeviceID != nil, onClose: dismiss)
+      } else {
+        FiatOnRampSheet(walletAddress: account.address, onClose: dismiss, safeAreaTop: topInset)
+      }
+    }
+  }
+}
+
 
 private struct PerpsDetailRoute: Identifiable {
   let symbol: String
@@ -76,6 +111,7 @@ struct PerpsAccountScreen: View {
   @Environment(\.colorScheme) private var colorScheme
   @State private var showingExplain = false
   @State private var showingDeposit = false
+  @State private var showingAddCash = false
   @State private var showingWithdrawal = false
   var onSearch: (Bool) -> Void
   var onOpenMarket: (String, PerpsMarket?) -> Void
@@ -105,6 +141,7 @@ struct PerpsAccountScreen: View {
     positions.reduce(.zero) { $0 + positionEquity($1) }
   }
   private var pnl: Decimal { positions.reduce(.zero) { $0 + (Decimal(string: $1.unrealizedPnl) ?? 0) } }
+  private var hasNoWalletAssets: Bool { perpsHasNoWalletAssets(app.assetStore.userAssets) }
 
   var body: some View {
     ZStack(alignment: .bottom) {
@@ -121,11 +158,13 @@ struct PerpsAccountScreen: View {
       }
       Button {
         if store.availableBalance == 0 {
-          if app.assetStore.userAssets?.isEmpty == true { router.presentBuy() }
+          if hasNoWalletAssets {
+            if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showingAddCash = true }
+          }
           else { showingDeposit = true }
         } else { onSearch(true) }
       } label: {
-        let label = app.assetStore.userAssets?.isEmpty == true ? "perps.actions.fund_wallet" : store.availableBalance == 0 ? "perps.deposit.title" : "perps.actions.new_position"
+        let label = hasNoWalletAssets ? "perps.actions.fund_wallet" : store.availableBalance == 0 ? "perps.deposit.title" : "perps.actions.new_position"
         RText(L.t(label), .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(maxWidth: .infinity).frame(height: 48).background(accent, in: Capsule())
       }
       .disabled(store.availableBalance == nil)
@@ -143,6 +182,7 @@ struct PerpsAccountScreen: View {
         if let closePosition { VStack { Spacer(); PerpsClosePositionSheet(position: closePosition) } }
       }
       .watchingModeAlert(inSheet: true)
+      .panModalSheet(isPresented: $showingAddCash, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { PerpsAddCashSheet() }
       .panModalSheet(isPresented: $showingDeposit, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, background: perpsBackground, showsHandle: false, interactWithScrollView: false, transitionDuration: 0.3, springDamping: 1) { PerpsDepositScreen() }
       .panModalSheet(isPresented: $showingWithdrawal, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, background: perpsBackground, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { PerpsWithdrawalScreen() }
   }
@@ -172,15 +212,17 @@ struct PerpsAccountScreen: View {
             }.buttonStyle(.pressAnimation()).accessibilityLabel(L.t("perps.withdraw.title"))
           }
           Button {
-            if balance == 0 && app.assetStore.userAssets?.isEmpty == true { router.presentBuy() }
+            if balance == 0 && hasNoWalletAssets {
+              if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showingAddCash = true }
+            }
             else if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showingDeposit = true }
           } label: {
             if balance > 0 {
               RText("\u{10017C}", .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(width: 52, height: 40).background(accent, in: Capsule())
             } else {
-              RText(L.t(app.assetStore.userAssets?.isEmpty == true ? "perps.actions.fund_wallet" : "perps.deposit.title"), app.assetStore.userAssets?.isEmpty == true ? .body17 : .title20, weight: .black, color: colorScheme == .dark ? .black : .white).padding(.horizontal, 16).frame(height: 40).background(accent, in: Capsule())
+              RText(L.t(hasNoWalletAssets ? "perps.actions.fund_wallet" : "perps.deposit.title"), hasNoWalletAssets ? .body17 : .title20, weight: .black, color: colorScheme == .dark ? .black : .white).padding(.horizontal, 16).frame(height: 40).background(accent, in: Capsule())
             }
-          }.buttonStyle(.pressAnimation()).accessibilityLabel(L.t("perps.deposit.title"))
+          }.buttonStyle(.pressAnimation()).accessibilityLabel(L.t(balance == 0 && hasNoWalletAssets ? "perps.actions.fund_wallet" : "perps.deposit.title"))
         }
       }
     }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
