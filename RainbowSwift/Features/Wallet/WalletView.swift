@@ -353,6 +353,7 @@ struct WalletView: View {
       }
       ProfileActionButtonsRow(
         accent: accent,
+        isAccentLoaded: isAvatarLoaded,
         isCashEnabled: router.isCashEnabled,
         isDamagedWallet: isDamagedWallet,
         onBuy: { if isDamagedWallet { showWalletError = true } else { router.presentBuy() } },
@@ -366,7 +367,12 @@ struct WalletView: View {
   }
 
   private var avatar: some View {
-    ProfileAvatarRow(accent: accent, emoji: app.account?.emoji ?? "", imageURL: app.account?.avatarURL)
+    ProfileAvatarRow(accent: accent, emoji: app.account?.emoji ?? "", imageURL: app.account?.avatarURL,
+                     isLoaded: isAvatarLoaded)
+  }
+
+  private var isAvatarLoaded: Bool {
+    app.account.map { !$0.address.isEmpty && (!$0.emoji.isEmpty || $0.avatarURL != nil) } ?? false
   }
 
   @ViewBuilder
@@ -419,13 +425,23 @@ struct WalletView: View {
         balance: assetsBelowDivider.reduce(Decimal.zero) { $0 + $1.nativeValue },
         hasSmallBalances: !assetsBelowDivider.isEmpty,
         isOpen: $smallBalancesOpen,
-        preferences: coinPreferences
+        preferences: coinPreferences,
+        toggleAnimation: {
+          // assetListItemAnimator.ts:44-49 selects row reflow by viewport position.
+          guard let scrollView = scrollState.scrollView else { return .spring(duration: 0.2, bounce: 0) }
+          let bottomVisible = scrollView.contentOffset.y + scrollView.adjustedContentInset.top > 0 &&
+            scrollView.contentOffset.y + scrollView.bounds.height >=
+              scrollView.contentSize.height + scrollView.adjustedContentInset.bottom - 1
+          return bottomVisible ? .easeInOut(duration: 0.25).delay(0.01) : .spring(duration: 0.2, bounce: 0)
+        }
       )
       if (smallBalancesOpen || coinPreferences.isEditing) && (!assetsBelowDivider.isEmpty || (coinPreferences.isEditing && !hiddenAssets.isEmpty)) {
         Color.clear.frame(height: 13)
+          .transition(.identity)
         ForEach(assetsBelowDivider + (coinPreferences.isEditing ? hiddenAssets : [])) { asset in
           coinRow(asset)
             .recyclerCell(height: 59)
+            .transition(.identity)
         }
       }
     } else if isLoadingUserAssets {
@@ -908,6 +924,9 @@ struct ProfileAvatarRow: View {
   let accent: Color
   let emoji: String
   var imageURL: URL? = nil
+  var isLoaded = true
+  @State private var contentVisible = false
+  @State private var contentExpanded = false
 
   var body: some View {
     ZStack {
@@ -918,6 +937,13 @@ struct ProfileAvatarRow: View {
         Circle().fill(accent)
         Text(emoji.uppercased()).font(.system(size: 48))
       }
+    }
+    // ProfileAvatarRow.tsx:89-115 animates loaded content independently of scroll.
+    .opacity(contentVisible ? 1 : 0)
+    .scaleEffect(contentExpanded ? 1 : 0.9)
+    .onChange(of: isLoaded, initial: true) { _, loaded in
+      withAnimation(.linear(duration: 0.1)) { contentVisible = loaded }
+      withAnimation(.interpolatingSpring(mass: 1, stiffness: 280, damping: 12)) { contentExpanded = loaded }
     }
     .rainbowColorMode(RAccentColor(accent).mode)
     .rainbowAccentColor(accent)
@@ -1014,6 +1040,7 @@ struct ProfileBalanceRow: View {
 struct ProfileActionButtonsRow: View {
   @Environment(RemoteConfigStore.self) private var remoteConfig
   let accent: Color
+  let isAccentLoaded: Bool
   let isCashEnabled: Bool
   let isDamagedWallet: Bool
   let onBuy: (() -> Void)?
@@ -1025,13 +1052,13 @@ struct ProfileActionButtonsRow: View {
     HStack(alignment: .top, spacing: 0) {
       // ProfileActionButtonsRow.tsx:147-183 — fixed testIDs; the buy label follows useAddCashRoute().isCashEnabled (:148).
       if remoteConfig.bool("f2c_enabled") {
-        ActionButton(icon: "\u{10004C}", title: isCashEnabled ? L.t("cash.add_cash") : L.t("wallet.buy"), accent: accent, onPress: onBuy, identifier: "buy-button")
+        ActionButton(icon: "\u{10004C}", title: isCashEnabled ? L.t("cash.add_cash") : L.t("wallet.buy"), accent: accent, isAccentLoaded: isAccentLoaded, onPress: onBuy, identifier: "buy-button")
       }
       if remoteConfig.bool("swagg_enabled") {
-        ActionButton(icon: "\u{100585}", title: L.t("button.swap"), accent: accent, onPress: onSwap, identifier: "swap-button")
+        ActionButton(icon: "\u{100585}", title: L.t("button.swap"), accent: accent, isAccentLoaded: isAccentLoaded, onPress: onSwap, identifier: "swap-button")
       }
-      ActionButton(icon: "\u{10021F}", title: L.t("button.send"), accent: accent, onPress: onSend, identifier: "send-button")
-      ActionButton(icon: "\u{100405}", title: L.t("wallet.copy"), accent: accent, onPress: onCopy, identifier: "receive-button", emojiEnabled: !isDamagedWallet)
+      ActionButton(icon: "\u{10021F}", title: L.t("button.send"), accent: accent, isAccentLoaded: isAccentLoaded, onPress: onSend, identifier: "send-button")
+      ActionButton(icon: "\u{100405}", title: L.t("wallet.copy"), accent: accent, isAccentLoaded: isAccentLoaded, onPress: onCopy, identifier: "receive-button", emojiEnabled: !isDamagedWallet)
     }
     .rainbowAccentColor(accent)
     .padding(.horizontal, 17)
@@ -1044,10 +1071,12 @@ private struct ActionButton: View {
   let icon: String
   let title: String
   let accent: Color
+  let isAccentLoaded: Bool
   let onPress: (() -> Void)?
   var identifier: String?
   var emojiEnabled = false
   @State private var emojiTrigger = 0
+  @State private var accentExpanded = false
 
   private static let iconType = RainbowType(size: 23, lineHeight: 27, tracking: 0, weight: .bold)
   private static let labelType = RainbowType(size: 14, lineHeight: 19, tracking: 0.6, weight: .medium)
@@ -1071,6 +1100,13 @@ private struct ActionButton: View {
         RText(title, Self.labelType, weight: .medium, token: .secondary80, align: .center)
       }
       .frame(maxWidth: .infinity)
+    }
+    // ProfileActionButtonsRow.tsx:24-49 springs each button after accent loading.
+    .scaleEffect(accentExpanded ? 1 : 0.9)
+    .opacity(isAccentLoaded ? 1 : 0)
+    .allowsHitTesting(isAccentLoaded)
+    .onChange(of: isAccentLoaded, initial: true) { _, loaded in
+      withAnimation(.interpolatingSpring(mass: 1, stiffness: 280, damping: 12)) { accentExpanded = loaded }
     }
     .modifier(WalletFloatingEmojis(trigger: emojiTrigger, emoji: "👍", distance: 250))
     .buttonStyle(.pressAnimation())
@@ -1184,6 +1220,8 @@ private struct NavbarOverlay: View {
         .frame(height: safeTop + 60)
         .shadow(color: (isDark ? RColor.Wallet.black20 : RColor.Legacy.rowDividerExtraLight).opacity(shadowProgress),
                 radius: isDark ? 20 : 0, x: 0, y: isDark ? 4 : 1)
+        // RecyclerAssetList2/index.tsx:145-163 jumps to 24 at the threshold, then returns to zero.
+        .offset(y: past ? 24 * (1 - titleProgress) : 0)
         .opacity(past ? 1 : 0)
         .ignoresSafeArea(edges: .top)
         .allowsHitTesting(false)

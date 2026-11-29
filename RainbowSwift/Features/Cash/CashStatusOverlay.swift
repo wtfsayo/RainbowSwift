@@ -3,6 +3,7 @@ import SwiftUI
 
 struct CashStatusOverlay: View {
   @Environment(\.colorScheme) private var colorScheme
+  @Binding var visible: Bool
   let icon: String
   var iconSize: CGFloat = 54
   let iconColor: RForeground
@@ -22,7 +23,10 @@ struct CashStatusOverlay: View {
   var body: some View {
     GeometryReader { geometry in
     ZStack(alignment: .bottom) {
+      if visible {
+      // CashStatusHalfSheet.tsx:60-62,70-71,132-133.
       RColor.shellBlackAlpha0_44.ignoresSafeArea()
+        .transition(.opacity.animation(.easeInOut(duration: 0.2)))
       VStack(alignment: .leading, spacing: 0) {
         RText(icon, RainbowType(size: iconSize, lineHeight: 64, tracking: 0, weight: .heavy), token: iconColor)
           .frame(height: 64)
@@ -52,6 +56,8 @@ struct CashStatusOverlay: View {
           }
         }.padding(.top, 32)
       }
+      .id(identifier)
+      .transition(.opacity.animation(.easeInOut(duration: 0.16)))
       .padding(.horizontal, 32).padding(.top, 52).padding(.bottom, 20)
       .frame(maxWidth: .infinity, alignment: .leading)
       .background(RColor.listPanelBackground, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
@@ -73,8 +79,13 @@ struct CashStatusOverlay: View {
       .accessibilityIdentifier(identifier)
       .padding(.horizontal, 8)
       .padding(.bottom, max(0, 8 - geometry.safeAreaInsets.bottom))
+      .transition(.move(edge: .bottom).animation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70)))
+      }
     }
     }
+    .animation(.easeInOut(duration: 0.2), value: visible)
+    .animation(.easeInOut(duration: 0.2), value: identifier)
+    .onAppear { visible = true }
     .accessibilityIdentifier("\(identifier)-overlay")
   }
 }

@@ -197,6 +197,7 @@ struct SwipeNavigatorTabBar: View {
 
         HStack(spacing: 0) {
           ForEach(tabs) { tab in
+            Group {
             if tab == .browser && showBrowserControls {
               HStack(spacing: 0) {
                 browserButton("\u{100189}", enabled: browser.active.canGoBack, isDark: isDark) {
@@ -208,7 +209,6 @@ struct SwipeNavigatorTabBar: View {
               }
               .background(accent.opacity(0.06), in: Capsule())
               .overlay(Capsule().strokeBorder(accent.opacity(isDark ? 0.08 : 0.04), lineWidth: 4 / 3))
-              .frame(width: TabBarMetrics.pillHeight * 2)
               .padding(.top, TabBarMetrics.innerPadding)
               .frame(maxHeight: .infinity, alignment: .top)
             } else {
@@ -228,14 +228,16 @@ struct SwipeNavigatorTabBar: View {
                   discoverSearch.requested = true
                 }
               })
-              .frame(width: tabWidth)
             }
+            }
+            .frame(width: tab == .browser && showBrowserControls ? TabBarMetrics.pillHeight * 2 : tabWidth)
           }
         }
         .padding(.horizontal, TabBarMetrics.innerPadding)
       }
       .frame(width: expandedWidth, height: TabBarMetrics.baseHeight)
-      .animation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70), value: showBrowserControls)
+      // SwipeNavigator.tsx:505-508 uses slowFadeConfig for the browser slot width.
+      .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.3), value: showBrowserControls)
       .clipShape(RoundedRectangle(cornerRadius: TabBarMetrics.baseHeight / 2, style: .continuous))
       .overlay {
         RoundedRectangle(cornerRadius: TabBarMetrics.baseHeight / 2, style: .continuous)
@@ -326,7 +328,8 @@ private struct ActivityTabIcon: View {
     .accessibilityIdentifier("transactions-pending-tab-icon")
     .onAppear {
       withAnimation(.linear(duration: 0.5).repeatForever(autoreverses: false)) { rotation = true }
-      withAnimation(.easeInOut(duration: 0.3)) { visible = true }
+      // AnimatedSpinner.tsx:22,70-87 uses the default withTiming easing for entry.
+      withAnimation(.timingCurve(0.455, 0.03, 0.515, 0.955, duration: 0.3)) { visible = true }
     }
   }
 }

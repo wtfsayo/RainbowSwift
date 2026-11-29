@@ -6,6 +6,7 @@ struct CoinDivider: View {
   let hasSmallBalances: Bool
   @Binding var isOpen: Bool
   let preferences: CoinListPreferences
+  let toggleAnimation: () -> Animation
   @AppStorage(.nativeCurrency) private var currencyCode: String
   private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
 
@@ -21,7 +22,7 @@ struct CoinDivider: View {
         .padding(.leading, 17)
       } else if hasSmallBalances {
         Button {
-          withAnimation(.interpolatingSpring(stiffness: 320, damping: 24)) { isOpen.toggle() }
+          withAnimation(toggleAnimation()) { isOpen.toggle() }
         } label: {
           HStack(spacing: 6) {
             Text(isOpen ? L.t("button.less") : L.t("button.all"))
@@ -32,6 +33,8 @@ struct CoinDivider: View {
               .frame(width: 8, height: 18)
               .rotationEffect(.degrees(isOpen ? -90 : 0))
               .offset(x: isOpen ? 5 : 0, y: isOpen ? 1.25 : 0)
+              // CoinDividerOpenButton.js: caret spring is independent of list reflow.
+              .animation(.interpolatingSpring(stiffness: 320, damping: 24), value: isOpen)
           }
           .foregroundStyle(RColor.secondary60)
           .padding(.leading, 10)

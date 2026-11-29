@@ -9,6 +9,7 @@ struct CashSignInScreen: View {
   @State private var busy = false
   @State private var error = false
   @State private var refusal: Refusal?
+  @State private var statusVisible = false
   private enum Refusal: Identifiable {
     case networkPolicy, unavailable
     var id: Self { self }
@@ -58,13 +59,14 @@ struct CashSignInScreen: View {
       let networkPolicy = reason == .networkPolicy
       let prefix = networkPolicy ? "cash.network_policy." : "cash.access_unavailable."
       CashStatusOverlay(
+        visible: $statusVisible,
         icon: networkPolicy ? "􀖀" : "􀆪",
         iconColor: networkPolicy ? .blue : .labelQuaternary,
         title: L.t(prefix + "title"),
         description: L.t(prefix + "description"),
         primaryLabel: L.t(prefix + (networkPolicy ? "continue" : "got_it")),
         primaryID: networkPolicy ? "cash-network-policy-continue" : "cash-access-unavailable-dismiss",
-        primaryAction: { refusal = nil },
+        primaryAction: dismissRefusal,
         solidPrimary: networkPolicy,
         identifier: networkPolicy ? "cash-network-policy-warning" : "cash-access-unavailable"
       )
@@ -72,6 +74,15 @@ struct CashSignInScreen: View {
       .interactiveDismissDisabled()
     }
   }
+  private func dismissRefusal() {
+    // CashStatusHalfSheet.tsx:60-61,132-133.
+    withAnimation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70), completionCriteria: .removed) {
+      statusVisible = false
+    } completion: {
+      refusal = nil
+    }
+  }
+
   private func signIn() {
     guard !busy, phone.count == 10 else { return }
     busy = true

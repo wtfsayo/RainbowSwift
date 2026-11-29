@@ -28,6 +28,8 @@ struct DappBrowserScreen: View {
   @State private var recenterGeneration = 0
   @State private var showingControlPanel = false
   @State private var tabDragOffsets: [UUID: CGFloat] = [:]
+  @State private var tabGestureScales: [UUID: CGFloat] = [:]
+  @State private var closingTabs: Set<UUID> = []
   @State private var draggingTab: UUID?
   @FocusState private var addressFocused: Bool
   @State private var measuredKeyboardHeight: CGFloat?
@@ -50,14 +52,26 @@ struct DappBrowserScreen: View {
     VStack(spacing: 0) {
       ZStack {
         animatedTabs
-        if addressFocused { searchResults }
+        if addressFocused {
+          searchResults.transition(.opacity)
+        }
       }
+      // Search.tsx:122-145 searchViewProgress uses snappierSpringConfig.
+      .animation(.interpolatingSpring(mass: 0.8, stiffness: 800, damping: 42), value: addressFocused)
       .accessibilityIdentifier("browser-screen")
       toolbar
+        .opacity(showingTabs ? 0 : 1)
         .overlay(alignment: .bottom) {
-          if !addressFocused, !store.active.isHome, store.active.isLoading {
+          if !addressFocused, !store.active.isHome {
             GeometryReader { geo in
-              Capsule().fill(app.accentColor).frame(width: geo.size.width * store.active.progress)
+              Capsule().fill(app.accentColor)
+                // ProgressBar.tsx:18-28 switches between slowestFadeConfig and snappierSpringConfig.
+                .opacity(showingTabs || store.active.progress == 0 || store.active.progress == 1 ? 0 : 1)
+                .animation(.interpolatingSpring(mass: 0.8, stiffness: 800, damping: 42), value: showingTabs)
+                .animation(store.active.progress == 0 || store.active.progress == 1
+                  ? .timingCurve(0.22, 1, 0.36, 1, duration: 0.5)
+                  : .interpolatingSpring(mass: 0.8, stiffness: 800, damping: 42), value: store.active.progress)
+                .frame(width: geo.size.width * store.active.progress)
                 .frame(maxWidth: .infinity)
             }.frame(height: 2).allowsHitTesting(false)
           }
@@ -76,7 +90,6 @@ struct DappBrowserScreen: View {
         }
         .contentShape(Rectangle())
         .padding(.bottom, addressFocused ? max(0, keyboardHeight - TabBarMetrics.height) : 0)
-        .opacity(showingTabs ? 0 : 1)
         .allowsHitTesting(!showingTabs)
         .accessibilityHidden(showingTabs)
     }
@@ -142,22 +155,29 @@ struct DappBrowserScreen: View {
 
   private var toolbar: some View {
     HStack(spacing: 12) {
-      if !addressFocused, let account = app.account {
-        Button { showingControlPanel = true } label: {
-          ZStack {
-            if let url = account.avatarURL {
-              AccountAvatarImage(url: url) { browserBackground }
-            } else {
-              Circle().fill(account.accentColor)
-              Text(account.emoji).font(.system(size: 22))
+      if let account = app.account {
+        Color.clear.frame(width: addressFocused ? 0 : 44, height: 44)
+          .overlay(alignment: .leading) {
+            Button { showingControlPanel = true } label: {
+              ZStack {
+                if let url = account.avatarURL {
+                  AccountAvatarImage(url: url) { browserBackground }
+                } else {
+                  Circle().fill(account.accentColor)
+                  Text(account.emoji).font(.system(size: 22))
+                }
+              }
+              .frame(width: 44, height: 44)
+              .clipShape(Circle())
             }
+            .accessibilityLabel("Account and site controls")
+            .accessibilityIdentifier("account-icon")
+            .buttonStyle(.pressAnimation(scaleTo: 0.8))
+            .opacity(addressFocused ? 0 : 1)
+            .allowsHitTesting(!addressFocused)
+            .accessibilityHidden(addressFocused)
           }
-          .frame(width: 44, height: 44)
-          .clipShape(Circle())
-        }
-        .accessibilityLabel("Account and site controls")
-        .accessibilityIdentifier("account-icon")
-        .buttonStyle(.pressAnimation(scaleTo: 0.8))
+          .padding(.trailing, addressFocused ? -12 : 0)
       }
       HStack(spacing: 0) {
         if !addressFocused, !store.active.isHome { siteMenu }
@@ -246,6 +266,8 @@ struct DappBrowserScreen: View {
       }
       .buttonStyle(.pressAnimation(scaleTo: 0.86))
     }
+    // Search.tsx:50-57 animates bar padding and account opacity with slowSpring.
+    .animation(.interpolatingSpring(mass: 3, stiffness: 800, damping: 500), value: addressFocused)
     .padding(.horizontal, 16)
     .frame(height: 88)
     .background(browserBackground)
@@ -419,7 +441,7 @@ struct DappBrowserScreen: View {
                       .allowsHitTesting(false)
                   }
                 }
-                .scaleEffect(transform.scale, anchor: .top)
+                .scaleEffect(transform.scale * (tabGestureScales[tab.id] ?? 1), anchor: .top)
                 .offset(x: transform.x + (tabDragOffsets[tab.id] ?? 0),
                   y: transform.y + tabScrollOffset * (1 - min(1, max(0, tabViewProgress / 100))))
                 .offset(x: transform.surroundingX)
@@ -433,18 +455,19 @@ struct DappBrowserScreen: View {
                 .allowsHitTesting(showingTabs || tab.id == store.activeID)
                 .overlay(alignment: .top) {
                   if showingTabs && !(store.tabs.count == 1 && tab.isHome) {
-                    tabCloseButton(tab, scale: transform.scale)
+                    tabCloseButton(tab, scale: transform.scale * (tabGestureScales[tab.id] ?? 1))
                       .frame(width: size.width * transform.scale, alignment: .trailing)
                       .offset(x: transform.x + transform.surroundingX + (tabDragOffsets[tab.id] ?? 0),
                         y: transform.y + tabScrollOffset * (1 - min(1, max(0, tabViewProgress / 100))))
                   }
                 }
                 .onTapGesture {
-                  guard showingTabs else { return }
+                  guard showingTabs, !closingTabs.contains(tab.id) else { return }
                   store.activeID = tab.id
                   setTabViewVisible(false)
                 }
                 .simultaneousGesture(tabCloseGesture(tab, width: size.width))
+                .allowsHitTesting(!closingTabs.contains(tab.id))
             }
           }
           .frame(width: size.width, height: contentHeight, alignment: .top)
@@ -539,8 +562,15 @@ struct DappBrowserScreen: View {
   private func tabCloseGesture(_ tab: BrowserTab, width: CGFloat) -> some Gesture {
     DragGesture(minimumDistance: 4)
       .onChanged { value in
-        guard showingTabs, abs(value.translation.width) >= abs(value.translation.height) * 1.5 else { return }
-        draggingTab = tab.id
+        guard showingTabs, !closingTabs.contains(tab.id),
+              abs(value.translation.width) >= abs(value.translation.height) * 1.5 else { return }
+        if draggingTab != tab.id {
+          draggingTab = tab.id
+          // useAnimatedTab.ts:78-82 animates gesture scale with tabPressConfig.
+          withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.8)) {
+            tabGestureScales[tab.id] = 1.1
+          }
+        }
         tabDragOffsets[tab.id] = value.translation.width
       }
       .onEnded { value in
@@ -550,9 +580,12 @@ struct DappBrowserScreen: View {
         let threshold = BrowserTabAnimation.columnWidth(width) / 2 + 20
         if ((value.translation.width < -threshold && velocity <= 0) || velocity < -500)
             && !(store.tabs.count == 1 && tab.isHome) {
-          animateCloseTab(tab)
+          animateCloseTab(tab, velocity: velocity)
         } else {
-          withAnimation(.easeOut(duration: 0.8)) { tabDragOffsets[tab.id] = 0 }
+          withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.8)) {
+            tabDragOffsets[tab.id] = 0
+            tabGestureScales[tab.id] = 1
+          }
         }
       }
   }
@@ -657,12 +690,25 @@ struct DappBrowserScreen: View {
   }
 
 
-  private func animateCloseTab(_ tab: BrowserTab) {
-    withAnimation(.easeOut(duration: 0.8), completionCriteria: .logicallyComplete) {
-      tabDragOffsets[tab.id] = -UIScreen.main.bounds.width
+  private func animateCloseTab(_ tab: BrowserTab, velocity: CGFloat? = nil) {
+    guard !closingTabs.contains(tab.id), let index = store.tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+    closingTabs.insert(tab.id)
+    let width = UIScreen.main.bounds.width
+    let destination: CGFloat
+    if let velocity {
+      destination = -min(max(width, width + abs(velocity * 0.2)), 1200)
+    } else {
+      destination = index.isMultiple(of: 2) && store.tabs.count > 1 ? -width / 1.5 : -width
+    }
+    // useBrowserScrollView.ts:80-115 and useAnimatedTab.ts:78-105 use tabPressConfig.
+    withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.8), completionCriteria: .removed) {
+      tabDragOffsets[tab.id] = destination
+      tabGestureScales[tab.id] = 1
     } completion: {
       store.closeTab(tab.id)
       tabDragOffsets.removeValue(forKey: tab.id)
+      tabGestureScales.removeValue(forKey: tab.id)
+      closingTabs.remove(tab.id)
     }
   }
 

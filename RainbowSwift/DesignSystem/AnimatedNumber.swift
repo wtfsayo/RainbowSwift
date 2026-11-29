@@ -31,17 +31,31 @@ struct AnimatedNumber: View {
       HStack(spacing: 0) {
         ForEach(Array(characters.indices.reversed()), id: \.self) { index in
           let character = characters[characters.count - index - 1]
-          if let digit = character.asciiValue, digit >= 48, digit <= 57 {
-            RollingNumberDigit(digit: Int(digit - 48), type: type, weight: weight, color: color, tabularNumbers: tabularNumbers)
-          } else {
-            Text(String(character))
-              .font(.custom(weight.rawValue, size: type.size))
-              .tracking(type.tracking)
-              .foregroundStyle(color)
-              .frame(height: type.lineHeight)
+          Group {
+            if let digit = character.asciiValue, digit >= 48, digit <= 57 {
+              RollingNumberDigit(digit: Int(digit - 48), type: type, weight: weight, color: color, tabularNumbers: tabularNumbers)
+            } else {
+              Text(String(character))
+                .font(.custom(weight.rawValue, size: type.size))
+                .tracking(type.tracking)
+                .foregroundStyle(color)
+                .frame(height: type.lineHeight)
+            }
           }
+          // AnimatedNumber.tsx:37-61,229-245,486-499: custom easing and 80% entrance duration.
+          .transition(.asymmetric(
+            insertion: .modifier(
+              active: NumberCharacterTransition(progress: 0, isInsertion: true, digitHeight: type.lineHeight),
+              identity: NumberCharacterTransition(progress: 1, isInsertion: true, digitHeight: type.lineHeight)
+            ).animation(.linear(duration: 0.44)),
+            removal: .modifier(
+              active: NumberCharacterTransition(progress: 1, isInsertion: false, digitHeight: type.lineHeight),
+              identity: NumberCharacterTransition(progress: 0, isInsertion: false, digitHeight: type.lineHeight)
+            ).animation(.linear(duration: 0.55))
+          ))
         }
       }
+      .animation(.linear(duration: 0.55), value: characters.count)
       .overlay(alignment: .top) {
         edgeGradient(startPoint: .top, endPoint: .bottom)
       }
@@ -62,6 +76,24 @@ struct AnimatedNumber: View {
     }, startPoint: startPoint, endPoint: endPoint)
     .frame(height: type.lineHeight * 0.1)
     .allowsHitTesting(false)
+  }
+}
+
+private struct NumberCharacterTransition: AnimatableModifier {
+  var progress: Double
+  let isInsertion: Bool
+  let digitHeight: CGFloat
+
+  var animatableData: Double {
+    get { progress }
+    set { progress = newValue }
+  }
+
+  func body(content: Content) -> some View {
+    let eased = DigitReel.eased(progress)
+    content
+      .opacity(isInsertion ? eased : 1 - eased)
+      .offset(y: isInsertion ? 0 : -9 * digitHeight * CGFloat(eased))
   }
 }
 
@@ -119,12 +151,15 @@ private struct DigitReel: View, Animatable {
     0.9975, 0.9977, 0.9979, 0.9981, 0.9982, 0.9984, 0.9985, 0.9987, 0.9988, 0.9989, 1
   ]
 
-  var body: some View {
-    let position = min(max(progress, 0), 1) * Double(Self.easing.count - 1)
+  static func eased(_ progress: Double) -> Double {
+    let position = min(max(progress, 0), 1) * Double(easing.count - 1)
     let index = Int(position)
-    let next = min(index + 1, Self.easing.count - 1)
-    let eased = Self.easing[index] + (Self.easing[next] - Self.easing[index]) * (position - Double(index))
-    let current = from + (target - from) * eased
+    let next = min(index + 1, easing.count - 1)
+    return easing[index] + (easing[next] - easing[index]) * (position - Double(index))
+  }
+
+  var body: some View {
+    let current = from + (target - from) * Self.eased(progress)
     let baseFont = UIFont(name: weight.rawValue, size: type.size) ?? .systemFont(ofSize: type.size)
     let descriptor = baseFont.fontDescriptor.addingAttributes([
       .featureSettings: [[UIFontDescriptor.FeatureKey.type: kNumberSpacingType, UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector]]

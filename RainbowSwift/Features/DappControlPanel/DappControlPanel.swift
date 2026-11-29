@@ -253,7 +253,8 @@ struct DappControlPanel: View {
 
   private func loadBalance(_ wallet: Account) async {
     guard !wallet.isReadOnly, balances[wallet.address] == nil,
-          let total = try? await WalletSummaryClient().balance(address: wallet.address, addresses: [wallet.address], currency: NativeCurrency.selected.code) else { return }
+          // useWalletSummaryStore.ts:51-53: one summary query keyed by every wallet address.
+          let total = try? await WalletSummaryClient().balance(address: wallet.address, addresses: app.wallets.map(\.address), currency: NativeCurrency.selected.code) else { return }
     guard !Task.isCancelled else { return }
     totalBalances[wallet.address] = total
     let hiddenCoins = CoinListPreferences.shared.hidden(for: wallet.address)

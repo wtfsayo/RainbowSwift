@@ -874,15 +874,20 @@ struct RegisterENSFlow: View {
         let seconds = max(0, 60 - Int(context.date.timeIntervalSince(waitingSince ?? context.date)))
         VStack(spacing: 34) {
           registrationStepIndicator(2)
-          ZStack {
-            Circle().fill(RadialGradient(colors: [.clear, accent.opacity(0.06)], center: .center, startRadius: 0, endRadius: 51))
-              .frame(width: 102, height: 102)
-            Circle().trim(from: 0, to: CGFloat(seconds) / 60)
-              .stroke(accent, style: StrokeStyle(lineWidth: 8, lineCap: .round))
-              .rotationEffect(.degrees(-90)).frame(width: 120, height: 120)
-            RText(String(seconds), RainbowType(size: 50, lineHeight: 57, tracking: 0, weight: .heavy), token: .primary)
-              .monospacedDigit()
-          }.frame(width: 132, height: 132)
+          if seconds == 0 {
+            // LargeCountdownClock.tsx:131-135 shows the checkmark when the countdown completes.
+            CheckmarkAnimation()
+          } else {
+            ZStack {
+              Circle().fill(RadialGradient(colors: [.clear, accent.opacity(0.06)], center: .center, startRadius: 0, endRadius: 51))
+                .frame(width: 102, height: 102)
+              Circle().trim(from: 0, to: CGFloat(seconds) / 60)
+                .stroke(accent, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                .rotationEffect(.degrees(-90)).frame(width: 120, height: 120)
+              RText(String(seconds), RainbowType(size: 50, lineHeight: 57, tracking: 0, weight: .heavy), token: .primary)
+                .monospacedDigit()
+            }.frame(width: 132, height: 132)
+          }
           VStack(spacing: 19) {
             RText(L.t("profiles.confirm.wait_one_minute"), .heading22, weight: .heavy)
             RText(L.t("profiles.confirm.wait_one_minute_description"), .deprecated16, weight: .semibold, token: .secondary60, align: .center)
@@ -1266,6 +1271,7 @@ struct RegisterENSFlow: View {
   }
 
   private func watchCommitment(_ item: ENSCommitment) async {
+    var wasWaiting = false
     do {
       try await service.waitForCommitment(item) { confirmedAt, ready in
         if let confirmedAt {
@@ -1273,10 +1279,21 @@ struct RegisterENSFlow: View {
           if commitment?.commitConfirmedAt != confirmedAt {
             commitment = try service.rememberConfirmation(commitment ?? item, at: confirmedAt)
           }
-          confirmation = ready ? .register : .waiting
+          if !ready {
+            wasWaiting = true
+            confirmation = .waiting
+          } else if !wasWaiting {
+            confirmation = .register
+          }
         } else {
           confirmation = .committing
         }
+      }
+      if wasWaiting {
+        // LargeCountdownClock.tsx:32-37 keeps the completed check visible for 1500 ms.
+        let remaining = max(0, 61.5 - Date().timeIntervalSince(waitingSince ?? .now))
+        try await Task.sleep(for: .seconds(remaining))
+        confirmation = .register
       }
     } catch is CancellationError {
       return

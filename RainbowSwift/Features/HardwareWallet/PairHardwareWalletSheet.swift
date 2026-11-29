@@ -79,6 +79,8 @@ struct PairHardwareWalletSheet: View {
           if searching {
             VStack(spacing: 16) {
               if ledger.deviceID != nil {
+                // PairHardwareWalletSuccessSheet.tsx:30-32
+                CheckmarkAnimation().padding(.bottom, 36)
                 Button { selectedDeviceID = ledger.deviceID; ledger.disconnect(); signingSetup = true } label: {
                   RText(L.t("button.next"), .title20, weight: .heavy, align: .center)
                     .frame(maxWidth: .infinity).frame(height: 56).rainbowBackground(.purple, in: Capsule())

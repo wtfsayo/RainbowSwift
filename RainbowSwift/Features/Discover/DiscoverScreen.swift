@@ -158,7 +158,8 @@ struct DiscoverScreen: View {
                   RText(tabTitle(tab), .heading22, weight: .heavy,
                     resolvedColor: { [self] mode, contextAccent in activeTab == tab.id ? RForeground.label.resolve(mode: mode, accent: contextAccent) : RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent) })
                 }
-                .buttonStyle(.plain)
+                // DiscoverHeader.tsx:180-185
+                .buttonStyle(.pressAnimation(scaleTo: 0.92))
                 .background {
                   GeometryReader { geometry in
                     Color.clear.preference(key: DiscoverTabFramesKey.self,
@@ -321,7 +322,8 @@ struct DiscoverScreen: View {
         ZStack {
           RText("􀊫", RainbowType(size: 18, lineHeight: 23, tracking: 0, weight: .semibold), color: RColor.Legacy.blueGreyDark.opacity(0.6))
             .opacity(store.isLoading && !query.isEmpty ? 0 : 1)
-            .scaleEffect(!(store.isLoading && !query.isEmpty) ? 1 : 0.01)
+            // DiscoverSearchInput.tsx:169-180
+            .scaleEffect(!(store.isLoading && !query.isEmpty) ? 1 : 0)
           Image("DiscoverSearchSpinner")
             .renderingMode(.template)
             .resizable()
@@ -329,7 +331,7 @@ struct DiscoverScreen: View {
             .frame(width: 20, height: 20)
             .rotationEffect(.degrees(spinnerRotating ? 360 : 0))
             .opacity(store.isLoading && !query.isEmpty ? 1 : 0)
-            .scaleEffect(store.isLoading && !query.isEmpty ? 1 : 0.01)
+            .scaleEffect(store.isLoading && !query.isEmpty ? 1 : 0)
         }
         .frame(width: 20, height: 20)
         .animation(.easeInOut(duration: 0.3), value: store.isLoading && !query.isEmpty)

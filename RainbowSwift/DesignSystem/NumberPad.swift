@@ -83,8 +83,10 @@ private struct NumberPadKeyView: View {
         .background(shape.fill(pressed ? pressedFill : (transparent ? .clear : fill)))
         .overlay(shape.strokeBorder(!transparent && dark ? RColor.separatorTertiary : .clear, lineWidth: 4 / 3))
         .shadow(color: !transparent && !dark ? RColor.numberPadLightShadow : .clear, radius: 6, x: 0, y: 4)
-        .scaleEffect(pressed ? 0.95 : 1)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: pressed ? 0.05 : 0.3), value: pressed)
+        .scaleEffect(pressed ? 0.95 : 1)
+        // NumberPadKey.tsx:58-59; animationConfigs.ts:13,62.
+        .animation(.timingCurve(0.25, 0.46, 0.45, 0.94, duration: 0.16), value: pressed)
         .contentShape(Rectangle().inset(by: -3))
     }
     .buttonStyle(.plain)

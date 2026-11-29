@@ -7,6 +7,7 @@ struct CashPaymentMethodsSheet: View {
   @State private var confirming = false
   @State private var removing = false
   @State private var showError = false
+  @State private var statusVisible = false
 
   var body: some View {
     VStack(spacing: 24) {
@@ -32,11 +33,12 @@ struct CashPaymentMethodsSheet: View {
       .accessibilityIdentifier("cash-payment-methods-sheet")
       .fullScreenCover(isPresented: $confirming) {
         CashStatusOverlay(
+          visible: $statusVisible,
           icon: "􀇾", iconSize: 46, iconColor: .red,
           title: L.t("cash.payment_methods.remove_title"),
           description: L.t("cash.payment_methods.remove_description", ["card": accounts.selectedCard?.brand ?? ""]),
           primaryLabel: L.t("cash.payment_methods.keep_card"), primaryID: "cash-remove-card-keep",
-          primaryAction: { confirming = false }, primaryDisabled: removing,
+          primaryAction: { dismissConfirmation() }, primaryDisabled: removing,
           secondaryLabel: L.t("cash.payment_methods.remove_card"), secondaryID: "cash-remove-card-confirm",
           secondaryAction: { Task { await remove() } }, secondaryLoading: removing,
           identifier: "cash-remove-card-sheet"
@@ -49,6 +51,15 @@ struct CashPaymentMethodsSheet: View {
       } message: { Text(L.t("cash.payment_methods.remove_error_description")) }
       .interactiveDismissDisabled(removing)
   }
+  private func dismissConfirmation(completion: @escaping () -> Void = {}) {
+    // CashStatusHalfSheet.tsx:60-61,132-133.
+    withAnimation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70), completionCriteria: .removed) {
+      statusVisible = false
+    } completion: {
+      confirming = false
+      completion()
+    }
+  }
   private func remove() async {
     guard !removing, let card = accounts.selectedCard else { return }
     removing = true
@@ -57,11 +68,12 @@ struct CashPaymentMethodsSheet: View {
       let token = try await CashAuthentication.shared.accessToken()
       try await CashRampClient().deleteCard(token: token, cardID: card.id)
       accounts.removeCard(id: card.id)
-      if accounts.selectedCard == nil { onClose() }
-      confirming = false
+      let closeSheet = accounts.selectedCard == nil
+      dismissConfirmation {
+        if closeSheet { onClose() }
+      }
     } catch {
-      confirming = false
-      showError = true
+      dismissConfirmation { showError = true }
     }
   }
 }

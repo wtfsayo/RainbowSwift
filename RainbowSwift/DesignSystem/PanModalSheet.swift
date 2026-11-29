@@ -177,6 +177,21 @@ extension View {
   }
 }
 
+private struct PanModalBackdropProgress: AnimatableModifier {
+  var progress: CGFloat
+  let targetOpacity: Double
+
+  var animatableData: CGFloat {
+    get { progress }
+    set { progress = newValue }
+  }
+
+  func body(content: Content) -> some View {
+    // effects.tsx:171-177 keeps the backdrop fully opaque from progress 0.975.
+    content.opacity(targetOpacity * Double(min(1, max(0, progress / 0.975))))
+  }
+}
+
 private struct PanModalPresentation<Content: View>: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.sheetDismissal) private var sheetDismissal
@@ -225,6 +240,8 @@ private struct PanModalPresentation<Content: View>: View {
       let shortHeight = measuredShortHeight > 0 ? measuredShortHeight : (shortFormHeight ?? 0)
       let height = !expanded && shortHeight > 0 ? min(shortHeight, longHeight) : longHeight
       let displayHeight = min(longHeight, height + max(0, -dragOffset))
+      let sheetOffset = max(0, dragOffset) + (visible ? 0 : displayHeight)
+      let sheetProgress = displayHeight > 0 ? 1 - sheetOffset / displayHeight : 0
       let updateDrag: (CGFloat) -> Void = { value in
         if allowsDragToDismiss && !dismissDisabled { dragOffset = max(height - longHeight, value) }
       }
@@ -234,7 +251,7 @@ private struct PanModalPresentation<Content: View>: View {
       ZStack(alignment: .bottom) {
         // PanModalPresentationController.swift:453 adds the pan recognizer to the container view, so a drag that starts on
         // the dimmed backdrop moves and dismisses the sheet just like one on the sheet itself; a tap dismisses.
-        Color.black.opacity(visible ? backdropOpacity : 0).ignoresSafeArea()
+        Color.black.modifier(PanModalBackdropProgress(progress: sheetProgress, targetOpacity: backdropOpacity)).ignoresSafeArea()
           .contentShape(Rectangle())
           .onTapGesture { if allowsTapToDismiss && !dismissDisabled { close() } }
           .gesture(DragGesture(coordinateSpace: .global)
@@ -291,7 +308,7 @@ private struct PanModalPresentation<Content: View>: View {
             },
             changed: updateDrag, ended: finishDrag
           ))
-          .offset(y: max(0, dragOffset) + (visible ? 0 : displayHeight) - keyboardOverlap)
+          .offset(y: sheetOffset - keyboardOverlap)
           .animation(.easeOut(duration: keyboard.animationDuration), value: keyboardOverlap)
           .onPreferenceChange(PanModalContentHeightKey.self) { contentHeight = $0 }
           .onPreferenceChange(PanModalRootHeightKey.self) { rootHeight = $0 }

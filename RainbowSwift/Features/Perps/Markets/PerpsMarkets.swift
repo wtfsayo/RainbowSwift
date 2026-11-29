@@ -210,13 +210,26 @@ struct PerpsNewPositionScreen: View {
         VStack(spacing: 0) {
           HStack(spacing: 0) {
             ForEach([true, false], id: \.self) { side in
-              Button { isLong = side } label: {
+              Button {
+                // PositionSideSelector.tsx:40-61 tabSwitchConfig
+                withAnimation(.interpolatingSpring(mass: 1.25, stiffness: 420, damping: 40)) {
+                  isLong = side
+                }
+              } label: {
                 RText(L.t(side ? "perps.position_side.long" : "perps.position_side.short"), .body17, weight: .black, resolvedColor: { [self] mode, contextAccent in isLong == side ? (side && mode == .dark ? .black : .white) : RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) })
                   .frame(maxWidth: .infinity).frame(height: 36)
-                  .background(isLong == side ? (side ? RColor.Perps.tradePositive : RColor.Perps.tradeNegative) : .clear, in: Capsule())
               }.buttonStyle(.plain)
             }
-          }.padding(.horizontal, 20).padding(.top, 8)
+          }
+          .background(alignment: .leading) {
+            GeometryReader { geometry in
+              Capsule()
+                .fill(isLong ? RColor.Perps.tradePositive : RColor.Perps.tradeNegative)
+                .frame(width: geometry.size.width / 2, height: 36)
+                .offset(x: isLong ? 0 : geometry.size.width / 2)
+            }
+          }
+          .padding(.horizontal, 20).padding(.top, 8)
           ScrollView {
             VStack(alignment: .leading, spacing: 24) {
               HStack(spacing: 12) {

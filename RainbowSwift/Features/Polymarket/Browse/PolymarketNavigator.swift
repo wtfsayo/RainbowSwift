@@ -400,16 +400,23 @@ struct PolymarketNavigator: View {
       if page == .search {
         RText("\u{1002AB}", .body17, weight: .heavy, color: accent)
         TextField(L.t("predictions.search.input_placeholder"), text: $searchText).font(.custom(RainbowWeight.bold.rawValue, size: 17)).submitLabel(.search).autocorrectionDisabled()
-        Button(L.t("sports.cancel")) { searchText = ""; page = .browse }.foregroundStyle(accent).frame(height: 52)
+        Button(L.t("sports.cancel")) { searchText = ""; selectPage(.browse) }.foregroundStyle(accent).frame(height: 52)
       } else {
         HStack(spacing: 0) {
-          tab(L.t("predictions.tabs.browse"), symbol: "\u{100AF8}", selected: page == .browse) { page = .browse }
-          tab(L.t("predictions.tabs.portfolio"), symbol: "\u{1013A2}", selected: page == .portfolio) { page = .portfolio }
+          tab(L.t("predictions.tabs.browse"), symbol: "\u{100AF8}", selected: page == .browse) { selectPage(.browse) }
+          tab(L.t("predictions.tabs.portfolio"), symbol: "\u{1013A2}", selected: page == .portfolio) { selectPage(.portfolio) }
         }.padding(6).background(RColor.fill, in: Capsule())
-        Button { page = .search } label: { RText("\u{1002AB}", RainbowType(size: 21, lineHeight: 21, tracking: 0, weight: .heavy), weight: .heavy, color: colorScheme == .dark ? accent : RColor.label).frame(width: 58, height: 58).background(RColor.fill, in: Circle()) }
+        Button { selectPage(.search) } label: { RText("\u{1002AB}", RainbowType(size: 21, lineHeight: 21, tracking: 0, weight: .heavy), weight: .heavy, color: colorScheme == .dark ? accent : RColor.label).frame(width: 58, height: 58).background(RColor.fill, in: Circle()) }
           .accessibilityLabel(L.t("sports.search"))
       }
     }.padding(.horizontal, 16).padding(.vertical, 8)
+  }
+
+  private func selectPage(_ next: Page) {
+    // PolymarketNavigator.tsx:52-59 snappyMediumSpringConfig
+    withAnimation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70)) {
+      page = next
+    }
   }
 
   private func tab(_ label: String, symbol: String, selected: Bool, action: @escaping () -> Void) -> some View {

@@ -19,10 +19,12 @@ struct RainbowToast: Identifiable {
   var showingDetails = false
   private var timers: [String: Task<Void, Never>] = [:]
   private var deferred: Set<String> = []
+  private var swipeRemovals: [String: UUID] = [:]
 
   func handleTransaction(_ transaction: PendingSend) {
     let id = "\(transaction.relayExecutionID ?? transaction.nonce.map(String.init) ?? transaction.hash)-\(transaction.chainID)"
     timers[id]?.cancel()
+    swipeRemovals[id] = nil
     toasts.removeAll { $0.id == id }
     toasts.insert(RainbowToast(id: id, transaction: transaction), at: 0)
     timers[id] = Task { [weak self] in
@@ -42,9 +44,23 @@ struct RainbowToast: Identifiable {
     for id in deferred { remove(id) }
     deferred.removeAll()
   }
+  func beginSwipe(_ id: String) -> UUID {
+    let token = UUID()
+    // RainbowToast.tsx:243-260 marks removal before the swipe animation.
+    swipeRemovals[id] = token
+    timers.removeValue(forKey: id)?.cancel()
+    return token
+  }
+
+  func finishSwipe(_ id: String, token: UUID) {
+    guard swipeRemovals[id] == token else { return }
+    remove(id)
+  }
+
 
   func remove(_ id: String) {
     timers.removeValue(forKey: id)?.cancel()
+    swipeRemovals[id] = nil
     toasts.removeAll { $0.id == id }
     deferred.remove(id)
     if toasts.isEmpty { expanded = false }
@@ -53,6 +69,7 @@ struct RainbowToast: Identifiable {
   func removeAll() {
     timers.values.forEach { $0.cancel() }
     timers.removeAll()
+    swipeRemovals.removeAll()
     deferred.removeAll()
     toasts.removeAll()
     expanded = false
@@ -78,7 +95,16 @@ struct RainbowToastDisplay: View {
     Group {
       // RN useRainbowToastEnabled.ts forces toast visibility in tests.
       if AppEnvironment.isTest || experimental || config.bool("rainbow_toasts_enabled") {
-        if store.expanded { expanded } else { stack }
+        if store.expanded {
+          expanded
+            // RainbowToastExpandedDisplay.tsx:66-74; useVerticalDismissPanGesture.ts:6-14.
+            .transition(.asymmetric(
+              insertion: .offset(y: -20).combined(with: .opacity)
+                .animation(.interpolatingSpring(mass: 1, stiffness: 121.6, damping: 14)),
+              removal: .offset(y: -20).combined(with: .opacity)
+                .animation(.interpolatingSpring(mass: 0.8, stiffness: 250, damping: 20))
+            ))
+        } else { stack }
       }
     }
     .onPreferenceChange(ToastHitRegions.self) { store.hitRegions = $0 }
@@ -104,8 +130,9 @@ struct RainbowToastDisplay: View {
       }
     }
     .onChange(of: selected?.id) { _, id in store.showingDetails = id != nil }
-    .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.toasts.map(\.id))
-    .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.expanded)
+    // RainbowToast.tsx:154-161,194-208.
+    .animation(.interpolatingSpring(mass: 1, stiffness: 121.6, damping: 14), value: store.toasts.map(\.id))
+    .animation(.interpolatingSpring(mass: 1, stiffness: 121.6, damping: 14), value: store.expanded)
     .panModalSheet(item: $selected, onDismiss: {
       if let retry = retrySwap {
         retrySwap = nil
@@ -124,7 +151,7 @@ struct RainbowToastDisplay: View {
   private var stack: some View {
     ZStack(alignment: .top) {
       ForEach(Array(store.toasts.prefix(3).enumerated()), id: \.element.id) { index, toast in
-        ToastCapsule(toast: toast, row: platformRow(for: toast), network: network(for: toast), index: index, dismiss: { store.remove(toast.id) }, expand: { store.expanded = true })
+        ToastCapsule(toast: toast, row: platformRow(for: toast), network: network(for: toast), index: index, beginSwipe: { store.beginSwipe(toast.id) }, finishSwipe: { store.finishSwipe(toast.id, token: $0) }, dismiss: { store.remove(toast.id) }, expand: { store.expanded = true })
           // RN RainbowToast.tsx:420-427 separates test toasts for observation.
           .scaleEffect(AppEnvironment.isTest ? 1 : 1 - CGFloat(index) * 0.025)
           .offset(y: CGFloat(index) * (index > 1 ? 3.5 : 4) + (AppEnvironment.isTest ? CGFloat(index) * 52 : 0))
@@ -229,11 +256,14 @@ private struct ToastCapsule: View {
   let row: PlatformActivityRowModel?
   let network: BackendNetwork?
   let index: Int
+  let beginSwipe: () -> UUID
+  let finishSwipe: (UUID) -> Void
   let dismiss: () -> Void
   let expand: () -> Void
   @Environment(\.colorScheme) private var colorScheme
   @State private var drag: CGFloat = 0
   @State private var shimmer = false
+  @State private var swipeToken: UUID?
   @GestureState private var pressed = false
 
   var body: some View {
@@ -294,14 +324,24 @@ private struct ToastCapsule: View {
       .animation(.interpolatingSpring(mass: 1, stiffness: 121.6, damping: 14), value: pressed)
       .onTapGesture(perform: expand)
       .offset(x: drag)
-      .opacity(max(0, 1 - abs(drag) / (geometry.size.width / 2)))
+      .opacity(max(0, 1 - abs(drag) / (UIScreen.main.bounds.width / 2)))
       .gesture(DragGesture(minimumDistance: 10).onChanged { value in
         if abs(value.translation.width) > abs(value.translation.height) { drag = value.translation.width }
       }.onEnded { value in
-        if abs(value.translation.width) > geometry.size.width * 0.1 && abs(value.velocity.width) >= 80 {
-          dismiss()
+        let width = UIScreen.main.bounds.width
+        if abs(value.translation.width) > width * 0.1 && abs(value.velocity.width) >= 80 {
+          guard swipeToken == nil else { return }
+          let token = beginSwipe()
+          swipeToken = token
+          // RainbowToast.tsx:243-265.
+          withAnimation(.interpolatingSpring(mass: 1, stiffness: 150, damping: 35), completionCriteria: .removed) {
+            drag = value.translation.width > 0 ? width : -width
+          } completion: {
+            finishSwipe(token)
+            if swipeToken == token { swipeToken = nil }
+          }
         } else {
-          withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { drag = 0 }
+          withAnimation(.interpolatingSpring(mass: 1, stiffness: 121.6, damping: 14)) { drag = 0 }
         }
       })
       .simultaneousGesture(DragGesture(minimumDistance: 0).updating($pressed) { _, state, _ in state = true })
@@ -317,6 +357,12 @@ private struct ToastCapsule: View {
       .frame(maxWidth: .infinity)
     }
     .frame(height: 52)
+    .onDisappear {
+      if let token = swipeToken {
+        finishSwipe(token)
+        swipeToken = nil
+      }
+    }
   }
 
   private var subtitle: String {

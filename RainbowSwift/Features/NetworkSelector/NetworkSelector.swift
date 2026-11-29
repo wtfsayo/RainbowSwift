@@ -386,6 +386,7 @@ struct NetworkSelector: View {
         }
         .disabled(readOnly)
         .buttonStyle(.pressAnimation(scaleTo: 0.96))
+        .modifier(NetworkSelectionPulse(isSelected: selected == network.id))
         .onDrag {
           guard editing, !(pinned.count == 1 && pinned.contains(network.id)) else { return NSItemProvider() }
           UIImpactFeedbackGenerator(style: .soft).impactOccurred()
@@ -459,6 +460,32 @@ struct NetworkSelector: View {
   private func load() async {
     do { _ = try await BackendNetworksClient().fetchNetworks(); error = false }
     catch { self.error = true }
+  }
+}
+
+private struct NetworkSelectionPulse: ViewModifier {
+  let isSelected: Bool
+  @State private var scale: CGFloat = 1
+  @State private var pulseGeneration = 0
+
+  func body(content: Content) -> some View {
+    content
+      .scaleEffect(scale)
+      .onChange(of: isSelected) { _, selected in
+        pulseGeneration &+= 1
+        let generation = pulseGeneration
+        guard selected else {
+          scale = 1
+          return
+        }
+        // NetworkSelector.tsx:257-265; animationConfigs.ts:13-14,63.
+        withAnimation(.timingCurve(0.25, 0.46, 0.45, 0.94, duration: 0.11)) {
+          scale = 0.93
+        } completion: {
+          guard generation == pulseGeneration else { return }
+          withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.2)) { scale = 1 }
+        }
+      }
   }
 }
 

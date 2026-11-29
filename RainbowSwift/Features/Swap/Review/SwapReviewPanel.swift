@@ -329,6 +329,8 @@ struct SwapHoldButton: View {
       }
       .clipShape(Capsule())
       .opacity(disabled ? 0.6 : 1)
+      // SwapActionButton.tsx:104; animationConfigs.ts:14,66.
+      .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.4), value: disabled)
       .scaleEffect(pressing ? 0.9 : 1)
       .contentShape(Capsule())
       .onLongPressGesture(minimumDuration: 0.4, maximumDistance: 30, pressing: { down in
@@ -336,9 +338,10 @@ struct SwapHoldButton: View {
         pressing = down
         onPressingChanged(down)
         if down {
-          withAnimation(.easeInOut(duration: 0.4)) { progress = 1 }
+          // SwapBottomPanel.tsx:185-195; animationConfigs.ts:26,46.
+          withAnimation(.timingCurve(0.37, 0, 0.63, 1, duration: 0.4)) { progress = 1 }
         } else {
-          withAnimation(.spring()) { progress = 0 }
+          withAnimation(.interpolatingSpring(mass: 3, stiffness: 800, damping: 500)) { progress = 0 }
         }
       }, perform: {
         guard !disabled else { return }

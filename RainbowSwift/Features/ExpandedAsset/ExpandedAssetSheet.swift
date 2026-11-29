@@ -1412,6 +1412,7 @@ private struct AssetCandlestickChart: View {
   let asset: WalletAsset
   @Environment(\.colorScheme) private var colorScheme
   let accent: Color
+  private var selectorBackground: Color { colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white }
   @Binding var displayedPrice: Double?
   @Binding var displayedChange: Double?
   @Binding var isInspecting: Bool
@@ -1435,12 +1436,14 @@ private struct AssetCandlestickChart: View {
   var body: some View {
     VStack(spacing: 0) {
       CandlestickChart(candles: candles, symbol: asset.symbol, accent: accent,
-                       background: colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white,
+                       background: selectorBackground,
                        loading: loading, failed: failed, onRetry: { retry += 1 },
                        onLoadHistory: { Task { await loadHistory() } },
                        displayedPrice: $displayedPrice, displayedChange: $displayedChange,
                        isInspecting: $isInspecting, snapSignal: snapSignal)
         .id(resolution)
+      // TimeframeSelector.tsx:384-397 getInitialScrollPosition: open with the selected pill centred.
+      ScrollViewReader { proxy in
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 3) {
           ForEach(CandleResolution.allCases, id: \.self) { item in
@@ -1454,14 +1457,26 @@ private struct AssetCandlestickChart: View {
                 .overlay(Capsule().stroke(item == resolution ? accent.opacity(0.06) : .clear, lineWidth: 1))
             }
             .accessibilityAddTraits(item == resolution ? .isSelected : [])
+            .id(item)
           }
         }
-        // TimeframeSelector.tsx:31-35,494: pills start at BASE_HORIZONTAL_INSET (28) and end
-        // clear of the toggle (RIGHT_INSET 74); the chart bleeds 24 each side, so scroll-frame
-        // insets are 28+24 / 74+24. The toggle shares this row rather than sitting above it.
-        .padding(.leading, 52).padding(.trailing, 98)
+        // TimeframeSelector.tsx:31-35,494: pills start at BASE_HORIZONTAL_INSET (28) and end clear of the
+        // chart-type toggle (RIGHT_INSET = 28 + 34 + 12). The chart frame is already screen-width.
+        .padding(.leading, 28).padding(.trailing, 74)
       }
       .scrollIndicators(.hidden)
+      .onAppear { proxy.scrollTo(resolution, anchor: .center) }
+      }
+      // TimeframeSelector.tsx:124-146: background-coloured edge fades; the right one sits under the
+      // toggle and swallows touches (pointerEvents="auto") so pills never peek out beneath it.
+      .overlay(alignment: .leading) {
+        LinearGradient(colors: [selectorBackground, selectorBackground.opacity(0)], startPoint: .leading, endPoint: .trailing)
+          .frame(width: 28).allowsHitTesting(false)
+      }
+      .overlay(alignment: .trailing) {
+        LinearGradient(colors: [selectorBackground.opacity(0), selectorBackground], startPoint: .leading, endPoint: .trailing)
+          .frame(width: 74).contentShape(Rectangle())
+      }
       .padding(.top, 20)
       .offset(y: -2)
     }

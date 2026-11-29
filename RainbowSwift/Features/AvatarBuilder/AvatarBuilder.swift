@@ -13,6 +13,7 @@ struct AvatarBuilder: View {
   var onClose: () -> Void
   @State private var category = 0
   @State private var scrollOffset: CGFloat = 0
+  @State private var sectionPositions: [Int: CGFloat] = [:]
 
   private let sections: [(String, String, CGFloat)] = [
     ("smileys", "EmojiSmileys", 138), ("animals", "EmojiAnimals", 143),
@@ -112,6 +113,7 @@ struct AvatarBuilder: View {
               .coordinateSpace(name: "emojiScroll")
               .onPreferenceChange(AvatarScrollOffset.self) { scrollOffset = $0 }
               .onPreferenceChange(AvatarSectionPositions.self) { positions in
+                sectionPositions = positions
                 if let current = positions.filter({ $0.value <= 0 }).max(by: { $0.key < $1.key })?.key {
                   category = current
                 } else if let first = positions.min(by: { $0.key < $1.key })?.key {
@@ -130,6 +132,8 @@ struct AvatarBuilder: View {
                   Spacer()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // EmojiSelector.tsx:155-169; EmojisStickyListItem.tsx:22-27
+                .opacity(Double(min(1, max(0, (sectionPositions[category + 1] ?? 40) / 40))))
                 .allowsHitTesting(false)
               }
               HStack(spacing: 0) {

@@ -121,12 +121,15 @@ struct AssetChart: View {
       .accessibilityIdentifier("expanded-state-header")
       .opacity(showCandles && candleInspecting ? 0 : 1)
       .scaleEffect(showCandles && candleInspecting ? 0.98 : 1)
-      .animation(.easeInOut(duration: 0.16), value: candleInspecting)
+      // Chart.tsx:213-218 uses buttonPressConfig.
+      .animation(.timingCurve(0.25, 0.46, 0.45, 0.94, duration: 0.16), value: candleInspecting)
       if showCandles {
         candleChart($candlePrice, $candleChange, $candleInspecting, $candleTimeframe)
           .padding(.horizontal, -24)
           .padding(.top, 5)
-          .overlay(alignment: .bottomTrailing) { chartTypeToggle.padding(.trailing, 52).offset(y: -2) }
+          // TimeframeSelector.tsx:477-489 right: 28 from the screen edge; this overlay's frame ends 24pt
+          // short of the screen because the -24 bleed does not widen the reported frame.
+          .overlay(alignment: .bottomTrailing) { chartTypeToggle.padding(.trailing, 4).offset(y: -2) }
       } else {
       VStack(spacing: 20) {
         AssetLineChart(points: points, color: accent, background: background,
@@ -164,6 +167,8 @@ struct AssetChart: View {
           .frame(height: 34)
           chartTypeToggle
         }
+        // TimeframeSelector.tsx:31-35: BASE_HORIZONTAL_INSET 28 (content already sits at 24).
+        .padding(.horizontal, 4)
       }
       }
     }
@@ -172,7 +177,10 @@ struct AssetChart: View {
   private var chartTypeToggle: some View {
     Button {
       UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-      storedShowCandles.toggle()
+      // TimeframeSelector.tsx:295-299 uses snappyMediumSpringConfig.
+      withAnimation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70)) {
+        storedShowCandles.toggle()
+      }
     } label: {
       HStack(spacing: 2) {
         candleIcon(color: RColor.negative, height: 8)
@@ -182,7 +190,7 @@ struct AssetChart: View {
       .background(accent.opacity(showCandles ? 0.08 : 0.04), in: Circle())
       .overlay(Circle().stroke(accent.opacity(colorScheme == .dark ? 0.08 : 0.04), lineWidth: 2))
     }
-    .buttonStyle(.plain)
+    .buttonStyle(ChartTypeToggleButtonStyle())
   }
 
   private func candleIcon(color: Color, height: CGFloat) -> some View {
@@ -224,6 +232,15 @@ struct AssetChart: View {
     if selectedPoint == nil && period == .day { return liveTokens.quote?.dayChange ?? asset.relativeChange24h }
     if selectedPoint == nil && period == .hour { return liveTokens.quote?.hourChange ?? asset.relativeChange24h }
     return chartChange
+  }
+}
+
+private struct ChartTypeToggleButtonStyle: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .scaleEffect(configuration.isPressed ? 0.75 : 1)
+      // TimeframeSelector.tsx:314-318 and animationConfigs.ts:62.
+      .animation(.timingCurve(0.25, 0.46, 0.45, 0.94, duration: 0.16), value: configuration.isPressed)
   }
 }
 private enum AssetChartPeriod: String, CaseIterable, Identifiable {

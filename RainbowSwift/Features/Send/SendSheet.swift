@@ -115,6 +115,11 @@ struct SendSheet: View {
     )
   }
 
+  private var assetPickerVisible: Bool {
+    canSelectAsset && selected == nil && selectedNFT == nil &&
+      !(app.assetStore.userAssets?.isEmpty == true && nftStore.collections.isEmpty)
+  }
+
   private var gasEstimateID: String {
     GasSuggestions.estimateID(speed: gasSpeed, custom: customFee, suggestions: gasSuggestions)
   }
@@ -355,7 +360,8 @@ struct SendSheet: View {
             }
             if !groupedSendAssets.below.isEmpty {
               Button {
-                withAnimation { smallBalancesOpen.toggle() }
+                // SendAssetList.js:185-186 animates the disclosure layout and opacity.
+                withAnimation(.easeInOut(duration: 0.2)) { smallBalancesOpen.toggle() }
               } label: {
                 HStack(spacing: 6) {
                   Text(L.t(smallBalancesOpen ? "button.less" : "button.all"))
@@ -374,14 +380,22 @@ struct SendSheet: View {
                   SendAssetRow(asset: asset) { selected = asset; amount = ""; usd = ""; gasLimit = nil; recipientFocused = false; focusedField = .usd }
                     .accessibilityIdentifier("send-shitcoin")
                 }
+                .transition(.opacity)
               }
             }
             SendNFTPicker(store: nftStore) { token in selectedNFT = token; recipientFocused = false }
           }.padding(.horizontal, 19).padding(.top, 8)
         }
         .accessibilityIdentifier("send-asset-list")
+        // FlyInAnimation.tsx:21-30; SendAssetList.js:281-293.
+        .transition(.asymmetric(
+          insertion: .offset(y: 16).combined(with: .opacity)
+            .animation(.timingCurve(0.4, 0, 0.22, 1, duration: 0.1).delay(0.033)),
+          removal: .opacity.animation(.timingCurve(0.4, 0, 0.22, 1, duration: 0.033))
+        ))
       }
     }
+    .animation(.default, value: assetPickerVisible)
     .ignoresSafeArea(.container, edges: keyboardVisible ? [] : .bottom)
     .background(RColor.surfacePrimary)
     .onAppear { hasClipboardData = UIPasteboard.general.hasStrings }

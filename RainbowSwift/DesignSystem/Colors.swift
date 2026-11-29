@@ -28,6 +28,8 @@ extension Color {
   static let green60 = Color(hex: 0x1DB847)
   static let green70 = Color(hex: 0x189943)
   static let green80 = Color(hex: 0x09752D)
+  /// src/styles/colors.ts:193 checkmarkAnimation and LargeCheckmarkIcon.tsx:9 fill.
+  static let checkmarkGreen = Color(hex: 0x1FC24A)
   // blue
   static let blue10 = Color(hex: 0xEDF9FF)
   static let blue20 = Color(hex: 0xD1EDFF)

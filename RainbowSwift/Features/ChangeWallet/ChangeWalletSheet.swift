@@ -60,7 +60,7 @@ struct ChangeWalletSheet: View {
             RText(L.t("wallet.change_wallet.wallets"), .title20, weight: .heavy)
               .frame(maxWidth: .infinity)
             Button {
-              showEditHint = false
+              withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.3)) { showEditHint = false }
               editMode.toggle()
             } label: {
               RText(L.t(editMode ? "button.done" : "button.edit"), .body17, color: RColor.blue)
@@ -72,13 +72,15 @@ struct ChangeWalletSheet: View {
           .padding(.top, 32).padding(.bottom, 12)
           ScrollView {
             WalletListScrollProbe(state: scrollState).frame(height: 0)
+            // WalletList.tsx:128-137
+            if !visibleWallets.isEmpty {
             VStack(spacing: 0) {
               if pinnedWallets.isEmpty {
                 Color.clear.frame(height: 20)
               } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 26), count: 3), spacing: 26) {
                   ForEach(pinnedWallets) { wallet in
-                    reorderable(wallet, pinned: true) { pinnedWallet(wallet, width: geo.size.width) }
+                    pinnedWallet(wallet, width: geo.size.width)
                   }
                   ForEach(0..<((3 - pinnedWallets.count % 3) % 3), id: \.self) { _ in
                     Circle().fill(RColor.fill).frame(width: min(105, (geo.size.width - 108) / 3))
@@ -96,7 +98,10 @@ struct ChangeWalletSheet: View {
               }
             }
             .padding(.bottom, 67)
+              .transition(.opacity)
+            }
           }
+          .animation(.linear(duration: 0.075), value: visibleWallets.isEmpty)
           .scrollIndicators(.visible)
           .overlay(alignment: .bottom) {
             HStack {
@@ -144,6 +149,11 @@ struct ChangeWalletSheet: View {
             editHint(width: min(geo.size.width * 0.9, 350))
               .padding(.top, 69)
               .padding(.trailing, 6)
+              // FeatureHintTooltip.tsx:159-172
+              .transition(.asymmetric(
+                insertion: .opacity.animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.5)),
+                removal: .opacity.animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.3))
+              ))
           }
         }
         .padding(.horizontal, 8)
@@ -174,7 +184,7 @@ struct ChangeWalletSheet: View {
     }
     .onAppear {
       if !pinStore.hasShownEditHintTooltip {
-        showEditHint = true
+        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.5)) { showEditHint = true }
         pinStore.markEditHintShown()
       }
     }
@@ -335,6 +345,8 @@ struct ChangeWalletSheet: View {
     if editMode {
       content()
         .onDrag {
+          // WalletList.tsx:81-84,91-94
+          UIImpactFeedbackGenerator(style: .light).impactOccurred()
           draggingAddress = wallet.address
           return NSItemProvider(object: wallet.address as NSString)
         }
@@ -346,25 +358,33 @@ struct ChangeWalletSheet: View {
     }
   }
 
-  @ViewBuilder
   private func pinnedWallet(_ wallet: Account, width: CGFloat) -> some View {
-    if editMode {
-      pinnedWalletContent(wallet, width: width)
-    } else {
-      NativeContextMenu(title: walletMenuTitle(wallet), actions: { walletMenuActions(wallet) }) {
-        Button {
-          selectWallet(wallet)
-        } label: {
-          pinnedWalletContent(wallet, width: width)
-        }.buttonStyle(.pressAnimation(scaleTo: 0.92))
+    pinnedWalletContent(wallet, width: width)
+      .onDrag {
+        guard editMode else { return NSItemProvider() }
+        // WalletList.tsx:81-84,91-94
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        draggingAddress = wallet.address
+        return NSItemProvider(object: wallet.address as NSString)
       }
-    }
+      .onDrop(of: [.text], delegate: WalletReorderDelegate(
+        address: wallet.address, pinned: true, draggingAddress: $draggingAddress,
+        store: pinStore, currentOrder: pinnedWallets.map(\.address), enabled: editMode))
+      .overlay {
+        if !editMode {
+          NativeContextMenu(title: walletMenuTitle(wallet), actions: { walletMenuActions(wallet) }) {
+            Button { selectWallet(wallet) } label: {
+              Color.clear.contentShape(Rectangle())
+            }
+            .buttonStyle(.pressAnimation(scaleTo: 0.92))
+          }
+        }
+      }
   }
 
   private func pinnedWalletContent(_ wallet: Account, width: CGFloat) -> some View {
     let size = min(105, (width - 108) / 3)
     return VStack(spacing: 12) {
-      TimelineView(.animation(paused: !editMode)) { timeline in
         ZStack(alignment: .bottomTrailing) {
           Group {
             if let url = wallet.avatarURL {
@@ -388,8 +408,8 @@ struct ChangeWalletSheet: View {
             }.accessibilityLabel(L.t("wallet.action.remove"))
           }
         }
-        .rotationEffect(.degrees(editMode ? 2 * sin(timeline.date.timeIntervalSinceReferenceDate * .pi * 8) : 0))
-      }
+      // PinnedWalletsGrid.tsx:136-137
+      .jiggle(enabled: editMode)
       HStack(spacing: 4) {
         if wallet.ledgerDeviceID != nil { RText("􀤃", .caption13, token: .labelTertiary) }
         if wallet.isReadOnly { RText("􀋮", .caption13, token: .labelTertiary) }
@@ -455,7 +475,9 @@ struct ChangeWalletSheet: View {
       .padding(.vertical, 4)
       .frame(maxWidth: .infinity, alignment: .leading)
       .frame(height: 36)
-      Button { showEditHint = false } label: {
+      Button {
+        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.3)) { showEditHint = false }
+      } label: {
         RText("􀆄", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .heavy), color: RColor.grey60, align: .center)
           .frame(width: 28, height: 36)
       }
@@ -484,19 +506,28 @@ struct ChangeWalletSheet: View {
 
   private func loadBalances() async {
     let wallets = app.wallets
-    if let selected = app.account, let assets = app.assetStore.userAssets {
+    let addresses = wallets.map(\.address)
+    let cached = WalletSummaryClient().cachedBalances(addresses: addresses, currency: currencyCode)
+    for wallet in wallets {
+      if let total = cached[wallet.address.lowercased()] {
+        balances[wallet.id] = AmountFormatting.nativeDisplay(total, currency: currency)
+      }
+    }
+    if let selected = app.account, cached[selected.address.lowercased()] == nil, let assets = app.assetStore.userAssets {
       balances[selected.id] = AmountFormatting.nativeDisplay(assets.reduce(Decimal.zero) { $0 + $1.nativeValue }, currency: currency)
     }
-    for wallet in wallets {
+    guard !wallets.isEmpty else { return }
+    do {
+      let totals = try await WalletSummaryClient().balances(addresses: addresses, currency: currencyCode)
       guard !Task.isCancelled else { return }
-      do {
-        if let total = try await WalletSummaryClient().balance(address: wallet.address, addresses: wallets.map(\.address), currency: currencyCode) {
+      for wallet in wallets {
+        if let total = totals[wallet.address.lowercased()] {
           balances[wallet.id] = AmountFormatting.nativeDisplay(total, currency: currency)
         }
-      } catch {
-        if Task.isCancelled { return }
-        Logger().error("[ChangeWallet] Balance refresh failed: \(error.localizedDescription, privacy: .public)")
       }
+    } catch {
+      if Task.isCancelled { return }
+      Logger().error("[ChangeWallet] Balance refresh failed: \(error as NSError, privacy: .public)")
     }
   }
 }
@@ -577,6 +608,9 @@ private struct WalletReorderDelegate: DropDelegate {
   @Binding var draggingAddress: String?
   let store: WalletPinStore
   let currentOrder: [String]
+  var enabled = true
+
+  func validateDrop(info: DropInfo) -> Bool { enabled }
 
   func dropEntered(info: DropInfo) {
     guard let draggingAddress, draggingAddress != address,
@@ -584,8 +618,11 @@ private struct WalletReorderDelegate: DropDelegate {
           let to = currentOrder.firstIndex(of: address) else { return }
     var order = currentOrder
     order.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
-    if pinned { store.reorderPinned(order) }
-    else { store.reorderUnpinned(order) }
+    // WalletList.tsx:91-94,135-140
+    withAnimation(.interpolatingSpring(mass: 0.8, stiffness: 800, damping: 36)) {
+      if pinned { store.reorderPinned(order) }
+      else { store.reorderUnpinned(order) }
+    }
     UIImpactFeedbackGenerator(style: .light).impactOccurred()
   }
 

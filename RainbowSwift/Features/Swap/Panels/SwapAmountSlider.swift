@@ -61,6 +61,8 @@ struct SwapAmountSlider: View {
         .frame(height: dragging ? 16 : 10)
         .offset(x: CGFloat(overshoot * 0.75))
         .scaleEffect(x: CGFloat((dragging ? 1.025 : 1) + abs(overshoot) / max(Double(width), 1)), y: CGFloat((dragging ? 1.025 : 1) - abs(overshoot) / max(Double(width), 1) * 3))
+        // SwapSlider.tsx:137-142,153; animationConfigs.ts:45.
+        .animation(.interpolatingSpring(mass: 1.25, stiffness: 450, damping: 40), value: dragging)
         .frame(height: 16)
         .overlay(alignment: .trailing) {
           if let quoteUpdatedAt, !dragging {
@@ -103,11 +105,12 @@ struct SwapAmountSlider: View {
               result = velocity > 0 ? (points.first { $0 > position + 0.005 } ?? 1) : (points.last { $0 < position - 0.005 } ?? 0)
             } else if position >= 0.995 { result = 1 }
             else if position < 0.005 { result = 0 }
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+            // SwapSlider.tsx:225,231; animationConfigs.ts:49.
+            withAnimation(.interpolatingSpring(mass: 0.8, stiffness: 275, damping: 100)) {
               position = result
               overshoot = 0
-              dragging = false
             }
+            dragging = false
             onDraggingChanged(false)
             if hasBalance { onChange(result) }
           })

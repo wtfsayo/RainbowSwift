@@ -69,7 +69,6 @@ struct SwapScreen: View {
   @State private var focusedEntry: SwapEntry = .inputAmount
   @State private var entryMethod: SwapEntry = .inputAmount
   @State private var rateIndex = 0
-  @State private var flipRotation = 0.0
   @Namespace private var panelNamespace
   @State private var sliderDragging = false
   @State private var holdingSwap = false
@@ -446,14 +445,12 @@ struct SwapScreen: View {
           focusedEntry = .inputAmount
           outputAmount = ""
           outputNativeAmount = ""
-          flipRotation += 180
         }
         nativeGasReserve = nil
         nativeGasFeeRange = nil
         gasLimit = nil
       } label: {
         RText("􀆈", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .heavy), color: RColor.labelTertiary.opacity(colorScheme == .dark ? 0.6 : 0.8))
-          .rotationEffect(.degrees(flipRotation))
           .frame(width: 30, height: 30)
           .background { RainbowBlurView(style: colorScheme == .dark ? .regular : .light, intensity: 10).clipShape(Circle()) }
           .overlay(Circle().stroke((colorScheme == .dark ? RColor.Wallet.paleLabel : RColor.Wallet.p3White).opacity(colorScheme == .dark ? 0.03 : 0.5), lineWidth: 4.0 / 3.0))
@@ -501,6 +498,8 @@ struct SwapScreen: View {
           .buttonStyle(.pressAnimation(scaleTo: 0.9))
           .disabled(!quoteIsCurrent || !hasEnoughBalance || app.account?.isReadOnly != false)
           .opacity(!quoteIsCurrent || !hasEnoughBalance ? 0.4 : 1)
+          // ReviewButton.tsx:16-22; animationConfigs.ts:14,66.
+          .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.4), value: !quoteIsCurrent || !hasEnoughBalance)
         }
       }.padding(.horizontal, 24).frame(height: 30)
   }
@@ -572,6 +571,8 @@ struct SwapScreen: View {
             .buttonStyle(.pressAnimation(scaleTo: 0.9))
             .disabled(!canOpenReview)
             .opacity(canOpenReview ? 1 : 0.6)
+            // SwapActionButton.tsx:104; animationConfigs.ts:14,66.
+            .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.4), value: canOpenReview)
             .accessibilityIdentifier("swap-bottom-action-button")
           }
           .padding(.horizontal, 20)
@@ -649,16 +650,28 @@ struct SwapScreen: View {
       }
     }
     .overlay(alignment: .bottom) {
+      ZStack(alignment: .bottom) {
       if editingGas {
         gasPanel.padding(.horizontal, 12).padding(.bottom, max(28, UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.bottom ?? 0))
           .offset(y: panelDragOffset).simultaneousGesture(panelDismissGesture)
+          // GasPanel.tsx:437-442.
+          .transition(.asymmetric(
+            insertion: .opacity.animation(.interpolatingSpring(mass: 1.2, stiffness: 750, damping: 100).delay(0.12)),
+            removal: .opacity.animation(.interpolatingSpring(mass: 1.2, stiffness: 750, damping: 100))))
       } else if showingSettings {
         settings.padding(.horizontal, 12).padding(.bottom, max(28, UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.bottom ?? 0))
           .offset(y: panelDragOffset).simultaneousGesture(panelDismissGesture)
       } else if reviewing {
         review.padding(.horizontal, 12).padding(.bottom, max(28, UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.bottom ?? 0))
           .offset(y: panelDragOffset).simultaneousGesture(panelDismissGesture)
+          // ReviewPanel.tsx:288-293.
+          .transition(.asymmetric(
+            insertion: .opacity.animation(.interpolatingSpring(mass: 1.2, stiffness: 750, damping: 100).delay(0.12)),
+            removal: .opacity.animation(.interpolatingSpring(mass: 1.2, stiffness: 750, damping: 100))))
       }
+      }
+      .animation(.interpolatingSpring(mass: 1.2, stiffness: 750, damping: 100), value: editingGas)
+      .animation(.interpolatingSpring(mass: 1.2, stiffness: 750, damping: 100), value: reviewing)
     }
     .onChange(of: panelDragActive) { _, active in
       if !active { panelDragStart = nil }

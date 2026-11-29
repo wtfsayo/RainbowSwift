@@ -179,6 +179,7 @@
 		4C290347DE65411411D7C1B1 /* BrowserStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 351CAEC6D8A3672AE72A7359 /* BrowserStore.swift */; };
 		4C39F5C47D264296F7214592 /* og@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = 6DA1B91C64C79FBEBB0BE8EF /* og@3x.png */; };
 		4C401E2CFF6A11FCCCEDF4A5 /* hi_IN.json in Resources */ = {isa = PBXBuildFile; fileRef = 0667B8F8AD553000B08836BE /* hi_IN.json */; };
+		4C6A5B6580117366D4451AD5 /* JiggleAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74BFFD925FD049418A04DEBF /* JiggleAnimation.swift */; };
 		4CB7D29095A81BF731349DCA /* DelegationExecutionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEE5343C34C12E5651B44656 /* DelegationExecutionService.swift */; };
 		4CE92FC730B8C9311396D173 /* PolymarketBrowseStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAC8717C73A8DDF4F780E408 /* PolymarketBrowseStore.swift */; };
 		4D049DBAE54E4651C71D453A /* BackendNetworks.json in Resources */ = {isa = PBXBuildFile; fileRef = A6971432A72780468590BD24 /* BackendNetworks.json */; };
@@ -346,6 +347,7 @@
 		A44036C158C052B95DB5FBD6 /* ContactsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D573E58F7DB3D692FD7F87E4 /* ContactsStore.swift */; };
 		A4CECE7DB451C6CA3ACDA365 /* ru_RU.json in Resources */ = {isa = PBXBuildFile; fileRef = BF501B0311DB9BD46F8FC236 /* ru_RU.json */; };
 		A578FB80F9FC6CA4D6D413D9 /* SmartWalletActivationCallout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78FB298C319911D4806BA3C1 /* SmartWalletActivationCallout.swift */; };
+		A5914BD265E7A2961996CF5F /* CheckmarkAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23E5D3E0E7FC098C9DD01891 /* CheckmarkAnimation.swift */; };
 		A652897D40DCC1CB05B16966 /* PolymarketBuyQuote.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1381984F39073843556C99F3 /* PolymarketBuyQuote.swift */; };
 		A816AFBEF7CF38363D044A48 /* ClaimablesEmpty.json in Resources */ = {isa = PBXBuildFile; fileRef = 95F1F6251F733C7AF6A8C3D0 /* ClaimablesEmpty.json */; };
 		A9D8F141BA12504B9571F33A /* HyperliquidOrderBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2236B02FE01CEC236B3C72F /* HyperliquidOrderBuilder.swift */; };
@@ -612,6 +614,7 @@
 		21A2046AB351DCDF3B4A5FDC /* NativeContextMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeContextMenu.swift; sourceTree = "<group>"; };
 		22C9522C8E8AEAD7F3F6687C /* PerpsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerpsStore.swift; sourceTree = "<group>"; };
 		23AFF56010C4B0FAF30D1129 /* SessionEntryPromptSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionEntryPromptSync.swift; sourceTree = "<group>"; };
+		23E5D3E0E7FC098C9DD01891 /* CheckmarkAnimation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheckmarkAnimation.swift; sourceTree = "<group>"; };
 		24D6578D461BBE5E148D9267 /* NetworkExplainContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkExplainContent.swift; sourceTree = "<group>"; };
 		25300E42093FAC28DF031B6B /* RText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RText.swift; sourceTree = "<group>"; };
 		25BD6E00BD4AF5E60A8F2159 /* ImageColors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageColors.swift; sourceTree = "<group>"; };
@@ -767,6 +770,7 @@
 		740149391F059FB4927077FD /* WalletErrorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletErrorSheet.swift; sourceTree = "<group>"; };
 		7480566416743CBD25FB5B4D /* EthereumRPC.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EthereumRPC.swift; sourceTree = "<group>"; };
 		749163B63271741CE508284A /* WalletStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletStoreTests.swift; sourceTree = "<group>"; };
+		74BFFD925FD049418A04DEBF /* JiggleAnimation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JiggleAnimation.swift; sourceTree = "<group>"; };
 		74D7CC4782F625F00D8702D2 /* LedgerTransaction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerTransaction.swift; sourceTree = "<group>"; };
 		753CD4BD518859A51D800539 /* PolymarketConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolymarketConfig.swift; sourceTree = "<group>"; };
 		7559F0E08EB06D5EC7E5D0FD /* SF-Pro-Rounded-Heavy.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "SF-Pro-Rounded-Heavy.otf"; sourceTree = "<group>"; };
@@ -1890,6 +1894,7 @@
 				3A3A4054F93AB4AB06E2855D /* AnimatedNumber.swift */,
 				58663D86247D54FE313C54DF /* ButtonPressAnimation.swift */,
 				8FFA8C21FD3DB89C23198AF3 /* Cards.swift */,
+				23E5D3E0E7FC098C9DD01891 /* CheckmarkAnimation.swift */,
 				33B12B49E5979E7304FF9FB7 /* Colors.swift */,
 				9F20E69A569482651AB519C2 /* Colors+Perps.swift */,
 				A5955349635D12A29CA11C86 /* Colors+Polymarket.swift */,
@@ -1897,6 +1902,7 @@
 				B7586AF397687FCA67F2CB70 /* Colors+Shell.swift */,
 				4AC38A179B28A2689546B050 /* Colors+Wallet.swift */,
 				BF5AED55C8E1433E1AABF331 /* DevButton.swift */,
+				74BFFD925FD049418A04DEBF /* JiggleAnimation.swift */,
 				13DDB05124E3F97BBBE73CBC /* KeyboardFrameTracker.swift */,
 				21A2046AB351DCDF3B4A5FDC /* NativeContextMenu.swift */,
 				D2A4D5438585D9C62E7D8134 /* NumberPad.swift */,
@@ -2780,6 +2786,7 @@
 				5BB4C7CC7A5B5E67000B952D /* ChangeWalletSheet.swift in Sources */,
 				2CACCC5BEE2F8F4647E3BFC2 /* ChartPreferences.swift in Sources */,
 				332A5D97B45A9C1F6908F925 /* ChartSampler.swift in Sources */,
+				A5914BD265E7A2961996CF5F /* CheckmarkAnimation.swift in Sources */,
 				EE5933363A4E47A1DDE016E8 /* ChooseWalletGroup.swift in Sources */,
 				408654706DBB8F7942776CB7 /* ClaimAirdropSheet.swift in Sources */,
 				7DAE0AC399E50940D267DDFB /* ClaimClaimablePanel.swift in Sources */,
@@ -2871,6 +2878,7 @@
 				CD9E338F45F54E92360F2E7A /* HyperliquidSigning.swift in Sources */,
 				4295C7DDB8943CDCAC36F9A8 /* ImageColors.swift in Sources */,
 				C9D3FB62A35DBA9F43FEC3AC /* ImportOrWatchWalletSheet.swift in Sources */,
+				4C6A5B6580117366D4451AD5 /* JiggleAnimation.swift in Sources */,
 				D3D8F121E29869739402D112 /* KeyboardFrameTracker.swift in Sources */,
 				4300C52294788E99042B355C /* L.swift in Sources */,
 				6C96827D05B2E1B14566C76F /* LearnCard.swift in Sources */,
