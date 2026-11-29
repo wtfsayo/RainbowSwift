@@ -998,7 +998,7 @@ private struct DiscoverSearchSwipeCancellation: UIViewRepresentable {
       next?.addGestureRecognizer(pan)
     }
 
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
       let velocity = pan.velocity(in: scrollView)
       return abs(velocity.x) > abs(velocity.y)
     }
