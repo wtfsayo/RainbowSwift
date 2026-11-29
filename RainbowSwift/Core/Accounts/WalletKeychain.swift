@@ -55,16 +55,21 @@ enum WalletKeychain {
     guard status == errSecSuccess || status == errSecItemNotFound else { throw WalletError.keychain }
   }
 
+  /// Never shows Face ID/passcode: the item is protected by `.userPresence`, so the lookup forbids interaction and
+  /// treats "authentication required" as present (react-native-keychain `has` uses kSecUseAuthenticationUIFail the same way).
   static func contains(for id: UUID, service: String) throws -> Bool {
+    let context = LAContext()
+    context.interactionNotAllowed = true
     let query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: service,
       kSecAttrAccount as String: id.uuidString,
       kSecReturnAttributes as String: true,
       kSecMatchLimit as String: kSecMatchLimitOne,
+      kSecUseAuthenticationContext as String: context,
     ]
     switch SecItemCopyMatching(query as CFDictionary, nil) {
-    case errSecSuccess: return true
+    case errSecSuccess, errSecInteractionNotAllowed: return true
     case errSecItemNotFound: return false
     default: throw WalletError.keychain
     }
