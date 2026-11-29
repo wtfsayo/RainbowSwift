@@ -440,7 +440,11 @@ struct SportsScreen: View {
       selectedOutcome = PolymarketTradeEntry(eventID: outcome.eventId, marketID: outcome.marketId, outcomeIndex: outcome.outcomeIndex, tokenID: outcome.tokenId)
     }
     .contentShape(Rectangle())
-    .onTapGesture { selectedGame = game }
+    .onTapGesture {
+      // Navigation.tsx:210: prefetchRoute warms the event store as navigation dispatches.
+      PolymarketStore.prefetchEvent(game.id)
+      selectedGame = game
+    }
   }
 
   private func open(_ id: String) {

@@ -409,6 +409,16 @@ struct DappBrowserScreen: View {
                 .frame(width: size.width, height: transform.height, alignment: .top)
                 .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: transform.borderRadius, style: .continuous))
+                .overlay {
+                  // WebViewBorder.tsx:26-57,68-82: dark mode draws a rounded border over non-homepage tabs,
+                  // fading out as the tab overview appears.
+                  if colorScheme == .dark, !tab.isHome {
+                    RoundedRectangle(cornerRadius: transform.borderRadius, style: .continuous)
+                      .strokeBorder(RColor.shellWhite.opacity(0.08), lineWidth: 4 / 3)
+                      .opacity(max(0, 1 - min(100, tabViewProgress) / 100))
+                      .allowsHitTesting(false)
+                  }
+                }
                 .scaleEffect(transform.scale, anchor: .top)
                 .offset(x: transform.x + (tabDragOffsets[tab.id] ?? 0),
                   y: transform.y + tabScrollOffset * (1 - min(1, max(0, tabViewProgress / 100))))
@@ -441,6 +451,7 @@ struct DappBrowserScreen: View {
         }
         .coordinateSpace(name: "browserTabScroll")
         .scrollDisabled(!showingTabs)
+        .scrollIndicators(.hidden)
         .onPreferenceChange(BrowserScrollOffsetKey.self) { tabScrollOffset = $0 }
         .onAppear {
           browserSize = size

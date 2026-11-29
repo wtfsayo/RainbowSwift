@@ -126,7 +126,7 @@ struct AssetChart: View {
         candleChart($candlePrice, $candleChange, $candleInspecting, $candleTimeframe)
           .padding(.horizontal, -24)
           .padding(.top, 5)
-          .overlay(alignment: .bottomTrailing) { chartTypeToggle.padding(.trailing, 6).offset(y: -2) }
+          .overlay(alignment: .bottomTrailing) { chartTypeToggle.padding(.trailing, 52).offset(y: -2) }
       } else {
       VStack(spacing: 20) {
         AssetLineChart(points: points, color: accent, background: background,

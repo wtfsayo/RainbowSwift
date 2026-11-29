@@ -88,50 +88,63 @@ struct BrowserHomepage: View {
     }
   }
 
+  @ViewBuilder
   private func cards(_ sites: [BrowserSite], width: CGFloat, recent: Bool) -> some View {
-    ScrollView(.horizontal) {
-      HStack(spacing: 12) {
-        if !recent, let featured = store.featured, let target = featured.ctas?.first?.href {
-          let site = BrowserSite(name: featured.title, url: featured.description, image: featured.imageUrl)
-          Button {
-            Task {
-              await store.trackFeatured(featured, type: "CLICK")
-              store.open(target)
-            }
-          } label: {
-            cardAppearance(site, width: width)
-          }.buttonStyle(.pressAnimation(scaleTo: 0.94))
-        }
-        ForEach(sites) { site in
-          Button { store.open(site.url) } label: {
-            cardAppearance(site, width: width)
+    if recent {
+      // Homepage.tsx:286-294: recents are a plain row at device width; overflow clips at the screen edge.
+      cardRow(sites, width: width, recent: recent)
+    } else {
+      // Homepage.tsx:136-142: trending snaps to each card's leading edge with fast deceleration and no interval momentum.
+      ScrollView(.horizontal) {
+        cardRow(sites, width: width, recent: recent)
+          .padding(.horizontal, 24)
+          .scrollTargetLayout()
+      }
+      .padding(.horizontal, -24)
+      .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
+      .scrollIndicators(.hidden)
+    }
+  }
+
+  private func cardRow(_ sites: [BrowserSite], width: CGFloat, recent: Bool) -> some View {
+    HStack(spacing: 12) {
+      if !recent, let featured = store.featured, let target = featured.ctas?.first?.href {
+        let site = BrowserSite(name: featured.title, url: featured.description, image: featured.imageUrl)
+        Button {
+          Task {
+            await store.trackFeatured(featured, type: "CLICK")
+            store.open(target)
           }
-          .buttonStyle(.pressAnimation(scaleTo: 0.94))
-          .overlay(alignment: .topTrailing) {
-            if recent {
-            Menu {
-              let isFavorite = store.isFavorite(site.url)
-              Button(L.t(isFavorite ? "dapp_browser.menus.undo_favorite" : "dapp_browser.menus.favorite"), systemImage: isFavorite ? "star.slash" : "star") {
-                var favorite = site
-                if !isFavorite { favorite.name = BrowserIdentity.favoriteName(for: site.url) }
-                store.toggleFavorite(favorite)
-              }
-              Button(L.t("dapp_browser.menus.remove"), systemImage: "trash") { store.recents.removeAll { $0.url == site.url } }
-            } label: {
-              RText("􀍠", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .heavy), token: .labelSecondary, align: .center)
-                .frame(width: 24, height: 24)
-                .rainbowBackground(.fillQuaternary, in: RoundedRectangle(cornerRadius: 12))
-                .frame(width: 48, height: 48)
+        } label: {
+          cardAppearance(site, width: width)
+        }.buttonStyle(.pressAnimation(scaleTo: 0.94))
+      }
+      ForEach(sites) { site in
+        Button { store.open(site.url) } label: {
+          cardAppearance(site, width: width)
+        }
+        .buttonStyle(.pressAnimation(scaleTo: 0.94))
+        .overlay(alignment: .topTrailing) {
+          if recent {
+          Menu {
+            let isFavorite = store.isFavorite(site.url)
+            Button(L.t(isFavorite ? "dapp_browser.menus.undo_favorite" : "dapp_browser.menus.favorite"), systemImage: isFavorite ? "star.slash" : "star") {
+              var favorite = site
+              if !isFavorite { favorite.name = BrowserIdentity.favoriteName(for: site.url) }
+              store.toggleFavorite(favorite)
             }
-            .accessibilityLabel(L.t("dapp_browser.menus.remove"))
-            }
+            Button(L.t("dapp_browser.menus.remove"), systemImage: "trash") { store.recents.removeAll { $0.url == site.url } }
+          } label: {
+            RText("􀍠", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .heavy), token: .labelSecondary, align: .center)
+              .frame(width: 24, height: 24)
+              .rainbowBackground(.fillQuaternary, in: RoundedRectangle(cornerRadius: 12))
+              .frame(width: 48, height: 48)
+          }
+          .accessibilityLabel(L.t("dapp_browser.menus.remove"))
           }
         }
       }
-      .padding(.horizontal, 24)
     }
-    .padding(.horizontal, -24)
-    .scrollIndicators(.hidden)
   }
 
   private func cardAppearance(_ site: BrowserSite, width: CGFloat) -> some View {

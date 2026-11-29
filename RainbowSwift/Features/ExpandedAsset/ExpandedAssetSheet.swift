@@ -1420,9 +1420,14 @@ private struct AssetCandlestickChart: View {
             .accessibilityAddTraits(item == resolution ? .isSelected : [])
           }
         }
+        // TimeframeSelector.tsx:31-35,494: pills start at BASE_HORIZONTAL_INSET (28) and end
+        // clear of the toggle (RIGHT_INSET 74); the chart bleeds 24 each side, so scroll-frame
+        // insets are 28+24 / 74+24. The toggle shares this row rather than sitting above it.
+        .padding(.leading, 52).padding(.trailing, 98)
       }
+      .scrollIndicators(.hidden)
       .padding(.top, 20)
-      .offset(x: -4, y: -2)
+      .offset(y: -2)
     }
     .onChange(of: displayedPrice, initial: true) { _, value in inspectedPrice = isInspecting ? value : nil }
     .onChange(of: isInspecting) { _, value in inspectedPrice = value ? displayedPrice : nil }

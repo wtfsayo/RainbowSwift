@@ -444,30 +444,68 @@ enum PolymarketWalletCache {
 
 
 
+  // prefetchRegistry.ts:23-30: navigating to POLYMARKET_EVENT_SCREEN warms the shared event
+  // query store before the sheet mounts. This cache is the port's equivalent of
+  // usePolymarketEventStore (polymarketEventStore.ts:29-39): 2-minute staleness, 10-minute retention.
+  private struct CachedEvent {
+    var event: PolymarketEvent
+    var teams: [PolymarketTeam]?
+    var color: PolymarketThemeColor
+    var fetchedAt: Date
+  }
+  private static var cachedEvents: [String: CachedEvent] = [:]
+
+  /// Warms the shared event cache so an event sheet opens populated. Called at the same moment RN
+  /// dispatches navigation (Navigation.tsx:210), i.e. when the user opens the event.
+  static func prefetchEvent(_ eventId: String) {
+    let cached = cachedEvents[eventId]
+    guard cached == nil || Date().timeIntervalSince(cached!.fetchedAt) > 120 else { return }
+    Task { @MainActor in
+      if let fetched = try? await fetchEvent(eventId: eventId) {
+        cachedEvents[eventId] = CachedEvent(event: fetched.event, teams: fetched.teams, color: fetched.color, fetchedAt: Date())
+        cachedEvents = cachedEvents.filter { Date().timeIntervalSince($0.value.fetchedAt) < 600 }
+      }
+    }
+  }
+
+  private static func fetchEvent(eventId: String) async throws -> (event: PolymarketEvent, teams: [PolymarketTeam]?, color: PolymarketThemeColor) {
+    var components = URLComponents(string: "https://gamma-api.polymarket.com")!
+    components.path = "/events/" + eventId
+    guard let url = components.url else { throw URLError(.badURL) }
+    var request = URLRequest(url: url)
+    request.timeoutInterval = 15
+    let (data, response) = try await URLSession.shared.data(for: request)
+    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+      throw URLError(.badServerResponse)
+    }
+    let event = try JSONDecoder().decode(PolymarketEvent.self, from: data)
+    // fetchPolymarketEvent: game events resolve their teams before the event is published (`if (event.gameId)`).
+    let teams: [PolymarketTeam]? = event.hasGame ? await PolymarketTeamsAPI.fetchTeams(for: event) : nil
+    let color = await PolymarketRedeemImageColor.card(url: (event.image ?? event.icon).flatMap(URL.init(string:)))
+      ?? PolymarketTeamColors.colorBySeed(event.id)
+    return (event, teams, color)
+  }
+
   func load(eventId: String) async {
     let requestID = UUID()
     self.requestID = requestID
+    if let cached = PolymarketStore.cachedEvents[eventId], Date().timeIntervalSince(cached.fetchedAt) < 120 {
+      event = cached.event
+      teams = cached.teams
+      eventColor = cached.color
+      isLoading = false
+      error = nil
+      return
+    }
     isLoading = true
     error = nil
     do {
-      var components = URLComponents(string: "https://gamma-api.polymarket.com")!
-      components.path = "/events/" + eventId
-      guard let url = components.url else { throw URLError(.badURL) }
-      var request = URLRequest(url: url)
-      request.timeoutInterval = 15
-      let (data, response) = try await URLSession.shared.data(for: request)
-      guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-        throw URLError(.badServerResponse)
-      }
-      let event = try JSONDecoder().decode(PolymarketEvent.self, from: data)
-      // fetchPolymarketEvent: game events resolve their teams before the event is published (`if (event.gameId)`).
-      var teams: [PolymarketTeam]?
-      if event.hasGame { teams = await PolymarketTeamsAPI.fetchTeams(for: event) }
-      let color = await PolymarketRedeemImageColor.card(url: (event.image ?? event.icon).flatMap(URL.init(string:)))
+      let fetched = try await PolymarketStore.fetchEvent(eventId: eventId)
+      PolymarketStore.cachedEvents[eventId] = PolymarketStore.CachedEvent(event: fetched.event, teams: fetched.teams, color: fetched.color, fetchedAt: Date())
       guard self.requestID == requestID else { return }
-      self.event = event
-      self.teams = teams
-      eventColor = color ?? PolymarketTeamColors.colorBySeed(event.id)
+      self.event = fetched.event
+      self.teams = fetched.teams
+      eventColor = fetched.color
       isLoading = false
     } catch {
       guard self.requestID == requestID else { return }

@@ -102,7 +102,7 @@ struct PolymarketNavigator: View {
       switch destination {
       case .deposit: showingDeposit = true
       case .withdrawal: showingWithdrawal = true
-      case .event(let id): selectedEvent = EventLink(id: id)
+      case .event(let id): PolymarketStore.prefetchEvent(id); selectedEvent = EventLink(id: id)
       case .explain: showingExplain = true
       case nil: break
       }
@@ -191,7 +191,7 @@ struct PolymarketNavigator: View {
     ScrollView {
       LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
         ForEach(events) { event in
-          Button { selectedEvent = EventLink(id: event.id) } label: { eventCard(event) }
+          Button { PolymarketStore.prefetchEvent(event.id); selectedEvent = EventLink(id: event.id) } label: { eventCard(event) }
             .task(id: event.id) {
               guard eventColors[event.id] == nil else { return }
               if let color = await PolymarketRedeemImageColor.card(url: (event.image ?? event.icon).flatMap(URL.init(string:))) {
@@ -322,7 +322,7 @@ struct PolymarketNavigator: View {
 
   private func positionRow(_ position: PolymarketPosition) -> some View {
     PolymarketPositionRow(position: position,
-                          onOpen: { selectedEvent = EventLink(id: position.eventId) },
+                          onOpen: { PolymarketStore.prefetchEvent(position.eventId); selectedEvent = EventLink(id: position.eventId) },
                           onAction: { selectedPosition = position })
   }
 

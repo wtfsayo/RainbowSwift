@@ -467,7 +467,7 @@ private struct PerpsPriceChart: View {
           }.buttonStyle(.plain).accessibilityAddTraits(range == item ? .isSelected : [])
             .animation(.spring(response: 0.3, dampingFraction: 0.8), value: range)
         }}
-      }.padding(.horizontal, 16)
+      }.scrollIndicators(.hidden).padding(.horizontal, 16)
     }.task(id: "\(symbol):\(range.rawValue):\(scenePhase == .active)") {
       candleGeneration = UUID()
       let selected = range
