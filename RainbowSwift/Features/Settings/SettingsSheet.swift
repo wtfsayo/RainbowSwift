@@ -243,6 +243,7 @@ struct SettingsSheet: View {
           .toolbar(.hidden, for: .navigationBar)
           .safeAreaInset(edge: .top, spacing: 0) { backupHeader(page) }
           .navigationBarBackButtonHidden()
+          .background(SettingsInteractivePopGesture())
         }
     }
     .tint(RColor.Legacy.appleBlue)
@@ -457,8 +458,15 @@ struct SettingsSheet: View {
         VStack(spacing: 0) {
       VStack(spacing: 36) {
         group {
-          row(L.t("settings.backup"), image: "WalletsAndBackup", warning: hasUnbackedWallets, arrow: true, height: 60) { navigation.path.append(.backup) }
-            .accessibilityIdentifier("backup-section")
+          Button {
+            navigation.path.append(.backup)
+          } label: {
+            rowContents(L.t("settings.backup"), image: "WalletsAndBackup", warning: hasUnbackedWallets, arrow: true, height: 60)
+          }
+          .buttonStyle(.pressAnimation(scaleTo: 0.96))
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel(Text(L.t("settings.backup") + (hasUnbackedWallets ? ", " + L.t("wallet.back_ups.not_backed_up") : "")))
+          .accessibilityIdentifier("backup-section")
           if notificationsEnabled {
             separator
             row(L.t("settings.notifications"), image: colorScheme == .dark ? "settingsNotificationsDark" : "settingsNotifications", arrow: true, height: 60) { navigation.path.append(.notifications) }
@@ -476,6 +484,7 @@ struct SettingsSheet: View {
           } label: {
             rowContents(L.t("settings.theme"), image: colorScheme == .dark ? "settingsDarkModeDark" : "settingsDarkMode", selection: L.t("settings.theme_section.\(theme)"), chevron: true, height: 60)
           }
+          .frame(height: 60)
           .accessibilityIdentifier("choose-theme-section-\(colorScheme == .dark ? "dark" : "light")")
           if app.account?.isReadOnly == false {
             separator
@@ -1636,6 +1645,32 @@ struct SettingsSheet: View {
   }
 
   private func open(_ value: String) { if let url = URL(string: value) { openURL(url) } }
+}
+
+private struct SettingsInteractivePopGesture: UIViewControllerRepresentable {
+  func makeUIViewController(context: Context) -> Controller { Controller() }
+  func updateUIViewController(_ controller: Controller, context: Context) {
+    controller.enableInteractivePop()
+  }
+
+  final class Controller: UIViewController {
+    override func viewDidAppear(_ animated: Bool) {
+      super.viewDidAppear(animated)
+      enableInteractivePop()
+    }
+
+    func enableInteractivePop() {
+      var current: UIViewController? = self
+      while let controller = current {
+        if let gesture = controller.navigationController?.interactivePopGestureRecognizer {
+          gesture.isEnabled = true
+          gesture.delegate = nil
+          return
+        }
+        current = controller.parent
+      }
+    }
+  }
 }
 
 private struct SettingsPillLayout: Layout {
