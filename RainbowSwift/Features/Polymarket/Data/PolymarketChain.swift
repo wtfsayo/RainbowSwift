@@ -71,8 +71,8 @@ enum PolymarketChain {
   }
 
   /// `publicClient.getCode` != "0x".
-  static func isContractDeployed(_ address: String) async throws -> Bool {
-    var request = URLRequest(url: rpc.endpoint)
+  static func isContractDeployed(_ address: String, endpoint: URL, badResponse: Error) async throws -> Bool {
+    var request = URLRequest(url: endpoint)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.httpBody = try JSONSerialization.data(
@@ -81,7 +81,7 @@ enum PolymarketChain {
     let (data, response) = try await URLSession.shared.data(for: request)
     guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
           let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let code = object["result"] as? String else { throw RPCError.badResponse }
+          let code = object["result"] as? String else { throw badResponse }
     return code != "0x"
   }
 

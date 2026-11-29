@@ -345,7 +345,7 @@ struct ENSRegistration {
       }
       return ENSABI.encode("setText(bytes32,string,string)", [.word(node), .dynamic(Data(key.utf8)), .dynamic(Data(value.utf8))])
     }
-    return calls.count == 1 ? calls[0] : Self.multicall(calls)
+    return calls.count == 1 ? calls[0] : ENSCallTransport.multicall(calls)
   }
 
   func pendingCommitments() throws -> [ENSCommitment] {
@@ -549,8 +549,5 @@ struct ENSRegistration {
     guard bytes.count == 32, bytes.prefix(24).allSatisfy({ $0 == 0 }) else { return nil }
     let value = bytes.suffix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
     return value <= UInt64(Int.max) ? Int(value) : nil
-  }
-  private static func multicall(_ calls: [Data]) -> Data {
-    ENSCallTransport.multicall(calls)
   }
 }

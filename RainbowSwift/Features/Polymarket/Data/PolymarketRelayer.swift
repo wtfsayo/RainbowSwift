@@ -377,21 +377,10 @@ enum PolymarketWalletResolver {
     }
     let rpc = EthereumRPC(endpoint: URL(string: "https://polygon-bor-rpc.publicnode.com")!)
     let safe = try deriveSafe(owner: owner)
-    if try await storeContractDeployed(safe, rpc: rpc) { return safe.lowercased() }
+    if try await PolymarketChain.isContractDeployed(safe, endpoint: rpc.endpoint, badResponse: URLError(.badServerResponse)) { return safe.lowercased() }
     return try await deriveDepositWallet(owner: owner, storeRPC: rpc).lowercased()
   }
 
-  private static func storeContractDeployed(_ address: String, rpc: EthereumRPC) async throws -> Bool {
-    var request = URLRequest(url: rpc.endpoint)
-    request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "method": "eth_getCode", "params": [address, "latest"]])
-    let (data, response) = try await URLSession.shared.data(for: request)
-    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-          let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let code = object["result"] as? String else { throw URLError(.badServerResponse) }
-    return code != "0x"
-  }
 
   private static func create2(factory: String, salt: Data, initCodeHash: Data) throws -> String {
     let hash = PolymarketCodec.keccak(Data([0xff]) + (try PolymarketCodec.addressBytes(factory)) + salt + initCodeHash)
@@ -434,11 +423,11 @@ enum PolymarketWalletResolver {
       beacon = try await PolymarketChain.depositWalletFactoryBeacon()
     }
     guard let beacon else { return uups }
-    if let storeRPC {
-      if try await storeContractDeployed(uups, rpc: storeRPC) { return uups }
-    } else if try await PolymarketChain.isContractDeployed(uups) {
-      return uups
-    }
+    if try await PolymarketChain.isContractDeployed(
+      uups,
+      endpoint: (storeRPC ?? PolymarketChain.rpc).endpoint,
+      badResponse: storeRPC == nil ? RPCError.badResponse : URLError(.badServerResponse)
+    ) { return uups }
 
     // initCodeHashERC1967Beacon: prefix(0x6100523d8160233d3973 + (len(args) << 56)) | beacon | const3 | const2 | const1 | args
     var beaconCode = try PolymarketCodec.data(hex: "0x6100923d8160233d3973")

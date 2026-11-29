@@ -18,7 +18,6 @@ import Observation
   }
 
   private var entries: [String: Entry]
-  private(set) var refreshErrors: [String: String] = [:]
 
   private init() {
     let data = Preference<Data?>.currencyConversion.value
@@ -56,13 +55,11 @@ import Observation
       }
       guard !Task.isCancelled else { return }
       entries[code] = Entry(rate: rate, fetchedAt: Date())
-      refreshErrors[code] = nil
       if let data = try? JSONEncoder().encode(entries) {
         Preference<Data?>.currencyConversion.set(data)
       }
     } catch {
-      guard !Task.isCancelled else { return }
-      refreshErrors[code] = error.localizedDescription
+      // Keep the cached rate when a refresh fails.
     }
   }
 }

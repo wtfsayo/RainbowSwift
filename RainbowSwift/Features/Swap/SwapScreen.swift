@@ -1626,7 +1626,7 @@ struct SwapScreen: View {
         } catch {
           Log.error("Swap receipt unavailable hash=\(result.hash) chainId=\(quote.chainId) message=\(error.localizedDescription)")
         }
-        await UserAssetsStore().refresh(account: { app.account })
+        await app.assetStore.refresh(account: { app.account })
       }
     } catch { self.error = error.localizedDescription }
   }

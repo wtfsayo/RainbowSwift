@@ -21,13 +21,18 @@ enum PolymarketSellExecution {
     if market.tokenIDs.contains(tokenID), let name = market.version, let version = PolymarketMarketVersion(rawValue: name) {
       return version
     }
+    return try await lookupVersion(tokenID: tokenID, badStatus: URLError(.badServerResponse))
+  }
+
+  static func lookupVersion(tokenID: String, badStatus: Error) async throws -> PolymarketMarketVersion {
     struct Token: Decodable { let token_id: String; let module: String }
     struct Response: Decodable { let data: [Token] }
     var components = URLComponents(string: "https://data-api.polymarket.com/v2/tokens")!
     components.queryItems = [URLQueryItem(name: "token_id", value: tokenID)]
     guard let url = components.url else { throw URLError(.badURL) }
     let (data, response) = try await URLSession.shared.data(from: url)
-    guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else { throw URLError(.badServerResponse) }
+    guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+    guard (200..<300).contains(response.statusCode) else { throw badStatus }
     switch try JSONDecoder().decode(Response.self, from: data).data.first(where: { $0.token_id == tokenID })?.module {
     case "v1_ctf": return .v1
     case "binary", "neg_risk", "directional": return .v2

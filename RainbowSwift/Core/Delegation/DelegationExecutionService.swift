@@ -46,7 +46,7 @@ struct DelegationExecutionService {
   }
 
   func canUseDelegatedExecution(account: Account?) -> Bool {
-    guard let account, !account.isReadOnly, account.ledgerDeviceID == nil, AddressValidation.isValidAddress(account.address) else { return false }
+    guard let account, DelegationGates.canUseDelegatedWallet(account), AddressValidation.isValidAddress(account.address) else { return false }
     return DelegationStatusClient.enabled(remoteConfig: remoteConfig) && Self.isEnabled(address: account.address)
   }
 

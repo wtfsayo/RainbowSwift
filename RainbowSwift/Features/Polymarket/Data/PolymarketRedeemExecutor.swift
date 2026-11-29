@@ -48,29 +48,13 @@ enum PolymarketRedeemExecutor {
     }
   }
 
-  private struct TokenLookup: Decodable {
-    struct Token: Decodable { let token_id: String; let module: String }
-    let data: [Token]
-  }
-
-  private static func version(token: String) async throws -> PolymarketMarketVersion {
-    let url = try PolymarketHTTP.url("https://data-api.polymarket.com/v2", "/tokens", query: ["token_id": token])
-    let (data, status) = try await PolymarketHTTP.send("GET", url)
-    guard (200..<300).contains(status) else { throw PolymarketError.failure("Token lookup failed") }
-    let lookup = try JSONDecoder().decode(TokenLookup.self, from: data)
-    switch lookup.data.first(where: { $0.token_id == token })?.module {
-    case "v1_ctf": return .v1
-    case "binary", "neg_risk", "directional": return .v2
-    default: throw PolymarketError.failure("Unknown Polymarket position ledger")
-    }
-  }
 
   private static func transactions(_ position: PolymarketPosition, proxy: String) async throws -> [PolymarketCall] {
     let ledger: PolymarketMarketVersion
     if let market = position.market, market.tokenIDs.contains(position.tokenId), let version = market.version.flatMap(PolymarketMarketVersion.init(rawValue:)) {
       ledger = version
     } else {
-      ledger = try await version(token: position.tokenId)
+      ledger = try await PolymarketSellExecution.lookupVersion(tokenID: position.tokenId, badStatus: PolymarketError.failure("Token lookup failed"))
     }
     let token: String
     let operatorAddress: String

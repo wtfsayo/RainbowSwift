@@ -57,7 +57,6 @@ struct DappRequestSheet: View {
   }
 
   private var host: String { request.origin.host ?? request.origin.absoluteString }
-  private var isConnect: Bool { if case .connect = request.kind { return true }; return false }
   private var isMessage: Bool {
     switch request.kind { case .personalSign, .signTypedData: return true; default: return false }
   }
@@ -111,7 +110,7 @@ struct DappRequestSheet: View {
 
   var body: some View {
     ScrollView {
-      if isConnect { connectContent } else { requestContent }
+      requestContent
     }
     .scrollIndicators(.hidden)
     .background(RColor.shellBlackAlpha0_7)
@@ -408,43 +407,11 @@ struct DappRequestSheet: View {
     }.frame(minHeight: 10)
   }
 
-  private var connectContent: some View {
-    VStack(spacing: 0) {
-      siteIcon(size: 72).padding(.bottom, 24)
-      RText(host, RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .heavy), numberOfLines: 1)
-      RText(L.t("walletconnect.wants_to_connect"), RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .semibold), token: .secondary60, align: .center)
-        .padding(.top, 12)
-      RText(host, RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .heavy), color: app.account?.accentColor ?? .blue50)
-        .padding(.vertical, 30)
-      Rectangle().fill(RColor.separatorSecondary).frame(height: 1).padding(.horizontal, 84)
-      actionRow(confirmLabel: L.t("button.connect")).padding(.top, 24).padding(.bottom, 30)
-      HStack(alignment: .top) {
-        VStack(alignment: .leading, spacing: 8) {
-          RText(L.t("wallet.wallet_title"), .caption13, weight: .bold, token: .labelTertiary)
-          Menu {
-            ForEach(app.wallets) { wallet in Button(wallet.displayName) { app.select(wallet) } }
-          } label: {
-            HStack(spacing: 5) {
-              if let account = app.account { avatar(account, size: 22); RText(account.displayName, .sub15, weight: .bold, numberOfLines: 1) }
-              RText("􀁰", RainbowType(size: 18, lineHeight: 27, tracking: 0.6, weight: .bold))
-            }.frame(height: 38)
-          }
-        }
-        Spacer()
-        VStack(alignment: .trailing, spacing: 8) {
-          RText(L.t("walletconnect.approval_sheet_network"), .caption13, weight: .bold, token: .labelTertiary)
-          RText(network?.label ?? TransferNetwork.mainnet.name, .sub15, weight: .bold).frame(height: 38)
-        }
-      }.padding(.bottom, 21)
-    }.padding(.top, 17).padding(.horizontal, 24)
-      .background(RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 39, style: .continuous))
-      .padding(.horizontal, 8).padding(.vertical, 20)
-  }
 
 
   private func actionRow(confirmLabel: String) -> some View {
     HStack(spacing: 16) {
-      Button(L.t(isConnect ? "button.cancel" : "walletconnect.simulation.buttons.cancel")) { reject() }.foregroundStyle(RColor.label)
+      Button(L.t("walletconnect.simulation.buttons.cancel")) { reject() }.foregroundStyle(RColor.label)
         .frame(maxWidth: .infinity).frame(height: 52)
         .background(RColor.fill, in: RoundedRectangle(cornerRadius: 26))
         .disabled(submitting)
