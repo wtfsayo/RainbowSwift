@@ -663,20 +663,17 @@ struct SwapScreen: View {
     .onChange(of: panelDragActive) { _, active in
       if !active { panelDragStart = nil }
     }
-    .overlay {
-      if choosingPreferredNetwork {
-        ZStack(alignment: .bottom) {
-          RColor.Wallet.black75.ignoresSafeArea().onTapGesture { choosingPreferredNetwork = false }
-          NetworkSelector(
-            selected: Binding(get: { SwapPreferences.selectedNetwork(preferredNetwork) }, set: { preferredNetwork = SwapPreferences.storedNetwork($0) }),
-            onSelect: { _ in choosingPreferredNetwork = false },
-            preferredNetworks: networks
-          )
-          .padding(.horizontal, 8)
-          .padding(.bottom, (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.bottom ?? 0) + 5)
-        }.ignoresSafeArea()
-      }
+    .panModalSheet(isPresented: $choosingPreferredNetwork, topOffset: 0, cornerRadius: 0,
+                   background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
+      NetworkSelector(
+        selected: Binding(get: { SwapPreferences.selectedNetwork(preferredNetwork) }, set: { preferredNetwork = SwapPreferences.storedNetwork($0) }),
+        onSelect: { _ in choosingPreferredNetwork = false },
+        preferredNetworks: networks
+      )
+      .padding(.horizontal, 8)
+      .padding(.bottom, (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.bottom ?? 0) + 5)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
     .clipShape(RoundedRectangle(cornerRadius: screenCornerRadius, style: .continuous))
     .background(Color.black.ignoresSafeArea())
