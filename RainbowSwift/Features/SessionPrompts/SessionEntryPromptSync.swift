@@ -52,7 +52,7 @@ struct SessionEntryPromptSync: ViewModifier {
         }
       }
       .panModalSheet(isPresented: $showIconSettings, backdropOpacity: 1, showsHandle: false,
-                     interactWithScrollView: false, springDamping: 1) { SettingsSheet(openAppIcons: true) }
+                     springDamping: 1) { SettingsSheet(openAppIcons: true) }
   }
 }
 

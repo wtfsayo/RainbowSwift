@@ -190,7 +190,9 @@ struct PerpsDetailScreen: View {
           }
           .padding(.horizontal, 24).padding(.top, 96).padding(.bottom, 92 + bottomInset)
           .panModalContent()
+          .contentShape(Rectangle())
         }
+        .contentShape(Rectangle())
         HStack(spacing: 12) {
           if position != nil {
             Button { showClosePosition = true } label: {

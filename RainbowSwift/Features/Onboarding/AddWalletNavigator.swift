@@ -15,7 +15,7 @@ struct AddWalletNavigator: View {
   var onImported: (ImportOrWatchWalletSheet.ImportCompletion) -> Void
   /// A new wallet group was created from CHOOSE_WALLET_GROUP.
   var onGroupCreated: () -> Void = {}
-  @State private var path: [ImportOrWatchWalletSheet.WalletType] = []
+  @State private var selectedType: ImportOrWatchWalletSheet.WalletType?
   @State private var pairingHardware = false
 
   var body: some View {
@@ -24,28 +24,31 @@ struct AddWalletNavigator: View {
         PairHardwareWalletSheet()
           .transition(.move(edge: .bottom))
       } else {
-        NavigationStack(path: $path) {
-          AddWalletSheet(isFirstWallet: isFirstWallet, onSelect: { path.append($0) }, onPairHardware: {
-            // pairHardwareWalletNavigatorConfig: transitionDuration 0.2, springDamping 1.
-            withAnimation(.spring(duration: 0.2, bounce: 0)) { pairingHardware = true }
-          })
-          .navigationBarTitleDisplayMode(.inline)
-          .navigationDestination(for: ImportOrWatchWalletSheet.WalletType.self) { type in
-            if type == .create {
-              ChooseWalletGroup(onComplete: onGroupCreated)
-                .navigationBarHidden(true)
-            } else {
-              ImportOrWatchWalletSheet(type: type, onComplete: onImported)
-                .navigationBarHidden(true)
+        ZStack {
+          if let type = selectedType {
+            Group {
+              if type == .create {
+                ChooseWalletGroup(onBack: { selectedType = nil }, onComplete: onGroupCreated)
+              } else {
+                ImportOrWatchWalletSheet(type: type, onComplete: onImported)
+              }
             }
+            .transition(.move(edge: .trailing))
+          } else {
+            AddWalletSheet(isFirstWallet: isFirstWallet, onSelect: { selectedType = $0 }, onPairHardware: {
+              withAnimation(.spring(duration: 0.2, bounce: 0)) { pairingHardware = true }
+            })
+            .transition(.move(edge: .leading))
           }
         }
+        .clipped()
+        .animation(.easeInOut(duration: 0.25), value: selectedType)
       }
     }
     .rainbowBackgroundMode(.surfaceSecondary)
     .overlay(alignment: .top) {
         Capsule()
-          .fill(RColor.Legacy.blueGreyDark30.opacity(pairingHardware || (!path.isEmpty && path.last != .create) ? 1 : 0.7))
+          .fill(RColor.Legacy.blueGreyDark30.opacity(pairingHardware || (selectedType != nil && selectedType != .create) ? 1 : 0.7))
           .frame(width: 36, height: 5)
           .padding(.top, 6)
           .allowsHitTesting(false)

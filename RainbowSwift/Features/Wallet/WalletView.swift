@@ -53,6 +53,8 @@ struct WalletView: View {
   @State private var showRestore = false
   @State private var backupAfterRestore = false
   @State private var showBackupPrompt = false
+  @State private var newGroupBackupRequest = WalletBackupPromptRequest.shared
+  @State private var showNewGroupBackupPrompt = false
   @State private var avatarEmoji = ""
   @State private var avatarColor = 0
   @State private var ownsENS = false
@@ -194,6 +196,22 @@ struct WalletView: View {
     }, longFormHeight: .fixed(424), background: RColor.surfaceSecondaryElevated,
        showsHandle: true, handleStyle: .sheet, interactWithScrollView: false) {
       BackupPrompt(variant: .cloud) { showBackupPrompt = false }
+    }
+    .onChange(of: newGroupBackupRequest.pending, initial: true) { _, pending in
+      if pending {
+        newGroupBackupRequest.pending = false
+        showNewGroupBackupPrompt = true
+      }
+    }
+    .panModalSheet(isPresented: $showNewGroupBackupPrompt, onDismiss: {
+      BackupsStore.recordPromptDismissal()
+    }, longFormHeight: .fixed(BackupsStore.backupProvider == .cloud ? 424 : 550),
+       background: RColor.surfaceSecondary, handleStyle: .sheet, interactWithScrollView: false) {
+      if BackupsStore.backupProvider == .cloud {
+        BackupPrompt(variant: .cloud) { showNewGroupBackupPrompt = false }
+      } else {
+        BackupChoicePrompt { showNewGroupBackupPrompt = false }
+      }
     }
     .sheet(isPresented: $showAvatarPicker) {
       ENSImagePicker { picked in

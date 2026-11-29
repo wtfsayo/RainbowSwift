@@ -464,7 +464,7 @@ struct MainTabView: View {
 
   private var modalScrollInteraction: Bool {
     switch router.sheet {
-    case .registerENS, .profile: true
+    case .registerENS, .profile, .settings: true
     default: false
     }
   }
@@ -523,9 +523,14 @@ struct MainTabView: View {
       case .profile(let address, let isPreview):
         ProfileSheet(addressOrName: address, isPreview: isPreview)
       case .addWallet:
-        AddWalletNavigator(isFirstWallet: false, onImported: { _ in router.sheet = nil }, onGroupCreated: { router.sheet = nil })
+        AddWalletNavigator(isFirstWallet: false, onImported: { completion in
+          router.dismissThen {
+            router.selectedTab = .wallet
+            if completion == .backupCloud { WalletBackupPromptRequest.shared.pending = true }
+          }
+        }, onGroupCreated: { router.sheet = nil })
       case .chooseWalletGroup:
-        ChooseWalletGroup { router.sheet = nil }
+        ChooseWalletGroup(onBack: { router.sheet = nil }, onComplete: { router.sheet = nil })
       case .pairHardware:
         PairHardwareWalletSheet()
       case .learn(let url):

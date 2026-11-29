@@ -14,6 +14,7 @@ struct PerpsPager: View {
   @Environment(\.panModalDismiss) private var dismiss
   @Environment(\.panModalTopInset) private var topInset
   var destination: AppRouter.PerpsDestination?
+  var initialPosition: String? = nil
   @Binding var requestedPosition: String?
   var onOpenMarket: (String, PerpsMarket?) -> Void
   @State private var page: PerpsPage = .account
@@ -105,6 +106,7 @@ struct PerpsPager: View {
       didInitializeDestination = true
       if case .search = destination { navigate(.search) }
       if case .searchNewPosition = destination { choosingPosition = true; navigate(.search) }
+      if let initialPosition { selectedSymbol = initialPosition; navigate(.newPosition) }
     }
     .onChange(of: requestedPosition) { _, symbol in
       guard let symbol else { return }

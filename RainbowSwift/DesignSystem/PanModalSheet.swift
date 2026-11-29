@@ -489,8 +489,13 @@ private struct PanModalBodyPan: UIViewRepresentable {
         }
         ancestor = view.superview
       }
+      if nearestScroll == nil, !prioritized, !control, let hitView = touch.view, hitView !== window {
+        nearestScroll = scrollView(at: point, in: hitView, window: window)
+      }
       if let nearestScroll, !prioritized {
         guard interactWithScrollView else { return false }
+        let top = -nearestScroll.adjustedContentInset.top
+        guard expansion > 0 || nearestScroll.contentOffset.y <= top + 1 else { return false }
         scrollView = nearestScroll
       } else {
         guard !control else { return false }
@@ -502,6 +507,18 @@ private struct PanModalBodyPan: UIViewRepresentable {
       origin = nil
       lastOffset = 0
       return true
+    }
+
+    private func scrollView(at point: CGPoint, in view: UIView, window: UIWindow) -> UIScrollView? {
+      guard !view.isHidden, view.alpha > 0.01, view.isUserInteractionEnabled,
+            view.bounds.contains(view.convert(point, from: window)) else { return nil }
+      for child in view.subviews.reversed() {
+        if let scroll = scrollView(at: point, in: child, window: window) { return scroll }
+      }
+      guard let scroll = view as? UIScrollView, scroll.isScrollEnabled,
+            scroll.alwaysBounceVertical || scroll.contentSize.height > scroll.bounds.height + 1 ||
+              scroll.contentSize.width <= scroll.bounds.width + 1 else { return nil }
+      return scroll
     }
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
       let velocity = pan.velocity(in: window)

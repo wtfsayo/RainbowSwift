@@ -27,17 +27,16 @@ struct ChangeWalletSheet: View {
     return wallet.id == app.selectedAccountID
   }
   @Environment(AppModel.self) private var app
+  @Environment(AppRouter.self) private var router
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.dismissThen) private var dismissThen
   @AppStorage(.nativeCurrency) private var currencyCode: String
   private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var editMode = false
   @State private var editing: Account?
   @State private var removing: Account?
   @State private var error: String?
-  @State private var showAdd = false
-  @State private var backupAfterAdd = false
-  @State private var showBackupPrompt = false
   @State private var balances: [UUID: String] = [:]
   @AppStorage(.experimental(.notifications)) private var notificationsEnabled: Bool
   @State private var settingsDestination: WalletSettingsDestination?
@@ -103,7 +102,12 @@ struct ChangeWalletSheet: View {
             HStack {
               Spacer()
               Button {
-                showAdd = true
+                dismissThen {
+                  router.dismissThen {
+                    router.selectedTab = .wallet
+                    router.present(.addWallet)
+                  }
+                }
               } label: {
                 HStack(spacing: 5) {
                   RText("􀅼", RainbowType(size: 17, lineHeight: 20, tracking: 0, weight: .heavy), token: .label)
@@ -187,28 +191,8 @@ struct ChangeWalletSheet: View {
         } onCancel: { editing = nil }
       }
     }
-    .panModalSheet(isPresented: $showAdd, onDismiss: {
-      if backupAfterAdd {
-        backupAfterAdd = false
-        showBackupPrompt = true
-      }
-    }, backdropOpacity: 1, background: RColor.surfaceSecondary, showsHandle: false,
-       transitionDuration: 0.3, springDamping: 1, avoidsKeyboard: false) {
-      AddWalletNavigator(isFirstWallet: false) { completion in
-        backupAfterAdd = completion == .backupCloud
-        showAdd = false
-      } onGroupCreated: {
-        showAdd = false
-        dismiss()
-      }
-    }
-    .panModalSheet(isPresented: $showBackupPrompt, onDismiss: { BackupsStore.recordPromptDismissal() },
-                   longFormHeight: .fixed(424), background: RColor.surfaceSecondary, handleStyle: .sheet,
-                   interactWithScrollView: false) {
-      BackupPrompt(variant: .cloud) { showBackupPrompt = false }
-    }
     .panModalSheet(item: $settingsDestination, backdropOpacity: 1, showsHandle: false,
-                   interactWithScrollView: false, springDamping: 1) { destination in
+                   springDamping: 1) { destination in
       SettingsSheet(route: destination.route)
     }
     .confirmationDialog(L.t("wallet.action.remove_confirm"), isPresented: Binding(

@@ -11,14 +11,13 @@ import SwiftUI
 struct ChooseWalletGroup: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.dismissThen) private var dismissThen
+  var onBack: () -> Void
   var onComplete: () -> Void
   @State private var selectedGroup: UUID?
   @State private var creatingNew = false
   @State private var showingName = false
   @State private var error: String?
-  @State private var backupGroup: UUID?
-  @State private var showingBackup = false
   @State private var isCreating = false
   @State private var profileEmoji: String?
   @State private var profileColor: Int?
@@ -42,7 +41,7 @@ struct ChooseWalletGroup: View {
     VStack(spacing: 20) {
       VStack(spacing: 20) {
         HStack {
-          Button { dismiss() } label: {
+          Button(action: onBack) {
             RText("􀆉", .heading22, weight: .bold, token: .blue).frame(width: 20, height: 20)
               .padding(64).contentShape(Rectangle()).padding(-64)
           }.buttonStyle(.pressAnimation(scaleTo: 0.9))
@@ -158,16 +157,6 @@ struct ChooseWalletGroup: View {
         }
       }
     }
-    .rainbowSheet(isPresented: $showingBackup, onDismiss: {
-      BackupsStore.recordPromptDismissal()
-      onComplete()
-    }) {
-      if BackupsStore.backupProvider == .cloud {
-        BackupPrompt(variant: .cloud) { showingBackup = false }
-      } else {
-        BackupChoicePrompt { showingBackup = false }
-      }
-    }
     .alert(L.t("wallet.new.alert.oops"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
       Button(L.t("button.ok"), role: .cancel) { error = nil }
     } message: { Text(error ?? "") }
@@ -188,8 +177,12 @@ struct ChooseWalletGroup: View {
     do {
       if creatingNew {
         try await WalletCreation.group(app: app, name: name)
-        backupGroup = app.account?.groupID
-        showingBackup = backupGroup != nil
+        dismissThen {
+          router.dismissThen {
+            router.selectedTab = .wallet
+            WalletBackupPromptRequest.shared.pending = true
+          }
+        }
       } else if let selectedGroup {
         try await WalletCreation.account(app: app, groupID: selectedGroup, name: name, emoji: profileEmoji, color: profileColor)
         profileEmoji = nil

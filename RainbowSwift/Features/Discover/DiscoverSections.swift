@@ -7,11 +7,15 @@ import UIKit
 struct DiscoverSections: View {
   let surface: DiscoverSurfaceStore
   @Environment(AppRouter.self) private var router
+  @Environment(\.scenePhase) private var scenePhase
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @State private var selectedEvent: PolymarketEvent?
   @AppStorage(.hasSeenPerpsExplainSheet) private var hasSeenPerpsExplainSheet: Bool
   @State private var showingPerpsExplain = false
   @State private var pendingPerpsDestination: AppRouter.PerpsDestination?
+  @State private var selectedPerpsMarket: PerpsMarket?
+  @State private var requestedPerpsPosition: String?
+  @State private var showingPerpsPosition = false
   @State private var expandedPredictionSections: Set<String> = []
   let tab: String
   let scrollToTop: Int
@@ -221,10 +225,33 @@ struct DiscoverSections: View {
       hasSeenPerpsExplainSheet = true
       let destination = pendingPerpsDestination
       pendingPerpsDestination = nil
-      router.present(.perps(destination))
+      openPerps(destination)
     }, topOffset: 0, cornerRadius: 0, backdropOpacity: 0.8, background: .clear,
        showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
       PerpsExplainSheet()
+    }
+    .panModalSheet(item: $selectedPerpsMarket, onDismiss: {
+      if requestedPerpsPosition != nil { showingPerpsPosition = true }
+    }, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1,
+       background: perpsBackground, transitionDuration: 0.3, springDamping: 1) { market in
+      PerpsDetailScreen(symbol: market.symbol, initialMarket: market) { symbol in
+        requestedPerpsPosition = symbol
+        selectedPerpsMarket = nil
+      }
+      .environment(PerpsStore.shared)
+      .task(id: scenePhase) {
+        guard scenePhase == .active else { return }
+        while !Task.isCancelled {
+          await PerpsStore.shared.refreshMidPrices()
+          do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
+        }
+      }
+    }
+    .panModalSheet(isPresented: $showingPerpsPosition, onDismiss: { requestedPerpsPosition = nil },
+                   topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1,
+                   background: perpsBackground, showsHandle: false, transitionDuration: 0.3,
+                   springDamping: 1, avoidsKeyboard: false) {
+      PerpsNavigator(destination: nil, initialPosition: requestedPerpsPosition)
     }
     }
   }
@@ -256,11 +283,16 @@ struct DiscoverSections: View {
 
   private func navigateToPerps(_ destination: AppRouter.PerpsDestination? = nil) {
     if hasSeenPerpsExplainSheet {
-      router.present(.perps(destination))
+      openPerps(destination)
     } else {
       pendingPerpsDestination = destination
       showingPerpsExplain = true
     }
+  }
+
+  private func openPerps(_ destination: AppRouter.PerpsDestination?) {
+    if case .market(let market) = destination { selectedPerpsMarket = market }
+    else { router.present(.perps(destination)) }
   }
 }
 
@@ -827,6 +859,7 @@ struct DiscoverSearchResults: View {
         }
       }
       .padding(.bottom, 24)
+      .background(DiscoverSearchSwipeCancellation())
     }
     .scrollIndicators(.visible)
     .scrollDismissesKeyboard(.interactively)
@@ -934,6 +967,41 @@ struct DiscoverSearchResults: View {
       .foregroundStyle(color)
       .frame(width: 30, height: 30)
       .background(RColor.fillTertiary, in: Circle())
+  }
+}
+
+private struct DiscoverSearchSwipeCancellation: UIViewRepresentable {
+  func makeUIView(context: Context) -> Probe { Probe() }
+  func updateUIView(_ view: Probe, context: Context) { view.attach() }
+
+  final class Probe: UIView, UIGestureRecognizerDelegate {
+    private weak var scrollView: UIScrollView?
+    private lazy var pan: UIPanGestureRecognizer = {
+      let recognizer = UIPanGestureRecognizer()
+      recognizer.delegate = self
+      recognizer.cancelsTouchesInView = true
+      return recognizer
+    }()
+
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      attach()
+    }
+
+    func attach() {
+      var ancestor = superview
+      while let view = ancestor, !(view is UIScrollView) { ancestor = view.superview }
+      let next = window == nil ? nil : ancestor as? UIScrollView
+      guard next !== scrollView else { return }
+      scrollView?.removeGestureRecognizer(pan)
+      scrollView = next
+      next?.addGestureRecognizer(pan)
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+      let velocity = pan.velocity(in: scrollView)
+      return abs(velocity.x) > abs(velocity.y)
+    }
   }
 }
 

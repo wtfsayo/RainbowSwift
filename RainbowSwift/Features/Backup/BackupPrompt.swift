@@ -6,6 +6,11 @@
 // |   +-- separator 1 / action 20 bold, vertical 24, scale .95
 // |   +-- separator 1 / later 20 bold, vertical 24, scale .95 / separator 1
 import SwiftUI
+@MainActor @Observable final class WalletBackupPromptRequest {
+  static let shared = WalletBackupPromptRequest()
+  var pending = false
+}
+
 
 enum BackupPromptVariant {
   case cloud, manual

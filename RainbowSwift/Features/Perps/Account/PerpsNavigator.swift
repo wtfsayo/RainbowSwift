@@ -15,6 +15,7 @@ private struct PerpsDetailRoute: Identifiable {
 struct PerpsNavigator: View {
   @Environment(AppModel.self) private var app
   let destination: AppRouter.PerpsDestination?
+  var initialPosition: String? = nil
   @Environment(\.scenePhase) private var scenePhase
   @State private var initialDestination: AppRouter.PerpsDestination?
   @State private var store = PerpsStore.shared
@@ -29,7 +30,7 @@ struct PerpsNavigator: View {
   }
 
   var body: some View {
-    PerpsPager(destination: destination, requestedPosition: $requestedPosition) { symbol, market in
+    PerpsPager(destination: destination, initialPosition: initialPosition, requestedPosition: $requestedPosition) { symbol, market in
       detail = PerpsDetailRoute(symbol: symbol, market: market)
     }
     .background(perpsBackground.ignoresSafeArea())
