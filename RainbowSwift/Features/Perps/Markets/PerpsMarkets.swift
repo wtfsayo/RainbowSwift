@@ -138,7 +138,9 @@ struct PerpsSearchScreen: View {
               }
             }
           }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 80).panModalContent()
+            .contentShape(Rectangle())
         }
+        .contentShape(Rectangle())
         Menu {
           ForEach(PerpsMarketSortOrder.allCases, id: \.self) { value in Button(value.label) { store.marketSortOrder = value } }
         } label: {

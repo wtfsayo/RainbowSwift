@@ -464,7 +464,7 @@ struct MainTabView: View {
 
   private var modalScrollInteraction: Bool {
     switch router.sheet {
-    case .registerENS, .profile, .settings: true
+    case .registerENS, .profile, .settings, .perps, .polymarket: true
     default: false
     }
   }

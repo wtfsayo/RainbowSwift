@@ -155,7 +155,9 @@ struct PerpsAccountScreen: View {
             marketsSection
           }
         }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 118).panModalContent()
+          .contentShape(Rectangle())
       }
+      .contentShape(Rectangle())
       Button {
         if store.availableBalance == 0 {
           if hasNoWalletAssets {
