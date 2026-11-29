@@ -11,8 +11,6 @@ import UIKit
 
 @MainActor @Observable
 final class PolymarketWithdrawalFlow {
-  enum Source { case slider, numberpad }
-
   /// WithdrawalScreen `inputAmountError`.
   enum InputError { case zero, overBalance }
 
@@ -44,7 +42,6 @@ final class PolymarketWithdrawalFlow {
   private(set) var quoteUpdatedAt: Date?
   private(set) var isSubmitting = false
   var alert: AlertContent?
-  private var source: Source = .slider
 
   private static let quoteStaleAfter: TimeInterval = 30
 
@@ -191,7 +188,6 @@ final class PolymarketWithdrawalFlow {
 
   /// Slider drag. `progress` is 0...100.
   func applySlider(_ progress: Double) {
-    source = .slider
     sliderProgress = progress
     applyProgress()
   }
@@ -219,7 +215,6 @@ final class PolymarketWithdrawalFlow {
     if key != "delete", let point = next.firstIndex(of: "."),
        next.distance(from: point, to: next.endIndex) - 1 > PolymarketWithdrawalConfig.amountDecimals { return }
 
-    source = .numberpad
     amountText = next
     isAtMax = false
     sliderProgress = FundingWithdrawalAmount.progress(amount: FundingWithdrawalAmount.sanitize(next), balance: balance ?? 0)

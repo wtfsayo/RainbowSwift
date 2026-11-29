@@ -1,6 +1,20 @@
 // Port of src/features/sports/ui/GameCard.tsx
 import SwiftUI
 
+func sportsGameStatusLabel(_ game: SportsGame, uppercaseLive: Bool = false) -> String? {
+  if game.interruption == "GAME_INTERRUPTION_DELAYED" { return L.t("sports.delayed") }
+  if game.interruption == "GAME_INTERRUPTION_SUSPENDED" { return L.t("sports.suspended") }
+  switch game.status {
+  case "GAME_STATUS_LIVE":
+    let label = L.t("sports.live")
+    return uppercaseLive ? label.uppercased() : label
+  case "GAME_STATUS_ENDED": return L.t("sports.final")
+  case "GAME_STATUS_CANCELLED": return L.t("sports.cancelled")
+  case "GAME_STATUS_POSTPONED": return L.t("sports.postponed")
+  default: return nil
+  }
+}
+
 struct SportsGameCard: View {
   let game: SportsGame
   @Environment(\.scenePhase) private var scenePhase
@@ -135,7 +149,9 @@ struct SportsGameCard: View {
         if !(game.clock ?? "").isEmpty || !(game.period ?? "").isEmpty {
           RText("·", .sub15, weight: .bold, resolvedColor: { [self] mode, contextAccent in RForeground.labelTertiary.resolve(mode: mode, accent: contextAccent).opacity(0.7) })
         }
-        RText(L.t("sports.live").uppercased(), .caption13, weight: .heavy, token: .red)
+        if let label = sportsGameStatusLabel(game, uppercaseLive: true) {
+          RText(label, .caption13, weight: .heavy, token: .red)
+        }
       }
     } else {
       RText(timeLabel, .caption13, weight: .bold, token: .labelTertiary)
@@ -143,25 +159,17 @@ struct SportsGameCard: View {
   }
 
   private var timeLabel: String {
-    if game.interruption == "GAME_INTERRUPTION_DELAYED" { return L.t("sports.delayed") }
-    if game.interruption == "GAME_INTERRUPTION_SUSPENDED" { return L.t("sports.suspended") }
-    switch game.status {
-    case "GAME_STATUS_LIVE": return L.t("sports.live").uppercased()
-    case "GAME_STATUS_ENDED": return L.t("sports.final")
-    case "GAME_STATUS_CANCELLED": return L.t("sports.cancelled")
-    case "GAME_STATUS_POSTPONED": return L.t("sports.postponed")
-    default:
-      guard let raw = game.startTime else { return "" }
-      let date = ISO8601DateFormatter().date(from: raw) ?? ISO8601DateFormatter.fractionalSports.date(from: raw)
-      guard let date else { return "" }
-      let formatter = DateFormatter()
-      formatter.locale = Locale(identifier: L.shared.language)
-      formatter.setLocalizedDateFormatFromTemplate("jm")
-      let time = formatter.string(from: date)
-      guard !Calendar.current.isDateInToday(date) else { return time }
-      formatter.setLocalizedDateFormatFromTemplate("MMMd")
-      return formatter.string(from: date) + " · " + time
-    }
+    if let label = sportsGameStatusLabel(game, uppercaseLive: true) { return label }
+    guard let raw = game.startTime else { return "" }
+    let date = ISO8601DateFormatter().date(from: raw) ?? ISO8601DateFormatter.fractionalSports.date(from: raw)
+    guard let date else { return "" }
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: L.shared.language)
+    formatter.setLocalizedDateFormatFromTemplate("jm")
+    let time = formatter.string(from: date)
+    guard !Calendar.current.isDateInToday(date) else { return time }
+    formatter.setLocalizedDateFormatFromTemplate("MMMd")
+    return formatter.string(from: date) + " · " + time
   }
 }
 

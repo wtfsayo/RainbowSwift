@@ -202,19 +202,11 @@ struct PolymarketEventScreen: View {
   }
 
   private func gameStatus(_ game: SportsGame) -> String {
-    if game.interruption == "GAME_INTERRUPTION_DELAYED" { return L.t("sports.delayed") }
-    if game.interruption == "GAME_INTERRUPTION_SUSPENDED" { return L.t("sports.suspended") }
-    switch game.status {
-    case "GAME_STATUS_LIVE": return L.t("sports.live")
-    case "GAME_STATUS_ENDED": return L.t("sports.final")
-    case "GAME_STATUS_CANCELLED": return L.t("sports.cancelled")
-    case "GAME_STATUS_POSTPONED": return L.t("sports.postponed")
-    default:
-      guard let raw = game.startTime else { return "" }
-      let formatter = ISO8601DateFormatter()
-      let date = formatter.date(from: raw) ?? { formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return formatter.date(from: raw) }()
-      return date?.formatted(date: .abbreviated, time: .shortened) ?? ""
-    }
+    if let label = sportsGameStatusLabel(game) { return label }
+    guard let raw = game.startTime else { return "" }
+    let formatter = ISO8601DateFormatter()
+    let date = formatter.date(from: raw) ?? { formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return formatter.date(from: raw) }()
+    return date?.formatted(date: .abbreviated, time: .shortened) ?? ""
   }
 
   private func chartTokenIDs(_ event: PolymarketEvent) -> [String] {

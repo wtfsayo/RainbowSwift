@@ -10,7 +10,7 @@ struct RestoreSheet: View {
   @Environment(\.dismiss) private var dismiss
   @State private var phase: Phase = .loading
   @State private var path: [String] = []
-  private enum Phase { case loading, loaded([CloudBackupFile]), failed(String) }
+  private enum Phase { case loading, loaded([CloudBackupFile]), failed }
 
   init(onRestored: (() -> Void)? = nil) {
     self.onRestored = onRestored
@@ -131,7 +131,7 @@ struct RestoreSheet: View {
   private func refresh() async {
     phase = .loading
     guard await CloudBackupService.isAvailable() else {
-      phase = .failed(CloudBackupError.unavailable.localizedDescription)
+      phase = .failed
       return
     }
     let result = await Task.detached { () -> Result<[CloudBackupFile], Error> in
@@ -140,7 +140,7 @@ struct RestoreSheet: View {
     switch result {
     case .success(let files):
       phase = .loaded(files)
-    case .failure(let error): phase = .failed(error.localizedDescription)
+    case .failure: phase = .failed
     }
   }
 

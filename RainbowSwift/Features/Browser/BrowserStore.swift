@@ -363,14 +363,15 @@ final class BrowserStore {
     return results
   }
 
-  func fetchSearchableApps() async {
-    struct Envelope: Decodable {
-      struct Payload: Decodable {
-        struct DApp: Decodable { let name: String; let url: String; let iconURL: String?; let status: String? }
-        let dApps: [DApp?]?
-      }
-      let data: Payload?
+  private struct DAppsEnvelope: Decodable {
+    struct Payload: Decodable {
+      struct DApp: Decodable { let name: String; let url: String; let iconURL: String?; let status: String? }
+      let dApps: [DApp?]?
     }
+    let data: Payload?
+  }
+
+  func fetchSearchableApps() async {
     guard let endpoint = URL(string: Env.metadataGraphQLURL) else { return }
     var request = URLRequest(url: endpoint)
     request.httpMethod = "POST"
@@ -379,7 +380,7 @@ final class BrowserStore {
     request.httpBody = try? JSONSerialization.data(withJSONObject: [
       "query": "query getdApps { dApps { name url iconURL status } }",
     ])
-    guard let response: Envelope = try? await decodeSuccessfulResponse(request) else { return }
+    guard let response: DAppsEnvelope = try? await decodeSuccessfulResponse(request) else { return }
     searchableApps = (response.data?.dApps ?? []).compactMap { $0 }
       .filter { $0.status?.lowercased() != "scam" }
       .map { BrowserSite(name: $0.name, url: $0.url, image: $0.iconURL) }
@@ -441,13 +442,6 @@ final class BrowserStore {
   }
 
   func fetchTrending() async {
-    struct Envelope: Decodable {
-      struct Payload: Decodable {
-        struct DApp: Decodable { let name: String; let url: String; let iconURL: String?; let status: String? }
-        let dApps: [DApp?]?
-      }
-      let data: Payload?
-    }
     guard let endpoint = URL(string: Env.metadataGraphQLURL) else { return }
     var request = URLRequest(url: endpoint)
     request.httpMethod = "POST"
@@ -457,7 +451,7 @@ final class BrowserStore {
       "query": "query trendingDApps($period: DAppRankingPeriod) { dApps(trending: true, period: $period) { name url iconURL status } }",
       "variables": ["period": "DAY"],
     ])
-    guard let response: Envelope = try? await decodeSuccessfulResponse(request) else { return }
+    guard let response: DAppsEnvelope = try? await decodeSuccessfulResponse(request) else { return }
     let apps = response.data?.dApps ?? []
     trending = Array(apps.compactMap { $0 }.filter { $0.status?.lowercased() != "scam" }.prefix(8)).map {
       BrowserSite(name: $0.name, url: $0.url, image: $0.iconURL)

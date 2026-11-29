@@ -46,10 +46,7 @@ struct ENSRecordField: Identifiable {
     .init(key: "contenthash", label: L.t("profiles.create.content"), placeholder: L.t("profiles.create.content_placeholder"), limit: 256)
   ] }
 
-  static var editorTextKeys: [String] {
-    all.map(\.key).filter { ENSCoinRecord.types[$0] == nil && $0 != "contenthash" }
-      + ["avatar", "header", "me.rainbow.displayName", "content"]
-  }
+  static var editorTextKeys: [String] { profileTextKeys + ["content"] }
 
   static var profileTextKeys: [String] {
     all.map(\.key).filter { ENSCoinRecord.types[$0] == nil && $0 != "contenthash" }
