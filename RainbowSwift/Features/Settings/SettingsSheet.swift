@@ -457,6 +457,40 @@ struct SettingsSheet: View {
       ScrollView {
         VStack(spacing: 0) {
       VStack(spacing: 36) {
+        preferencesGroup
+        moreGroup
+      }
+      .padding(.horizontal, 19)
+      .padding(.top, 12)
+      Button {
+        let now = Date()
+        if let start = developerState.versionLastTap, now.timeIntervalSince(start) <= 3 {
+          developerState.versionTapCount += 1
+        } else {
+          developerState.versionTapCount = 1
+        }
+        developerState.versionLastTap = now
+        if developerState.versionTapCount == 15 {
+          developerState.versionTapCount = 0
+          developerState.versionLastTap = nil
+          developerState.diagnosticsPresented = true
+        }
+      } label: {
+        RText("\(Self.appVersion) · \(Self.installType)", .deprecated14, weight: .bold, resolvedColor: { [self] mode, contextAccent in RForeground.secondary60.resolve(mode: mode, accent: contextAccent).opacity(0.5) })
+          .padding(.horizontal, 40).contentShape(Rectangle())
+      }.buttonStyle(.plain).padding(.top, 32).padding(.bottom, 14)
+        .accessibilityIdentifier("app-version-stamp")
+        }
+      }
+    }
+    .accessibilityIdentifier("settings-menu-container")
+    .rainbowBackground(.surfaceSecondary)
+  }
+
+  // Device main-thread stacks overflowed while demangling the menu's nested generic view type
+  // (crash in swift_getTypeByMangledName from SettingsSheet.menu); each group is type-erased.
+  private var preferencesGroup: AnyView {
+    AnyView(
         group {
           Button {
             navigation.path.append(.backup)
@@ -497,6 +531,11 @@ struct SettingsSheet: View {
           separator
           row(L.t("settings.app_icon"), image: colorScheme == .dark ? "settingsAppIconDark" : "settingsAppIcon", arrow: true, height: 60) { navigation.path.append(.appIcon) }
         }
+    )
+  }
+
+  private var moreGroup: AnyView {
+    AnyView(
         group {
           row(L.t("settings.support.title"), emoji: "💬", arrow: true, height: 52) { navigation.path.append(.support) }
           separator
@@ -524,32 +563,7 @@ struct SettingsSheet: View {
             row(L.t("settings.developer"), emoji: "🚧", height: 52) { navigation.path.append(.developer) }
           }
         }
-      }
-      .padding(.horizontal, 19)
-      .padding(.top, 12)
-      Button {
-        let now = Date()
-        if let start = developerState.versionLastTap, now.timeIntervalSince(start) <= 3 {
-          developerState.versionTapCount += 1
-        } else {
-          developerState.versionTapCount = 1
-        }
-        developerState.versionLastTap = now
-        if developerState.versionTapCount == 15 {
-          developerState.versionTapCount = 0
-          developerState.versionLastTap = nil
-          developerState.diagnosticsPresented = true
-        }
-      } label: {
-        RText("\(Self.appVersion) · \(Self.installType)", .deprecated14, weight: .bold, resolvedColor: { [self] mode, contextAccent in RForeground.secondary60.resolve(mode: mode, accent: contextAccent).opacity(0.5) })
-          .padding(.horizontal, 40).contentShape(Rectangle())
-      }.buttonStyle(.plain).padding(.top, 32).padding(.bottom, 14)
-        .accessibilityIdentifier("app-version-stamp")
-        }
-      }
-    }
-    .accessibilityIdentifier("settings-menu-container")
-    .rainbowBackground(.surfaceSecondary)
+    )
   }
 
   private var settingsHeader: some View {

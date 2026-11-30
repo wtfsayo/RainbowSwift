@@ -446,6 +446,8 @@ struct MainTabView: View {
   private var modalBackground: Color {
     switch router.sheet {
     case .swap, .changeWallet, .airdrops, .rewardsEstimate, .polymarketDescription, .spotExcluded: .clear
+    // AddWalletNavigator.tsx:27-30: SimpleSheet and its container use surfaceSecondary.
+    case .addWallet: RColor.surfaceSecondary
     case .walletError: RColor.surfaceSecondaryElevated
     default: RColor.surfacePrimaryElevated
     }

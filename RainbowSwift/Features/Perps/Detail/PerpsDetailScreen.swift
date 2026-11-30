@@ -15,7 +15,6 @@ struct PerpsDetailScreen: View {
   @State private var historyExpanded = true
   @State private var showAll = false
   @State private var selectedTrade: PerpsTrade?
-  @State private var historyError: String?
   @State private var showClosePosition = false
   @State private var showAddPosition = false
   @State private var showDeposit = false
@@ -183,8 +182,8 @@ struct PerpsDetailScreen: View {
             separator
             sectionHeader(L.t("perps.history.title"), expanded: $historyExpanded) { RText("􀐫", .title20, weight: .heavy, color: perpsGreen).frame(width: 24, height: 24) }
             if historyExpanded {
-              if let historyError { RText(historyError, .caption13, color: RColor.negative) }
-              else if trades.isEmpty { RText(L.t("perps.history.no_trades"), .body17, weight: .heavy, token: .labelQuaternary).frame(maxWidth: .infinity).padding(.vertical, 28) }
+              // HistorySection.tsx:19-27 displays cached trades or "No trades", including after a fetch failure.
+              if trades.isEmpty { RText(L.t("perps.history.no_trades"), .body17, weight: .heavy, token: .labelQuaternary).frame(maxWidth: .infinity).padding(.vertical, 28) }
               else {
                 VStack(spacing: 0) {
                   ForEach(Array((showAll ? trades : Array(trades.prefix(10))).enumerated()), id: \.element.id) { index, trade in
@@ -270,8 +269,10 @@ struct PerpsDetailScreen: View {
     .task(id: app.account?.address) {
       guard let address = app.account?.address else { return }
       if store.markets.isEmpty { await store.refresh(address: address) }
-      do { try await store.refreshHistory(address: address); try await store.refreshOrders(address: address); historyError = nil }
-      catch { historyError = error.localizedDescription }
+      do { try await store.refreshHistory(address: address) }
+      catch { if !Task.isCancelled { Log.warn("[perps] history refresh failed: \(error.localizedDescription)") } }
+      do { try await store.refreshOrders(address: address) }
+      catch { if !Task.isCancelled { Log.warn("[perps] orders refresh failed: \(error.localizedDescription)") } }
     }
   }
 

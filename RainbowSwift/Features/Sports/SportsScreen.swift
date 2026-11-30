@@ -97,7 +97,8 @@ struct SportsScreen: View {
           if predictionsHost {
             VStack(spacing: 0) {
               // RN SportsGamesList.tsx:208-216,251 keeps the hosted header at the list's top.
-              Group { if searching { searchBar } else { header } }.id("sports-top")
+              Group { if searching { searchBar } else { header } }
+                .padding(.top, 16).padding(.bottom, 8).id("sports-top")
               sportsList(height: geometry.size.height)
             }.panModalContent()
           } else {
@@ -477,6 +478,7 @@ struct SportsScreen: View {
     ZStack {
       colorScheme == .dark ? RColor.Polymarket.sportsBackgroundDark : RColor.surfaceSecondary
       RainbowBlurView(style: colorScheme == .dark ? .dark : .light, intensity: colorScheme == .dark ? 9 : 7)
+      Capsule().fill(Color.clear.shadow(.inner(color: colorScheme == .dark ? RColor.Polymarket.white15 : .clear, radius: 19.5)))
       Capsule().strokeBorder(colorScheme == .dark ? RColor.Polymarket.white04 : Color.white, lineWidth: 1)
     }
   }
@@ -487,7 +489,8 @@ struct SportsScreen: View {
       path = []
       navigate(id)
     } label: {
-      RText(title, .body17, weight: .heavy, resolvedColor: { [self] mode, contextAccent in category == id ? RForeground.label.resolve(mode: mode, accent: contextAccent) : RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) })
+      // FloatingTabBar.tsx:136-139 uses 20pt heavy text on a 46pt rail.
+      RText(title, .title20, weight: .heavy, resolvedColor: { [self] mode, contextAccent in category == id ? RForeground.label.resolve(mode: mode, accent: contextAccent) : RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) })
         .frame(height: 46)
     }.id(id).buttonStyle(.pressAnimation(scaleTo: 0.88))
   }

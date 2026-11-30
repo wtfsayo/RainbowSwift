@@ -245,14 +245,16 @@ private struct PanModalPresentation<Content: View>: View {
       }()
       let shortHeight = measuredShortHeight > 0 ? measuredShortHeight : (shortFormHeight ?? 0)
       let height = !expanded && shortHeight > 0 ? min(shortHeight, longHeight) : longHeight
-      // PanModalPresentationController.swift:738-747 resists movement past the long-form position.
       let displayHeight = height + max(0, -dragOffset)
       let sheetOffset = max(0, dragOffset) + (visible ? 0 : displayHeight)
       let sheetProgress = displayHeight > 0 ? 1 - sheetOffset / displayHeight : 0
       let updateDrag: (CGFloat) -> Void = { value in
         guard allowsDragToDismiss && !dismissDisabled else { return }
+        // PanModalPresentationController.swift:738-748: asinh resistance past the long form, clamped at the
+        // anchored (max-height) position, so full-height sheets never rise above their resting top.
         let limit = height - longHeight
-        dragOffset = value < limit ? limit + 12 * asinh((value - limit) / 12) : value
+        let resisted = value < limit ? limit + 12 * asinh((value - limit) / 12) : value
+        dragOffset = max(resisted, height - maxHeight)
       }
       let finishDrag: (CGFloat, CGFloat, Bool) -> Void = { _, velocity, completed in
         finish(velocity: velocity, completed: completed, height: height, longHeight: longHeight)
@@ -311,6 +313,13 @@ private struct PanModalPresentation<Content: View>: View {
             .allowsHitTesting(showsHandle)
           }
           .clipShape(UnevenRoundedRectangle(topLeadingRadius: cornerRadius, topTrailingRadius: cornerRadius))
+          // PanModalPresentationController.swift:461-485 keeps a full-screen colored container
+          // below the content, covering the bottom edge even during spring movement.
+          .background(alignment: .bottom) {
+            background.frame(height: geometry.size.height)
+              .offset(y: geometry.size.height)
+              .allowsHitTesting(false)
+          }
           .background(PanModalBodyPan(
             enabled: allowsDragToDismiss && !dismissDisabled && !closing,
             interactWithScrollView: interactWithScrollView,

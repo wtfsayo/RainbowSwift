@@ -26,6 +26,7 @@ struct DappBrowserScreen: View {
   @State private var browserSize = CGSize.zero
   @State private var tabScrollOffset: CGFloat = 0
   @State private var recenterGeneration = 0
+  @State private var snapshotTransitionID: UUID?
   @State private var showingControlPanel = false
   @State private var tabDragOffsets: [UUID: CGFloat] = [:]
   @State private var tabGestureScales: [UUID: CGFloat] = [:]
@@ -60,7 +61,8 @@ struct DappBrowserScreen: View {
       .animation(.interpolatingSpring(mass: 0.8, stiffness: 800, damping: 42), value: addressFocused)
       .accessibilityIdentifier("browser-screen")
       toolbar
-        .opacity(showingTabs ? 0 : 1)
+        // Search.tsx:45-48 fades the browser bar over the first 75% of tab-view progress.
+        .modifier(BrowserBarOpacity(progress: tabViewProgress))
         .overlay(alignment: .bottom) {
           if !addressFocused, !store.active.isHome {
             GeometryReader { geo in
@@ -460,23 +462,31 @@ struct DappBrowserScreen: View {
                 .animation(.interpolatingSpring(mass: 1.25, stiffness: 420, damping: 40),
                   value: transform.surroundingX)
                 .opacity(transform.opacity)
-                .animation((switchState.held && abs(switchState.translationX * 1.25) > 40 && switchState.gestureProgress < 5)
-                  ? nil : .interpolatingSpring(mass: 0.8, stiffness: 800, damping: 42),
-                  value: transform.opacity)
+                // styleUtils.ts:58,81-88 ties inactive-tab opacity directly to tab-view progress.
                 .zIndex(tab.id == store.activeID ? 2 : 1)
                 .allowsHitTesting(showingTabs || tab.id == store.activeID)
                 .overlay(alignment: .top) {
-                  if showingTabs && !(store.tabs.count == 1 && tab.isHome) {
+                  if !(store.tabs.count == 1 && tab.isHome) {
                     tabCloseButton(tab, scale: transform.scale * (tabGestureScales[tab.id] ?? 1))
                       .frame(width: size.width * transform.scale, alignment: .trailing)
                       .offset(x: transform.x + transform.surroundingX + (tabDragOffsets[tab.id] ?? 0),
                         y: transform.y + tabScrollOffset * (1 - min(1, max(0, tabViewProgress / 100))))
+                      // CloseTabButton.tsx:55-67 fades the active close control on exit.
+                      .opacity(tab.id == store.activeID && !showingTabs ? 0 : 1)
+                      .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.1), value: showingTabs)
+                      .modifier(TabCloseButtonOpacity(progress: tabViewProgress, isActive: tab.id == store.activeID))
+                      .allowsHitTesting(showingTabs)
                   }
                 }
                 .onTapGesture {
                   guard showingTabs, !closingTabs.contains(tab.id) else { return }
+                  // BrowserTab.tsx:117-141 and useTabScreenshotProvider.ts:27-38 crossfade the selected snapshot.
+                  snapshotTransitionID = tab.id
                   store.activeID = tab.id
                   setTabViewVisible(false)
+                  DispatchQueue.main.async {
+                    if snapshotTransitionID == tab.id { snapshotTransitionID = nil }
+                  }
                 }
                 .simultaneousGesture(tabCloseGesture(tab, width: size.width))
                 .allowsHitTesting(!closingTabs.contains(tab.id))
@@ -487,6 +497,8 @@ struct DappBrowserScreen: View {
           .background(BrowserOverviewScrollControl(isEnabled: showingTabs))
         }
         .coordinateSpace(name: "browserTabScroll")
+        // DappBrowser.tsx:144-156 renders tabs as siblings of the scrolling surface.
+        .scrollClipDisabled()
         .scrollIndicators(.hidden)
         .onPreferenceChange(BrowserScrollOffsetKey.self) { tabScrollOffset = $0 }
         .onAppear {
@@ -548,12 +560,16 @@ struct DappBrowserScreen: View {
           .scrollDisabled(showingTabs)
       } else if tab.id == store.activeID {
         BrowserWebView(tab: tab, store: store) { router.present(.noNeedWC) }
-          .frame(width: size.width, height: size.height + (showingTabs ? 62 : 0))
-        if showingTabs, let screenshot = tab.screenshot,
-           store.screenshotURLs[tab.id] == tab.url?.absoluteString,
-           Date().timeIntervalSince(store.screenshotDates[tab.id] ?? .distantPast) < 60 {
+          .frame(width: size.width, height: size.height + 62)
+        if let screenshot = tab.screenshot,
+           store.screenshotURLs[tab.id] == tab.url?.absoluteString {
           Image(uiImage: screenshot).resizable().scaledToFit()
             .frame(width: size.width, height: size.height + 62, alignment: .top)
+            // useTabScreenshotProvider.ts:27-38 crossfades the active snapshot back to its live web view.
+            .opacity(snapshotTransitionID == tab.id || (showingTabs &&
+              Date().timeIntervalSince(store.screenshotDates[tab.id] ?? .distantPast) < 60) ? 1 : 0)
+            .animation(.interpolatingSpring(mass: 0.8, stiffness: 800, damping: 42), value: showingTabs)
+            .animation(.interpolatingSpring(mass: 0.8, stiffness: 800, damping: 42), value: snapshotTransitionID)
             .allowsHitTesting(false)
         }
         if tab.error != nil {
@@ -795,6 +811,32 @@ private struct BrowserOverviewScrollControl: UIViewRepresentable {
         ancestor = current.superview
       }
     }
+  }
+}
+
+// Search.tsx:45-48 and CloseTabButton.tsx:55-67 interpolate from the shared progress.
+private struct BrowserBarOpacity: AnimatableModifier {
+  var progress: CGFloat
+  var animatableData: CGFloat {
+    get { progress }
+    set { progress = newValue }
+  }
+
+  func body(content: Content) -> some View {
+    content.opacity(min(1, max(0, 1 - progress / 75)))
+  }
+}
+
+private struct TabCloseButtonOpacity: AnimatableModifier {
+  var progress: CGFloat
+  let isActive: Bool
+  var animatableData: CGFloat {
+    get { progress }
+    set { progress = newValue }
+  }
+
+  func body(content: Content) -> some View {
+    content.opacity(isActive ? min(1, max(0, (progress - 80) / 20)) : min(1, max(0, progress / 100)))
   }
 }
 

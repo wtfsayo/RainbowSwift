@@ -12,6 +12,10 @@ extension RColor.Polymarket {
     .init(0xF54F4F, 0xF262E3),
   ]
   static let navigatorAccent = categories[0].resolve(dark: true)
+  // PolymarketTabSelector.tsx:153-155 selected tab highlight.
+  static let navigatorSelectionDark = Color(hex: 0x82408F).opacity(0.3)
+  static let navigatorSelectionLight = Color(hex: 0xFF76FF).opacity(0.07)
+  static let navigatorSelectionBorder = Color(hex: 0xDC91F4).opacity(0.06)
   static let navigatorBalanceDark = Color(hex: 0x1C0D20)
   static let marketSheetColors = [Color(hex: 0x8BCAF2), Color(hex: 0xDC5CEA), Color(hex: 0x3666F4)]
   static let outcomeRedDark = Color(hex: 0xFF655A)
