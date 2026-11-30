@@ -100,7 +100,8 @@ enum DiscoverLoadState {
     return ((try? JSONDecoder().decode([DiscoverSurfaceNode].self, from: data)) ?? []).filter(DiscoverTabPolicy.includes)
   }()
   var tokens: [String: [DiscoverMarketToken]] = [:]
-  var perps: [String: [PerpsMarket]] = [:]
+  /// Placement refs per perps placement; items resolve against PerpsStore (see `perpItems`).
+  private var perpsRefs: [String: [String]] = [:]
   var predictions: [String: [PolymarketEvent]] = [:]
   var placementSources: [String: String] = [:]
   private(set) var surfaceState: DiscoverLoadState = .idle
@@ -119,6 +120,16 @@ enum DiscoverLoadState {
     }
     loadingTask = task
     await task.value
+  }
+
+  /// RN perpsPlacementStore.ts:18-36: refs resolve against the markets store, so the items are nil (skeleton) while
+  /// the first markets load runs and empty (section hidden) once it ends without them, e.g. when GetTokens fails.
+  func perpItems(_ placement: String) -> [PerpsMarket]? {
+    guard let refs = perpsRefs[placement] else { return nil }
+    let store = PerpsStore.shared
+    let items = refs.compactMap { ref in store.markets.first { $0.symbol == ref } }
+    if items.isEmpty, !refs.isEmpty, store.markets.isEmpty, store.isLoadingMarkets { return nil }
+    return items
   }
 
   func refresh() async {
@@ -171,8 +182,8 @@ enum DiscoverLoadState {
     defer {
       if let placement = section.placement {
         if DiscoverPlacementKind(section.display) == .market,
-           tokens[placement] == nil, perps[placement] == nil {
-          if placementSources[placement] == "hyperliquid" { perps[placement] = [] }
+           tokens[placement] == nil, perpsRefs[placement] == nil {
+          if placementSources[placement] == "hyperliquid" { perpsRefs[placement] = [] }
           else { tokens[placement] = [] }
         } else if DiscoverPlacementKind(section.display) == .prediction, predictions[placement] == nil {
           predictions[placement] = []
@@ -203,7 +214,7 @@ enum DiscoverLoadState {
 
     if source == "rainbow", fields["type"] as? String == "token",
        DiscoverPlacementKind(section.display) == .market {
-      perps.removeValue(forKey: placement)
+      perpsRefs.removeValue(forKey: placement)
       var seen = Set<String>()
       let unique = refs.filter { seen.insert($0).inserted }
       let cached = unique.compactMap { ref -> DiscoverMarketToken? in
@@ -230,26 +241,8 @@ enum DiscoverLoadState {
               DiscoverPlacementKind(section.display) == .market {
       guard RemoteConfigStore.shared.bool("perps_enabled") else { return }
       tokens.removeValue(forKey: placement)
-      var snapshots: [String: PerpsMarketSnapshot] = [:]
-      for ref in refs {
-        let dex = ref.contains(":") ? String(ref.prefix { $0 != ":" }) : ""
-        if snapshots[dex] == nil {
-          snapshots[dex] = try? await HyperliquidInfoClient().request(["type": "metaAndAssetCtxs", "dex": dex])
-        }
-      }
-      let markets = refs.compactMap { ref -> PerpsMarket? in
-        let dex = ref.contains(":") ? String(ref.prefix { $0 != ":" }) : ""
-        guard let snapshot = snapshots[dex],
-              let index = snapshot.meta.universe.firstIndex(where: { $0.name == ref }),
-              index < snapshot.contexts.count else { return nil }
-        return PerpsMarket(dex: dex, asset: snapshot.meta.universe[index], context: snapshot.contexts[index], metadata: nil)
-      }
-      let ids = markets.map { $0.symbol.lowercased() + ":1337" }.joined(separator: ",")
-      let response: PerpsTokensResponse? = try? await PlatformClient().get("/tokens/GetTokens", query: [URLQueryItem(name: "tokenIds", value: ids)])
-      perps[placement] = markets.map { market in
-        PerpsMarket(dex: market.dex, asset: market.asset, context: market.context,
-                    metadata: response?.result[market.symbol.lowercased() + ":1337"])
-      }
+      perpsRefs[placement] = refs
+      await PerpsStore.shared.refreshMarkets()
     } else if source == "polymarket", DiscoverPlacementKind(section.display) == .prediction {
       var components = URLComponents(string: "https://gamma-api.polymarket.com/events")
       components?.queryItems = [URLQueryItem(name: "version", value: "v1"), URLQueryItem(name: "version", value: "v2"), URLQueryItem(name: "limit", value: String(refs.count))] + refs.map { URLQueryItem(name: "id", value: $0) }

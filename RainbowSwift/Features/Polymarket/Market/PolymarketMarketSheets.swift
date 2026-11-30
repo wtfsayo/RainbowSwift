@@ -747,6 +747,12 @@ private struct NewPositionAmountSlider: View {
   let onSettle: () -> Void
   @State private var startProgress: Double?
   @State private var previousProgress: Double?
+  @State private var displayedProgress: Double?
+  @State private var overshoot: CGFloat = 0
+  @State private var pressed = false
+  @StateObject private var spring = NewPositionSliderSpring()
+
+  private let sliderSpring = Animation.interpolatingSpring(mass: 1.25, stiffness: 450, damping: 40, initialVelocity: 0)
 
   private var progress: Double {
     guard balance > 0 else { return 0 }
@@ -756,53 +762,89 @@ private struct NewPositionAmountSlider: View {
 
   var body: some View {
     GeometryReader { proxy in
+      let width = proxy.size.width
+      let shown = min(1, max(0, displayedProgress ?? progress))
       ZStack(alignment: .leading) {
         Capsule().fill(mode.isDark ? RColor.Polymarket.marketButtonDark : accent.opacity(0.12))
-        Capsule().fill(accent).frame(width: max(10, proxy.size.width * progress))
+        Capsule().fill(accent).frame(width: max(0, (width - 16) * shown))
+        Capsule().fill(mode.isDark ? RColor.label : RColor.labelSecondary)
+          .frame(width: 4, height: (pressed ? 14 : 10) * 5 / 6)
+          .frame(width: 16)
+          .offset(x: (width - 16) * shown)
       }
-      .contentShape(Rectangle().inset(by: -20))
-      // Slider.tsx:170-185 uses translation from the initial value, not the touch location.
-      .gesture(DragGesture(minimumDistance: 0).onChanged { value in
-        guard balance > 0, proxy.size.width > 0 else { return }
-        if startProgress == nil {
-          // Slider.tsx:159-163 gives a soft impact on touch.
-          UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-          startProgress = progress
-          previousProgress = progress
-        }
-        let fraction = min(1, max(0, (startProgress ?? 0) + Double(value.translation.width / proxy.size.width)))
-        if let previousProgress {
-          if fraction >= 0.995 && previousProgress < 0.995 {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-          } else if fraction < 0.005 && previousProgress >= 0.005 {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      .frame(height: pressed ? 14 : 10)
+      // Slider.tsx:342-351 stretches and shifts the entire track during overscroll.
+      .scaleEffect(x: (pressed ? 1.025 : 1) + abs(overshoot) / max(width, 1),
+                   y: (pressed ? 1.025 : 1) - abs(overshoot) / max(width, 1) * 3)
+      .offset(x: overshoot * 0.75)
+      .frame(height: 10)
+      .overlay {
+        NewPositionSliderPan(
+          began: {
+            spring.stop()
+            let current = displayedProgress ?? progress
+            startProgress = current
+            previousProgress = current
+            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+            withAnimation(sliderSpring) { pressed = true }
+          },
+          changed: { translation in
+            guard width > 0 else { return }
+            let raw = (startProgress ?? progress) + Double(translation / width)
+            let fraction = min(1, max(0, raw))
+            updateProgress(fraction)
+            // Slider.tsx:177-199 caps overscroll at 80pt before applying resistance.
+            let distance = max(-80, min(80, (CGFloat(raw) - CGFloat(fraction)) * width))
+            overshoot = distance / (1 + abs(distance) / 80 * 9)
+          },
+          ended: { translation, velocity, recognized in
+            withAnimation(sliderSpring) {
+              pressed = false
+              overshoot = 0
+            }
+            defer { startProgress = nil; previousProgress = nil }
+            guard recognized, width > 0 else { return }
+            let current = displayedProgress ?? progress
+            if balance <= 0 {
+              // AmountInputCard.tsx:286-300 resets a zero-balance slider and reports an error on settlement.
+              UINotificationFeedbackGenerator().notificationOccurred(.error)
+              spring.animate(from: current, to: 0, mass: 0.8, stiffness: 275, damping: 100,
+                             update: { updateProgress($0) }, completion: {})
+              return
+            }
+            let changed = current != (startProgress ?? current)
+            let target: Double?
+            // Slider.tsx:226-286 uses velocity only to choose the next snap point.
+            if current >= 0.995 {
+              target = 1
+            } else if current <= 0.005 {
+              target = 0
+            } else if abs(velocity) > 100 {
+              let points = [0.0, 0.25, 0.5, 0.75, 1.0]
+              target = velocity > 0
+                ? (points.first { $0 > current + 0.005 } ?? 1)
+                : (points.last { $0 < current - 0.005 } ?? 0)
+            } else {
+              target = nil
+            }
+            if let target {
+              let edge = target == 0 || target == 1
+              spring.animate(from: current, to: target, mass: 0.8,
+                             stiffness: edge && (current <= 0.005 || current >= 0.995) ? 275 : 800,
+                             damping: edge && (current <= 0.005 || current >= 0.995) ? 100 : 42,
+                             update: { updateProgress($0) },
+                             completion: { onSettle() })
+            } else if changed {
+              onSettle()
+            }
           }
-        }
-        previousProgress = fraction
-        setProgress(fraction)
-      }.onEnded { value in
-        guard balance > 0, proxy.size.width > 0 else {
-          UINotificationFeedbackGenerator().notificationOccurred(.error)
-          return
-        }
-        var fraction = progress
-        // Slider.tsx:234-300 snaps edges and fast swipes to the next quarter.
-        if fraction >= 0.995 { fraction = 1 }
-        else if fraction <= 0.005 { fraction = 0 }
-        else {
-          let velocity = Double((value.predictedEndTranslation.width - value.translation.width) / 0.2)
-          if abs(velocity) > 100 {
-            let points = [0.0, 0.25, 0.5, 0.75, 1.0]
-            fraction = velocity > 0
-              ? (points.first { $0 > fraction + 0.005 } ?? 1)
-              : (points.last { $0 < fraction - 0.005 } ?? 0)
-          }
-        }
-        setProgress(fraction)
-        startProgress = nil
-        previousProgress = nil
-        onSettle()
-      })
+        )
+        .frame(width: width + 40, height: 90)
+      }
+      .onChange(of: amount) { _, _ in
+        if startProgress == nil && !spring.isRunning { displayedProgress = nil }
+      }
+      .onDisappear { spring.stop() }
     }
     .frame(height: 10)
     .accessibilityElement()
@@ -818,11 +860,169 @@ private struct NewPositionAmountSlider: View {
     }
   }
 
+  private func updateProgress(_ fraction: Double) {
+    let fraction = min(1, max(0, fraction))
+    if balance > 0, let previous = previousProgress ?? displayedProgress {
+      // Slider.tsx:142-154 reacts to crossings, including during the release spring.
+      if fraction >= 0.995 && previous < 0.995 {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+      } else if fraction < 0.005 && previous >= 0.005 {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      }
+    }
+    previousProgress = fraction
+    displayedProgress = fraction
+    setProgress(fraction)
+  }
+
   private func setProgress(_ fraction: Double) {
     var raw = balance * Decimal(fraction)
     var rounded = Decimal()
     NSDecimalRound(&rounded, &raw, 2, .plain)
     amount = rounded == 0 ? "" : newPositionFormattedAmount(rounded)
+  }
+}
+
+// Slider.tsx:207-300 springs progress itself; updating on each display frame also
+// keeps the amount and edge reactions in sync with the animated progress.
+@MainActor private final class NewPositionSliderSpring: NSObject, ObservableObject {
+  private var displayLink: CADisplayLink?
+  private var started: CFTimeInterval = 0
+  private var from = 0.0
+  private var target = 0.0
+  private var mass = 0.0
+  private var stiffness = 0.0
+  private var damping = 0.0
+  private var update: ((Double) -> Void)?
+  private var completion: (() -> Void)?
+
+  var isRunning: Bool { displayLink != nil }
+
+  func animate(from: Double, to: Double, mass: Double, stiffness: Double, damping: Double,
+               update: @escaping (Double) -> Void, completion: @escaping () -> Void) {
+    stop()
+    self.from = from
+    target = to
+    self.mass = mass
+    self.stiffness = stiffness
+    self.damping = damping
+    self.update = update
+    self.completion = completion
+    started = CACurrentMediaTime()
+    let link = CADisplayLink(target: self, selector: #selector(tick))
+    displayLink = link
+    link.add(to: .main, forMode: .common)
+  }
+
+  func stop() {
+    displayLink?.invalidate()
+    displayLink = nil
+    update = nil
+    completion = nil
+  }
+
+  @objc private func tick() {
+    let time = CACurrentMediaTime() - started
+    let alpha = damping / (2 * mass)
+    let discriminant = alpha * alpha - stiffness / mass
+    let displacement = from - target
+    let value: Double
+    let velocity: Double
+    if discriminant > 0 {
+      let root = sqrt(discriminant)
+      let r1 = -alpha + root
+      let r2 = -alpha - root
+      let a = -displacement * r2 / (r1 - r2)
+      let b = displacement - a
+      value = target + a * exp(r1 * time) + b * exp(r2 * time)
+      velocity = a * r1 * exp(r1 * time) + b * r2 * exp(r2 * time)
+    } else {
+      let omega = sqrt(-discriminant)
+      let decay = exp(-alpha * time)
+      let c = displacement * alpha / omega
+      value = target + decay * (displacement * cos(omega * time) + c * sin(omega * time))
+      velocity = -decay * displacement * (omega + alpha * alpha / omega) * sin(omega * time)
+    }
+    if abs(value - target) < 0.0001 && abs(velocity) < 0.02 {
+      let finish = completion
+      update?(target)
+      stop()
+      finish?()
+    } else {
+      update?(value)
+    }
+  }
+}
+
+// UIPanGestureRecognizer supplies UIKit's actual points-per-second velocity on iOS 17+.
+private struct NewPositionSliderPan: UIViewRepresentable {
+  var began: () -> Void
+  var changed: (CGFloat) -> Void
+  var ended: (CGFloat, CGFloat, Bool) -> Void
+
+  func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+  func makeUIView(context: Context) -> UIView {
+    let view = UIView()
+    view.backgroundColor = .clear
+    let pan = TouchPan(target: context.coordinator, action: #selector(Coordinator.pan(_:)))
+    pan.delegate = context.coordinator
+    pan.onTouchDown = { context.coordinator.touchBegan() }
+    pan.onTouchEnd = { context.coordinator.touchEnded($0) }
+    view.addGestureRecognizer(pan)
+    return view
+  }
+
+  func updateUIView(_ view: UIView, context: Context) { context.coordinator.parent = self }
+
+  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    var parent: NewPositionSliderPan
+    private var didRecognize = false
+    init(parent: NewPositionSliderPan) { self.parent = parent }
+    func touchBegan() {
+      didRecognize = false
+      parent.began()
+    }
+
+
+    @objc func pan(_ recognizer: UIPanGestureRecognizer) {
+      switch recognizer.state {
+      case .began, .changed:
+        didRecognize = true
+        parent.changed(recognizer.translation(in: recognizer.view).x)
+      case .ended, .cancelled:
+        parent.ended(recognizer.translation(in: recognizer.view).x,
+                     recognizer.velocity(in: recognizer.view).x, recognizer.state == .ended)
+      default: break
+      }
+    }
+
+    func touchEnded(_ recognizer: UIPanGestureRecognizer) {
+      if !didRecognize { parent.ended(0, 0, false) }
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool { true }
+  }
+
+  final class TouchPan: UIPanGestureRecognizer {
+    var onTouchDown: (() -> Void)?
+    var onTouchEnd: ((UIPanGestureRecognizer) -> Void)?
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+      if numberOfTouches == 0 { onTouchDown?() }
+      super.touchesBegan(touches, with: event)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+      super.touchesEnded(touches, with: event)
+      onTouchEnd?(self)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+      super.touchesCancelled(touches, with: event)
+      onTouchEnd?(self)
+    }
   }
 }
 

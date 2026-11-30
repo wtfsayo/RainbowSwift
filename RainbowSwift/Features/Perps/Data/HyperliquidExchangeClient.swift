@@ -5,7 +5,7 @@ import Foundation
 /// All instances share one queue so a later nonce cannot arrive before an earlier one.
 actor HyperliquidExchangeClient {
   static let shared = HyperliquidExchangeClient()
-  private let endpoint = URL(string: "https://api.hyperliquid.xyz/exchange")!
+  private let endpoint = URL(string: AppEnvironment.hyperliquidAPIBase + "/exchange")!
   private var busy = false
   private var waiters: [CheckedContinuation<Void, Never>] = []
   private var lastNonce: UInt64 = 0

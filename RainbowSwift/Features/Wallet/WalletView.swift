@@ -282,11 +282,10 @@ struct WalletView: View {
     .task(id: currencyCode) {
       await data.loadEth()
     }
-    .task(id: "\(app.account?.address ?? "")|\(currencyCode)|\(remoteConfig.bool("perps_enabled"))|\(remoteConfig.bool("polymarket_enabled"))") {
+    .task(id: "\(app.account?.address ?? "")|\(currencyCode)") {
       coinPreferences.load(address: app.account?.address ?? "")
       smallBalancesOpen = false
-      await data.loadFeatures(app: app, perpsEnabled: { remoteConfig.bool("perps_enabled") },
-        polymarketEnabled: { remoteConfig.bool("polymarket_enabled") })
+      await data.loadFeatures(app: app)
     }
   }
 

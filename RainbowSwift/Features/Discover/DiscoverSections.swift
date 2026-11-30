@@ -37,7 +37,7 @@ struct DiscoverSections: View {
                let placement = section.placement {
               let isPerp = surface.placementSources[placement] == "hyperliquid"
               let tokenItems = isPerp ? nil : surface.tokens[placement]
-              let perpItems = isPerp ? surface.perps[placement] : nil
+              let perpItems = isPerp ? surface.perpItems(placement) : nil
               let isGrid = section.display == "market_tile.grid"
               let isTile = section.display != "market_pill.carousel"
               if (!isPerp || remoteConfig.bool("perps_enabled")) &&
@@ -87,7 +87,7 @@ struct DiscoverSections: View {
               }
             } else if section.display == "market_cell.list", let placement = section.placement {
               let items = surface.tokens[placement]
-              let perpItems = surface.perps[placement]
+              let perpItems = surface.perpItems(placement)
               if (surface.placementSources[placement] != "hyperliquid" || remoteConfig.bool("perps_enabled")) &&
                   (items == nil && perpItems == nil || !(items?.isEmpty ?? true) || !(perpItems?.isEmpty ?? true)) {
                 VStack(alignment: .leading, spacing: 20) {

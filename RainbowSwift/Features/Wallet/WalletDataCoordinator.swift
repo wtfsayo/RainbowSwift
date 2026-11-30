@@ -85,14 +85,13 @@ final class WalletDataCoordinator {
     }
   }
 
-  func loadFeatures(app: AppModel, perpsEnabled: () -> Bool, polymarketEnabled: () -> Bool) async {
+  func loadFeatures(app: AppModel) async {
     await app.assetStore.refresh(account: { app.account })
-    // RN useWalletSectionsData.ts:62-63 disables these sections in tests.
-    if !AppEnvironment.isTest, perpsEnabled(), let address = app.account?.address {
+    // RN useWalletSectionsData.ts:62-63 hides the perps/polymarket sections in tests (WalletView gates those), but
+    // useLiveWalletBalance.ts:22-49 still adds both account values to the total, so their stores load regardless.
+    if let address = app.account?.address {
       await perps.refreshMarkets()
       await perps.refresh(address: address)
-    }
-    if !AppEnvironment.isTest && polymarketEnabled(), let address = app.account?.address {
       await polymarketWallet.loadWallet(owner: address)
       await polymarket.loadPositions(address: polymarketWallet.walletAddress)
     }

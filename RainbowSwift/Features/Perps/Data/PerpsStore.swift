@@ -208,7 +208,7 @@ struct PerpsDex: Decodable { let name: String; let fullName: String? }
 
 struct HyperliquidInfoClient {
   var session: URLSession = .shared
-  let endpoint = URL(string: "https://api.hyperliquid.xyz/info")!
+  let endpoint = URL(string: AppEnvironment.hyperliquidAPIBase + "/info")!
 
   func request<T: Decodable>(_ body: [String: Any], as type: T.Type = T.self) async throws -> T {
     var request = URLRequest(url: endpoint)
@@ -267,6 +267,7 @@ enum PerpsChartRange: String, CaseIterable {
   private(set) var historicalOrders: [PerpsHistoricalOrder] = []
   private(set) var portfolio: [PerpsPortfolioPeriod] = []
   private(set) var isLoading = false
+  private(set) var isLoadingMarkets = false
   private(set) var error: String?
   private let client: HyperliquidInfoClient
   private let platform: PlatformClient
@@ -354,6 +355,8 @@ enum PerpsChartRange: String, CaseIterable {
 
   func refreshMarkets(force: Bool = false) async {
     guard force || markets.isEmpty else { return }
+    isLoadingMarkets = true
+    defer { isLoadingMarkets = false }
     do {
       let ids = try await discoverDexes()
       let snapshots = try await withThrowingTaskGroup(of: (String, PerpsMarketSnapshot).self) { group in
@@ -430,15 +433,18 @@ enum PerpsChartRange: String, CaseIterable {
       }
       let newMode = try await mode
       let newSpot = try await spotState
-      let byDex = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.0, $0.2) })
-      let enriched = try await enrichedMarkets(ids: ids, snapshots: Dictionary(uniqueKeysWithValues: snapshots.map { ($0.0, $0.1) }))
       guard loadedAddress?.lowercased() == address.lowercased() else { return }
-      markets = enriched
+      let byDex = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.0, $0.2) })
       accounts = byDex
       spot = newSpot
       abstraction = newMode
       WalletDataCache.save(CachedAccount(accounts: byDex, spot: newSpot, abstraction: newMode), name: "perps", address: address, version: 1)
       dexIDs = ids
+      // RN hyperliquidAccountStore.ts:47 and hyperliquidMarketsStore.ts:59 fetch independently, so a failed
+      // GetTokens enrichment leaves the account (balance, positions) applied.
+      let enriched = try await enrichedMarkets(ids: ids, snapshots: Dictionary(uniqueKeysWithValues: snapshots.map { ($0.0, $0.1) }))
+      guard loadedAddress?.lowercased() == address.lowercased() else { return }
+      markets = enriched
       error = nil
     } catch {
       self.error = error.localizedDescription
