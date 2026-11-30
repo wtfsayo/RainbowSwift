@@ -1,0 +1,4 @@
+__pycache__/
+empirical/ocr-cache/
+empirical/matrix.csv
+lean/.lake/
