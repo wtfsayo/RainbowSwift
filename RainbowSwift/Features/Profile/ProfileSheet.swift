@@ -258,7 +258,12 @@ struct ProfileSheet: View {
             dismiss()
           }
         }
-        Button(L.t("profiles.details.copy_address"), systemImage: "square.on.square") { UIPasteboard.general.string = headerAddress ?? "" }
+        // MoreButton.tsx:61-68 supplies the formatted address as the discoverability title.
+        Button { UIPasteboard.general.string = headerAddress ?? "" } label: {
+          Text(L.t("profiles.details.copy_address"))
+          if let headerAddress { Text(AccountProfile.abbreviateAddress(headerAddress, truncationLength: 4, firstSectionLength: 4)) }
+          Image(systemName: "square.on.square")
+        }
         if let address = headerAddress, let contact = contacts.contact(for: address) {
           Button(L.t("profiles.details.remove_from_contacts"), systemImage: "person.crop.circle.badge.minus") {
             removingContact = contact
@@ -299,15 +304,16 @@ struct ProfileSheet: View {
         .buttonStyle(.pressAnimation())
       } else {
         if watchedWallet != nil || emptyAddressWatching {
-          Menu {
-            Button(L.t("profiles.actions.unwatch_ens", ["ensName": name ?? profileTarget]), role: .destructive) {
+          // WatchButton.tsx:30-47 uses a titled, destructive primary-action menu.
+          NativeContextMenu(title: L.t("profiles.actions.unwatch_ens_title", ["ensName": name ?? profileTarget]), primaryAction: true, actions: {
+            [UIAction(title: L.t("profiles.actions.unwatch_ens", ["ensName": name ?? profileTarget]), attributes: .destructive) { _ in
               if let wallet = watchedWallet {
                 do { try app.remove(wallet) } catch { actionError = error.localizedDescription }
               } else {
                 emptyAddressWatching = false
               }
-            }
-          } label: {
+            }]
+          }) {
             RText(L.t("profiles.actions.watching"), RainbowType(size: 15, lineHeight: 21, tracking: 0.6, weight: .heavy), token: .secondary80)
               .padding(.horizontal, 11.25).frame(height: 36)
               .overlay(Capsule().stroke(RColor.separator, lineWidth: 1.5))
@@ -419,7 +425,21 @@ struct ProfileSheet: View {
       }
       return value
     }()
-    return HStack(spacing: 6) {
+    // useENSRecordDisplayProperties.tsx:121-153,179-185 opens this menu on tap.
+    return NativeContextMenu(title: "", primaryAction: true, actions: {
+      var actions: [UIMenuElement] = []
+      let detail = url?.host?.replacingOccurrences(of: "www.", with: "")
+      if let url {
+        let action = UIAction(title: L.t("expanded_state.unique_expanded.view_on_platform", ["platform": platform]), image: UIImage(systemName: "arrow.up.forward.app.fill")) { _ in openURL(url) }
+        action.discoverabilityTitle = detail
+        actions.append(action)
+      }
+      let copy = UIAction(title: L.t("expanded_state.unique_expanded.copy"), image: UIImage(systemName: "square.on.square")) { _ in UIPasteboard.general.string = value }
+      copy.discoverabilityTitle = detail ?? value
+      actions.append(copy)
+      return actions
+    }) {
+    HStack(spacing: 6) {
       if key == "url" { RText("􀤆", .deprecated14, weight: .bold, token: .action) }
       if key == "email" { RText("􀍕", .deprecated14, weight: .bold, token: .action) }
       if let icon = ENSRecordField.profileIcons[key] {
@@ -431,12 +451,7 @@ struct ProfileSheet: View {
       .rainbowForeground(.action)
       .padding(.horizontal, 10).frame(height: 30)
       .background(LinearGradient(colors: [RColor.Legacy.appleBlue.opacity(0.02), RColor.Legacy.appleBlue.opacity(0.06)], startPoint: .leading, endPoint: .trailing), in: Capsule())
-      .contextMenu {
-        if let url {
-          Button(L.t("expanded_state.unique_expanded.view_on_platform", ["platform": platform]), systemImage: "arrow.up.forward.app") { openURL(url) }
-        }
-        Button(L.t("expanded_state.unique_expanded.copy"), systemImage: "square.on.square") { UIPasteboard.general.string = value }
-      }
+    }
   }
 
   private func load() async {

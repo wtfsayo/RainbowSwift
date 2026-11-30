@@ -298,11 +298,15 @@ struct ClaimClaimablePanel: View {
       RText(L.t("claimables.panel.receive"), .body17, weight: .bold, token: .labelTertiary)
       Menu {
         Button { resetOutput() } label: { Label(L.t("claimables.panel.reset"), systemImage: "arrow.counterclockwise") }
+        // ClaimCustomization.tsx:133-175 filters ETH separately and sorts names descending.
         ForEach(outputTokens.filter { token in
-          token.symbol != outputSymbol &&
-          (outputInitial || outputChain == nil || token.networks[outputChain ?? 0] != nil) &&
-          (!token.native || token.symbol == "ETH" || token.networks[outputChain ?? 0] != nil)
-        }, id: \.symbol) { token in
+          guard token.symbol != outputSymbol else { return false }
+          if token.symbol == "ETH" {
+            return !token.native || outputInitial || outputChain == nil || token.networks[outputChain ?? 0] != nil
+          }
+          if token.native { return outputChain != nil && token.networks[outputChain ?? 0] != nil }
+          return outputInitial || outputChain == nil || token.networks[outputChain ?? 0] != nil
+        }.sorted { $0.name > $1.name }, id: \.symbol) { token in
           Button { quoteNativeValue = nil; outputSymbol = token.symbol; if token.networks[outputChain ?? 0] == nil { outputChain = nil }; outputInitial = false } label: {
             HStack {
               AsyncImage(url: token.icon) { image in image.resizable().scaledToFill() } placeholder: { RColor.fill }

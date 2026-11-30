@@ -1256,7 +1256,6 @@ private struct NavbarOverlay: View {
             } label: {
               NavbarTextIcon(icon: "\u{100360}", color: accent)
             }
-            .tint(RColor.label)
             .accessibilityIdentifier("settings-menu")
 
             // RN useShowSportsTab.ts:5 disables the sports activity button in tests.

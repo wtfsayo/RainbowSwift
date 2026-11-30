@@ -932,6 +932,7 @@ struct DiscoverSearchResults: View {
                                    .init(color: RColor.Wallet.discoverGradientPink, location: 0.2867132868),
                                    .init(color: RColor.Wallet.discoverGradientOrange, location: 1)],
                            startPoint: .leading, endPoint: .trailing).mask(label)
+              .padding(.vertical, -8) // TokenToBuyList.tsx:283-285
           }
         } else {
           label
@@ -969,13 +970,26 @@ struct DiscoverSearchResults: View {
           .accessibilityIdentifier("discover-currency-select-list-exchange-coin-row-\(token.symbol)-\(token.chainId)")
           HStack(spacing: 4) {
             if !token.isNativeAsset {
-              Menu {
-                Button(L.t("exchange.coin_row.copy_contract_address")) { UIPasteboard.general.string = token.address }
-                if let base = store.networks[token.chainId]?.defaultExplorer?.url,
-                   let url = URL(string: base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/address/" + token.address) {
-                  Link(L.t("exchange.coin_row.view_on", ["blockExplorerName": store.networks[token.chainId]?.defaultExplorer?.label ?? "Explorer"]), destination: url)
+              // FastCurrencySelectionRow.tsx:56-67,95-97; exchangeAssetRowContextMenuProps.ts:77-86.
+              NativeContextMenu(
+                title: "\(token.name) (\(token.symbol))",
+                primaryAction: true,
+                actions: {
+                  var actions: [UIMenuElement] = []
+                  if let network = store.networks[token.chainId], let base = network.defaultExplorer?.url,
+                     let url = URL(string: base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/token/" + token.address) {
+                    actions.append(UIAction(title: L.t("exchange.coin_row.view_on", ["blockExplorerName": network.defaultExplorer?.label ?? "Explorer"]), image: UIImage(systemName: "link")) { _ in
+                      UIApplication.shared.open(url)
+                    })
+                  }
+                  let copy = UIAction(title: L.t("wallet.action.copy_contract_address"), image: UIImage(systemName: "doc.on.doc")) { _ in
+                    UIPasteboard.general.string = token.address
+                  }
+                  copy.discoverabilityTitle = DelegationAddressFormat.display(token.address)
+                  actions.append(copy)
+                  return actions
                 }
-              } label: {
+              ) {
                 actionIcon("\u{100173}", size: 16, color: RColor.Legacy.blueGreyDark.opacity(0.3))
               }
               .accessibilityLabel("Token info")

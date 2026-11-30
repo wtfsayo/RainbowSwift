@@ -57,7 +57,7 @@ struct BrowserHomepage: View {
                     return NSItemProvider(object: site.url as NSString)
                   }
                   .onDrop(of: [.text], delegate: FavoriteDropDelegate(site: site, store: store, draggedSite: $draggedSite))
-                  .contextMenu { Button(L.t("dapp_browser.menus.remove"), role: .destructive) { store.toggleFavorite(site) } }
+                  // Homepage.tsx:242-256,522-587 uses long press for dragging, not a favorite menu.
                 }
               }
             }

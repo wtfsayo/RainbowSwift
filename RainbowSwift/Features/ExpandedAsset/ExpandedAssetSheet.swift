@@ -201,7 +201,10 @@ struct ExpandedAssetSheet: View {
                           RText(router.isCashEnabled ? L.t("cash.add_cash") : L.t("button.buy_eth"), .title20, weight: .heavy, token: .label, numberOfLines: 1)
                             .fixedSize(horizontal: true, vertical: false)
                             .frame(width: max(0, geometry.size.width - 28), height: 22, alignment: .leading)
+                            // BuyActionButton.tsx:47-49 preserves label glyph overhangs.
+                            .padding(.vertical, 8)
                             .clipShape(Rectangle())
+                            .padding(.vertical, -8)
                         }
                       }
                       .frame(width: max(0, geometry.size.width - 16), height: geometry.size.height)
@@ -378,10 +381,9 @@ struct ExpandedAssetSheet: View {
           }
         }
       }
-      if let url = metadata?.links?.rainbow?.url ?? claimNetwork.map({ "https://rainbow.me/token/\($0.label.lowercased())/\(asset.address)" }) {
-        ShareLink(item: url) {
-          Label(L.t("expanded_state.asset.menu.share"), systemImage: "square.and.arrow.up")
-        }
+      // AssetContextMenu.tsx:82-89,141-147 always offers Share using the chain label.
+      ShareLink(item: metadata?.links?.rainbow?.url ?? "https://rainbow.me/token/\((networks.networks.first { $0.id == asset.chainId }?.label ?? String(asset.chainId)).lowercased())/\(asset.address)") {
+        Label(L.t("expanded_state.asset.menu.share"), systemImage: "square.and.arrow.up")
       }
       Button {
         coinPreferences.toggleHidden(asset.id)

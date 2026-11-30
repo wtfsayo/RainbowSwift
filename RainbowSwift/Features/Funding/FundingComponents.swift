@@ -111,12 +111,19 @@ struct FundingGasButton: View {
 
   var body: some View {
     Menu {
-      ForEach([GasSpeed.normal, .fast, .urgent], id: \.self) { option in
-        Button {
-          speed = option
-        } label: {
-          Label("\(L.t("gas.speeds.\(option.rawValue)"))\(suggestions.map { "  \($0.rangeDescription(option))" } ?? "")",
-                systemImage: option.symbol)
+      // systems/funding/components/deposit/gas/GasMenu.tsx:30-43 uses a subtitle, not part of the title.
+      if let suggestions {
+        ForEach([GasSpeed.normal, .fast, .urgent], id: \.self) { option in
+          Button {
+            speed = option
+          } label: {
+            Label {
+              Text(L.t("gas.speeds.\(option.rawValue)"))
+              Text(suggestions.rangeDescription(option))
+            } icon: {
+              Image(systemName: option.symbol)
+            }
+          }
         }
       }
     } label: {

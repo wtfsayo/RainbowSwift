@@ -228,9 +228,10 @@ struct ChangeWalletSheet: View {
                    springDamping: 1) { destination in
       SettingsSheet(route: destination.route)
     }
-    .confirmationDialog(L.t("wallet.action.remove_confirm"), isPresented: Binding(
+    // ChangeWalletSheet.tsx:324-330 supplies the confirmation as a message, not a title.
+    .confirmationDialog("", isPresented: Binding(
       get: { removing != nil }, set: { if !$0 { removing = nil } }
-    ), titleVisibility: .visible) {
+    ), titleVisibility: .hidden) {
       Button(L.t("wallet.action.remove"), role: .destructive) {
         if let wallet = removing {
           do { try app.remove(wallet); if app.account == nil { dismiss() } }
@@ -239,7 +240,7 @@ struct ChangeWalletSheet: View {
         removing = nil
       }
       Button(L.t("button.cancel"), role: .cancel) { removing = nil }
-    }
+    } message: { Text(L.t("wallet.action.remove_confirm")) }
     .alert(L.t("wallet.new.alert.oops"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
       Button(L.t("button.ok"), role: .cancel) { error = nil }
     } message: { Text(error ?? "") }

@@ -77,12 +77,23 @@ struct CashDepositSetupScreen: View {
         }
       }
     }
-    .confirmationDialog(L.t("cash.deposit_setup.cancel_sheet.title"), isPresented: $showCancel, titleVisibility: .visible) {
-      Button(L.t("cash.deposit_setup.cancel_sheet.continue"), role: .cancel) {}
-      Button(L.t("cash.deposit_setup.cancel_sheet.confirm"), role: .destructive) { setup.reset(); onClose() }
-    } message: { Text(L.t("cash.deposit_setup.cancel_sheet.description")) }
+    .onChange(of: showCancel) { _, value in
+      if value { focusedField = nil; UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+    }
     .overlay {
-      if cardBusy || cardError {
+      if showCancel {
+        // SetupCancelSheet.tsx:21-33 presents a dismissible warning status panel.
+        ZStack(alignment: .bottom) {
+          RColor.shellBlackAlpha0_44.ignoresSafeArea().onTapGesture { showCancel = false }
+          cancelSheet
+            .background(RColor.listPanelBackground, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
+            .overlay(alignment: .top) {
+              Capsule().fill(colorScheme == .dark ? RColor.cashGrabberSRGBDark : RColor.cashGrabberSRGBLight).frame(width: 36, height: 5).padding(.top, 8)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 42, style: .continuous))
+            .padding(.horizontal, 8)
+        }
+      } else if cardBusy || cardError {
         ZStack(alignment: .bottom) {
           RColor.shellBlackAlpha0_44.ignoresSafeArea()
           cardStatusSheet
@@ -418,6 +429,23 @@ struct CashDepositSetupScreen: View {
         cardError = true
       }
     }
+  }
+  private var cancelSheet: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      RText("􀇾", .heading44, weight: .heavy, token: .red).frame(height: 64)
+      RText(L.t("cash.deposit_setup.cancel_sheet.title"), .heading26, weight: .heavy).padding(.top, 32)
+      RText(L.t("cash.deposit_setup.cancel_sheet.description"), .body17, weight: .bold, token: .labelQuaternary).padding(.top, 24)
+      Button { showCancel = false } label: {
+        RText(L.t("cash.deposit_setup.cancel_sheet.continue"), .heading22, weight: .heavy, token: .blue)
+          .frame(maxWidth: .infinity).frame(height: 48).background(RColor.blue.opacity(0.12), in: Capsule())
+      }.padding(.top, 32).accessibilityIdentifier("cash-setup-cancel-continue")
+      Button { showCancel = false; setup.reset(); onClose() } label: {
+        RText(L.t("cash.deposit_setup.cancel_sheet.confirm"), .heading22, weight: .heavy, token: .red)
+          .frame(maxWidth: .infinity).frame(height: 48)
+      }.padding(.top, 16).accessibilityIdentifier("cash-setup-cancel-confirm")
+    }.padding(.horizontal, 32).padding(.top, 52).padding(.bottom, 20)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .accessibilityIdentifier("cash-setup-cancel-sheet")
   }
   private var cardStatusSheet: some View {
     VStack(alignment: .leading, spacing: 0) {

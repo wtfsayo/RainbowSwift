@@ -246,7 +246,6 @@ struct SettingsSheet: View {
           .background(SettingsInteractivePopGesture())
         }
     }
-    .tint(RColor.Legacy.appleBlue)
     .panModalSheet(isPresented: $developerState.diagnosticsPresented, background: RColor.surfacePrimaryElevated,
                    handleStyle: .sheet, transitionDuration: 0.3, springDamping: 1) { WalletDiagnosticsSheet() }
     .panModalSheet(isPresented: $privacyState.showingProfile, backdropOpacity: 1,
@@ -290,11 +289,12 @@ struct SettingsSheet: View {
       }
       .panModalDismissDisabled(cloudState.restoringCloudBackup)
     }
-    .confirmationDialog(L.t("settings.manage_backups", ["cloudPlatformOrEmail": "iCloud"]), isPresented: $cloudState.showingCloudManagement) {
-      Button(L.t("settings.delete_backups", ["cloudPlatform": "iCloud"]), role: .destructive) { cloudState.confirmingCloudDeletion = true }
+    // useManageCloudBackups.ts:84-99 leaves Delete non-destructive in the first iOS sheet.
+    .confirmationDialog(L.t("settings.manage_backups", ["cloudPlatformOrEmail": "iCloud"]), isPresented: $cloudState.showingCloudManagement, titleVisibility: .visible) {
+      Button(L.t("settings.delete_backups", ["cloudPlatform": "iCloud"])) { cloudState.confirmingCloudDeletion = true }
       Button(L.t("button.cancel"), role: .cancel) {}
     }
-    .alert(L.t("settings.confirm_delete_backups"), isPresented: $cloudState.confirmingCloudDeletion) {
+    .confirmationDialog("", isPresented: $cloudState.confirmingCloudDeletion, titleVisibility: .hidden) {
       Button(L.t("settings.confirm_delete_backups"), role: .destructive) { deleteCloudBackups() }
       Button(L.t("button.cancel"), role: .cancel) {}
     } message: {
@@ -509,12 +509,14 @@ struct SettingsSheet: View {
           row(L.t("settings.currency.title"), image: colorScheme == .dark ? "settingsCurrencyDark" : "settingsCurrency", selection: currencyCode, arrow: true, height: 60) { navigation.path.append(.currency) }
             .accessibilityIdentifier("currency-section")
           separator
+          // SettingsSection.tsx:99-131 renders the selected theme in an untitled menu.
           Menu {
-            Picker(L.t("settings.theme"), selection: $theme) {
+            Picker("", selection: $theme) {
               Label(L.t("settings.theme_section.system"), systemImage: "gear").tag("system")
               Label(L.t("settings.theme_section.light"), systemImage: "sun.max").tag("light")
               Label(L.t("settings.theme_section.dark"), systemImage: "moon").tag("dark")
             }
+            .pickerStyle(.inline)
           } label: {
             rowContents(L.t("settings.theme"), image: colorScheme == .dark ? "settingsDarkModeDark" : "settingsDarkMode", selection: L.t("settings.theme_section.\(theme)"), chevron: true, height: 60)
           }

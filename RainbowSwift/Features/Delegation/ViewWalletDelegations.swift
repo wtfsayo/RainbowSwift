@@ -344,6 +344,7 @@ private struct SmartWalletStatusBadge: View {
         .tracking(0.51)
         .rainbowForeground(isActive ? .labelSecondary : .labelTertiary)
         .lineLimit(1)
+        .fixedSize(horizontal: false, vertical: true) // ViewWalletDelegations.tsx:79-91
         .frame(height: 13)
         .offset(y: 1)
       ZStack {

@@ -200,9 +200,14 @@ struct PerpsSearchScreen: View {
             .contentShape(Rectangle())
         }
         .contentShape(Rectangle())
-        Menu {
-          ForEach(PerpsMarketSortOrder.allCases, id: \.self) { value in Button(value.label) { store.marketSortOrder = value } }
-        } label: {
+        // MarketSortOrderDropdown.tsx:12-20; useMarketSortOrderLabels.ts:12-25.
+        NativeContextMenu(title: "", primaryAction: true, actions: {
+          PerpsMarketSortOrder.allCases.map { value in
+            let icon = value == .volume ? "chart.bar.xaxis" : value == .change ? "chart.line.uptrend.xyaxis" : "dollarsign"
+            return UIAction(title: value.label, image: UIImage(systemName: icon),
+                            state: store.marketSortOrder == value ? .on : .off) { _ in store.marketSortOrder = value }
+          }
+        }) {
           HStack(spacing: 6) {
             RText(store.marketSortOrder.glyph, .sub15, weight: .heavy, color: accent)
             RText(store.marketSortOrder.label, .body17, weight: .heavy)

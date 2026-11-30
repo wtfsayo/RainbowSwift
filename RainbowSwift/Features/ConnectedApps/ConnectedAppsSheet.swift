@@ -25,23 +25,20 @@ struct ConnectedAppsSheet: View {
               .padding(.top, 6)
           }
             ForEach(walletConnect.sessions, id: \.topic) { session in
-              Menu {
-                Section(session.peer.name) {
-                  Button(role: .destructive) {
+              // WalletConnectV2ListItem.tsx:86,124-127; walletConnectNetworks.ts:36-54.
+              NativeContextMenu(title: session.peer.name.isEmpty ? "Unknown Dapp" : session.peer.name, primaryAction: true, actions: {
+                [
+                  UIAction(title: L.t("walletconnect.menu_options.disconnect"), image: UIImage(systemName: "xmark.square"), attributes: .destructive) { _ in
                     Task {
                       do { try await walletConnect.disconnect(session) }
                       catch { self.error = error.localizedDescription }
                     }
-                  } label: {
-                    Label(L.t("walletconnect.menu_options.disconnect"), systemImage: "xmark.square")
-                  }
-                  Button {
+                  },
+                  UIAction(title: L.t("walletconnect.menu_options.switch_wallet"), image: UIImage(systemName: "rectangle.stack.person.crop")) { _ in
                     changingTopic = session.topic
-                  } label: {
-                    Label(L.t("walletconnect.menu_options.switch_wallet"), systemImage: "rectangle.stack.person.crop")
-                  }
-                }
-              } label: {
+                  },
+                ]
+              }) {
               HStack(spacing: 12) {
                 AsyncImage(url: session.peer.icons.first.flatMap(URL.init(string:))) { image in
                   image.resizable().scaledToFill()

@@ -134,7 +134,10 @@ struct ENSIntroMarquee: View {
       }
       .offset(x: offset > 0 ? offset - contentWidth : offset)
       .frame(maxWidth: .infinity, alignment: .leading)
+      // IntroMarquee.tsx:95-110: retain the layout height without clipping glyph overhangs.
+      .padding(.vertical, 8)
       .clipped()
+      .padding(.vertical, -8)
       .simultaneousGesture(
         DragGesture(minimumDistance: 6)
           .updating($dragging) { value, state, _ in state = value.translation.width }

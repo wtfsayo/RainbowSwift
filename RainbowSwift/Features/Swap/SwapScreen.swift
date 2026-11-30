@@ -1351,6 +1351,13 @@ struct SwapScreen: View {
     ForEach([GasSpeed.urgent, .fast, .normal, .custom], id: \.self) { speed in
       Button {
         if speed == .custom {
+          // GasButton.tsx:148-152: saved custom settings make Custom the selected speed before the panel opens;
+          // otherwise the panel decides, keeping the previous speed if it is closed unchanged.
+          if let chainId = sell?.chainId, customFee != nil || legacyGasPrice != nil {
+            var settings = gasSettings
+            settings.speed = .custom
+            setGasSettings(settings, for: chainId)
+          }
           openGasPanel()
         } else {
           if let chainId = sell?.chainId {

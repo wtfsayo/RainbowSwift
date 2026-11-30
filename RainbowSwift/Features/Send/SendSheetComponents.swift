@@ -40,6 +40,16 @@ struct SendGasButton: View {
   @State private var explanation: ExplainContent?
   @State private var network: BackendNetwork?
 
+  // features/gas/utils/gas.ts:24-31 maps each speed to bundled artwork.
+  private static func iconName(for speed: GasSpeed) -> String {
+    switch speed {
+    case .normal: "stopwatch"
+    case .fast: "rocket"
+    case .urgent: "policeCarLight"
+    case .custom: "gear"
+    }
+  }
+
   init(suggestions: GasSuggestions?, speed: Binding<GasSpeed>, gasLimit: Int?,
        customFee: (base: Decimal, priority: Decimal)?, ethPrice: Double?, l1Fee: Decimal? = 0,
        chainId: Int = 1,
@@ -107,17 +117,21 @@ struct SendGasButton: View {
               guard let suggestions, option != .custom || speed == .custom else { return "" }
               let maximum = option == .custom ? (customFee.map { $0.base + $0.priority } ?? 0) : suggestions.maxFee(for: option)
               let estimate = (Decimal(string: suggestions.data.currentBaseFee) ?? 0) + (option == .custom ? (customFee?.priority ?? 0) : suggestions.priority(for: option))
-              let low = AmountFormatting.plainString(AmountFormatting.round(estimate / pow(10, 9), places: 0))
-              let high = AmountFormatting.plainString(AmountFormatting.round(maximum / pow(10, 9), places: 0))
+              let places = chainId != 1 && !(network?.testnet ?? false) ? 4 : 0
+              let low = AmountFormatting.plainString(AmountFormatting.round(estimate / pow(10, 9), places: places))
+              let high = AmountFormatting.plainString(AmountFormatting.round(maximum / pow(10, 9), places: places))
               return estimate > maximum ? "\(high) \(L.t("cards.gas.gwei"))" : "\(low)–\(high) \(L.t("cards.gas.gwei"))"
             }()
-            Label("\(L.t("gas.speeds.\(option.rawValue)"))  \(range)", systemImage: option.icon)
+            // GasSpeedButton.tsx:328-349 presents the range as a separate discoverability title.
+            Text(L.t("gas.speeds.\(option.rawValue)"))
+            if !range.isEmpty { Text(range) }
+            Image(Self.iconName(for: option)).renderingMode(.original)
           }
         }
       } label: {
         HStack(spacing: 5) {
-          Text(speed == .normal ? "⏱️" : speed == .fast ? "🚀" : speed == .urgent ? "🚨" : "⚙️")
-            .font(.system(size: 14))
+          Image(Self.iconName(for: speed)).resizable().renderingMode(.original)
+            .frame(width: 16, height: 16)
           Text(L.t("gas.speeds.\(speed.rawValue)")).font(.custom(RainbowWeight.heavy.rawValue, size: 16))
           RText("􀁰", .deprecated16, weight: .heavy, color: RColor.label)
         }
@@ -125,7 +139,7 @@ struct SendGasButton: View {
         .padding(.horizontal, 7).frame(height: 30)
         .overlay(Capsule().stroke(RColor.Legacy.appleBlue, lineWidth: 2))
       }
-      .disabled(suggestions == nil)
+      .disabled(suggestions == nil || speeds.count <= 1)
       if allowsCustomSettings {
       Button(action: openCustom) {
         RText("􀌆", .deprecated16, weight: .heavy, color: RColor.label)
@@ -682,17 +696,24 @@ struct SendConfirmation: View {
         VStack(alignment: .leading, spacing: 12) {
           HStack(spacing: 4) {
             RText(AddressValidation.looksLikeAddress(recipient) ? AccountProfile.abbreviateAddress(recipient, truncationLength: 4, firstSectionLength: 8) : recipient, .heading26, weight: .heavy, token: .label, numberOfLines: 1)
-            Menu {
-              if let explorer = networks.first(where: { $0.id == chainId })?.defaultExplorer,
-                 let base = explorer.url,
-                 let url = URL(string: base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/address/" + recipientAddress) {
-                Button(L.t("wallet.action.view_on", ["blockExplorerName": explorer.label ?? ""])) { openURL(url) }
-              }
-              Button(L.t("wallet.copy_address")) { UIPasteboard.general.string = recipientAddress }
-            } label: {
+            // ContactRowInfoButton.js:77-108 always includes the explorer action.
+            NativeContextMenu(title: AddressValidation.looksLikeAddress(recipient) ? AccountProfile.abbreviateAddress(recipient, truncationLength: 4, firstSectionLength: 8) : recipient,
+                              primaryAction: true, actions: {
+              let explorer = networks.first(where: { $0.id == chainId })?.defaultExplorer
+              var actions: [UIMenuElement] = [
+                UIAction(title: L.t("wallet.action.view_on", ["blockExplorerName": explorer?.label ?? "Etherscan"]), image: UIImage(systemName: "link")) { _ in
+                  if let base = explorer?.url, let url = URL(string: base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/address/" + recipientAddress) {
+                    openURL(url)
+                  }
+                }
+              ]
+              let copy = UIAction(title: L.t("wallet.copy_address"), image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = recipientAddress }
+              copy.discoverabilityTitle = AccountProfile.abbreviateAddress(recipientAddress, truncationLength: 4, firstSectionLength: 4)
+              actions.append(copy)
+              return actions
+            }) {
               RText("\u{100361}", .title20, weight: .heavy, color: RColor.Legacy.blueGreyDark.opacity(colorScheme == .dark ? 0.5 : 0.6))
             }
-            .accessibilityLabel(L.t("wallet.copy_address"))
           }
           if isOwnWallet {
             RText(L.t("wallet.transaction.you_own_this_wallet"), .deprecated16, weight: .bold, token: .secondary60)

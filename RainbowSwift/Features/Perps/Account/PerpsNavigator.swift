@@ -354,11 +354,14 @@ struct PerpsAccountScreen: View {
         Button { onSearch(false) } label: {
           RText("\u{1002AB}", RainbowType(size: 12, lineHeight: 12, tracking: 0, weight: .heavy), weight: .heavy, token: .labelTertiary).frame(width: 28, height: 28).rainbowBackground(.fillTertiary, in: Circle())
         }.buttonStyle(.pressAnimation())
-        Menu {
-          ForEach(PerpsMarketSortOrder.allCases, id: \.self) { value in
-            Button(L.t("perps.sort.by_\(value.rawValue)")) { store.marketSortOrder = value }
+        // MarketSortOrderDropdown.tsx:12-20; useMarketSortOrderLabels.ts:12-25.
+        NativeContextMenu(title: "", primaryAction: true, actions: {
+          PerpsMarketSortOrder.allCases.map { value in
+            let icon = value == .volume ? "chart.bar.xaxis" : value == .change ? "chart.line.uptrend.xyaxis" : "dollarsign"
+            return UIAction(title: L.t("perps.sort.by_\(value.rawValue)"), image: UIImage(systemName: icon),
+                            state: store.marketSortOrder == value ? .on : .off) { _ in store.marketSortOrder = value }
           }
-        } label: {
+        }) {
           HStack(spacing: 5) { RText(L.t("perps.sort.by_\(store.marketSortOrder.rawValue)"), .sub15, weight: .heavy, token: .labelTertiary); RText("\u{10018F}", RainbowType(size: 12, lineHeight: 12, tracking: 0, weight: .bold), weight: .bold, token: .labelQuaternary) }
             .padding(.horizontal, 11).frame(height: 28).overlay(Capsule().strokeBorder(RColor.separatorSecondary, lineWidth: 2))
         }

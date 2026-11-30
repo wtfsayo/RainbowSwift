@@ -1144,7 +1144,7 @@ private struct SendEmptyIcon: Shape {
   }
 }
 
-// SendAssetFormToken.js uses numeric input without an iOS editing menu.
+// SendAssetFormField.js:92-106 and ExchangeInput.js:115-137 retain the native text editing menu.
 private struct SendAmountTextField: UIViewRepresentable {
   @Binding var value: String
   @Binding var isFocused: Bool
@@ -1156,15 +1156,10 @@ private struct SendAmountTextField: UIViewRepresentable {
 
   final class Field: UITextField {
     var wantsFocus = false
-    func removeEditMenu() {
-      for interaction in interactions where interaction is UIEditMenuInteraction { removeInteraction(interaction) }
-    }
     override func didMoveToWindow() {
       super.didMoveToWindow()
-      removeEditMenu()
       if window != nil && wantsFocus && !isFirstResponder { becomeFirstResponder() }
     }
-    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool { false }
   }
 
   final class Coordinator: NSObject, UITextFieldDelegate {
@@ -1185,14 +1180,10 @@ private struct SendAmountTextField: UIViewRepresentable {
       return true
     }
     func textFieldDidBeginEditing(_ textField: UITextField) {
-      (textField as? Field)?.removeEditMenu()
       if !parent.isFocused { parent.isFocused = true }
     }
     func textFieldDidEndEditing(_ textField: UITextField) {
       if parent.isFocused { parent.isFocused = false }
-    }
-    func textField(_ textField: UITextField, editMenuForCharactersIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
-      UIMenu(children: [])
     }
   }
 

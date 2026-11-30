@@ -508,20 +508,32 @@ struct UniqueTokenExpandedSheet: View {
                 if token.type != "ens", token.images.mimeType?.contains("image/svg") != true {
                   Button(L.t("expanded_state.unique_expanded.save_to_photos"), systemImage: "photo.on.rectangle.angled") { saveImage() }
                 }
-                Button(L.t("expanded_state.unique_expanded.copy_token_id"), systemImage: "square.on.square") { UIPasteboard.general.string = token.tokenId }
+                // UniqueTokenExpandedStateHeader.tsx:277-286 supplies discoverability subtitles.
+                Button {
+                  UIPasteboard.general.string = token.tokenId
+                } label: {
+                  SwiftUI.Text(L.t("expanded_state.unique_expanded.copy_token_id"))
+                  SwiftUI.Text(token.tokenId.count > 15 ? "\(token.tokenId.prefix(15))..." : token.tokenId)
+                  Image(systemName: "square.on.square")
+                }
                 if isMainnet, let shareURL {
-                  Button(L.t("expanded_state.unique_expanded.view_on_web"), systemImage: "safari.fill") { openURL(shareURL) }
+                  Button { openURL(shareURL) } label: {
+                    SwiftUI.Text(L.t("expanded_state.unique_expanded.view_on_web"))
+                    SwiftUI.Text("rainbow.me")
+                    Image(systemName: "safari.fill")
+                  }
                 }
                 if let explorerURL {
                   Button(L.t("expanded_state.unique_expanded.view_on_block_explorer", ["blockExplorerName": network?.defaultExplorer?.label ?? ""]), systemImage: "link") { openURL(explorerURL) }
                 }
                 if isMainnet, let contract = token.contractAddress {
+                  // UniqueTokenExpandedStateHeader.tsx:89-105 uses marketplace asset icons.
                   Menu(L.t("expanded_state.unique_expanded.view_on_marketplace")) {
                     if let url = URL(string: "https://opensea.io/assets/\(contract)/\(token.tokenId)") {
-                      Button("OpenSea") { openURL(url) }
+                      Button { openURL(url) } label: { SwiftUI.Label("OpenSea", image: "opensea") }
                     }
                     if let url = URL(string: "https://looksrare.org/collections/\(contract)/\(token.tokenId)") {
-                      Button("LooksRare") { openURL(url) }
+                      Button { openURL(url) } label: { SwiftUI.Label("LooksRare", image: "looksrare") }
                     }
                   }
                 }
@@ -535,10 +547,18 @@ struct UniqueTokenExpandedSheet: View {
             if let collection = token.collectionName {
               Menu {
                 if token.type != "poap", let url = marketplace?.url {
-                  Button(L.t("expanded_state.unique_expanded.view_collection"), systemImage: "rectangle.grid.2x2.fill") { openURL(url) }
+                  Button { openURL(url) } label: {
+                    SwiftUI.Text(L.t("expanded_state.unique_expanded.view_collection"))
+                    SwiftUI.Text(token.marketplaceName ?? "")
+                    Image(systemName: "rectangle.grid.2x2.fill")
+                  }
                 }
                 if let raw = token.websiteUrl ?? token.collectionUrl, let url = URL(string: raw) {
-                  Button(L.t("expanded_state.unique_expanded.collection_website"), systemImage: "safari.fill") { openURL(url) }
+                  Button { openURL(url) } label: {
+                    SwiftUI.Text(L.t("expanded_state.unique_expanded.collection_website"))
+                    if let host = url.host { SwiftUI.Text(host) }
+                    Image(systemName: "safari.fill")
+                  }
                 }
                 if let raw = token.twitterUrl, let url = URL(string: raw) {
                   Button(L.t("expanded_state.unique_expanded.twitter"), systemImage: "at.circle.fill") { openURL(url) }
@@ -700,7 +720,12 @@ struct UniqueTokenExpandedSheet: View {
                   if trait.name != "date", traitURL(trait) != nil || trait.original.lowercased().hasPrefix("https://") {
                     Menu {
                       if let url = traitURL(trait) {
-                        Button(L.t("expanded_state.unique_expanded.view_all_with_property"), systemImage: "magnifyingglass.circle.fill") { openURL(url) }
+                        // components/unique-token/Tag.js:28-37 identifies the marketplace in the subtitle.
+                        Button { openURL(url) } label: {
+                          SwiftUI.Text(L.t("expanded_state.unique_expanded.view_all_with_property"))
+                          if let name = token.marketplaceName { SwiftUI.Text(name) }
+                          Image(systemName: "magnifyingglass.circle.fill")
+                        }
                       }
                       if trait.original.lowercased().hasPrefix("https://"), let url = URL(string: trait.original) {
                         Button(L.t("expanded_state.unique_expanded.open_in_web_browser"), systemImage: "safari.fill") { openURL(url) }
@@ -898,6 +923,9 @@ struct UniqueTokenExpandedSheet: View {
     let urlString = value.hasPrefix("http") ? value : (prefix[key].map { $0 + value.replacingOccurrences(of: "@", with: "") }
       ?? (["url", "website"].contains(key) ? "https://" + value : ""))
     let url = URL(string: urlString)
+    // features/ens/hooks/useENSRecordDisplayProperties.tsx:73-88 strips www from subtitle hosts.
+    let displayHost = url?.host?.replacingOccurrences(of: "^www\\.", with: "", options: .regularExpression)
+    let recordLabel = ENSRecordField.all.first { $0.key == key }?.label ?? (key.contains(".") ? key : key.capitalized)
     let icon = [
       "com.twitter": "X", "com.github": "GitHub", "com.instagram": "Instagram",
       "com.snapchat": "Snapchat", "com.discord": "Discord", "com.reddit": "Reddit",
@@ -917,9 +945,18 @@ struct UniqueTokenExpandedSheet: View {
           Button(L.t("expanded_state.unique_expanded.edit"), systemImage: "square.and.pencil") { editingRecord = key; editingENS = true }
         }
         if let url, url.scheme == "https" || url.scheme == "http" {
-          Button(L.t("expanded_state.unique_expanded.view_on_platform", ["platform": key]), systemImage: "arrow.up.forward.app.fill") { openURL(url) }
+          // features/ens/hooks/useENSRecordDisplayProperties.tsx:133-150 labels URL values as Web.
+          Button { openURL(url) } label: {
+            SwiftUI.Text(L.t("expanded_state.unique_expanded.view_on_platform", ["platform": value.hasPrefix("http") ? "Web" : recordLabel]))
+            if let displayHost { SwiftUI.Text(displayHost) }
+            Image(systemName: "arrow.up.forward.app.fill")
+          }
         }
-        Button(L.t("expanded_state.unique_expanded.copy"), systemImage: "square.on.square") { UIPasteboard.general.string = value }
+        Button { UIPasteboard.general.string = value } label: {
+          SwiftUI.Text(L.t("expanded_state.unique_expanded.copy"))
+          SwiftUI.Text(displayHost ?? value)
+          Image(systemName: "square.on.square")
+        }
       } label: {
         HStack(spacing: 6) {
           if let icon {

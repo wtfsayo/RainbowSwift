@@ -87,20 +87,16 @@ struct WalletProfileModal: View {
               }
             }.frame(height: 28)
             if !address.isEmpty {
-            Menu {
-              Button(L.t("wallet.settings.copy_address_capitalized")) {
-                UIPasteboard.general.string = address
-                nameFocused = true
+            // ProfileModal.tsx:134-141 and copy-tooltip/CopyTooltip.ios.js:12-17 show an edit tooltip on tap.
+            Text(AccountProfile.abbreviateAddress(address, truncationLength: 4, firstSectionLength: 4))
+              .font(.custom(RainbowWeight.bold.rawValue, size: 18))
+              .tracking(0.6)
+              .foregroundStyle(RColor.Legacy.blueGreyDark.opacity(0.6))
+              .padding(.top, 6).padding(.bottom, 5)
+              .accessibilityHidden(true)
+              .overlay {
+                ProfileAddressCopyTooltip(address: address, onShow: { nameFocused = false }, onHide: { nameFocused = true })
               }
-            } label: {
-              Text(AccountProfile.abbreviateAddress(address, truncationLength: 4, firstSectionLength: 4))
-                .font(.custom(RainbowWeight.bold.rawValue, size: 18))
-                .tracking(0.6)
-                .foregroundStyle(RColor.Legacy.blueGreyDark.opacity(0.6))
-                .padding(.top, 6).padding(.bottom, 5)
-            }
-            .accessibilityLabel(L.t("wallet.settings.copy_address_capitalized"))
-            .simultaneousGesture(TapGesture().onEnded { nameFocused = false })
             }
           }
           .padding(.top, 24).padding(.horizontal, 19).padding(.bottom, 30)
@@ -142,6 +138,60 @@ struct WalletProfileModal: View {
     }
     .ignoresSafeArea()
     .onAppear { nameFocused = true }
+  }
+}
+
+// copy-tooltip/CopyTooltip.ios.js:6-17 presents a single copy action and restores focus on hide.
+private struct ProfileAddressCopyTooltip: UIViewRepresentable {
+  let address: String
+  let onShow: () -> Void
+  let onHide: () -> Void
+
+  func makeUIView(context: Context) -> TooltipView { TooltipView() }
+
+  func updateUIView(_ view: TooltipView, context: Context) {
+    view.address = address
+    view.onShow = onShow
+    view.onHide = onHide
+    view.accessibilityLabel = L.t("wallet.settings.copy_address_capitalized")
+  }
+
+  final class TooltipView: UIView, UIEditMenuInteractionDelegate {
+    var address = ""
+    var onShow: () -> Void = {}
+    var onHide: () -> Void = {}
+    private lazy var editMenu = UIEditMenuInteraction(delegate: self)
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      isAccessibilityElement = true
+      accessibilityTraits = .button
+      addInteraction(editMenu)
+      addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(showMenu)))
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    @objc private func showMenu() {
+      onShow()
+      editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: bounds.midX, y: bounds.midY)))
+    }
+
+    override func accessibilityActivate() -> Bool {
+      showMenu()
+      return true
+    }
+
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu? {
+      UIMenu(children: [UIAction(title: L.t("wallet.settings.copy_address_capitalized")) { [weak self] _ in
+        guard let self else { return }
+        UIPasteboard.general.string = self.address
+      }])
+    }
+
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, willDismissMenuFor configuration: UIEditMenuConfiguration, animator: any UIEditMenuInteractionAnimating) {
+      animator.addCompletion { [weak self] in self?.onHide() }
+    }
   }
 }
 
