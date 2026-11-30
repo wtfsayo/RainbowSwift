@@ -24,10 +24,24 @@ import Observation
   }()
 
   var language: String {
-    didSet { Preference<String>.language.set(language) }
+    didSet {
+      lookupCache.removeAllObjects()
+      Preference<String>.language.set(language)
+    }
   }
 
   private let translations: [String: [String: Any]]
+  @ObservationIgnored private let lookupCache: NSCache<NSString, LookupResult> = {
+    let cache = NSCache<NSString, LookupResult>()
+    cache.countLimit = 4096
+    return cache
+  }()
+  private static let interpolationRegex = try? NSRegularExpression(pattern: #"(?:\{\{|%\{)(.*?)(?:\}\}?)"#)
+
+  private final class LookupResult {
+    let value: Any?
+    init(_ value: Any?) { self.value = value }
+  }
 
   private init() {
     let saved = Preference<String>.language.value
@@ -66,10 +80,14 @@ import Observation
   private func translate(_ key: String, _ args: [String: String], numericCount: Double?) -> String {
     let locale = language
     func lookup(_ locale: String) -> Any? {
-      key.split(separator: ".").reduce(translations[locale] as Any?) { value, part in
+      let cacheKey = "\(locale)\u{0}\(key)" as NSString
+      if let cached = lookupCache.object(forKey: cacheKey) { return cached.value }
+      let value = key.split(separator: ".").reduce(translations[locale] as Any?) { value, part in
         if let array = value as? [Any] { return Int(part).flatMap { array.indices.contains($0) ? array[$0] : nil } }
         return (value as? [String: Any])?[String(part)]
       }
+      lookupCache.setObject(LookupResult(value), forKey: cacheKey)
+      return value
     }
     let value = lookup(locale) ?? lookup("en_US")
     var text = value as? String
@@ -81,8 +99,7 @@ import Observation
       if text == nil { return "[missing \"\(locale).\(key).\(candidates[0])\" translation]" }
     }
     guard let text else { return "[missing \"\(locale).\(key)\" translation]" }
-    let pattern = #"(?:\{\{|%\{)(.*?)(?:\}\}?)"#
-    guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
+    guard text.contains("{"), let regex = Self.interpolationRegex else { return text }
     var result = text
     let matches = regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
     for match in matches.reversed() {

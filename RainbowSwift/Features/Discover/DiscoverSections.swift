@@ -822,10 +822,50 @@ private struct DiscoverTokenPolling: ViewModifier {
   }
 }
 
+private final class DiscoverSparklineKey: NSObject {
+  let points: [Double]
+  let rect: CGRect
+  let filled: Bool
+
+  init(points: [Double], rect: CGRect, filled: Bool) {
+    self.points = points
+    self.rect = rect
+    self.filled = filled
+  }
+
+  override var hash: Int {
+    var hasher = Hasher()
+    hasher.combine(points)
+    hasher.combine(rect.origin.x)
+    hasher.combine(rect.origin.y)
+    hasher.combine(rect.width)
+    hasher.combine(rect.height)
+    hasher.combine(filled)
+    return hasher.finalize()
+  }
+
+  override func isEqual(_ object: Any?) -> Bool {
+    guard let other = object as? DiscoverSparklineKey else { return false }
+    return points == other.points && rect == other.rect && filled == other.filled
+  }
+}
+
+private final class DiscoverSparklinePath {
+  let path: Path
+  init(_ path: Path) { self.path = path }
+}
+
 private struct DiscoverSparkline: Shape {
   let points: [Double]
   var filled = false
+  private static let cache: NSCache<DiscoverSparklineKey, DiscoverSparklinePath> = {
+    let cache = NSCache<DiscoverSparklineKey, DiscoverSparklinePath>()
+    cache.countLimit = 512
+    return cache
+  }()
   func path(in rect: CGRect) -> Path {
+    let key = DiscoverSparklineKey(points: points, rect: rect, filled: filled)
+    if let cached = Self.cache.object(forKey: key) { return cached.path }
     guard points.count > 1, let low = points.min(), let high = points.max() else { return Path() }
     let range = high - low
     let padding = range == 0 ? max(abs(high) * 0.02, .ulpOfOne) : range * 0.08
@@ -842,6 +882,7 @@ private struct DiscoverSparkline: Shape {
       path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
       path.closeSubpath()
     }
+    Self.cache.setObject(DiscoverSparklinePath(path), forKey: key)
     return path
   }
 }

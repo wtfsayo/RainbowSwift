@@ -40,7 +40,15 @@ enum AmountFormatting {
     let decimals = min(currency.decimals, 6)
     // RN nativeDisplay.ts:59-73 formats the JavaScript Number, including a rounded negative zero.
     let numberValue = NSDecimalNumber(decimal: value).doubleValue
-    let decimalValue = Decimal(string: String(numberValue), locale: Locale(identifier: "en_US_POSIX")) ?? value
+    let thread = Thread.current.threadDictionary
+    let locale: Locale
+    if let cached = thread["AmountFormatting.posixLocale"] as? Locale {
+      locale = cached
+    } else {
+      locale = Locale(identifier: "en_US_POSIX")
+      thread["AmountFormatting.posixLocale"] = locale
+    }
+    let decimalValue = Decimal(string: String(numberValue), locale: locale) ?? value
     let rounded = round(decimalValue, places: decimals)
     var number = grouped(rounded, fractionDigits: decimals)
     if numberValue < 0 && rounded == 0 { number = "-" + number }
@@ -79,7 +87,15 @@ enum AmountFormatting {
   static func percentChange(_ percent: Double?) -> String {
     guard let percent, percent.isFinite else { return "-" }
     // RN utilities.ts:580-583 rounds the decimal representation, not the binary Double.
-    guard let decimal = Decimal(string: String(percent), locale: Locale(identifier: "en_US_POSIX")) else { return "-" }
+    let thread = Thread.current.threadDictionary
+    let locale: Locale
+    if let cached = thread["AmountFormatting.posixLocale"] as? Locale {
+      locale = cached
+    } else {
+      locale = Locale(identifier: "en_US_POSIX")
+      thread["AmountFormatting.posixLocale"] = locale
+    }
+    guard let decimal = Decimal(string: String(percent), locale: locale) else { return "-" }
     let digits = significantDigits(decimal, minDecimalPlaces: 2, minRepresentable: 0.01)
     let spaced = digits.replacingOccurrences(of: "-", with: "- ")
     return spaced.hasSuffix("%") ? spaced : spaced + "%"
@@ -183,26 +199,50 @@ enum AmountFormatting {
   static func plainString(_ value: Decimal) -> String {
     let s = NSDecimalNumber(decimal: value).stringValue
     guard s.contains("e") || s.contains("E") else { return s }
-    let formatter = NumberFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.numberStyle = .decimal
-    formatter.usesGroupingSeparator = false
-    formatter.maximumFractionDigits = 38
+    let thread = Thread.current.threadDictionary
+    let formatter: NumberFormatter
+    if let cached = thread["AmountFormatting.plainFormatter"] as? NumberFormatter {
+      formatter = cached
+    } else {
+      formatter = NumberFormatter()
+      formatter.locale = Locale(identifier: "en_US_POSIX")
+      formatter.numberStyle = .decimal
+      formatter.usesGroupingSeparator = false
+      formatter.maximumFractionDigits = 38
+      thread["AmountFormatting.plainFormatter"] = formatter
+    }
     return formatter.string(from: NSDecimalNumber(decimal: value)) ?? s
   }
 
   /// BigNumber#toFormat(n): "," every 3 integer digits, "." decimal, exactly n fraction digits.
   static func grouped(_ value: Decimal, fractionDigits: Int) -> String {
-    let formatter = NumberFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.numberStyle = .decimal
-    formatter.usesGroupingSeparator = true
-    formatter.groupingSeparator = ","
-    formatter.groupingSize = 3
-    formatter.decimalSeparator = "."
-    formatter.roundingMode = .halfUp
-    formatter.minimumFractionDigits = fractionDigits
-    formatter.maximumFractionDigits = fractionDigits
+    let thread = Thread.current.threadDictionary
+    let formatters: NSMutableArray
+    if let cached = thread["AmountFormatting.groupedFormatters"] as? NSMutableArray {
+      formatters = cached
+    } else {
+      formatters = NSMutableArray()
+      thread["AmountFormatting.groupedFormatters"] = formatters
+    }
+    let formatter: NumberFormatter
+    if let cached = formatters.first(where: {
+      guard let candidate = $0 as? NumberFormatter else { return false }
+      return candidate.minimumFractionDigits == fractionDigits && candidate.maximumFractionDigits == fractionDigits
+    }) as? NumberFormatter {
+      formatter = cached
+    } else {
+      formatter = NumberFormatter()
+      formatter.locale = Locale(identifier: "en_US_POSIX")
+      formatter.numberStyle = .decimal
+      formatter.usesGroupingSeparator = true
+      formatter.groupingSeparator = ","
+      formatter.groupingSize = 3
+      formatter.decimalSeparator = "."
+      formatter.roundingMode = .halfUp
+      formatter.minimumFractionDigits = fractionDigits
+      formatter.maximumFractionDigits = fractionDigits
+      formatters.add(formatter)
+    }
     return formatter.string(from: NSDecimalNumber(decimal: value)) ?? plainString(value)
   }
 }

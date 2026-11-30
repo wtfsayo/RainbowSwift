@@ -427,6 +427,7 @@ struct WalletView: View {
       }
     }
     if hasTokens {
+      let (assetsAboveDivider, assetsBelowDivider) = groupedAssets
       ForEach(assetsAboveDivider) { asset in
         coinRow(asset)
           .recyclerCell(height: 59)
@@ -689,8 +690,6 @@ struct WalletView: View {
     WalletAssetGrouping.group(visibleAssets, pinned: coinPreferences.pinned, currency: currencyCode)
   }
 
-  private var assetsAboveDivider: [WalletAsset] { groupedAssets.above }
-  private var assetsBelowDivider: [WalletAsset] { groupedAssets.below }
 
   private func coinRow(_ asset: WalletAsset) -> some View {
     BalanceCoinRow(asset: asset, liveQuote: liveTokens.quote(for: "\(asset.address):\(asset.chainId)"), isEditing: coinPreferences.isEditing,
