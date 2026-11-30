@@ -145,6 +145,18 @@ enum DiscoverLoadState {
     }
   }
 
+  // predictionsPlacementStore.ts:28-39 refreshes configured events every two minutes.
+  func refreshPredictionPlacements() async {
+    let sections = tabs.flatMap { $0.items ?? [] }.filter {
+      DiscoverPlacementKind($0.display) == .prediction && $0.placement != nil
+    }
+    await withTaskGroup(of: Void.self) { group in
+      for section in sections {
+        group.addTask { @MainActor in await self.loadPlacement(section, force: false) }
+      }
+    }
+  }
+
   private func loadContent() async {
     await fetchContent()
   }
@@ -217,25 +229,16 @@ enum DiscoverLoadState {
       perpsRefs.removeValue(forKey: placement)
       var seen = Set<String>()
       let unique = refs.filter { seen.insert($0).inserted }
-      let cached = unique.compactMap { ref -> DiscoverMarketToken? in
-        let parts = ref.split(separator: ":")
-        guard parts.count == 2, let chain = Int(parts[1]),
-              let token = ExternalTokenCache.cached(address: String(parts[0]), chainID: chain, currency: NativeCurrency.selected.code, query: Self.tokenQuery) else { return nil }
-        return Self.parseToken(token, ref: ref, chain: chain, address: String(parts[0]))
-      }
-      if !cached.isEmpty { tokens[placement] = cached }
-      await withTaskGroup(of: (Int, DiscoverMarketToken?).self) { group in
+      // tokensPlacementStore.ts:89-98,129-142 publishes only successfully resolved refs.
+      tokens[placement] = await withTaskGroup(of: (Int, DiscoverMarketToken?).self) { group in
         for (index, ref) in unique.enumerated() {
           group.addTask { (index, await Self.fetchToken(ref)) }
         }
         var values: [(Int, DiscoverMarketToken)] = []
         while let (index, token) = await group.next() {
-          if let token {
-            values.append((index, token))
-            tokens[placement] = values.sorted { $0.0 < $1.0 }.map { $0.1 }
-          }
+          if let token { values.append((index, token)) }
         }
-        if values.isEmpty { tokens[placement] = [] }
+        return values.sorted { $0.0 < $1.0 }.map { $0.1 }
       }
     } else if source == "hyperliquid",
               DiscoverPlacementKind(section.display) == .market {
@@ -252,13 +255,18 @@ enum DiscoverLoadState {
       }
       let data: Data
       do {
-        let (responseData, response) = try await URLSession.shared.data(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-          placementStates[placement] = .failed("HTTP request failed")
-          return
+        // polymarketEventsStore.ts:228-240 uses the query store's retry policy and 30s timeout.
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 30
+        data = try await QueryRetry.run {
+          let (responseData, response) = try await URLSession.shared.data(for: request)
+          guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
+            throw URLError(.badServerResponse)
+          }
+          return responseData
         }
-        data = responseData
       } catch {
+        guard !Task.isCancelled else { return }
         placementStates[placement] = .failed(String(describing: error))
         return
       }
@@ -284,10 +292,24 @@ enum DiscoverLoadState {
     let parts = ref.split(separator: ":")
     guard parts.count == 2, let chain = Int(parts[1]) else { return nil }
     let address = String(parts[0])
-    let currency = NativeCurrency.selected.code
-    let token = (try? await ExternalTokenCache.fetch(address: address, chainID: chain, currency: currency, query: tokenQuery))
-      ?? ExternalTokenCache.cached(address: address, chainID: chain, currency: currency, query: tokenQuery)
-    guard let token else { return nil }
+    // externalAssetsQuery.ts:69-77 and getFetchRequester.ts:89-95 use the GET metadata client.
+    let variables: [String: Any] = ["address": address, "chainId": chain, "currency": NativeCurrency.selected.code]
+    guard let data = try? JSONSerialization.data(withJSONObject: variables),
+          let encodedVariables = String(data: data, encoding: .utf8),
+          var components = URLComponents(string: Env.metadataGraphQLURL) else { return nil }
+    components.queryItems = [
+      URLQueryItem(name: "query", value: tokenQuery),
+      URLQueryItem(name: "variables", value: encodedVariables),
+      URLQueryItem(name: "operationName", value: "externalToken"),
+    ]
+    guard let url = components.url else { return nil }
+    var request = URLRequest(url: url)
+    request.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
+    guard let (responseData, response) = try? await URLSession.shared.data(for: request),
+          let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+          let envelope = (try? JSONSerialization.jsonObject(with: responseData)) as? [String: Any],
+          let payload = envelope["data"] as? [String: Any],
+          let token = payload["token"] as? [String: Any] else { return nil }
     return parseToken(token, ref: ref, chain: chain, address: address)
   }
 

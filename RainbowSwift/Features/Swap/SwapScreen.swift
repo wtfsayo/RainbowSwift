@@ -620,7 +620,8 @@ struct SwapScreen: View {
     warningRow
     Spacer(minLength: 0)
     amountSlider
-    if let error { RText(error, .caption13, color: RColor.negative).padding(.horizontal, 20) }
+    // RN __swaps__/screens/Swap/hooks/useSwapWarning.ts:166-171 renders quote failures only in the warning row.
+    if quoteErrorCode == nil, let error { RText(error, .caption13, color: RColor.negative).padding(.horizontal, 20) }
     numberPad
     Spacer().frame(height: 24)
     bottomBar

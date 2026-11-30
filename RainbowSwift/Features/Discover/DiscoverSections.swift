@@ -8,6 +8,7 @@ struct DiscoverSections: View {
   let surface: DiscoverSurfaceStore
   @Environment(AppRouter.self) private var router
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.colorScheme) private var colorScheme
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @State private var selectedEvent: PolymarketEvent?
   @AppStorage(.hasSeenPerpsExplainSheet) private var hasSeenPerpsExplainSheet: Bool
@@ -216,10 +217,20 @@ struct DiscoverSections: View {
       withAnimation { proxy.scrollTo("discover-top", anchor: .top) }
     }
     .refreshable { await surface.refresh() }
+    .task(id: "\(isActive):\(scenePhase):\(router.selectedTab)") {
+      guard isActive, router.selectedTab == .discover, scenePhase == .active else { return }
+      // RN predictionsPlacementStore.ts:28-39 uses a two-minute stale window.
+      while !Task.isCancelled {
+        do { try await Task.sleep(for: .seconds(120)) } catch { return }
+        await surface.refreshPredictionPlacements()
+      }
+    }
     .scrollIndicators(.hidden)
+    // PolymarketEventScreen.tsx:262-300 uses the event background behind the fixed handle.
     .panModalSheet(item: $selectedEvent, topOffset: 0, cornerRadius: screenCornerRadius,
-                   backdropOpacity: 1, showsHandle: true, transitionDuration: 0.3, springDamping: 1) { event in
-      NavigationStack { PolymarketEventScreen(eventId: event.id) }
+                   backdropOpacity: 1, background: colorScheme == .dark ? RColor.Polymarket.fundingBackgroundDark : RColor.surfaceSecondary,
+                   showsHandle: true, transitionDuration: 0.3, springDamping: 1) { event in
+      PolymarketEventScreen(eventId: event.id, initialEvent: event)
     }
     .panModalSheet(isPresented: $showingPerpsExplain, onDismiss: {
       hasSeenPerpsExplainSheet = true
@@ -887,7 +898,8 @@ struct DiscoverSearchResults: View {
       .background(DiscoverSearchSwipeCancellation())
     }
     .scrollIndicators(.visible)
-    .scrollDismissesKeyboard(.interactively)
+    // DiscoverSearch.tsx:132 dismisses as soon as the user drags the results.
+    .scrollDismissesKeyboard(.immediately)
     }
     }
     .background {

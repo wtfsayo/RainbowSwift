@@ -284,6 +284,7 @@
 		7EDC415F322A6C844A77B796 /* 81457.json in Resources */ = {isa = PBXBuildFile; fileRef = EBC58411054E154CF0E57BEE /* 81457.json */; };
 		7F8EEFF8E2B90F281DE23722 /* UserAssetsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5DA4630A1A98299F419D464 /* UserAssetsStore.swift */; };
 		7FEBFF22FD987E62C89F9E5F /* PositionsDecodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 319D47F25B26CBA45CA24450 /* PositionsDecodeTests.swift */; };
+		82246B084DE45D130D29BDD9 /* Colors+Sports.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3CDDF43ECF76B8F4C13985D /* Colors+Sports.swift */; };
 		82601957CE85DD6CA4E6894D /* LanguageUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B5D664D9BCD3A41757B801C /* LanguageUITests.swift */; };
 		82D45B3F5CB443D25A9CCCE8 /* en_US.json in Resources */ = {isa = PBXBuildFile; fileRef = 71A1230DF3782E2DECE05F6C /* en_US.json */; };
 		8341AD02BA9F959CAB616E82 /* PerpsClosePositionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51E853F28EF2B2A66AC187E8 /* PerpsClosePositionSheet.swift */; };
@@ -976,6 +977,7 @@
 		D2E01BF97D32E2FB717FA2D7 /* ko_KR.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = ko_KR.json; sourceTree = "<group>"; };
 		D34684E0BBBE759E0B0C3D8B /* chonks@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "chonks@2x.png"; sourceTree = "<group>"; };
 		D392EE4B4E03FE1C89117961 /* RnbwFormatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RnbwFormatting.swift; sourceTree = "<group>"; };
+		D3CDDF43ECF76B8F4C13985D /* Colors+Sports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Colors+Sports.swift"; sourceTree = "<group>"; };
 		D42CF3B273360448EC60362E /* rnbw@3x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "rnbw@3x.png"; sourceTree = "<group>"; };
 		D4B02E359D39874FED5DF103 /* RainbowRelayClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RainbowRelayClient.swift; sourceTree = "<group>"; };
 		D573E58F7DB3D692FD7F87E4 /* ContactsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactsStore.swift; sourceTree = "<group>"; };
@@ -1903,6 +1905,7 @@
 				A5955349635D12A29CA11C86 /* Colors+Polymarket.swift */,
 				C2E12724DE6E1B7CA07BDD43 /* Colors+Rnbw.swift */,
 				B7586AF397687FCA67F2CB70 /* Colors+Shell.swift */,
+				D3CDDF43ECF76B8F4C13985D /* Colors+Sports.swift */,
 				4AC38A179B28A2689546B050 /* Colors+Wallet.swift */,
 				BF5AED55C8E1433E1AABF331 /* DevButton.swift */,
 				74BFFD925FD049418A04DEBF /* JiggleAnimation.swift */,
@@ -2815,6 +2818,7 @@
 				C58D0CD9AB5A01F689CA9366 /* Colors+Polymarket.swift in Sources */,
 				EC87F74E4183179D68499608 /* Colors+Rnbw.swift in Sources */,
 				3853D09DFFD58055F7EFFDB0 /* Colors+Shell.swift in Sources */,
+				82246B084DE45D130D29BDD9 /* Colors+Sports.swift in Sources */,
 				AA96F404B361E674ACB89090 /* Colors+Wallet.swift in Sources */,
 				2862EA72D1F95CB36217BC21 /* Colors.swift in Sources */,
 				76883A86033637C8666E9FBB /* ConnectedAppsSheet.swift in Sources */,

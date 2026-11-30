@@ -5,6 +5,8 @@ struct SportsScreen: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @AppStorage(.nativeCurrency) private var currencyCode: String
   var initialScope = "live"
   var predictionsHost = false
@@ -23,6 +25,7 @@ struct SportsScreen: View {
   @State private var retrying = false
   @State private var livePulse = false
   @State private var searchTask: Task<Void, Never>?
+  @State private var initialized = false
 
   private var currentScope: SportsScope? { store.catalog?.scope(store.destination) }
   private var directory: [SportsScope] {
@@ -45,7 +48,8 @@ struct SportsScreen: View {
       sportsContent
     }
     .background((predictionsHost ? (colorScheme == .dark ? RColor.Polymarket.fundingBackgroundDark : RColor.surfaceSecondary) : (colorScheme == .dark ? RColor.Polymarket.sportsBackgroundDark : RColor.Polymarket.sportsBackgroundLight)).ignoresSafeArea())
-    .panModalSheet(item: $selectedGame, onDismiss: refreshPredictions, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, showsHandle: true, transitionDuration: 0.3, springDamping: 1) { game in
+    // RN PolymarketEventScreen.tsx:262-307 uses the event background behind its fixed handle.
+    .panModalSheet(item: $selectedGame, onDismiss: refreshPredictions, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, background: colorScheme == .dark ? RColor.Polymarket.fundingBackgroundDark : RColor.surfaceSecondary, showsHandle: true, transitionDuration: 0.3, springDamping: 1) { game in
       PolymarketEventScreen(eventId: game.id, game: game, competition: game.competitionIds.first.flatMap { store.catalog?.scope($0) })
     }
     .panModalSheet(item: $selectedOutcome, onDismiss: refreshPredictions, topOffset: 0, cornerRadius: 0, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1, avoidsKeyboard: true) { selection in
@@ -61,18 +65,26 @@ struct SportsScreen: View {
         if case .polymarket = current {} else { refreshPredictions() }
       }
     }
-    .task {
-      await store.load(initialScope)
-      if initialScope != "live" {
-        let prominent = store.catalog?.prominentScopeIds ?? []
-        let parent = store.catalog?.parent(initialScope)?.id
-        category = prominent.contains(initialScope) ? initialScope : (parent.flatMap { prominent.contains($0) ? $0 : nil } ?? "all")
-        path = category == initialScope ? [] : [parent ?? category]
+    .task(id: "\(scenePhase)-\(selectedGame != nil)-\(selectedOutcome != nil)") {
+      // RN sportsStore.ts:122-135 and sportsRequestStore.ts:67-85 refresh only the active page.
+      guard scenePhase == .active, selectedGame == nil, selectedOutcome == nil else { return }
+      if !initialized {
+        await store.load(initialScope)
+        guard !Task.isCancelled else { return }
+        if initialScope != "live" {
+          let prominent = store.catalog?.prominentScopeIds ?? []
+          let parent = store.catalog?.parent(initialScope)?.id
+          category = prominent.contains(initialScope) ? initialScope : (parent.flatMap { prominent.contains($0) ? $0 : nil } ?? "all")
+          path = category == initialScope ? [] : [parent ?? category]
+        }
+        initialized = true
+      } else if searching {
+        await store.search(query)
+      } else {
+        await store.load(store.destination)
       }
-      // RN sportsStore.ts:106,320 uses a 60-second stale window.
       while !Task.isCancelled {
-        try? await Task.sleep(for: .seconds(60))
-        guard !Task.isCancelled else { break }
+        do { try await Task.sleep(for: .seconds(60)) } catch { break }
         if searching { await store.search(query) } else { await store.load(store.destination) }
       }
     }
@@ -84,7 +96,8 @@ struct SportsScreen: View {
         ScrollView {
           if predictionsHost {
             VStack(spacing: 0) {
-              if searching { searchBar } else { header }
+              // RN SportsGamesList.tsx:208-216,251 keeps the hosted header at the list's top.
+              Group { if searching { searchBar } else { header } }.id("sports-top")
               sportsList(height: geometry.size.height)
             }.panModalContent()
           } else {
@@ -93,7 +106,7 @@ struct SportsScreen: View {
         }
         .refreshable { if searching { await store.search(query) } else { await store.load(store.destination) } }
         .overlay(alignment: .bottom) {
-          if !searching { categories.padding(.bottom, (predictionsHost ? 0 : TabBarMetrics.height) + 20).ignoresSafeArea(.container, edges: .bottom) }
+          if !searching { categories.padding(.bottom, predictionsHost ? 12 : TabBarMetrics.height + 20).ignoresSafeArea(.container, edges: .bottom) }
         }
         .onChange(of: router.reselections[.sports]) { _, _ in
           withAnimation { proxy.scrollTo("sports-top", anchor: .top) }
@@ -106,7 +119,7 @@ struct SportsScreen: View {
 
   private func sportsList(height: CGFloat) -> some View {
     LazyVStack(alignment: .leading, spacing: 12) {
-      Color.clear.frame(height: 0).id("sports-top")
+      if !predictionsHost { Color.clear.frame(height: 0).id("sports-top") }
       if searching { directoryRows }
       ForEach(sections, id: \.name) { section in
         sectionView(name: section.name, games: section.games, scopeId: section.scopeId)
@@ -129,7 +142,7 @@ struct SportsScreen: View {
 
   private func sectionView(name: String, games: [SportsGame], scopeId: String?) -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      sectionHeading(name: name, count: games.count)
+      sectionHeading(name: name, count: games.count, scopeId: !searching && store.destination == "live" ? scopeId : nil)
       if !searching && store.destination == "live" {
         GeometryReader { geometry in
           ScrollView(.horizontal, showsIndicators: false) {
@@ -147,25 +160,52 @@ struct SportsScreen: View {
         }
       }
       if !searching && store.destination != "live" && games.count > 2 {
-        Button(expanded.contains(name) ? L.t("sports.show_less") : L.t("sports.show_more", ["count": games.count - 2])) {
+        Button {
           if expanded.contains(name) { expanded.remove(name) } else { expanded.insert(name) }
+        } label: {
+          // RN SportsSection.tsx:136-162 places a chevron badge before the label.
+          HStack(spacing: 8) {
+            RText(expanded.contains(name) ? "􀆇" : "􀆈",
+                  RainbowType(size: 10, lineHeight: 20, tracking: 0, weight: .heavy),
+                  token: colorScheme == .dark ? .labelQuaternary : .labelTertiary)
+              .frame(width: 20, height: 20)
+              .background {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                  .fill(colorScheme == .dark ? AnyShapeStyle(RColor.Polymarket.white16) : AnyShapeStyle(LinearGradient(colors: [RColor.Polymarket.white54, RColor.Polymarket.white81], startPoint: .top, endPoint: .bottom)))
+              }
+            RText(expanded.contains(name) ? L.t("sports.show_less") : L.t("sports.show_more", ["count": games.count - 2]),
+                  .body17, weight: .bold, token: .labelTertiary)
+          }.frame(maxWidth: .infinity).frame(height: 44)
         }
-        .font(.custom(RainbowWeight.bold.rawValue, size: 17))
-        .foregroundStyle(RColor.labelTertiary)
-        .frame(maxWidth: .infinity).frame(height: 44)
         .buttonStyle(.pressAnimation(scaleTo: 0.98))
       }
     }
   }
 
-  private func sectionHeading(name: String, count: Int) -> some View {
-    HStack(spacing: 6) {
-      if !searching && store.destination != "live" && name == L.t("sports.live") {
-        liveIndicator
-      }
-      RText(name, .heading22, weight: .heavy)
-      sectionCount(count)
-    }.padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 20)
+  private func sectionHeading(name: String, count: Int, scopeId: String?) -> some View {
+    Button {
+      guard let scopeId else { return }
+      // RN SportsSection.tsx:47-55 selects the live group's category.
+      let prominent = store.catalog?.prominentScopeIds ?? []
+      let parent = store.catalog?.parent(scopeId)?.id
+      category = prominent.contains(scopeId) ? scopeId : (parent.flatMap { prominent.contains($0) ? $0 : nil } ?? "all")
+      path = category == scopeId ? [] : [parent ?? category]
+      navigate(scopeId)
+    } label: {
+      HStack(spacing: 6) {
+        if !searching && store.destination != "live" && name == L.t("sports.live") {
+          liveIndicator.frame(width: 16).padding(.trailing, 10)
+        }
+        RText(name, .heading22, weight: .heavy)
+        sectionCount(count)
+        if scopeId != nil {
+          RText("􀯻", RainbowType(size: 15, lineHeight: 20, tracking: 0, weight: .heavy),
+                color: colorScheme == .dark ? RColor.Polymarket.white30 : RColor.Polymarket.black30)
+        }
+      }.padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 20)
+    }
+    .buttonStyle(.pressAnimation(scaleTo: 0.98))
+    .disabled(scopeId == nil)
   }
 
   private var liveIndicator: some View {
@@ -174,10 +214,12 @@ struct SportsScreen: View {
         .scaleEffect(livePulse ? 1.10825 : 1)
         .opacity(livePulse ? 0.56 : 1)
         .onAppear {
-          withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) { livePulse = true }
+          if !reduceMotion {
+            withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) { livePulse = true }
+          }
         }
       Circle().fill(RColor.Legacy.red).frame(width: 8, height: 8)
-    }.frame(width: 16, height: 28).padding(.trailing, 10).accessibilityHidden(true)
+    }.frame(width: 28, height: 28).accessibilityHidden(true)
   }
 
   private func sectionCount(_ count: Int) -> some View {
@@ -214,7 +256,16 @@ struct SportsScreen: View {
       Button {
         retrying = true
         Task {
-          if searching { await store.search(query) } else { await store.load(store.destination) }
+          // RN sportsStore.ts:192-202 returns an unavailable scope to Live on retry.
+          if store.errorStatusCode == 404 && !searching && store.destination != "live" && store.destination != "all" {
+            category = "live"
+            path = []
+            await store.load("live")
+          } else if searching {
+            await store.search(query)
+          } else {
+            await store.load(store.destination)
+          }
           retrying = false
         }
       } label: {
@@ -318,10 +369,11 @@ struct SportsScreen: View {
         }.buttonStyle(.pressAnimation(scaleTo: 0.8))
       }
       if let scope = currentScope { SportsBadge(scope: scope, size: 44) }
-      else if store.destination == "live" { Circle().fill(Color.red50).frame(width: 10, height: 10) }
+      // RN SportsHeader.tsx:43-72 uses the same pulsing indicator as section headings.
+      else if store.destination == "live" { liveIndicator }
       VStack(alignment: .leading, spacing: 10) {
         if let parent = store.catalog?.parent(store.destination) {
-          RText(parent.name, .sub15, weight: .semibold, token: .labelSecondary, numberOfLines: 1)
+          RText(parent.name, .sub15, weight: .semibold, token: .labelQuaternary, numberOfLines: 1)
         }
         RText(currentScope?.name ?? L.t(store.destination == "live" ? "sports.live" : "sports.all_sports"), currentScope == nil ? .heading30 : .title20, weight: .heavy, numberOfLines: 1)
       }
@@ -389,34 +441,44 @@ struct SportsScreen: View {
     Task { await PolymarketRefresh.positionsAndBalance(proxy: proxy, wallet: predictionsWallet, positions: predictionsPositions) }
   }
 
+  // RN FloatingTabBar.tsx:42-44,106-146,213-262,297-302: one blurred rail, no selected capsule.
   private var categories: some View {
     HStack(spacing: 8) {
-      ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: 4) {
-          categoryButton(L.t("sports.live"), id: "live")
-          ForEach(store.catalog?.prominentScopeIds ?? [], id: \.self) { id in
-            if let scope = store.catalog?.scope(id) { categoryButton(scope.name, id: id) }
-          }
-          categoryButton(L.t("sports.more"), id: "all")
-        }.padding(5)
+      ScrollViewReader { proxy in
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 16) {
+            categoryButton(L.t("sports.live"), id: "live")
+            ForEach(store.catalog?.prominentScopeIds ?? [], id: \.self) { id in
+              if let scope = store.catalog?.scope(id) { categoryButton(scope.name, id: id) }
+            }
+            categoryButton(L.t("sports.more"), id: "all")
+          }.padding(.horizontal, 16)
+        }
+        .onChange(of: category) { _, value in
+          withAnimation { proxy.scrollTo(value, anchor: .center) }
+        }
       }
-      .frame(maxWidth: .infinity)
-      .background {
-        RainbowBlurView(style: colorScheme == .dark ? .dark : .light, intensity: colorScheme == .dark ? 9 : 7)
-          .clipShape(Capsule())
-      }
+      .frame(maxWidth: .infinity).frame(height: 46)
+      .background { categorySurface }
+      .clipShape(Capsule())
       if !predictionsHost {
         Button { searching = true; searchFocused = true; Task { await store.search("") } } label: {
           RText("􀊫", RainbowType(size: 19, lineHeight: 24, tracking: 0, weight: .bold), token: .label)
             .frame(width: 46, height: 46)
-            .background {
-              RainbowBlurView(style: colorScheme == .dark ? .dark : .light, intensity: colorScheme == .dark ? 9 : 7)
-                .clipShape(Capsule())
-            }
+            .background { categorySurface }
+            .clipShape(Capsule())
         }.buttonStyle(.pressAnimation(scaleTo: 0.86)).accessibilityLabel(L.t("sports.search"))
       }
     }
     .padding(.horizontal, 20)
+  }
+
+  private var categorySurface: some View {
+    ZStack {
+      colorScheme == .dark ? RColor.Polymarket.sportsBackgroundDark : RColor.surfaceSecondary
+      RainbowBlurView(style: colorScheme == .dark ? .dark : .light, intensity: colorScheme == .dark ? 9 : 7)
+      Capsule().strokeBorder(colorScheme == .dark ? RColor.Polymarket.white04 : Color.white, lineWidth: 1)
+    }
   }
 
   private func categoryButton(_ title: String, id: String) -> some View {
@@ -425,10 +487,9 @@ struct SportsScreen: View {
       path = []
       navigate(id)
     } label: {
-      RText(title, .caption13, weight: .bold, resolvedColor: { [self] mode, contextAccent in category == id ? RForeground.label.resolve(mode: mode, accent: contextAccent) : RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) })
-        .padding(.horizontal, 14).frame(height: 38)
-        .background(category == id ? RColor.fillSecondary : Color.clear, in: Capsule())
-    }.buttonStyle(.pressAnimation(scaleTo: 0.98))
+      RText(title, .body17, weight: .heavy, resolvedColor: { [self] mode, contextAccent in category == id ? RForeground.label.resolve(mode: mode, accent: contextAccent) : RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) })
+        .frame(height: 46)
+    }.id(id).buttonStyle(.pressAnimation(scaleTo: 0.88))
   }
 
   private func gameButton(_ game: SportsGame, scopeId: String?) -> some View {
@@ -448,6 +509,7 @@ struct SportsScreen: View {
       PolymarketStore.prefetchEvent(game.id)
       selectedGame = game
     }
+    .accessibilityIdentifier("sports-game-\(game.id)")
   }
 
   private func open(_ id: String) {

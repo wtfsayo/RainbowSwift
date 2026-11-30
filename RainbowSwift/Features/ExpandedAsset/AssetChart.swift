@@ -84,12 +84,10 @@ struct AssetChart: View {
   private var chart: some View {
     VStack(alignment: .leading, spacing: 28) {
       VStack(alignment: .leading, spacing: 20) {
-        if let price = showCandles ? (candlePrice ?? quote?.value ?? fallbackPrice) : (selectedPoint?.value ?? quote?.value ?? fallbackPrice), price != 0 {
-          AnimatedNumber(value: priceDisplay(price), type: .heading34, disabled: !showCandles && selectedPoint != nil,
-                         easingMaskColor: background)
-        } else {
-          RText(L.t("expanded_state.chart.no_price_data"), .heading34, weight: .heavy)
-        }
+        // Chart.tsx:91-104 uses a zero live-price fallback when metadata has no price.
+        let price = (showCandles ? (candlePrice ?? quote?.value ?? fallbackPrice) : (selectedPoint?.value ?? quote?.value ?? fallbackPrice)) ?? 0
+        AnimatedNumber(value: priceDisplay(price), type: .heading34, disabled: !showCandles && selectedPoint != nil,
+                       easingMaskColor: background)
         HStack(spacing: 8) {
           HStack(spacing: 2) {
             let color: Color = (change ?? 0) > 0 ? RColor.Legacy.green : (change ?? 0) < 0 ? RColor.Legacy.red : RForeground.labelSecondary.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light))

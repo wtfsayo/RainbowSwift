@@ -479,7 +479,7 @@ enum PolymarketWalletCache {
     return EventPayload(event: event, teams: teams, color: color)
   }
 
-  func load(eventId: String, force: Bool = false) async {
+  func load(eventId: String, force: Bool = false, initialEvent: PolymarketEvent? = nil) async {
     let requestID = UUID()
     self.requestID = requestID
     if let cached = Self.eventQuery.cached(eventId)?.value {
@@ -488,14 +488,15 @@ enum PolymarketWalletCache {
       eventColor = cached.color
       eventKey = eventId
     } else if eventKey != eventId {
-      event = nil
+      // PolymarketEventScreen.tsx:48-50 uses the navigation event until the detail query succeeds.
+      event = initialEvent?.id == eventId ? initialEvent : nil
       teams = nil
       eventColor = nil
-      eventKey = nil
+      eventKey = event == nil ? nil : eventId
     }
-    isLoading = event == nil
+    isLoading = true
     error = nil
-    guard force || !Self.eventQuery.isFresh(eventId) else { return }
+    guard force || !Self.eventQuery.isFresh(eventId) else { isLoading = false; return }
     do {
       let fetched = try await Self.eventQuery.fetch(eventId, force: force) {
         try await Self.fetchEvent(eventId: eventId)
@@ -513,8 +514,8 @@ enum PolymarketWalletCache {
         teams = nil
         eventColor = nil
         eventKey = nil
-        self.error = error.localizedDescription
       }
+      self.error = error.localizedDescription
       isLoading = false
     }
   }

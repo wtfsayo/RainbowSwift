@@ -142,8 +142,10 @@ struct WalletView: View {
                    transitionDuration: 0.3, springDamping: 1) {
       if let learnURL { LearnWebViewScreen(url: learnURL) }
     }
+    // PolymarketEventScreen.tsx:262-300 paints the fixed handle on the event background.
     .panModalSheet(item: $selectedPolymarketPosition, topOffset: 0, cornerRadius: screenCornerRadius,
-                   backdropOpacity: 1, showsHandle: true, transitionDuration: 0.3, springDamping: 1) { position in
+                   backdropOpacity: 1, background: colorScheme == .dark ? RColor.Polymarket.fundingBackgroundDark : RColor.surfaceSecondary,
+                   showsHandle: true, transitionDuration: 0.3, springDamping: 1) { position in
       PolymarketEventScreen(eventId: position.eventId)
     }
     .panModalSheet(isPresented: Binding(get: { closePerpsPosition != nil }, set: { if !$0 { closePerpsPosition = nil } }), longFormHeight: .full, topOffset: 0, cornerRadius: 0, backdropOpacity: 0.7, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {

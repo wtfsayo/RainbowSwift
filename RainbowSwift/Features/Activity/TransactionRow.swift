@@ -102,7 +102,8 @@ private struct PlatformTransactionRow: View {
                   color: statusColor)
               .offset(y: row.type == "swap" ? 1 : row.type == "mint" ? -1 : 0)
           }
-          RText(row.title, .deprecated14, weight: .semibold, color: statusColor, numberOfLines: 1)
+          // transaction.ts:293-295 builds type.status; en_US.json:2342 supplies the intended cancelled copy.
+          RText(row.transaction.status == "cancelled" ? L.t("transactions.type.cancelled") : row.title, .deprecated14, weight: .semibold, color: statusColor, numberOfLines: 1)
           Spacer(minLength: 8)
           RText(row.values(currency: currency).0, .deprecated14, weight: .regular, token: .labelTertiary, numberOfLines: 1, align: .trailing)
         }

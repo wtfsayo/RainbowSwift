@@ -9,6 +9,7 @@ import SwiftUI
 
 struct PolymarketEventScreen: View {
   let eventId: String
+  var initialEvent: PolymarketEvent? = nil
   var game: SportsGame? = nil
   var competition: SportsScope? = nil
   var initialOutcome: SportsOutcome? = nil
@@ -52,7 +53,7 @@ struct PolymarketEventScreen: View {
             if !eventPositions.isEmpty {
               VStack(alignment: .leading, spacing: 20) {
                 HStack(spacing: 10) {
-                  Text("􁎢").font(.system(size: 17, weight: .bold))
+                  Text("􁎢").font(.custom(RainbowWeight.bold.rawValue, size: 17))
                     .foregroundStyle(colorScheme == .dark ? RColor.label.opacity(0.4) : (store.eventColor ?? PolymarketTeamColors.colorBySeed(event.id)).color(isDark: false))
                   RText(L.t("predictions.event.open_positions"), .title20, weight: .heavy)
                 }
@@ -64,25 +65,21 @@ struct PolymarketEventScreen: View {
               }
               Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
             }
-            if game != nil || event.hasGame { sportsMarkets(event) } else { markets(event) }
+            if event.markets != nil {
+              if game != nil || event.hasGame { sportsMarkets(event) } else { markets(event) }
+            } else {
+              eventDetailsStatus
+            }
             Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
             about(event)
-          } else if store.isLoading {
-            Skeleton { VStack(alignment: .leading, spacing: 16) { FakeText(width: 180, height: 20); FakeText(width: 120); FakeText(width: 220, height: 40) } }
-              .frame(height: 100)
-          } else if store.error != nil {
-            VStack(spacing: 20) {
-              RText(L.t("sports.event_error"), .body17, weight: .bold, token: .labelSecondary, align: .center)
-              // PolymarketEventScreen.tsx:121 retries with force.
-              Button { Task { await store.load(eventId: eventId, force: true) } } label: {
-                RText(L.t("sports.retry"), .body17, weight: .bold, token: .accent)
-                  .frame(height: 44).padding(.horizontal, 20)
-                  .rainbowBackground(.fillTertiary, in: RoundedRectangle(cornerRadius: 22))
-              }
-            }.frame(maxWidth: .infinity).padding(.vertical, 28)
+          } else {
+            eventDetailsStatus
           }
         }.padding(.horizontal, 24).padding(.top, 96).padding(.bottom, 24).panModalContent()
       }
+      // PolymarketEventScreen.tsx:262-300 measures the 96pt content inset from the full-screen top;
+      // the presenting sheet draws the fixed safe-area handle above the scroll content.
+      .ignoresSafeArea(.container, edges: .top)
       .background((colorScheme == .dark ? RColor.Polymarket.fundingBackgroundDark : RColor.surfaceSecondary).ignoresSafeArea())
       .task(id: app.account?.address) {
         guard let owner = app.account?.address else {
@@ -94,7 +91,7 @@ struct PolymarketEventScreen: View {
       }
       .task {
         async let extra = try? PolymarketMarketAPI.metadata(eventID: eventId)
-        await store.load(eventId: eventId)
+        await store.load(eventId: eventId, initialEvent: initialEvent)
         metadata = await extra ?? []
         if let outcome = initialOutcome {
           if let market = store.event?.markets?.first(where: { $0.id == outcome.marketId }),
@@ -151,6 +148,23 @@ struct PolymarketEventScreen: View {
     }
   }
 
+  // PolymarketEventScreen.tsx:48-50,97-105,112-129 preserves route data and shows status only for missing markets.
+  @ViewBuilder private var eventDetailsStatus: some View {
+    if store.error != nil && !store.isLoading {
+      VStack(spacing: 20) {
+        RText(L.t("sports.event_error"), .body17, weight: .bold, token: .labelSecondary, align: .center)
+        Button { Task { await store.load(eventId: eventId, force: true, initialEvent: initialEvent) } } label: {
+          RText(L.t("sports.retry"), .body17, weight: .bold, token: .accent)
+            .frame(height: 44).padding(.horizontal, 20)
+            .rainbowBackground(.fillTertiary, in: RoundedRectangle(cornerRadius: 22))
+        }
+      }.frame(maxWidth: .infinity).padding(.vertical, 28)
+    } else {
+      Skeleton { VStack(alignment: .leading, spacing: 16) { FakeText(width: 180, height: 20); FakeText(width: 120); FakeText(width: 220, height: 40) } }
+        .frame(height: 100)
+    }
+  }
+
   private func refreshPositionChange(_ proxy: String) {
     guard store.walletAddress?.caseInsensitiveCompare(proxy) == .orderedSame else { return }
     Task { await PolymarketRefresh.positionsAndBalance(proxy: proxy, wallet: store, positions: positions) }
@@ -160,7 +174,12 @@ struct PolymarketEventScreen: View {
     VStack(alignment: .leading, spacing: 24) {
       if let competition = game.competitionIds.first.flatMap({ sports.catalog?.scope($0) }) ?? competition {
         HStack(spacing: 8) {
-          SportsImage(url: competition.imageUrl, size: 28, name: competition.name)
+          // PolymarketEventScreen.tsx:175-186 uses bundled competition artwork when available.
+          if RColor.Sports.icons[competition.id] != nil {
+            Image("Sports-\(competition.id)").resizable().scaledToFit().frame(width: 28, height: 28)
+          } else {
+            SportsImage(url: competition.imageUrl, size: 28, name: competition.name)
+          }
           RText(competition.name, .title20, weight: .bold)
         }
       }
@@ -257,8 +276,9 @@ struct PolymarketEventScreen: View {
           ForEach(types, id: \.self) { type in
             Button { selectedBetType = type } label: {
               VStack(spacing: 8) {
+                // TextIcon.tsx:55 uses the bundled SF Rounded face, not the system text font.
                 Text(type == "moneyline" ? "􀢊" : type == "spreads" ? "􀄭" : type == "totals" ? "􂝔" : "􀬎")
-                  .font(.system(size: 17, weight: .heavy))
+                  .font(.custom(RainbowWeight.heavy.rawValue, size: 17))
                 RText(L.t("predictions.bet_types.\(type == "moneyline" ? "winner" : type)"), .sub15, weight: .bold)
               }.frame(maxWidth: .infinity, minHeight: 64)
             }
@@ -278,7 +298,7 @@ struct PolymarketEventScreen: View {
           if sportsBetType(type) != "other" {
             HStack(spacing: 10) {
               if ["moneyline", "tennis_first_set_winner", "spreads", "totals"].contains(type) {
-                Text("􁙌").font(.system(size: 17, weight: .heavy)).foregroundStyle(RColor.labelQuaternary)
+                Text("􁙌").font(.custom(RainbowWeight.heavy.rawValue, size: 17)).foregroundStyle(RColor.labelQuaternary)
               } else if ["first_half_moneyline", "first_half_spreads", "first_half_totals"].contains(type) {
                 Text("½").font(.system(size: 17, weight: .heavy)).foregroundStyle(RColor.labelQuaternary)
               }
@@ -402,7 +422,7 @@ struct PolymarketEventScreen: View {
         } else if !(resolved && !single) && (outcome.lowercased() == "over" || outcome.lowercased() == "under") {
           let over = outcome.lowercased() == "over"
           let color = over ? RColor.Polymarket.overGreen : Color.red50
-          Text(over ? "􀄨" : "􀄩").font(.system(size: 15, weight: .heavy)).foregroundStyle(color)
+          Text(over ? "􀄨" : "􀄩").font(.custom(RainbowWeight.heavy.rawValue, size: 15)).foregroundStyle(color)
             .shadow(color: color.opacity(0.6), radius: 40)
             .frame(width: 32, height: 32)
             .background(LinearGradient(colors: [color.opacity(0.12), .clear], startPoint: UnitPoint(x: 0.3, y: 0), endPoint: UnitPoint(x: 0.7, y: 1)), in: RoundedRectangle(cornerRadius: 10))
@@ -415,7 +435,7 @@ struct PolymarketEventScreen: View {
             if multiMarket, let change = market.oneDayPriceChange, abs(change) >= 0.01 {
               let color = change > 0 ? RColor.positive : RColor.negative
               HStack(spacing: 3) {
-                Text("􀛤").font(.system(size: 8, weight: .heavy))
+                Text("􀛤").font(.custom(RainbowWeight.heavy.rawValue, size: 8))
                   .rotationEffect(.degrees(change > 0 ? 0 : 180))
                 RText("\(abs(floor(change * 100 + 0.5)).formatted(.number.precision(.fractionLength(0...2))))%", .sub15, weight: .heavy, color: color)
               }.foregroundStyle(color)
@@ -550,7 +570,7 @@ struct PolymarketEventScreen: View {
     let source = event.resolutionSource.flatMap(URL.init(string:)).flatMap { url in url.host == nil ? nil : url }
     return VStack(alignment: .leading, spacing: 24) {
       HStack(spacing: 10) {
-        Text("􀅴").font(.system(size: 17, weight: .bold))
+        Text("􀅴").font(.custom(RainbowWeight.bold.rawValue, size: 17))
           .foregroundStyle(colorScheme == .dark ? RColor.label.opacity(0.4) : (store.eventColor ?? PolymarketTeamColors.colorBySeed(event.id)).color(isDark: false))
         RText(L.t("predictions.event.about"), .title20, weight: .heavy)
       }
@@ -579,12 +599,12 @@ struct PolymarketEventScreen: View {
 
   private func infoRow(_ title: String, _ value: String, icon: String, highlighted: Bool, external: Bool = false) -> some View {
     HStack(spacing: 12) {
-      Text(icon).font(.system(size: 15, weight: .medium)).foregroundStyle(RColor.labelSecondary).frame(width: 20)
+      Text(icon).font(.custom(RainbowWeight.medium.rawValue, size: 15)).foregroundStyle(RColor.labelSecondary).frame(width: 20)
       RText(title, .body17, weight: .medium, token: .labelSecondary, numberOfLines: 1)
       Spacer(minLength: 0)
       HStack(spacing: 8) {
         RText(value, .body17, weight: .semibold, numberOfLines: 1)
-        if external { Text("􀄯").font(.system(size: 15, weight: .medium)).foregroundStyle(RColor.labelSecondary).frame(width: 20) }
+        if external { Text("􀄯").font(.custom(RainbowWeight.medium.rawValue, size: 15)).foregroundStyle(RColor.labelSecondary).frame(width: 20) }
       }
     }.padding(.horizontal, 10).frame(height: 36)
       .background(highlighted ? (colorScheme == .dark ? RColor.Polymarket.white04 : RColor.Polymarket.black03) : .clear, in: RoundedRectangle(cornerRadius: 14))

@@ -237,7 +237,8 @@ private struct PlatformTransactionDetailsSheet: View {
             .background(RadialGradient(colors: [statusGradientColor.opacity(0.18), statusGradientColor.opacity(0.02)], center: .center, startRadius: 0, endRadius: 30), in: Circle())
         }
         VStack(spacing: 24) {
-          RText(row.title, .heading22, weight: .heavy, token: statusToken)
+          // transaction.ts:293-295 builds type.status; en_US.json:2342 supplies the intended cancelled copy.
+          RText(row.transaction.status == "cancelled" ? L.t("transactions.type.cancelled") : row.title, .heading22, weight: .heavy, token: statusToken)
           if let date = row.date {
             RText(transactionDetailsDate(date), .body17, weight: .bold, token: .labelTertiary)
           }

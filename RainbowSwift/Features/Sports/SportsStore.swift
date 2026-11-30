@@ -66,6 +66,7 @@ private struct SportsResponse: Decodable { let result: SportsResult }
   private(set) var eventGames: [String: SportsGame] = [:]
   private(set) var isLoading = false
   private(set) var error: String?
+  private(set) var errorStatusCode: Int?
   private(set) var eventRefreshErrors: [String: String] = [:]
   private(set) var nextPageToken: String?
   private(set) var searchQuery: String?
@@ -80,11 +81,13 @@ private struct SportsResponse: Decodable { let result: SportsResult }
     let id = UUID()
     requestID = id
     isLoading = true
+    errorStatusCode = nil
     error = nil
     do {
-      if catalog == nil {
+      // RN sportsStore.ts:217-218 refreshes the catalog on the All Sports page.
+      if catalog == nil || destination == "all" {
         let result = try await request(path: "catalog", query: [])
-        guard requestID == id else { return }
+        guard requestID == id, !Task.isCancelled else { return }
         catalog = result.catalog
       }
       if destination == "all" {
@@ -101,52 +104,78 @@ private struct SportsResponse: Decodable { let result: SportsResult }
           URLQueryItem(name: "windowEndTime", value: formatter.string(from: calendar.date(byAdding: .day, value: 7, to: start)!)),
         ]
         let result = try await request(path: destination == "live" ? "live" : "games", query: query)
-        guard requestID == id else { return }
+        guard requestID == id, !Task.isCancelled else { return }
         if let catalog = result.catalog { self.catalog = catalog }
         games = result.games ?? []
       }
-      guard requestID == id else { return }
+      guard requestID == id, !Task.isCancelled else { return }
       isLoading = false
     } catch {
-      guard requestID == id else { return }
-      games = []
+      guard requestID == id, !Task.isCancelled else { return }
+      // RN sportsPageStore.ts:167 shows an error without discarding cached rows.
       self.error = error.localizedDescription
+      if case PlatformAPIError.http(let status, _) = error { errorStatusCode = status }
       isLoading = false
     }
   }
 
   func search(_ text: String, more: Bool = false) async {
     let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !more || (!isLoading && searchQuery == query && nextPageToken != nil) else { return }
-    let token = more ? nextPageToken : nil
+    guard !more || (!isLoading && searchQuery == query && nextPageToken != nil && games.count < 30) else { return }
+    // RN sportsStore.ts:248-258,288-313 retains loaded pages on refresh and caps results at 30.
+    let sameSearch = searchQuery == query
+    let minimumCount = more ? min(30, games.count + 1) : (sameSearch ? max(1, games.count) : 1)
+    var pageToken = more ? nextPageToken : nil
+    var collected = more ? games : []
     let id = UUID()
     requestID = id
     searchQuery = query
     isLoading = !query.isEmpty
     error = nil
-    if !more { games = []; nextPageToken = nil }
-    guard !query.isEmpty else { isLoading = false; return }
+    errorStatusCode = nil
+    if !sameSearch { games = []; nextPageToken = nil }
+    guard !query.isEmpty else { games = []; nextPageToken = nil; isLoading = false; return }
     let calendar = Calendar.current
     let start = calendar.startOfDay(for: Date())
     let formatter = ISO8601DateFormatter()
     formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    var items = [
+    let items = [
       URLQueryItem(name: "query", value: query),
       URLQueryItem(name: "windowStartTime", value: formatter.string(from: start)),
       URLQueryItem(name: "windowEndTime", value: formatter.string(from: calendar.date(byAdding: .day, value: 7, to: start)!)),
     ]
-    if let token { items.append(URLQueryItem(name: "pageToken", value: token)) }
     do {
-      let result = try await request(path: "search", query: items)
-      guard requestID == id else { return }
-      if let catalog = result.catalog { self.catalog = catalog }
-      var seen = Set(games.map(\.id))
-      games.append(contentsOf: (result.games ?? []).filter { seen.insert($0.id).inserted })
-      nextPageToken = result.nextPageToken
+      var restarted = false
+      var seen = Set(collected.map(\.id))
+      while true {
+        var pageItems = items
+        if let pageToken { pageItems.append(URLQueryItem(name: "pageToken", value: pageToken)) }
+        let result: SportsResult
+        do {
+          result = try await request(path: "search", query: pageItems)
+        } catch PlatformAPIError.http(400, _) where pageToken != nil && !restarted {
+          // RN sportsStore.ts:273-283 restarts expired continuation tokens.
+          restarted = true
+          pageToken = nil
+          collected = []
+          seen = []
+          continue
+        }
+        guard requestID == id, !Task.isCancelled else { return }
+        if let catalog = result.catalog { self.catalog = catalog }
+        for game in result.games ?? [] where collected.count < 30 {
+          if seen.insert(game.id).inserted { collected.append(game) }
+        }
+        pageToken = result.nextPageToken
+        if pageToken == nil || collected.count >= minimumCount || collected.count >= 30 { break }
+      }
+      games = collected
+      nextPageToken = collected.count < 30 ? pageToken : nil
       isLoading = false
     } catch {
-      guard requestID == id else { return }
+      guard requestID == id, !Task.isCancelled else { return }
       self.error = error.localizedDescription
+      if case PlatformAPIError.http(let status, _) = error { errorStatusCode = status }
       isLoading = false
     }
   }

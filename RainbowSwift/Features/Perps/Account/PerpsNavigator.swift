@@ -149,6 +149,8 @@ struct PerpsAccountScreen: View {
   }
   private var pnl: Decimal { positions.reduce(.zero) { $0 + (Decimal(string: $1.unrealizedPnl) ?? 0) } }
   private var hasNoWalletAssets: Bool { perpsHasNoWalletAssets(app.assetStore.userAssets) }
+  // hyperliquidAccountStore.ts:54-62 treats missing account data as zero.
+  private var availableBalance: Decimal { store.availableBalance ?? 0 }
 
   var body: some View {
     ZStack(alignment: .bottom) {
@@ -167,17 +169,16 @@ struct PerpsAccountScreen: View {
       }
       .contentShape(Rectangle())
       Button {
-        if store.availableBalance == 0 {
+        if availableBalance == 0 {
           if hasNoWalletAssets {
             if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showingAddCash = true }
           }
           else { showingDeposit = true }
         } else { onSearch(true) }
       } label: {
-        let label = hasNoWalletAssets ? "perps.actions.fund_wallet" : store.availableBalance == 0 ? "perps.deposit.title" : "perps.actions.new_position"
+        let label = hasNoWalletAssets ? "perps.actions.fund_wallet" : availableBalance == 0 ? "perps.deposit.title" : "perps.actions.new_position"
         RText(L.t(label), .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(maxWidth: .infinity).frame(height: 48).modifier(PerpsPrimaryFill())
       }
-      .disabled(store.availableBalance == nil)
       .buttonStyle(.pressAnimation())
       .padding(.horizontal, 20)
       .padding(.top, 18)
@@ -202,14 +203,10 @@ struct PerpsAccountScreen: View {
       RainbowCoinIcon(icon: URL(string: "https://rainbowme-res.cloudinary.com/image/upload/v1668633498/assets/ethereum/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.png"), symbol: "USDC", size: 40)
       VStack(alignment: .leading, spacing: 10) {
         RText(L.t("perps.account.available_balance").uppercased(), .mini11, weight: .heavy, token: .labelSecondary)
-        if let balance = store.availableBalance {
-          RText(perpsFormatUSD(balance), .body17, weight: .heavy, color: accent.opacity(balance == 0 ? 0.4 : 1))
-        } else {
-          ProgressView().controlSize(.small)
-        }
+        RText(perpsFormatUSD(availableBalance), .body17, weight: .heavy, color: accent.opacity(availableBalance == 0 ? 0.4 : 1))
       }
       Spacer()
-      if let balance = store.availableBalance {
+      let balance = availableBalance
         HStack(spacing: 10) {
           if balance > 0 {
             Button {
@@ -234,7 +231,6 @@ struct PerpsAccountScreen: View {
             }
           }.buttonStyle(.pressAnimation()).accessibilityLabel(L.t(balance == 0 && hasNoWalletAssets ? "perps.actions.fund_wallet" : "perps.deposit.title"))
         }
-      }
     }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
       .background(RColor.Perps.surfacePrimary, in: Capsule())
       .overlay(Capsule().strokeBorder(colorScheme == .dark ? accent.opacity(0.06) : .clear, lineWidth: 2))

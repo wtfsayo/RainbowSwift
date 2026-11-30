@@ -882,6 +882,9 @@ struct SendSheet: View {
     guard let account = app.account else { return }
     guard router.allowsWalletAction(inSheet: true) else { return }
     guard let asset = selected, let to = resolved else { error = "Enter a valid recipient and select an asset."; return }
+    // RN features/transfer/screens/SendSheet.tsx:499-505 blurs both inputs when Review is pressed.
+    focusedField = nil
+    recipientFocused = false
     guard validateRecipient(contract: asset.isNativeAsset ? nil : asset.address) else { return }
     guard let network = TransferNetwork.broadcasting(chainId: asset.chainId) else { error = "The network specified in this request is not supported by Rainbow."; return }
     guard !amount.isEmpty, amount.allSatisfy({ ($0 >= "0" && $0 <= "9") || $0 == "." }),
@@ -891,8 +894,6 @@ struct SendSheet: View {
     let units = Units.baseUnits(value, decimals: asset.decimals)
     guard Decimal(string: units).map({ $0 / pow(10, asset.decimals) == value }) == true else { error = "Amount has too many decimal places."; return }
     if isSponsored, let review = sponsoredReview {
-      focusedField = nil
-      recipientFocused = false
       confirmationFeeID = gasEstimateID
       confirmation = SendQuote(asset: asset, amount: amount, recipient: contacts.contact(for: to)?.nickname ?? app.wallets.first(where: { $0.address.caseInsensitiveCompare(to) == .orderedSame })?.displayName ?? recipient,
                                recipientAddress: to, owner: account.address,
@@ -916,8 +917,6 @@ struct SendSheet: View {
       guard app.account?.address == account.address, selected?.id == asset.id, resolved == to, Decimal(string: amount) == value, gasSpeed == speed else { return }
       let cost = p * Decimal(l) + fee + (asset.isNativeAsset ? amountUnits : 0)
       guard b >= cost else { error = "Insufficient ETH for the amount and network fee."; return }
-      focusedField = nil
-      recipientFocused = false
       gasSuggestions = suggestions; gasLimit = l; l1Fee = fee
       confirmationFeeID = ""
       confirmation = SendQuote(asset: asset, amount: amount, recipient: contacts.contact(for: to)?.nickname ?? app.wallets.first(where: { $0.address.caseInsensitiveCompare(to) == .orderedSame })?.displayName ?? recipient,

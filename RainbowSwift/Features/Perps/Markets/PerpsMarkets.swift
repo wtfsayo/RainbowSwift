@@ -315,19 +315,19 @@ struct PerpsNewPositionScreen: View {
                   HStack {
                     VStack(alignment: .leading, spacing: 12) {
                       RText(L.t("perps.inputs.amount"), .title20, weight: .heavy, color: accent)
-                      if let balance = store.availableBalance {
-                        let value = Decimal(string: amount) ?? 0
-                        let maximum = min(balance, PerpsRules.maxMargin(market: market, leverage: Int(leverage)) ?? balance)
-                        if balance == 0 {
-                          RText(L.t("perps.inputs.no_balance"), .sub15, weight: .bold, token: .labelTertiary)
-                        } else if value < minimumMargin {
-                          RText(perpsFormatUSD(minimumMargin) + " " + L.t("perps.inputs.minimum"), .sub15, weight: .bold, color: RColor.negative)
-                        } else if value > maximum {
-                          // AmountInputCardSubtitle.tsx:35-45 shows the available balance even when the tier limit is exceeded.
-                          RText(perpsFormatUSD(balance) + " " + L.t("perps.inputs.max"), .sub15, weight: .bold, color: RColor.negative)
-                        } else {
-                          RText(perpsFormatUSD(balance) + " " + L.t("perps.inputs.available"), .sub15, weight: .bold, token: .labelTertiary)
-                        }
+                      // hyperliquidAccountStore.ts:54-62 treats missing account data as zero.
+                      let balance = store.availableBalance ?? 0
+                      let value = Decimal(string: amount) ?? 0
+                      let maximum = min(balance, PerpsRules.maxMargin(market: market, leverage: Int(leverage)) ?? balance)
+                      if balance == 0 {
+                        RText(L.t("perps.inputs.no_balance"), .sub15, weight: .bold, token: .labelTertiary)
+                      } else if value < minimumMargin {
+                        RText(perpsFormatUSD(minimumMargin) + " " + L.t("perps.inputs.minimum"), .sub15, weight: .bold, color: RColor.negative)
+                      } else if value > maximum {
+                        // AmountInputCardSubtitle.tsx:35-45 shows the available balance even when the tier limit is exceeded.
+                        RText(perpsFormatUSD(balance) + " " + L.t("perps.inputs.max"), .sub15, weight: .bold, color: RColor.negative)
+                      } else {
+                        RText(perpsFormatUSD(balance) + " " + L.t("perps.inputs.available"), .sub15, weight: .bold, token: .labelTertiary)
                       }
                     }
                     Spacer()

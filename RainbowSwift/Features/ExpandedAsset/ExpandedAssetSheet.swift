@@ -1481,20 +1481,19 @@ private struct AssetCandlestickChart: View {
   }
   @State private var candles: [ChartCandle] = []
   @State private var loading = true
-  @State private var failed = false
   @State private var historyFailed = false
   @State private var refreshFailed = false
   @State private var hasHistory = true
   @State private var loadingHistory = false
   @State private var historyTask: Task<Void, Never>?
-  @State private var retry = 0
   @Binding var snapSignal: Int
 
   var body: some View {
     VStack(spacing: 0) {
       CandlestickChart(candles: candles, symbol: asset.symbol, accent: accent,
                        background: selectorBackground,
-                       loading: loading, failed: failed, onRetry: { retry += 1 },
+                       // CandlestickChart.tsx:2054-2055 uses the same empty state after a failed load.
+                       loading: loading,
                        onLoadHistory: {
                          guard scenePhase == .active, historyTask == nil, !loadingHistory else { return }
                          historyTask = Task {
@@ -1510,7 +1509,7 @@ private struct AssetCandlestickChart: View {
     .onChange(of: isInspecting) { _, value in inspectedPrice = value ? displayedPrice : nil }
     .onDisappear { inspectedPrice = nil; historyTask?.cancel(); historyTask = nil }
     .onChange(of: resolution, initial: true) { _, value in timeframeLabel = value.label }
-    .task(id: "\(asset.id):\(resolution.rawValue):\(retry):\(NativeCurrency.selected.code):\(scenePhase)") {
+    .task(id: "\(asset.id):\(resolution.rawValue):\(NativeCurrency.selected.code):\(scenePhase)") {
       historyTask?.cancel()
       historyTask = nil
       guard scenePhase == .active else { return }
@@ -1520,7 +1519,7 @@ private struct AssetCandlestickChart: View {
       let cached = AssetCandleCache.query.cached(key)?.value
       candles = cached?.candles ?? []
       hasHistory = cached?.hasHistory ?? true
-      loading = cached == nil; failed = false
+      loading = cached == nil
       historyFailed = false; refreshFailed = false
       do {
         let response = try await AssetCandleCache.query.fetch(key) {
@@ -1540,7 +1539,7 @@ private struct AssetCandlestickChart: View {
         loading = false
       } catch {
         guard !Task.isCancelled, requested == resolution, currency == NativeCurrency.selected.code else { return }
-        loading = false; failed = candles.isEmpty
+        loading = false
       }
       while !Task.isCancelled {
         // RN candlestickStore.ts:50 uses a five-second default stale time.
@@ -1554,7 +1553,7 @@ private struct AssetCandlestickChart: View {
           merge(response.candles)
           AssetCandleCache.query.set(.init(candles: candles, hasHistory: hasHistory), for: key)
           refreshFailed = false
-          if !candles.isEmpty { failed = false; loading = false }
+          if !candles.isEmpty { loading = false }
         } catch {
           guard !Task.isCancelled, requested == resolution, currency == NativeCurrency.selected.code else { return }
           refreshFailed = true

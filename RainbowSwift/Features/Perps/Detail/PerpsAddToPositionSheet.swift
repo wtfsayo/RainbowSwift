@@ -36,7 +36,8 @@ struct PerpsAddToPositionSheet: View {
         HStack {
           VStack(alignment: .leading, spacing: 12) {
             RText(L.t("perps.inputs.amount"), .title20, weight: .heavy, color: perpsGreen)
-            if let balance = store.availableBalance { RText(perpsFormatUSD(balance) + " " + L.t("perps.inputs.available"), .sub15, weight: .bold, token: .labelSecondary) }
+            // hyperliquidAccountStore.ts:54-62 treats missing account data as zero.
+            RText(perpsFormatUSD(store.availableBalance ?? 0) + " " + L.t("perps.inputs.available"), .sub15, weight: .bold, token: .labelSecondary)
           }
           Spacer()
           TextField("$0", text: perpsAmountInput($amount)).keyboardType(.decimalPad).multilineTextAlignment(.trailing)

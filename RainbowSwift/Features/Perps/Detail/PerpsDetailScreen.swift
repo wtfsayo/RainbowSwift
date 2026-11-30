@@ -220,14 +220,15 @@ struct PerpsDetailScreen: View {
               if hasNoWalletAssets {
                 if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showAddCash = true }
               }
-              else if store.availableBalance == 0 {
+              // hyperliquidAccountStore.ts:54-62 treats missing account data as zero.
+              else if (store.availableBalance ?? 0) == 0 {
                 showDeposit = true
               } else { onOpenPosition(symbol) }
             } label: {
-              let label = hasNoWalletAssets ? "perps.actions.fund_wallet" : store.availableBalance == 0 ? "perps.deposit.title" : "perps.actions.open_position"
+              let label = hasNoWalletAssets ? "perps.actions.fund_wallet" : (store.availableBalance ?? 0) == 0 ? "perps.deposit.title" : "perps.actions.open_position"
               RText(L.t(label), .title20, weight: .black, color: colorScheme == .dark ? .black : .white)
                 .frame(maxWidth: .infinity).frame(height: 48).modifier(PerpsPrimaryFill())
-            }.disabled(store.availableBalance == nil && !hasNoWalletAssets).buttonStyle(.pressAnimation(scaleTo: 0.96))
+            }.buttonStyle(.pressAnimation(scaleTo: 0.96))
           }
         }.padding(.horizontal, 24).padding(.bottom, 12 + bottomInset).background(perpsBackground)
           .overlay(alignment: .top) {

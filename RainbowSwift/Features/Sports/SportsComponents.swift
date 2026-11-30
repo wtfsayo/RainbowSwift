@@ -28,15 +28,19 @@ struct SportsGameCard: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 8) {
-        if let competition { SportsBadge(scope: competition, size: 28) }
-        if let competition { RText(competition.name, .body17, weight: .heavy, numberOfLines: 1) }
-        Spacer(minLength: 4)
+        HStack(spacing: 10) {
+          if let competition { SportsBadge(scope: competition, size: 28) }
+          if let competition { RText(competition.name, .body17, weight: .heavy, numberOfLines: 1) }
+          Spacer(minLength: 0)
+        }
         gameTime
       }
-      .padding(.leading, 12).padding(.trailing, 16).frame(height: 48)
-      ForEach(Array(game.participants.prefix(2).enumerated()), id: \.offset) { index, participant in
-        Divider().overlay(colorScheme == .dark ? RColor.Polymarket.white05 : RColor.Polymarket.black05).padding(.leading, 2).frame(height: 2)
-        participantRow(participant, index: index)
+      .padding(.leading, 12).padding(.trailing, 16).padding(.top, 4).frame(height: 48)
+      ForEach(0..<2, id: \.self) { index in
+        gameDivider(header: index == 0)
+        if game.participants.indices.contains(index) {
+          participantRow(game.participants[index], index: index)
+        }
       }
       if game.moneyline?.kind == "MONEYLINE_KIND_THREE_WAY" {
         drawRow
@@ -79,43 +83,53 @@ struct SportsGameCard: View {
     }
   }
 
+  // GameCard.tsx:257-280 fades dividers and omits the light header line.
+  private func gameDivider(header: Bool = false) -> some View {
+    VStack(spacing: 0) {
+      if colorScheme == .dark {
+        LinearGradient(colors: [RColor.Polymarket.white04, RColor.Polymarket.white04, .clear], startPoint: .leading, endPoint: .trailing)
+      } else if !header {
+        LinearGradient(colors: [RColor.Polymarket.black03, .clear], startPoint: .leading, endPoint: .trailing).frame(height: 1)
+        LinearGradient(colors: [RColor.Polymarket.white80, .clear], startPoint: .leading, endPoint: .trailing).frame(height: 1)
+      }
+    }
+    .padding(.leading, 2).padding(.trailing, colorScheme == .dark ? 0 : 8).frame(height: 2)
+  }
+
   private func participantRow(_ participant: SportsParticipant, index: Int) -> some View {
-    HStack(spacing: 10) {
-      SportsImage(url: participant.imageUrl, size: sportId == "tennis" ? 24 : sportId == "esports" ? 32 : 36, name: participant.name,
-                  width: sportId == "tennis" ? 24 : sportId == "esports" ? 28 : 42)
-        .frame(width: sportId == "tennis" || sportId == "esports" ? 32 : 42, height: 28)
-      let name = sportsParticipantName(participant)
-      VStack(alignment: .leading, spacing: 8) {
-        if let prefix = name.prefix { RText(prefix, .caption13, weight: .bold, token: .labelTertiary, numberOfLines: 1) }
-        RText(name.display, .body17, weight: .bold, numberOfLines: name.prefix == nil ? 2 : 1)
+    HStack(spacing: 12) {
+      HStack(spacing: 10) {
+        SportsImage(url: participant.imageUrl, size: sportId == "tennis" ? 24 : sportId == "esports" ? 32 : 36, name: participant.name,
+                    width: sportId == "tennis" ? 24 : sportId == "esports" ? 28 : 42)
+          .frame(width: sportId == "tennis" || sportId == "esports" ? 32 : 42, height: sportId == "tennis" || sportId == "esports" ? 28 : 36)
+        let name = sportsParticipantName(participant)
+        VStack(alignment: .leading, spacing: 8) {
+          if let prefix = name.prefix { RText(prefix, .caption13, weight: .bold, token: .labelTertiary, numberOfLines: 1) }
+          RText(name.display, .body17, weight: .bold, numberOfLines: name.prefix == nil ? 2 : 1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        if !game.scoreColumns.isEmpty {
+          SportsGameScore(score: game.scoreColumns, participantIndex: index)
+        }
       }
-      Spacer(minLength: 0)
-      if !game.scoreColumns.isEmpty {
-        SportsGameScore(score: game.scoreColumns, participantIndex: index)
-      }
-      if let outcome = participant.moneylineOutcome, let onOutcome {
-        // GameCard.tsx:129-134 and BetButton.tsx:35,62 pass the resolved badge color.
-        Button { onOutcome(outcome, badgeColor(for: participant)) } label: { SportsOdds(price: price(for: outcome)) }
-          .buttonStyle(.pressAnimation(scaleTo: 0.96))
+      if let outcome = participant.moneylineOutcome {
+        let color = badgeColor(for: participant)
+        if let onOutcome {
+          Button { onOutcome(outcome, color) } label: { SportsOdds(price: price(for: outcome), color: color) }
+            .buttonStyle(.pressAnimation(scaleTo: 0.925))
+        } else {
+          SportsOdds(price: price(for: outcome), color: color)
+        }
       } else {
-        SportsOdds(price: participant.moneylineOutcome.flatMap { price(for: $0) })
+        RText("—", .body17, weight: .heavy, token: .labelQuaternary).frame(width: 60, height: 40)
       }
     }
     .padding(.horizontal, 12).frame(height: 52)
   }
 
-  // sportsIcons.ts:32-55 supplies competition artwork colors before the API scope color.
-  private static let iconColors = [
-      "atp": "#3A38D7", "baseball": "#59A3F9", "basketball": "#FF6A37", "codmw": "#434343",
-      "cs2": "#D8A73A", "dota2": "#F44336", "esports": "#F64437", "football": "#BB523A",
-      "hockey": "#9ADDFA", "lol": "#0BC8E3", "mlb": "#004685", "mlbb": "#FF4E00",
-      "mls": "#E2231A", "mma": "#FD595C", "nba": "#0B5CBD", "nfl": "#004590",
-      "nhl": "#9BA2A6", "soccer": "#1CB967", "tennis": "#D6FE51", "ufc": "#D20A0A",
-      "val": "#FF4655", "wnba": "#FF4713", "wta": "#7814FF",
-  ]
 
   private func badgeColor(for participant: SportsParticipant) -> String {
-    if let color = participant.color ?? competitionId.flatMap({ Self.iconColors[$0] }) ?? competition?.color { return color }
+    if let color = participant.color ?? competitionId.flatMap({ RColor.Sports.icons[$0]?.color }) ?? competition?.color { return color }
     var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
     UIColor(RColor.grey60).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
     return String(format: "#%02x%02x%02x%02x", Int((red * 255).rounded()), Int((green * 255).rounded()),
@@ -124,7 +138,7 @@ struct SportsGameCard: View {
 
   private var drawRow: some View {
     VStack(spacing: 0) {
-      Divider().overlay(colorScheme == .dark ? RColor.Polymarket.white05 : RColor.Polymarket.black05).frame(height: 2)
+      gameDivider()
       HStack(spacing: 4) {
         HStack(spacing: 6) {
           HStack(spacing: 4) {
@@ -139,7 +153,7 @@ struct SportsGameCard: View {
         }
         RText("􀆊", RainbowType(size: 10, lineHeight: 14, tracking: 0, weight: .bold), token: .labelQuaternary)
           .frame(width: 10, height: 10)
-      }.frame(maxWidth: .infinity).padding(.horizontal, 12).frame(height: 39)
+      }.frame(maxWidth: .infinity).padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 12).frame(height: 39)
     }
   }
 
@@ -258,22 +272,37 @@ private func odds(_ value: String?) -> String {
   return "\(Int((number * 100).rounded()))%"
 }
 
+// BetButton.tsx:46-87 keeps available outcomes colored even before a quote arrives.
 private struct SportsOdds: View {
   let price: String?
+  let color: String
   @Environment(\.colorScheme) private var colorScheme
+
+  private var badgeColor: Color {
+    let hex = color.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+    guard let value = UInt32(hex, radix: 16) else { return RColor.grey60 }
+    return Color(hex: hex.count == 8 ? value >> 8 : value)
+  }
+
   var body: some View {
-    if let price, let value = Double(price), value.isFinite, value >= 0, value <= 1 {
-      VStack(spacing: 2) {
-        RText(odds(price), .caption13, weight: .bold, token: .label)
-        if value > 0 {
-          RText(String(format: "%.1fx", 1 / value), .mini11, weight: .bold, token: .labelSecondary)
-        }
+    VStack(spacing: 5) {
+      RText(odds(price), .caption13, weight: .heavy, token: .white)
+      if let price, let value = Double(price), value > 0, value.isFinite {
+        RText(String(format: "%.1fx", 1 / value), .mini11, weight: .bold, resolvedColor: { _, _ in RColor.Polymarket.white80 })
       }
-      .frame(width: 60, height: 40)
-      .background(colorScheme == .dark ? RColor.Polymarket.white07 : Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    } else {
-      RText("—", .body17, weight: .heavy, token: .labelSecondary).frame(width: 60, height: 40)
     }
+    .frame(width: 60, height: 40)
+    .background {
+      RoundedRectangle(cornerRadius: 14, style: .continuous)
+        .fill(badgeColor)
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(RColor.Polymarket.p3Black.opacity(colorScheme == .dark ? 0.3 : 0.06)))
+    }
+    .overlay(alignment: .top) {
+      LinearGradient(colors: [RColor.Polymarket.white12, .clear], startPoint: .top, endPoint: .bottom)
+        .frame(height: 12).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(colorScheme == .dark ? RColor.Polymarket.white10 : RColor.Polymarket.p3Black.opacity(0.1), lineWidth: 2))
+    .shadow(color: RColor.Polymarket.black06, radius: 6, y: 4)
   }
 }
 
@@ -293,7 +322,7 @@ struct SportsImage: View {
   var body: some View {
     AsyncImage(url: url.flatMap(URL.init(string:))) { phase in
       if let image = phase.image {
-        image.resizable().scaledToFit()
+        image.resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: size == 24 ? 3 : 8))
       } else if phase.error != nil || url == nil {
         RText(String(name.prefix(2)).uppercased(), .caption13, weight: .heavy, token: .labelSecondary)
           .frame(width: min(width ?? size, size), height: min(width ?? size, size))
@@ -306,26 +335,51 @@ struct SportsImage: View {
   }
 }
 
+// Port of src/features/sports/ui/SportsImage.tsx:49-103.
 struct SportsBadge: View {
   @Environment(\.colorScheme) private var colorScheme
   let scope: SportsScope
   let size: CGFloat
 
+  private var icon: (color: String, darken: Double)? { RColor.Sports.icons[scope.id] }
+
   private var tint: Color? {
-    guard let raw = scope.color, let value = UInt32(raw.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) else { return nil }
+    guard let raw = icon?.color ?? scope.color,
+          let value = UInt32(raw.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) else { return nil }
     return Color(hex: value)
   }
 
   var body: some View {
     let radius: CGFloat = size == 28 ? 10 : size == 40 ? 12 : 14
-    SportsImage(url: scope.imageUrl, size: size * 20 / 28, name: scope.name)
-      .frame(width: size, height: size)
-      .background(tint.map { $0.opacity(0.7) } ?? RColor.fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-      .overlay {
-        RoundedRectangle(cornerRadius: radius, style: .continuous)
-          .fill(LinearGradient(colors: [RColor.Polymarket.white18, .clear], startPoint: .top, endPoint: .bottom))
+    let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+    let background = tint.map { $0.interpolated(to: RColor.Polymarket.p3Black, t: colorScheme == .dark ? (icon?.darken ?? 0.3) : 0.1) } ?? RColor.fillTertiary
+    ZStack {
+      shape.fill(background)
+      VStack(spacing: 0) {
+        LinearGradient(colors: [RColor.Polymarket.white18, .clear], startPoint: .top, endPoint: .bottom)
+          .frame(height: 6)
+        Spacer(minLength: 0)
       }
-      .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(colorScheme == .dark ? RColor.Polymarket.white10 : (size == 44 ? RColor.Polymarket.black12 : RColor.Polymarket.black06), lineWidth: 2))
+      .clipShape(shape)
+      if icon != nil {
+        Image("Sports-\(scope.id)").resizable().scaledToFit().frame(width: size, height: size)
+      } else {
+        AsyncImage(url: scope.imageUrl.flatMap(URL.init(string:))) { phase in
+          if let image = phase.image {
+            image.resizable().scaledToFit()
+          } else if phase.error != nil || scope.imageUrl == nil {
+            RText(String(scope.name.prefix(2)).uppercased(), .caption13, weight: .heavy, token: .labelSecondary)
+          } else {
+            Color.clear
+          }
+        }
+        .frame(width: size * 20 / 28, height: size * 20 / 28)
+      }
+    }
+    .frame(width: size, height: size)
+    .shadow(color: colorScheme == .dark ? (tint?.opacity(0.2) ?? .clear) : .clear, radius: 12)
+    .shadow(color: RColor.Polymarket.black06, radius: size == 44 && colorScheme != .dark ? 3 : 6, y: 4)
+    .overlay(shape.strokeBorder(colorScheme == .dark ? RColor.Polymarket.white10 : (size == 44 ? RColor.Polymarket.black12 : RColor.Polymarket.black06), lineWidth: 2))
   }
 }
 

@@ -117,6 +117,10 @@ struct DiscoverScreen: View {
     .onChange(of: router.reselections[.discover]) { _, _ in
       scrollToTop[activeTab, default: 0] += 1
     }
+    // DiscoverScreen.tsx:57-64 dismisses the keyboard when the Discover tab loses focus.
+    .onChange(of: router.selectedTab) { _, tab in
+      if tab != .discover && searching { searchFocused = false }
+    }
     .onChange(of: searchIntent.requested, initial: true) { _, requested in
       guard requested else { return }
       searchIntent.requested = false
@@ -353,6 +357,9 @@ struct DiscoverScreen: View {
           .autocorrectionDisabled()
           .textInputAutocapitalization(.never)
           .keyboardType(.asciiCapable)
+          // DiscoverSearchInput.tsx:55,63 keeps focus on submit.
+          .submitLabel(.search)
+          .onSubmit { searchFocused = true }
           .focused($searchFocused)
           .padding(.leading, 4)
           .accessibilityLabel(L.t("discover.search.search_ethereum"))

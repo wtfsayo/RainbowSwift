@@ -33,6 +33,7 @@ extension RColor.Polymarket {
   static let white10 = Color.white.opacity(0.1)
   static let white12 = Color.white.opacity(0.12)
   static let white15 = Color.white.opacity(0.15)
+  static let white16 = Color.white.opacity(0.16)
   static let white18 = Color.white.opacity(0.18)
   static let white22 = Color.white.opacity(0.22)
   static let white28 = Color.white.opacity(0.28)

@@ -4,10 +4,8 @@ import SwiftUI
 struct PolymarketNavigator: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
-  @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
-  @Environment(\.panModalTopInset) private var topInset
   private let initialPage: AppRouter.PolymarketPage
   private let destination: AppRouter.PolymarketDestination?
   private let initialCategory: String?
@@ -38,7 +36,10 @@ struct PolymarketNavigator: View {
   }
 
   private enum Page { case browse, portfolio, search }
-  private struct EventLink: Identifiable, Hashable { let id: String }
+  private struct EventLink: Identifiable {
+    let id: String
+    var event: PolymarketEvent? = nil
+  }
   /// polymarket/constants.ts:96-212 CATEGORIES `color.dark` / `color.light`; PolymarketEventCategorySelector.tsx:88 picks by mode.
   private struct Category: Identifiable {
     let id: String
@@ -68,7 +69,8 @@ struct PolymarketNavigator: View {
   var body: some View {
     NavigationStack {
     VStack(spacing: 0) {
-      Capsule().fill(RColor.labelQuaternary).frame(width: 36, height: 5).padding(.top, topInset + 3)
+      // PolymarketSheetHandle.tsx:21-30 places the handle at the safe-area edge.
+      Capsule().fill(RColor.labelQuaternary).frame(width: 36, height: 5).padding(.top, 3)
         .frame(maxWidth: .infinity).panModalDragRegion()
       navbar.panModalDragRegion()
       TabView(selection: $page) {
@@ -144,13 +146,16 @@ struct PolymarketNavigator: View {
       do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
       await store.search(searchText)
     }
-    .panModalSheet(item: $selectedEvent, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, showsHandle: true, transitionDuration: 0.3, springDamping: 1) { link in
-      PolymarketEventScreen(eventId: link.id)
+    .panModalSheet(item: $selectedEvent, topOffset: 0, cornerRadius: screenCornerRadius, backdropOpacity: 1, background: background, showsHandle: true, transitionDuration: 0.3, springDamping: 1) { link in
+      PolymarketEventScreen(eventId: link.id, initialEvent: link.event)
     }
     }
+    // Routes.ios.tsx:340 and navigation/config.tsx:620-630 present this stack at the top of the screen.
+    .ignoresSafeArea(.container, edges: .top)
   }
 
   private var navbar: some View {
+    // PolymarketNavbar.tsx:20-37 uses the account image and a centered title, with no close button.
     HStack {
       if let account = app.account {
         Text(account.emoji).font(.system(size: 20)).frame(width: 36, height: 36)
@@ -158,12 +163,15 @@ struct PolymarketNavigator: View {
           .accessibilityLabel(account.displayName)
       }
       Spacer()
-      RText("\u{100AF8}", .body17, weight: .bold, color: accent)
-      RText(L.t("predictions.navbar.title"), .title20, weight: .heavy)
-      Spacer()
-      Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).foregroundStyle(RColor.labelSecondary).frame(width: 36, height: 36).background(RColor.fill, in: Circle()) }
-        .accessibilityLabel(L.t("perps.common.close"))
-    }.padding(.horizontal, 20).padding(.vertical, 14)
+    }
+    .frame(maxWidth: .infinity, minHeight: 60)
+    .overlay {
+      HStack(spacing: 12) {
+        RText("\u{100AF8}", .body17, weight: .bold, color: accent)
+        RText(L.t("predictions.navbar.title"), .title20, weight: .heavy)
+      }
+    }
+    .padding(.horizontal, 20)
   }
 
   private var categorySelector: some View {
@@ -191,7 +199,8 @@ struct PolymarketNavigator: View {
     ScrollView {
       LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
         ForEach(events) { event in
-          Button { PolymarketStore.prefetchEvent(event.id); selectedEvent = EventLink(id: event.id) } label: { eventCard(event) }
+          // PolymarketEventsListItem.tsx:268 passes the selected event to the event screen.
+          Button { PolymarketStore.prefetchEvent(event.id); selectedEvent = EventLink(id: event.id, event: event) } label: { eventCard(event) }
             .task(id: event.id) {
               guard eventColors[event.id] == nil else { return }
               if let color = await PolymarketRedeemImageColor.card(url: (event.image ?? event.icon).flatMap(URL.init(string:))) {
@@ -406,6 +415,7 @@ struct PolymarketNavigator: View {
           tab(L.t("predictions.tabs.browse"), symbol: "\u{100AF8}", selected: page == .browse) { selectPage(.browse) }
           tab(L.t("predictions.tabs.portfolio"), symbol: "\u{1013A2}", selected: page == .portfolio) { selectPage(.portfolio) }
         }.padding(6).background(RColor.fill, in: Capsule())
+        Spacer(minLength: 0)
         Button { selectPage(.search) } label: { RText("\u{1002AB}", RainbowType(size: 21, lineHeight: 21, tracking: 0, weight: .heavy), weight: .heavy, color: colorScheme == .dark ? accent : RColor.label).frame(width: 58, height: 58).background(RColor.fill, in: Circle()) }
           .accessibilityLabel(L.t("sports.search"))
       }
@@ -421,9 +431,14 @@ struct PolymarketNavigator: View {
 
   private func tab(_ label: String, symbol: String, selected: Bool, action: @escaping () -> Void) -> some View {
     Button(action: action) {
-      HStack(spacing: 6) { RText(symbol, RainbowType(size: symbol == "\u{100AF8}" ? 21 : 20, lineHeight: 21, tracking: 0, weight: .heavy), weight: .heavy, token: .label); RText(label, .caption13, weight: .bold, resolvedColor: { [self] mode, contextAccent in selected ? RForeground.label.resolve(mode: mode, accent: contextAccent) : RForeground.labelSecondary.resolve(mode: mode, accent: contextAccent) }) }
-        .foregroundStyle(selected ? RColor.label : RColor.labelSecondary)
-        .frame(width: 106, height: 54).background(selected ? RColor.fill : Color.clear, in: Capsule())
+      // PolymarketTabSelector.tsx:46-49,192-233,245-257
+      VStack(spacing: 0) {
+        RText(symbol, RainbowType(size: symbol == "\u{100AF8}" ? 21 : 20, lineHeight: 21, tracking: 0, weight: .heavy), weight: .heavy, color: selected ? accent : RColor.label)
+        RText(label, .caption13, weight: .bold, color: selected && colorScheme == .light ? accent : RColor.label)
+      }
+      .frame(height: 34)
+      .frame(width: 106, height: 54)
+      .background(selected ? RColor.fill : Color.clear, in: Capsule())
     }.buttonStyle(.pressAnimation(scaleTo: 0.96))
   }
 }
