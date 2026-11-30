@@ -87,7 +87,7 @@ func perpsDecimal(_ value: String) -> Decimal { Decimal(string: value, locale: L
 
 /// HyperliquidTokenIcon (TradeListItem.tsx:66): market icon, falling back to the symbol glyph.
 func perpsMarketIcon(_ market: PerpsMarket?, symbol: String, size: CGFloat) -> some View {
-  RainbowCoinIcon(icon: market?.metadata?.iconUrl.flatMap(URL.init(string:)), symbol: market?.symbol ?? symbol, size: size)
+  PerpsTokenIcon(market: market, symbol: symbol, size: size)
 }
 
 /// features/currency/utils/formatUsd.ts: USD-only, 2 decimals, grouped, "-" before "$".

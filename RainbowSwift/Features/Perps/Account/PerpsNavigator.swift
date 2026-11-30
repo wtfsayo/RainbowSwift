@@ -152,9 +152,10 @@ struct PerpsAccountScreen: View {
         VStack(spacing: 20) {
           balanceCard
           VStack(spacing: 24) {
-            Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
+            // PerpsAccountScreen.tsx:46-49 uses tertiary separators, not secondary.
+            Rectangle().fill(RColor.separatorTertiary).frame(height: 1)
             positionsSection
-            Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
+            Rectangle().fill(RColor.separatorTertiary).frame(height: 1)
             marketsSection
           }
         }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 118).panModalContent()
@@ -170,14 +171,14 @@ struct PerpsAccountScreen: View {
         } else { onSearch(true) }
       } label: {
         let label = hasNoWalletAssets ? "perps.actions.fund_wallet" : store.availableBalance == 0 ? "perps.deposit.title" : "perps.actions.new_position"
-        RText(L.t(label), .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(maxWidth: .infinity).frame(height: 48).background(accent, in: Capsule())
+        RText(L.t(label), .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(maxWidth: .infinity).frame(height: 48).modifier(PerpsPrimaryFill())
       }
       .disabled(store.availableBalance == nil)
       .buttonStyle(.pressAnimation())
       .padding(.horizontal, 20)
       .padding(.top, 18)
-      .padding(.bottom, 24)
-      .background(colorScheme == .dark ? RColor.Perps.navigationDark : Color.white)
+      .padding(.bottom, max(TabBarMetrics.safeBottom, 20) + 4) // PerpsNavigatorFooter.tsx:362
+      .background(colorScheme == .dark ? RColor.Perps.surfacePrimary : Color.white)
       .overlay(alignment: .top) {
         if colorScheme == .dark { accent.opacity(0.1).frame(height: 2) }
       }
@@ -223,9 +224,9 @@ struct PerpsAccountScreen: View {
             else if router.allowsWalletAction(inSheet: true, isReadOnly: app.account?.isReadOnly) { showingDeposit = true }
           } label: {
             if balance > 0 {
-              RText("\u{10017C}", .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(width: 52, height: 40).background(accent, in: Capsule())
+              RText("\u{10017C}", .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(width: 52, height: 40).modifier(PerpsPrimaryFill())
             } else {
-              RText(L.t(hasNoWalletAssets ? "perps.actions.fund_wallet" : "perps.deposit.title"), hasNoWalletAssets ? .body17 : .title20, weight: .black, color: colorScheme == .dark ? .black : .white).padding(.horizontal, 16).frame(height: 40).background(accent, in: Capsule())
+              RText(L.t(hasNoWalletAssets ? "perps.actions.fund_wallet" : "perps.deposit.title"), hasNoWalletAssets ? .body17 : .title20, weight: .black, color: colorScheme == .dark ? .black : .white).padding(.horizontal, 16).frame(height: 40).modifier(PerpsPrimaryFill())
             }
           }.buttonStyle(.pressAnimation()).accessibilityLabel(L.t(balance == 0 && hasNoWalletAssets ? "perps.actions.fund_wallet" : "perps.deposit.title"))
         }
@@ -303,7 +304,7 @@ struct PerpsAccountScreen: View {
     let surface = colorScheme == .dark ? RColor.Perps.neutralFill : RColor.Perps.lightCard
     return VStack(spacing: 12) {
       HStack(spacing: 12) {
-        RainbowCoinIcon(icon: market?.metadata?.iconUrl.flatMap(URL.init(string:)), symbol: position.coin, size: 40)
+        PerpsTokenIcon(market: market, symbol: position.coin, size: 40)
         VStack(spacing: 12) {
           HStack {
             RText(position.coin.components(separatedBy: ":").last ?? position.coin, .body17, weight: .bold)
@@ -315,7 +316,8 @@ struct PerpsAccountScreen: View {
             RText("\(position.leverage.value)x", .mini11, weight: .heavy, color: colorScheme == .dark ? RColor.PredictionAccent.ethereum : RColor.labelTertiary)
               .padding(.horizontal, 5.5).frame(height: 18)
               .background(colorScheme == .dark ? RColor.Perps.neutralPill : RColor.Perps.lightPill, in: Capsule())
-            RText(L.t(isLong ? "perps.position_side.long" : "perps.position_side.short"), .mini11, weight: .heavy, color: sideColor)
+            // PositionSideBadge.tsx:35-37 renders the uppercase position side.
+            RText(L.t(isLong ? "perps.position_side.long" : "perps.position_side.short").uppercased(), .mini11, weight: .heavy, color: sideColor)
               .padding(.horizontal, 6).frame(height: 18).background(sideColor.opacity(0.08), in: Capsule())
             Spacer()
             RText("\(pnl < 0 ? "-" : "+") \(perpsFormatUSD(abs(pnl)))", .sub15, weight: .bold, color: pnl < 0 ? RColor.negative : RColor.positive)

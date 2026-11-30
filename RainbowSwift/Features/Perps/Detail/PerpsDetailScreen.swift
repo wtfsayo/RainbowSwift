@@ -47,21 +47,30 @@ struct PerpsDetailScreen: View {
             VStack(alignment: .leading, spacing: 20) {
               marketIcon(market, size: 44)
               HStack(spacing: 8) {
-                RText(market.metadata?.name ?? symbol, .heading22, weight: .heavy, token: .labelSecondary)
-                pill(L.t("perps.about.perp"))
-                if let position {
-                  pill("\(position.leverage.value)x")
-                  let isLong = (Double(position.szi) ?? 0) >= 0
-                  let sideColor = isLong ? RColor.positive : RColor.negative
-                  RText(L.t(isLong ? "perps.position_side.long" : "perps.position_side.short"), .sub15, weight: .heavy, color: sideColor)
-                    .padding(.horizontal, 6.5).frame(height: 24)
-                    .background(sideColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(sideColor.opacity(0.16), lineWidth: 5 / 3))
+                // PerpsNameRow.tsx:46-49,65-68 appends the base symbol to a distinct annotation name.
+                let base = symbol.components(separatedBy: ":").last ?? symbol
+                RText(annotation?.displayName ?? base, .heading22, weight: .heavy, token: .labelSecondary)
+                if let name = annotation?.displayName, name != base {
+                  RText(base, .body17, weight: .bold, token: .labelQuaternary)
                 }
+                // PerpDetailScreen.tsx:93-118: pills sit in an Inline (space 6) under Bleed vertical 8.
+                HStack(spacing: 6) {
+                  pill(L.t("perps.about.perp"))
+                  if let position {
+                    pill("\(position.leverage.value)x")
+                    let isLong = (Double(position.szi) ?? 0) >= 0
+                    let sideColor = isLong ? RColor.positive : RColor.negative
+                    RText(L.t(isLong ? "perps.position_side.long" : "perps.position_side.short"), .sub15, weight: .heavy, color: sideColor)
+                      .padding(.horizontal, 6.5).frame(height: 24)
+                      .background(sideColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 10))
+                      .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(sideColor.opacity(0.16), lineWidth: 5 / 3))
+                  }
+                }.padding(.vertical, -8)
               }
             }
+            // PerpDetailScreen.tsx:193 bleeds the chart 24 horizontally and 8 up.
             PerpsPriceChart(symbol: symbol, price: market.price)
-              .padding(.horizontal, -24)
+              .padding(.horizontal, -24).padding(.top, -8)
             if let position {
               positionCards(position, market: market)
               separator
@@ -119,7 +128,8 @@ struct PerpsDetailScreen: View {
                 }
               }
             }
-            separator
+            // PerpDetailScreen.tsx:203 uses the subtler tertiary separator.
+            Rectangle().fill(RColor.separatorTertiary).frame(height: 1)
             sectionHeader(L.t("perps.about.title"), expanded: $aboutExpanded) { marketIcon(market, size: 24) }
             if aboutExpanded {
               VStack(spacing: 16) {
@@ -199,11 +209,11 @@ struct PerpsDetailScreen: View {
           if position != nil {
             Button { showClosePosition = true } label: {
               RText(L.t("perps.common.close"), .title20, weight: .black, color: colorScheme == .dark ? .black : .white)
-                .frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16))
+                .frame(maxWidth: .infinity).frame(height: 48).modifier(PerpsPrimaryFill())
             }.buttonStyle(.pressAnimation(scaleTo: 0.96))
             Button { showAddPosition = true } label: {
               RText(L.t("perps.common.add"), .title20, weight: .black, color: colorScheme == .dark ? .black : .white)
-                .frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16))
+                .frame(maxWidth: .infinity).frame(height: 48).modifier(PerpsPrimaryFill())
             }.buttonStyle(.pressAnimation(scaleTo: 0.96))
           } else {
             Button {
@@ -216,7 +226,7 @@ struct PerpsDetailScreen: View {
             } label: {
               let label = hasNoWalletAssets ? "perps.actions.fund_wallet" : store.availableBalance == 0 ? "perps.deposit.title" : "perps.actions.open_position"
               RText(L.t(label), .title20, weight: .black, color: colorScheme == .dark ? .black : .white)
-                .frame(maxWidth: .infinity).frame(height: 48).background(perpsGreen, in: RoundedRectangle(cornerRadius: 16))
+                .frame(maxWidth: .infinity).frame(height: 48).modifier(PerpsPrimaryFill())
             }.disabled(store.availableBalance == nil && !hasNoWalletAssets).buttonStyle(.pressAnimation(scaleTo: 0.96))
           }
         }.padding(.horizontal, 24).padding(.bottom, 12 + bottomInset).background(perpsBackground)
@@ -387,10 +397,23 @@ private struct PerpsPriceChart: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       VStack(alignment: .leading, spacing: 20) {
-        RText(displayedPrice.map { perpsAssetPrice(AmountFormatting.plainString(Decimal($0))) } ?? perpsAssetPrice(price), .heading34, weight: .heavy)
+        // ChartPriceLabel.tsx:28-34 and candlestick/utils.ts:44-61 use USD chart precision.
+        let chartPrice = displayedPrice ?? Double(price) ?? 0
+        RText(chartPrice >= 100_000 ? "$" + AmountFormatting.grouped(AmountFormatting.round(Decimal(chartPrice), places: 0), fractionDigits: 0) : perpsFormatUSD(Decimal(chartPrice)), .heading34, weight: .heavy)
         if let change = displayedChange {
-          RText(String(format: "%+.2f%%  %@", change, range.label), .title20, weight: .heavy,
-                color: change >= 0 ? RColor.Legacy.green : RColor.Legacy.red)
+          // ChartPercentChangeLabel.tsx:47-53,87-103 and ChartExpandedStateHeader.tsx:78-100.
+          HStack(spacing: 8) {
+            HStack(spacing: 2) {
+              RText(change > 0 ? "↑" : "↓", .title20, weight: .heavy, color: change >= 0 ? RColor.Legacy.green : RColor.Legacy.red)
+              RText(String(format: "%.2f%%", abs(change)), .title20, weight: .heavy, color: change >= 0 ? RColor.Legacy.green : RColor.Legacy.red)
+            }
+            // ChartExpandedStateHeader.tsx:84-97: the chip bleeds 2 left and 6 vertically, so it adds no row height.
+            RText(range.label, .sub15, weight: .bold, token: .labelQuaternary)
+              .padding(.horizontal, 7).frame(height: 24)
+              .background(colorScheme == .dark ? RColor.Perps.fundingWash : .clear, in: RoundedRectangle(cornerRadius: 10))
+              .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(RColor.Perps.neutral.opacity(0.12), lineWidth: 2))
+              .padding(.leading, -2).padding(.vertical, -6)
+          }
         }
       }.opacity(inspecting ? 0 : 1)
         .padding(.horizontal, 24)
@@ -410,6 +433,8 @@ private struct PerpsPriceChart: View {
               .padding(.trailing, 20).offset(y: 9)
           }
         }
+        // Chart.tsx:145,228: header paddingBottom 4 + Box gap 28 above the chart (stack spacing supplies 16).
+        .padding(.bottom, 16)
       Group {
         if loading { ProgressView().tint(RColor.label).frame(maxWidth: .infinity, maxHeight: .infinity) }
         else if let error { RText(error, .caption13, token: .labelTertiary).frame(maxWidth: .infinity, maxHeight: .infinity) }
@@ -699,7 +724,7 @@ struct PerpsExplainSheet: View {
   }
 }
 
-private func marketIcon(_ market: PerpsMarket, size: CGFloat) -> some View { RainbowCoinIcon(icon: market.metadata?.iconUrl.flatMap(URL.init(string:)), symbol: market.symbol, size: size) }
+private func marketIcon(_ market: PerpsMarket, size: CGFloat) -> some View { PerpsTokenIcon(market: market, symbol: market.symbol, size: size) }
 private var separator: some View { Rectangle().fill(RColor.separatorSecondary).frame(height: 1) }
 private func pill(_ text: String) -> some View { RText(text, .sub15, weight: .heavy, token: .labelTertiary).padding(.horizontal, 6).frame(height: 24).background(perpsNeutralPill, in: RoundedRectangle(cornerRadius: 10)) }
 private func sectionHeader<Icon: View>(_ title: String, expanded: Binding<Bool>, @ViewBuilder icon: () -> Icon) -> some View { Button { expanded.wrappedValue.toggle() } label: { HStack(spacing: 10) { icon(); RText(title, .title20, weight: .heavy); Spacer(); RText("􀆈", .body17, weight: .heavy, color: perpsGreen).frame(width: 24, height: 14).rotationEffect(.degrees(expanded.wrappedValue ? 0 : -90)) } }.buttonStyle(.pressAnimation(scaleTo: 0.98)) }

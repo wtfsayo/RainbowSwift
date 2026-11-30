@@ -31,6 +31,61 @@ private func volume(_ value: String) -> String {
   return String(format: "$%.1f%@", n / divisor, suffix)
 }
 
+// HyperliquidTokenIcon.tsx:15-38 uses the base symbol and theme accent when metadata is absent.
+struct PerpsTokenIcon: View {
+  let market: PerpsMarket?
+  let symbol: String
+  let size: CGFloat
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.rainbowAccentColor) private var accent
+
+  init(market: PerpsMarket?, symbol: String, size: CGFloat) {
+    self.market = market
+    self.symbol = symbol
+    self.size = size
+  }
+
+  private var fallback: some View {
+    let base = symbol.components(separatedBy: ":").last ?? symbol
+    let hex = market?.metadata?.colors.color ?? market?.metadata?.colors.fallbackColor
+    let color = hex.flatMap { UInt32($0.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) }
+      .map(Color.init(hex:)) ?? RForeground.accent.resolve(mode: colorScheme == .dark ? .dark : .light, accent: accent)
+    return Circle().fill(color).overlay {
+      RText(size >= 36 ? base : String(base.prefix(1)), RainbowType(size: 8, lineHeight: 10, tracking: 0, weight: .heavy), weight: .heavy, token: .label)
+    }
+  }
+
+  var body: some View {
+    Group {
+      if let url = market?.metadata?.iconUrl.flatMap(URL.init(string:)) {
+        AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
+      } else {
+        fallback
+      }
+    }.frame(width: size, height: size).clipShape(Circle())
+  }
+}
+
+// HyperliquidButton.tsx:26-47 and PerpsAccentColorContext.tsx:74-80.
+struct PerpsPrimaryFill: ViewModifier {
+  @Environment(\.colorScheme) private var colorScheme
+  init() {}
+  func body(content: Content) -> some View {
+    content.background {
+      Capsule().fill(colorScheme == .dark
+        ? LinearGradient(colors: [RColor.Perps.buttonGradientStart, RColor.Perps.buttonGradientEnd], startPoint: .leading, endPoint: .trailing)
+        : LinearGradient(colors: [perpsGreen, perpsGreen], startPoint: .leading, endPoint: .trailing))
+        .overlay { if colorScheme == .dark { Capsule().fill(RColor.Perps.fundingWash) } }
+    }
+    .overlay(Capsule().strokeBorder(colorScheme == .dark ? RColor.Perps.sharePillBorder.opacity(4.0 / 3.0) : .clear, lineWidth: 2))
+  }
+}
+
+private func perpsFixedAmount(_ value: Decimal) -> String {
+  String(format: "%.2f", NSDecimalNumber(decimal: value).doubleValue)
+}
+
+
 func perpsAmountInput(_ amount: Binding<String>) -> Binding<String> {
   Binding {
     let value = amount.wrappedValue
@@ -64,7 +119,7 @@ struct PerpsMarketRow: View {
 
   var body: some View {
       HStack(spacing: 12) {
-        RainbowCoinIcon(icon: market.metadata?.iconUrl.flatMap(URL.init(string:)), symbol: market.symbol, size: 40)
+        PerpsTokenIcon(market: market, symbol: market.symbol, size: 40)
         VStack(spacing: 12) {
           HStack {
             RText(market.symbol.components(separatedBy: ":").last ?? market.symbol, .body17, weight: .bold)
@@ -72,13 +127,17 @@ struct PerpsMarketRow: View {
             RText(price(market.price), .body17, weight: .bold)
           }
           HStack(spacing: 7) {
+            // PerpMarketRow.tsx:59-65 and LeverageBadge.tsx:19-30.
             RText(L.t("perps.up_to").uppercased(), .mini11, weight: .bold, token: .labelQuaternary)
             RText("\(market.asset.maxLeverage)x", .mini11, weight: .heavy, token: .labelTertiary)
+              .padding(.horizontal, 5.5).frame(height: 18)
+              .background(perpsNeutralPill, in: Capsule())
+              .overlay(Capsule().strokeBorder(perpsNeutralPill, lineWidth: 1))
             Rectangle().fill(RColor.separatorSecondary).frame(width: 1, height: 10)
             RText(L.t("market_data.vol"), .mini11, weight: .bold, token: .labelQuaternary)
             RText(volume(market.context.dayNtlVlm), .mini11, weight: .heavy, token: .labelTertiary)
             Spacer(minLength: 0)
-            RText(String(format: "%+.2f%%", liveChange), .mini11, weight: .heavy,
+            RText(String(format: "%.2f%%", liveChange), .mini11, weight: .heavy,
                   color: liveChange >= 0 ? RColor.positive : RColor.negative)
           }
         }
@@ -169,7 +228,8 @@ private struct PerpsMarketDisabledRow: View {
   let market: PerpsMarket
   var body: some View {
     HStack(spacing: 12) {
-      RainbowCoinIcon(icon: market.metadata?.iconUrl.flatMap(URL.init(string:)), symbol: market.symbol, size: 40).opacity(0.4)
+      // PerpMarketDisabledRow.tsx:24 uses the same HyperliquidTokenIcon.
+      PerpsTokenIcon(market: market, symbol: market.symbol, size: 40).opacity(0.4)
       VStack(alignment: .leading, spacing: 12) {
         RText(market.symbol.components(separatedBy: ":").last ?? market.symbol, .body17, weight: .bold, token: .labelQuinary)
         RText(L.t("perps.markets.already_open").uppercased(), .mini11, weight: .heavy, token: .labelQuinary)
@@ -226,18 +286,27 @@ struct PerpsNewPositionScreen: View {
             GeometryReader { geometry in
               Capsule()
                 .fill(isLong ? RColor.Perps.tradePositive : RColor.Perps.tradeNegative)
+                .overlay(Capsule().strokeBorder(RColor.label.opacity(colorScheme == .dark ? 0.16 : 0.02), lineWidth: 2))
                 .frame(width: geometry.size.width / 2, height: 36)
                 .offset(x: isLong ? 0 : geometry.size.width / 2)
+            }
+          }
+          // PositionSideSelector.tsx:67-88 uses subtly bordered tracks behind the selected pill.
+          .background {
+            HStack(spacing: 0) {
+              Capsule().strokeBorder(RColor.Perps.tradeNegative.opacity(0.06), lineWidth: 2)
+              Capsule().strokeBorder(RColor.Perps.tradePositive.opacity(0.06), lineWidth: 2)
             }
           }
           .padding(.horizontal, 20).padding(.top, 8)
           ScrollView {
             VStack(alignment: .leading, spacing: 24) {
               HStack(spacing: 12) {
-                RainbowCoinIcon(icon: market.metadata?.iconUrl.flatMap(URL.init(string:)), symbol: symbol, size: 40)
+                PerpsTokenIcon(market: market, symbol: symbol, size: 40)
                 VStack(alignment: .leading, spacing: 12) {
                   RText(symbol.components(separatedBy: ":").last ?? symbol, .body17, weight: .bold)
-                  HStack { RText(price(market.price), .sub15, weight: .bold, token: .labelSecondary); RText(String(format: "%+.2f%%", change(market)), .sub15, weight: .bold, color: change(market) >= 0 ? RColor.positive : RColor.negative) }
+                  // MarketInfoSection.tsx:31-47 formats changes without a positive sign.
+                  HStack { RText(price(market.price), .sub15, weight: .bold, token: .labelSecondary); RText(String(format: "%.2f%%", change(market)), .sub15, weight: .bold, color: change(market) >= 0 ? RColor.positive : RColor.negative) }
                 }
               }
               Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
@@ -271,7 +340,8 @@ struct PerpsNewPositionScreen: View {
                     set: { fraction in
                       var raw = balance * Decimal(fraction), rounded = Decimal()
                       NSDecimalRound(&rounded, &raw, 2, .plain)
-                      amount = AmountFormatting.plainString(rounded)
+                      // AmountInputCard.tsx:145-150 retains two decimals for slider-generated values.
+                      amount = perpsFixedAmount(rounded)
                     }
                   ), enabled: balance > 0)
                 }.padding(20).frame(height: 106).background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 28))
@@ -304,7 +374,7 @@ struct PerpsNewPositionScreen: View {
               VStack(alignment: .leading, spacing: 16) {
                 if let liquidation = liquidationPrice(market), let current = Double(market.price), current > 0 {
                   HStack(spacing: 7) {
-                    RainbowCoinIcon(icon: market.metadata?.iconUrl.flatMap(URL.init(string:)), symbol: symbol, size: 16)
+                    PerpsTokenIcon(market: market, symbol: symbol, size: 16)
                     RText(L.t("perps.new_position.liquidated_at"), .sub15, weight: .bold, token: .labelSecondary)
                     RText(price(AmountFormatting.plainString(liquidation)), .sub15, weight: .heavy)
                   }
@@ -332,8 +402,10 @@ struct PerpsNewPositionScreen: View {
                   detailsRow("􀘾", L.t("perps.new_position.max_slippage"), "\(PerpsRules.maxSlippagePercent)%")
                 }
               }
-            }.padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 110)
+            }.padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 20)
           }
+          // PerpsNewPositionScreen.tsx:9 and PerpsNavigatorFooter.tsx:341-365 reserve footer space.
+          .padding(.bottom, onBack == nil ? 0 : 90)
           if onBack == nil { footer(market) }
         }
         .overlay(alignment: .bottom) {
@@ -368,7 +440,7 @@ struct PerpsNewPositionScreen: View {
           if let balance, (Decimal(string: amount) ?? 0) > balance {
             var raw = balance, rounded = Decimal()
             NSDecimalRound(&rounded, &raw, 2, .plain)
-            amount = AmountFormatting.plainString(rounded)
+            amount = perpsFixedAmount(rounded)
           } else if !didInitializeAmount {
             initializeAmount()
           }
@@ -392,7 +464,8 @@ struct PerpsNewPositionScreen: View {
     didInitializeAmount = true
     var raw = min(balance, max(10, balance / 2)), rounded = Decimal()
     NSDecimalRound(&rounded, &raw, 2, .plain)
-    amount = AmountFormatting.plainString(rounded)
+    // AmountInputCard.tsx:447-454 initializes the slider amount as currency.
+    amount = perpsFixedAmount(rounded)
   }
 
   private func leverageSnapPoints(_ maximum: Int) -> [Double] {
@@ -431,7 +504,11 @@ struct PerpsNewPositionScreen: View {
         textColor: canSubmit ? (colorScheme == .dark && isLong ? .black : .white) : (isLong ? RColor.Perps.tradePositive : RColor.Perps.tradeNegative).opacity(0.4),
         progressColor: canSubmit ? (colorScheme == .dark && isLong ? .black : .white) : (isLong ? RColor.Perps.tradePositive : RColor.Perps.tradeNegative).opacity(0.4)
       ) { Task { await submit(market) } }
-    }.padding(.horizontal, 20).padding(.bottom, 12)
+    // PerpsNavigatorFooter.tsx:347-365 gives the sticky footer its own surface and top border, and pads its bottom
+    // by max(safeAreaInsets.bottom, 20) + 4.
+    }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, max(TabBarMetrics.safeBottom, 20) + 4)
+      .background(colorScheme == .dark ? RColor.Perps.surfacePrimary : RColor.Perps.navigationLight)
+      .overlay(alignment: .top) { if colorScheme == .dark { perpsGreen.opacity(0.1).frame(height: 2) } }
   }
 
   private var canSubmit: Bool {
