@@ -110,10 +110,13 @@ struct BackupPrompt: View {
     }
   }
 
-  private static func formatBackupDate(_ date: Date) -> String {
+  private static let backupDateFormatter: DateFormatter = {
     let formatter = DateFormatter()
     formatter.dateFormat = "M/d/yy 'at' h:mm a"
-    return formatter.string(from: date)
+    return formatter
+  }()
+  private static func formatBackupDate(_ date: Date) -> String {
+    backupDateFormatter.string(from: date)
   }
 }
 

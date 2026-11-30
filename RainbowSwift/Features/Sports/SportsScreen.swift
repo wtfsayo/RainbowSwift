@@ -472,6 +472,13 @@ struct SportsScreen: View {
     Task { await store.load(id) }
   }
 
+  private static let gameDateFormatter = ISO8601DateFormatter()
+  private static let fractionalGameDateFormatter: ISO8601DateFormatter = {
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return formatter
+  }()
+
   private var sections: [(name: String, games: [SportsGame], scopeId: String?)] {
     if searching {
       guard store.searchQuery == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return [] }
@@ -498,12 +505,11 @@ struct SportsScreen: View {
     }
     let live = eligible.filter { $0.status == "GAME_STATUS_LIVE" }
     let scheduled = currentScope?.browseTarget == "SPORT_BROWSE_TARGET_COMPETITIONS" ? [] : eligible.filter { $0.status == "GAME_STATUS_SCHEDULED" }
+    let formatter = Self.gameDateFormatter
+    let fractionalFormatter = Self.fractionalGameDateFormatter
     func date(_ game: SportsGame) -> Date? {
       guard let raw = game.startTime else { return nil }
-      let formatter = ISO8601DateFormatter()
-      if let date = formatter.date(from: raw) { return date }
-      formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-      return formatter.date(from: raw)
+      return formatter.date(from: raw) ?? fractionalFormatter.date(from: raw)
     }
     let todayGames = scheduled.filter { guard let value = date($0) else { return false }; return value >= today && value < tomorrow }
     let upcoming = scheduled.filter { guard let value = date($0) else { return false }; return value >= tomorrow && value < end }

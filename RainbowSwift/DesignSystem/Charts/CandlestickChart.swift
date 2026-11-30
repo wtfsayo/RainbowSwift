@@ -11,6 +11,7 @@ struct ChartPriceIndicator {
 
 struct CandlestickChart: View {
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.scenePhase) private var scenePhase
   let candles: [ChartCandle]
   var loading: Bool
   var failed: Bool
@@ -163,6 +164,7 @@ struct CandlestickChart: View {
       publishPrice()
     }
     .onDisappear { inertia?.cancel(); isInspecting = false }
+    .onChange(of: scenePhase) { _, phase in if phase != .active { inertia?.cancel() } }
     .onChange(of: snapSignal) { _, _ in inertia?.cancel(); offset = 0 }
     .onChange(of: candles, initial: true) { old, new in
       if let selected, old.indices.contains(selected) {
@@ -203,13 +205,13 @@ struct CandlestickChart: View {
     let end = max(0, min(candles.count - 1, candles.count - 1 - Int(offset / stride)))
     let start = max(0, end - Int(ceil(plotWidth / stride)) - 1)
     let visible = candles[start...end]
-    let low = min(visible.map(\.low).min() ?? 0, indicators.map(\.price).min() ?? .infinity)
-    let high = max(visible.map(\.high).max() ?? 1, indicators.map(\.price).max() ?? -.infinity)
+    let low = min(visible.lazy.map(\.low).min() ?? 0, indicators.lazy.map(\.price).min() ?? .infinity)
+    let high = max(visible.lazy.map(\.high).max() ?? 1, indicators.lazy.map(\.price).max() ?? -.infinity)
     let range = high - low == 0 ? max(abs(high) * 0.01, 0.00000001) : high - low
     let minPrice = low - range * 0.1
     let maxPrice = high + range * 0.1
     let candleHeight = size.height * 0.825
-    let maxVolume = visible.map(\.volume).max() ?? 0
+    let maxVolume = visible.lazy.map(\.volume).max() ?? 0
     let origin = plotWidth - CGFloat(candles.count) * stride + offset
     func x(_ index: Int) -> CGFloat { origin + CGFloat(index) * stride + width / 2 }
     func y(_ price: Double) -> CGFloat { candleHeight * (1 - CGFloat((price - minPrice) / (maxPrice - minPrice))) }

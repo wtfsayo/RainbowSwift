@@ -200,11 +200,32 @@ struct PolymarketEventScreen: View {
     }
   }
 
+  private static let isoDateFormatter = ISO8601DateFormatter()
+  private static let fractionalDateFormatter: ISO8601DateFormatter = {
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return formatter
+  }()
+  private static let fullDateFormatter: ISO8601DateFormatter = {
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withFullDate]
+    return formatter
+  }()
+  private static let resolvedTime12Formatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.dateFormat = "hh:mm a"
+    return formatter
+  }()
+  private static let resolvedTime24Formatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.dateFormat = "HH:mm"
+    return formatter
+  }()
+
   private func gameStatus(_ game: SportsGame) -> String {
     if let label = sportsGameStatusLabel(game) { return label }
     guard let raw = game.startTime else { return "" }
-    let formatter = ISO8601DateFormatter()
-    let date = formatter.date(from: raw) ?? { formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return formatter.date(from: raw) }()
+    let date = Self.isoDateFormatter.date(from: raw) ?? Self.fractionalDateFormatter.date(from: raw)
     return date?.formatted(date: .abbreviated, time: .shortened) ?? ""
   }
 
@@ -499,9 +520,9 @@ struct PolymarketEventScreen: View {
 
   private func formatResolvedTimestamp(_ date: Date) -> String {
     let calendar = Calendar.current
-    let formatter = DateFormatter()
     let uses12Hour = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") == true
-    formatter.dateFormat = uses12Hour ? "hh:mm a" : "HH:mm"
+    let formatter = uses12Hour ? Self.resolvedTime12Formatter : Self.resolvedTime24Formatter
+    if formatter.locale != .current { formatter.locale = .current }
     let time = formatter.string(from: date)
     let day: String
     if calendar.isDateInToday(date) {
@@ -518,12 +539,9 @@ struct PolymarketEventScreen: View {
   }
 
   private func parseDate(_ raw: String) -> Date? {
-    let formatter = ISO8601DateFormatter()
-    if let date = formatter.date(from: raw) { return date }
-    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    if let date = formatter.date(from: raw) { return date }
-    formatter.formatOptions = [.withFullDate]
-    return formatter.date(from: raw)
+    Self.isoDateFormatter.date(from: raw)
+      ?? Self.fractionalDateFormatter.date(from: raw)
+      ?? Self.fullDateFormatter.date(from: raw)
   }
 
   private func about(_ event: PolymarketEvent) -> some View {

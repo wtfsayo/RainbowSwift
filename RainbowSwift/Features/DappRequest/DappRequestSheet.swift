@@ -515,12 +515,20 @@ struct DappRequestSheet: View {
     methodName = String(first).uppercased() + name.dropFirst().map { $0.isUppercase ? " \($0)" : String($0) }.joined()
   }
 
-  private func formattedDate(_ value: String) -> String {
+  private static let isoDateFormatter = ISO8601DateFormatter()
+  private static let fractionalISODateFormatter: ISO8601DateFormatter = {
     let formatter = ISO8601DateFormatter()
-    let date = formatter.date(from: value) ?? {
-      formatter.formatOptions.insert(.withFractionalSeconds)
-      return formatter.date(from: value)
-    }()
+    formatter.formatOptions.insert(.withFractionalSeconds)
+    return formatter
+  }()
+  private static let displayDateFormatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.setLocalizedDateFormatFromTemplate("MMM yyyy")
+    return formatter
+  }()
+
+  private func formattedDate(_ value: String) -> String {
+    let date = Self.isoDateFormatter.date(from: value) ?? Self.fractionalISODateFormatter.date(from: value)
     guard let date else { return value }
     let days = Int(ceil(abs(date.timeIntervalSinceNow) / 86400))
     let key: String
@@ -532,9 +540,7 @@ struct DappRequestSheet: View {
     else if Double(days) < 60.88 { key = "month_ago"; count = 1 }
     else if Double(days) < 365.25 { key = "months_ago"; count = Int(Double(days) / 30.44) }
     else {
-      let display = DateFormatter()
-      display.setLocalizedDateFormatFromTemplate("MMM yyyy")
-      return display.string(from: date)
+      return Self.displayDateFormatter.string(from: date)
     }
     return "\(count) \(L.t("walletconnect.simulation.formatted_dates.\(key)"))"
   }

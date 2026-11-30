@@ -49,6 +49,10 @@ struct WalletView: View {
   @State private var showRegistration = false
   @State private var ensDismissCompletion: (() -> Void)?
   @State private var showWalletError = false
+  // RN getIsDamagedWallet reads the selected wallet's cached `damaged` flag; the port's check hits LAContext and the
+  // keychain, so it runs on account/scene/error-sheet changes instead of on every body evaluation.
+  @State private var isDamagedWallet = false
+  @Environment(\.scenePhase) private var scenePhase
   @State private var restoreAfterError = false
   @State private var showRestore = false
   @State private var backupAfterRestore = false
@@ -133,8 +137,9 @@ struct WalletView: View {
     // WalletScreen.tsx:87 testID="wallet-screen"
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("wallet-screen")
+    // Routes.ios.tsx:186,229,349; config.tsx:63-92 uses the native scroll interaction default.
     .panModalSheet(isPresented: $showLearn, backdropOpacity: 1, showsHandle: false,
-                   interactWithScrollView: false, transitionDuration: 0.3, springDamping: 1) {
+                   transitionDuration: 0.3, springDamping: 1) {
       if let learnURL { LearnWebViewScreen(url: learnURL) }
     }
     .panModalSheet(item: $selectedPolymarketPosition, topOffset: 0, cornerRadius: screenCornerRadius,
@@ -177,7 +182,7 @@ struct WalletView: View {
         showRestore = true
       }
     }, longFormHeight: .fixed(370 + safeBottom), background: RColor.surfaceSecondaryElevated,
-       showsHandle: true, handleStyle: .sheet, interactWithScrollView: false) {
+       showsHandle: true, handleStyle: .sheet) {
       WalletErrorSheet(onRestore: { restoreAfterError = true })
     }
     .panModalSheet(isPresented: $showRestore, onDismiss: {
@@ -194,7 +199,7 @@ struct WalletView: View {
     .panModalSheet(isPresented: $showBackupPrompt, onDismiss: {
       BackupsStore.recordPromptDismissal()
     }, longFormHeight: .fixed(424), background: RColor.surfaceSecondaryElevated,
-       showsHandle: true, handleStyle: .sheet, interactWithScrollView: false) {
+       showsHandle: true, handleStyle: .sheet) {
       BackupPrompt(variant: .cloud) { showBackupPrompt = false }
     }
     .onChange(of: newGroupBackupRequest.pending, initial: true) { _, pending in
@@ -206,7 +211,7 @@ struct WalletView: View {
     .panModalSheet(isPresented: $showNewGroupBackupPrompt, onDismiss: {
       BackupsStore.recordPromptDismissal()
     }, longFormHeight: .fixed(BackupsStore.backupProvider == .cloud ? 424 : 550),
-       background: RColor.surfaceSecondary, handleStyle: .sheet, interactWithScrollView: false) {
+       background: RColor.surfaceSecondary, handleStyle: .sheet) {
       if BackupsStore.backupProvider == .cloud {
         BackupPrompt(variant: .cloud) { showNewGroupBackupPrompt = false }
       } else {
@@ -273,9 +278,7 @@ struct WalletView: View {
       guard let address = app.account?.address else { return }
       await nftStore.poll(address: address) { app.account?.address == address }
     }
-    .task(id: "\(app.account?.address ?? "")|\(currencyCode)|\(ownedAssets.map(\.id).joined(separator: ","))") {
-      await liveTokens.poll(assets: { ownedAssets }, currency: { currencyCode })
-    }
+    .liveTokenSubscription(tokenIDs: Set(ownedAssets.map { "\($0.address):\($0.chainId)" }), route: .wallet)
     .task(id: currencyCode) {
       await conversion.poll(currency: currencyCode)
     }
@@ -355,12 +358,16 @@ struct WalletView: View {
         isAccentLoaded: isAvatarLoaded,
         isCashEnabled: router.isCashEnabled,
         isDamagedWallet: isDamagedWallet,
-        onBuy: { if isDamagedWallet { showWalletError = true } else { router.presentBuy() } },
+        // useAddCashRoute.ts:20-27 checks watching mode before the damaged-wallet callback.
+        onBuy: { if router.allowsWalletAction() { if isDamagedWallet { showWalletError = true } else { router.presentBuy() } } },
         onSwap: { router.presentSwap(nil) },
         onSend: { router.presentSend(nil) },
         onCopy: { if isDamagedWallet { showWalletError = true } else { copyAddress() } }
       )
       .frame(height: 80)
+      .task(id: "\(app.account?.id.uuidString ?? "")|\(scenePhase)|\(showWalletError)") {
+        isDamagedWallet = app.account.map { WalletService.shared.isDamaged($0) } ?? false
+      }
       Color.clear.frame(height: hasTokens ? 24 : 32)
     }
   }
@@ -459,6 +466,7 @@ struct WalletView: View {
           priceChange24h: ethCard.priceChange24h,
           chartPoints: ethCard.chartPoints,
           accent: accent,
+          isAccentLoaded: isAvatarLoaded,
           chainBadgeURL: ethBadgeURL,
           addCashEnabled: remoteConfig.bool("f2c_enabled"),
           isCashEnabled: router.isCashEnabled,
@@ -468,7 +476,8 @@ struct WalletView: View {
               AssetCandleCache.prefetch(selectedAsset)
             }
           },
-          onPressBuy: { if isDamagedWallet { showWalletError = true } else { router.presentBuy() } }
+          // EthCard.tsx:67-73 checks damaged status only after the read-only gate.
+          onPressBuy: { if router.allowsWalletAction() { if isDamagedWallet { showWalletError = true } else { router.presentBuy() } } }
         )
       }
       .recyclerCell(height: 284.3)
@@ -680,7 +689,7 @@ struct WalletView: View {
   private var assetsBelowDivider: [WalletAsset] { groupedAssets.below }
 
   private func coinRow(_ asset: WalletAsset) -> some View {
-    BalanceCoinRow(asset: asset, liveQuote: liveTokens.quotes["\(asset.address):\(asset.chainId)".lowercased()], isEditing: coinPreferences.isEditing,
+    BalanceCoinRow(asset: asset, liveQuote: liveTokens.quote(for: "\(asset.address):\(asset.chainId)"), isEditing: coinPreferences.isEditing,
                    isHidden: coinPreferences.hidden.contains(asset.id),
                    isPinned: coinPreferences.pinned.contains(asset.id),
                    isSelected: coinPreferences.selected.contains(asset.id)) {
@@ -699,7 +708,7 @@ struct WalletView: View {
     if app.assetStore.userAssets == nil, let summary = currentSummary { return AmountFormatting.nativeDisplay(summary, currency: currency) }
     if initialAssets == 0 && isLoadingUserAssets { return nil }
     let assets = initialAssets == 0 ? Decimal.zero : ownedAssets.reduce(Decimal.zero) { total, asset in
-      let quote = liveTokens.quotes["\(asset.address):\(asset.chainId)".lowercased()]
+      let quote = liveTokens.quote(for: "\(asset.address):\(asset.chainId)")
       return total + (quote?.walletValue(amount: asset.amount) ?? asset.nativeValue)
     }
     let totals = balancePositions.positions?.totals
@@ -717,11 +726,6 @@ struct WalletView: View {
     // useOnAvatarPress passes bare ETH_ADDRESS ("eth") to getLegacyUserAsset,
     // whose keys are unique IDs such as "eth_1".
     return (ownedAssets.first { $0.id == "eth" }?.amount ?? 0) != 0
-  }
-
-  private var isDamagedWallet: Bool {
-    guard let account = app.account else { return false }
-    return WalletService.shared.isDamaged(account)
   }
 
   private func openPaymentRequest(_ uri: String) {

@@ -142,12 +142,14 @@ extension View {
     transitionDuration: Double = 0.35, springDamping: CGFloat = 0.8, avoidsKeyboard: Bool = true,
     @ViewBuilder content: @escaping (Item) -> Sheet
   ) -> some View {
-    rainbowFullScreenCover(item: item, onDismiss: onDismiss) { item in
+    rainbowFullScreenCover(item: item, onDismiss: onDismiss) { presentedItem in
       PanModalPresentation(longFormHeight: longFormHeight, topOffset: topOffset, cornerRadius: cornerRadius,
                            backdropOpacity: backdropOpacity, background: background, showsHandle: showsHandle, handleStyle: handleStyle,
                            allowsDragToDismiss: allowsDragToDismiss, allowsTapToDismiss: allowsTapToDismiss,
                            interactWithScrollView: interactWithScrollView, shortFormHeight: shortFormHeight,
-                           transitionDuration: transitionDuration, springDamping: springDamping, avoidsKeyboard: avoidsKeyboard) { content(item) }
+                           transitionDuration: transitionDuration, springDamping: springDamping, avoidsKeyboard: avoidsKeyboard,
+                           canDismiss: { item.wrappedValue?.id == presentedItem.id }) { content(presentedItem) }
+        .id(presentedItem.id)
         .transaction { $0.disablesAnimations = false }
         .presentationBackground(.clear)
     }
@@ -169,7 +171,8 @@ extension View {
                            backdropOpacity: backdropOpacity, background: background, showsHandle: showsHandle, handleStyle: handleStyle,
                            allowsDragToDismiss: allowsDragToDismiss, allowsTapToDismiss: allowsTapToDismiss,
                            interactWithScrollView: interactWithScrollView, shortFormHeight: shortFormHeight,
-                           transitionDuration: transitionDuration, springDamping: springDamping, avoidsKeyboard: avoidsKeyboard, content: content)
+                           transitionDuration: transitionDuration, springDamping: springDamping, avoidsKeyboard: avoidsKeyboard,
+                           canDismiss: { isPresented.wrappedValue }, content: content)
         .transaction { $0.disablesAnimations = false }
         .presentationBackground(.clear)
     }
@@ -210,8 +213,10 @@ private struct PanModalPresentation<Content: View>: View {
   let transitionDuration: Double
   let springDamping: CGFloat
   let avoidsKeyboard: Bool
+  let canDismiss: () -> Bool
   @ViewBuilder let content: () -> Content
   @State private var dragOffset: CGFloat = 0
+  @GestureState private var backdropDragging = false
   @State private var contentHeight: CGFloat = 0
   @State private var rootHeight: CGFloat = 0
   @State private var measuredShortHeight: CGFloat = 0
@@ -219,6 +224,7 @@ private struct PanModalPresentation<Content: View>: View {
   @State private var expanded = false
   @State private var visible = false
   @State private var closing = false
+  @State private var presentationGeneration = 0
   @State private var keyboard = KeyboardFrameTracker.shared
   @State private var windowFrame: CGRect = .zero
   @State private var dragRegions: [CGRect] = []
@@ -239,11 +245,14 @@ private struct PanModalPresentation<Content: View>: View {
       }()
       let shortHeight = measuredShortHeight > 0 ? measuredShortHeight : (shortFormHeight ?? 0)
       let height = !expanded && shortHeight > 0 ? min(shortHeight, longHeight) : longHeight
-      let displayHeight = min(longHeight, height + max(0, -dragOffset))
+      // PanModalPresentationController.swift:738-747 resists movement past the long-form position.
+      let displayHeight = height + max(0, -dragOffset)
       let sheetOffset = max(0, dragOffset) + (visible ? 0 : displayHeight)
       let sheetProgress = displayHeight > 0 ? 1 - sheetOffset / displayHeight : 0
       let updateDrag: (CGFloat) -> Void = { value in
-        if allowsDragToDismiss && !dismissDisabled { dragOffset = max(height - longHeight, value) }
+        guard allowsDragToDismiss && !dismissDisabled else { return }
+        let limit = height - longHeight
+        dragOffset = value < limit ? limit + 12 * asinh((value - limit) / 12) : value
       }
       let finishDrag: (CGFloat, CGFloat, Bool) -> Void = { _, velocity, completed in
         finish(velocity: velocity, completed: completed, height: height, longHeight: longHeight)
@@ -255,8 +264,12 @@ private struct PanModalPresentation<Content: View>: View {
           .contentShape(Rectangle())
           .onTapGesture { if allowsTapToDismiss && !dismissDisabled { close() } }
           .gesture(DragGesture(coordinateSpace: .global)
+            .updating($backdropDragging) { _, active, _ in active = true }
             .onChanged { updateDrag($0.translation.height) }
             .onEnded { finishDrag($0.translation.height, $0.velocity.height, true) })
+          .onChange(of: backdropDragging) { _, active in
+            if !active && dragOffset != 0 && !closing { finishDrag(0, 0, false) }
+          }
           .accessibilityLabel("Dismiss")
           .accessibilityAddTraits(.isButton)
         content()
@@ -299,7 +312,7 @@ private struct PanModalPresentation<Content: View>: View {
           }
           .clipShape(UnevenRoundedRectangle(topLeadingRadius: cornerRadius, topTrailingRadius: cornerRadius))
           .background(PanModalBodyPan(
-            enabled: allowsDragToDismiss && !dismissDisabled,
+            enabled: allowsDragToDismiss && !dismissDisabled && !closing,
             interactWithScrollView: interactWithScrollView,
             expansion: max(0, longHeight - height),
             priorityRegions: dragRegions,
@@ -320,28 +333,45 @@ private struct PanModalPresentation<Content: View>: View {
           }
       }
       .background(PanModalStatusBarPan(
+        enabled: allowsDragToDismiss && !dismissDisabled && !closing,
         changed: updateDrag,
         ended: finishDrag
       ))
       .ignoresSafeArea()
       .onAppear {
+        if closing { closing = false }
+        presentationGeneration += 1
+        let generation = presentationGeneration
         DispatchQueue.main.async {
-          guard !closing else { return }
+          guard presentationGeneration == generation, !closing else { return }
           withAnimation(animation) { visible = true }
         }
       }
+      .onDisappear { presentationGeneration += 1 }
     }
     .ignoresSafeArea(.keyboard, edges: .bottom)
   }
 
   private func finish(velocity: CGFloat, completed: Bool, height: CGFloat, longHeight: CGFloat) {
-    guard completed && allowsDragToDismiss && !dismissDisabled else {
+    guard !closing else { return }
+    guard allowsDragToDismiss && !dismissDisabled else {
       withAnimation(animation) { dragOffset = 0 }
       return
     }
     let position = -height + dragOffset
     let longPosition = -longHeight
     let shortPosition = -height
+    // PanModalPresentationController.swift:710-711,795-800: cancellation never dismisses;
+    // velocity is attenuated by the derivative of the over-drag resistance.
+    if !completed {
+      let targetLong = abs(position - longPosition) < abs(position - shortPosition)
+      withAnimation(animation) {
+        if targetLong { expanded = true }
+        dragOffset = 0
+      }
+      return
+    }
+    let velocity = position < longPosition ? velocity / cosh((position - longPosition) / 12) : velocity
     let target: Int
     if abs(velocity) > 300 {
       if velocity < 0 {
@@ -382,9 +412,11 @@ private struct PanModalPresentation<Content: View>: View {
   private func close() {
     guard !closing else { return }
     closing = true
+    let generation = presentationGeneration
     withAnimation(animation, completionCriteria: .removed) {
       visible = false
     } completion: {
+      guard presentationGeneration == generation, canDismiss() else { return }
       var transaction = Transaction()
       transaction.disablesAnimations = true
       withTransaction(transaction) { dismiss() }
@@ -398,7 +430,7 @@ private func isTopmostPresentation(_ view: UIView) -> Bool {
   return view.isDescendant(of: controller.view)
 }
 
-private struct PanModalBodyPan: UIViewRepresentable {
+struct PanModalBodyPan: UIViewRepresentable {
   let enabled: Bool
   let interactWithScrollView: Bool
   let expansion: CGFloat
@@ -425,6 +457,7 @@ private struct PanModalBodyPan: UIViewRepresentable {
     coordinator.windowFrameChanged = windowFrameChanged
     coordinator.changed = changed
     coordinator.ended = ended
+    coordinator.setRecognizerEnabled(enabled)
     view.attach()
   }
   static func dismantleUIView(_ view: ProbeView, coordinator: Coordinator) { coordinator.detach() }
@@ -452,6 +485,7 @@ private struct PanModalBodyPan: UIViewRepresentable {
     private var ownsSheet = false
     private var lastOffset: CGFloat = 0
     private var cancelledForLongPress = false
+    private var interactionGeneration = 0
     private lazy var pan: UIPanGestureRecognizer = {
       let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
       recognizer.maximumNumberOfTouches = 1
@@ -470,18 +504,27 @@ private struct PanModalBodyPan: UIViewRepresentable {
       }
       if let window { windowFrameChanged(window.convert(window.bounds, to: window.screen.coordinateSpace)) }
     }
+    func setRecognizerEnabled(_ enabled: Bool) {
+      if pan.isEnabled != enabled { pan.isEnabled = enabled }
+    }
     func cancelInteraction() {
       guard ownsSheet else { return }
       ownsSheet = false
       origin = nil
+      interactionGeneration += 1
+      let generation = interactionGeneration
       let callback = ended
-      DispatchQueue.main.async { callback(0, 0, false) }
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.window != nil, self.interactionGeneration == generation else { return }
+        callback(0, 0, false)
+      }
     }
     func cancelScrollInteraction() {
       if scrollView != nil { cancelInteraction() }
     }
     func detach() {
       cancelInteraction()
+      interactionGeneration += 1
       window?.removeGestureRecognizer(pan)
       window = nil
       touchedView = nil
@@ -521,6 +564,7 @@ private struct PanModalBodyPan: UIViewRepresentable {
       touchedView = touch.view
       cancelledForLongPress = false
       ownsSheet = false
+      interactionGeneration += 1
       origin = nil
       lastOffset = 0
       return true
@@ -555,6 +599,10 @@ private struct PanModalBodyPan: UIViewRepresentable {
     }
 
     @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
+      guard let probe, isTopmostPresentation(probe) else {
+        cancelInteraction()
+        return
+      }
       if hasActiveLongPress && !cancelledForLongPress {
         cancelledForLongPress = true
         if ownsSheet { ended(0, 0, false); ownsSheet = false }
@@ -596,7 +644,7 @@ private struct PanModalBodyPan: UIViewRepresentable {
           self.origin = nil
           return
         }
-        lastOffset = max(-expansion, offset)
+        lastOffset = offset
         changed(lastOffset)
         scrollView.contentOffset.y = top + max(0, -offset - expansion)
       case .ended, .cancelled, .failed:
@@ -612,6 +660,7 @@ private struct PanModalBodyPan: UIViewRepresentable {
 // PanModalPresentationController.swift:453 installs its recognizer on the full-screen container.
 // SwiftUI's safe-area-sized host cannot hit-test the status bar, so observe that region on its window.
 private struct PanModalStatusBarPan: UIViewRepresentable {
+  let enabled: Bool
   let changed: (CGFloat) -> Void
   let ended: (CGFloat, CGFloat, Bool) -> Void
 
@@ -623,8 +672,11 @@ private struct PanModalStatusBarPan: UIViewRepresentable {
     return view
   }
   func updateUIView(_ view: ProbeView, context: Context) {
+    if context.coordinator.enabled && !enabled { context.coordinator.cancelInteraction() }
+    context.coordinator.enabled = enabled
     context.coordinator.changed = changed
     context.coordinator.ended = ended
+    context.coordinator.setRecognizerEnabled(enabled)
     view.attach()
   }
   static func dismantleUIView(_ view: ProbeView, coordinator: Coordinator) { coordinator.detach() }
@@ -636,10 +688,13 @@ private struct PanModalStatusBarPan: UIViewRepresentable {
   }
 
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    var enabled = true
     var changed: (CGFloat) -> Void = { _ in }
     var ended: (CGFloat, CGFloat, Bool) -> Void = { _, _, _ in }
     private weak var probe: ProbeView?
     private weak var window: UIWindow?
+    private var ownsSheet = false
+    private var interactionGeneration = 0
     private lazy var pan: UIPanGestureRecognizer = {
       let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
       recognizer.maximumNumberOfTouches = 1
@@ -655,24 +710,50 @@ private struct PanModalStatusBarPan: UIViewRepresentable {
       window = view.window
       window?.addGestureRecognizer(pan)
     }
+    func setRecognizerEnabled(_ enabled: Bool) {
+      if pan.isEnabled != enabled { pan.isEnabled = enabled }
+    }
+    func cancelInteraction() {
+      guard ownsSheet else { return }
+      ownsSheet = false
+      interactionGeneration += 1
+      let generation = interactionGeneration
+      let callback = ended
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.window != nil, self.interactionGeneration == generation else { return }
+        callback(0, 0, false)
+      }
+    }
     func detach() {
+      cancelInteraction()
+      interactionGeneration += 1
       window?.removeGestureRecognizer(pan)
       window = nil
     }
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-      guard let window, let probe, isTopmostPresentation(probe) else { return false }
-      return touch.location(in: window).y < window.safeAreaInsets.top
+      guard enabled, let window, let probe, isTopmostPresentation(probe) else { return false }
+      guard touch.location(in: window).y < window.safeAreaInsets.top else { return false }
+      interactionGeneration += 1
+      return true
     }
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
       let velocity = pan.velocity(in: window)
-      return abs(velocity.y) > abs(velocity.x)
+      return enabled && abs(velocity.y) > abs(velocity.x)
     }
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool { true }
     @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
+      guard enabled, let probe, isTopmostPresentation(probe) else {
+        cancelInteraction()
+        return
+      }
       let offset = pan.translation(in: window).y
       switch pan.state {
-      case .changed: changed(offset)
-      case .ended, .cancelled, .failed: ended(offset, pan.velocity(in: window).y, pan.state == .ended)
+      case .changed:
+        ownsSheet = true
+        changed(offset)
+      case .ended, .cancelled, .failed:
+        if ownsSheet { ended(offset, pan.velocity(in: window).y, pan.state == .ended) }
+        ownsSheet = false
       default: break
       }
     }

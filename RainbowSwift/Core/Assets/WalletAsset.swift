@@ -133,12 +133,16 @@ struct WalletAsset: Identifiable, Hashable, Codable {
   }
 
 
-  static func parseCreationDate(_ value: String?) -> Date? {
-    guard let value, !value.hasPrefix("0001-01-") else { return nil }
-    if let date = ISO8601DateFormatter().date(from: value) { return date }
+  private static let creationISOFormatter = ISO8601DateFormatter()
+  private static let creationDateFormatter: DateFormatter = {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.dateFormat = "yyyy-MM-dd HH:mm:ss Z zzz"
-    return formatter.date(from: value)
+    return formatter
+  }()
+
+  static func parseCreationDate(_ value: String?) -> Date? {
+    guard let value, !value.hasPrefix("0001-01-") else { return nil }
+    return creationISOFormatter.date(from: value) ?? creationDateFormatter.date(from: value)
   }
 }

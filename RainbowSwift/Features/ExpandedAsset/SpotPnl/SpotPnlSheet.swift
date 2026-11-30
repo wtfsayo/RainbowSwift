@@ -18,20 +18,20 @@ struct SpotPnlSheet: View {
   @Environment(\.panModalBottomInset) private var bottomInset
   @State private var ensName: String?
   @State private var ensAvatar: URL?
-  @State private var liveTokens = LiveTokenStore()
+  @State private var liveTokens = LiveTokenStore.shared
+  private var quote: LiveTokenStore.Quote? { liveTokens.quote(for: "\(asset.address):\(asset.chainId)") }
   private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   private var usdToNativeRate: Decimal { conversionStore.rate(for: currencyCode) ?? 1 }
   private var priceUSD: Decimal {
     let fallback = Decimal(asset.priceUSD ?? 0)
-    guard let quote = liveTokens.quote, let time = quote.updateTime,
-          let updated = ISO8601DateFormatter().date(from: time) ?? ISO8601DateFormatter.fractional.date(from: time) else { return fallback }
+    guard let quote, let updated = quote.updatedAt else { return fallback }
     let fallbackTime = asset.priceChangedAt.flatMap { Double($0) ?? ISO8601DateFormatter().date(from: $0)?.timeIntervalSince1970 } ?? 0
     guard updated.timeIntervalSince1970 >= fallbackTime else { return fallback }
-    return Decimal(string: quote.price) ?? fallback
+    return Decimal(string: quote.price).map { $0 / usdToNativeRate } ?? fallback
   }
   private var account: Account? { model.wallets.first { $0.address.lowercased() == wallet.lowercased() } }
   private var circulatingSupply: Decimal? {
-    let liveCap = liveTokens.quote?.marketData?.circulatingMarketCap.flatMap { Decimal(string: $0) } ?? 0
+    let liveCap = (quote?.marketData?.circulatingMarketCap.flatMap { Decimal(string: $0) } ?? 0) / usdToNativeRate
     let cap = liveCap > 0 ? liveCap : Decimal(marketCap ?? 0)
     guard priceUSD > 0, priceUSD < 1, cap > 0 else { return nil }
     return cap / priceUSD
@@ -103,13 +103,7 @@ struct SpotPnlSheet: View {
     .task(id: currencyCode) {
       await conversionStore.refresh(currency: currencyCode)
     }
-    .task(id: asset.id) {
-      while !Task.isCancelled {
-        try? await liveTokens.refresh(address: asset.address, chainId: asset.chainId, currency: "USD")
-        // RN liveTokensStore.ts:21,68-70 uses a five-second default stale time.
-        do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
-      }
-    }
+    .liveTokenSubscription(tokenId: "\(asset.address):\(asset.chainId)", route: .spotPnl)
   }
 
   private func content(_ pnl: SpotCalculation) -> some View {

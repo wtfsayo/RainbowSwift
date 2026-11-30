@@ -48,6 +48,7 @@ struct EthereumRPC {
   private var session: URLSession {
     let c = URLSessionConfiguration.ephemeral
     c.timeoutIntervalForRequest = 120 // ethers JsonRpcProvider default (RN); cold fork reads can take tens of seconds
+    EmuProxyURLProtocol.configure(c)
     return URLSession(configuration: c)
   }
 

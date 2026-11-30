@@ -16,12 +16,15 @@ final class UserAssetsStore {
   func restore(account: Account?) {
     requestID += 1
     cacheKey = nil
-    userAssets = account.flatMap {
-      WalletDataCache.load([WalletAsset].self, name: "assets", address: $0.address,
-        currency: NativeCurrency.selected.code, version: 2)
-    }
+    userAssets = account.flatMap { loadCachedAssets(address: $0.address, currency: NativeCurrency.selected.code) }
     userAssetsLoading = userAssets == nil
   }
+  // assets/utils.ts:84,431-432 filters nonpositive quantities; old caches may predate that filter.
+  private func loadCachedAssets(address: String, currency: String) -> [WalletAsset]? {
+    WalletDataCache.load([WalletAsset].self, name: "assets", address: address, currency: currency, version: 2)
+      .map { $0.filter { $0.amount > 0 } }
+  }
+
 
   func nativeAssetPrice(chainId: Int = 1) -> Double? {
     userAssets?.first { $0.chainId == chainId && $0.isNativeAsset }?.priceUSD
@@ -38,7 +41,7 @@ final class UserAssetsStore {
     let key = address.lowercased() + "|" + currency.lowercased()
     if cacheKey != key {
       cacheKey = key
-      userAssets = WalletDataCache.load([WalletAsset].self, name: "assets", address: address, currency: currency, version: 2)
+      userAssets = loadCachedAssets(address: address, currency: currency)
     }
     requestID += 1
     let currentRequest = requestID
@@ -49,7 +52,9 @@ final class UserAssetsStore {
     // RN resources/assets/anvilAssets.ts:22-24 loads Anvil assets separately.
     if TransferNetwork.connectedToAnvil {
       do {
-        let assets = try await anvilAssets(address: address)
+        // PlatformClient.filterAndSort applies assets/utils.ts:84,431-432 to both platform fetches.
+        // Anvil bypasses PlatformClient, so apply the same positive-balance rule here.
+        let assets = try await anvilAssets(address: address).filter { $0.amount > 0 }
         guard !Task.isCancelled, requestID == currentRequest, account()?.address == address, NativeCurrency.selected.code == currency, TransferNetwork.connectedToAnvil else { return }
         userAssets = assets
         WalletDataCache.save(assets, name: "assets", address: address, currency: currency, version: 2)

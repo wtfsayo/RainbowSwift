@@ -48,7 +48,10 @@ struct DiscoverScreen: View {
             ForEach(surface.tabs) { tab in
               if visitedTabs.contains(tab.id) {
                 DiscoverSections(surface: surface, tab: tab.id, scrollToTop: scrollToTop[tab.id, default: 0], isActive: !searching && activeTab == tab.id,
-                  scrollOffset: Binding(get: { scrollOffsets[tab.id, default: 0] }, set: { scrollOffsets[tab.id] = $0 }), onSelect: { token in
+                  scrollOffset: Binding(get: { scrollOffsets[tab.id, default: 0] }, set: { value in
+                    let clamped = min(max(value, 0), 8)
+                    if scrollOffsets[tab.id, default: 0] != clamped { scrollOffsets[tab.id] = clamped }
+                  }), onSelect: { token in
                     selectedAsset = app.assetStore.userAssets?.first { $0.chainId == token.chainId && $0.address.lowercased() == token.address.lowercased() }
                       ?? token.walletAsset(networks: store.networks)
                     AssetCandleCache.prefetch(selectedAsset)
@@ -173,6 +176,9 @@ struct DiscoverScreen: View {
             .padding(.leading, 24)
             .padding(.trailing, 80)
             .padding(.top, 40)
+            // DiscoverHeader.tsx:232-248: the tab scroll content spans the 80pt header, so descenders stay inside
+            // the scroll view's clip bounds.
+            .frame(height: 80, alignment: .top)
           }
           .coordinateSpace(name: "discover-header")
           .background {

@@ -20,6 +20,7 @@ struct CashDepositSetupScreen: View {
   @State private var showDate = false
   @State private var selectedDate = Date()
   @State private var showCancel = false
+  @State private var resendNow = Date()
   @FocusState private var focusedField: String?
 
   var body: some View {
@@ -235,12 +236,18 @@ struct CashDepositSetupScreen: View {
             .frame(maxWidth: .infinity).frame(height: 56)
             .opacity(0).accessibilityIdentifier("otp-input")
         }
-        TimelineView(.periodic(from: .now, by: 1)) { timeline in
-          let seconds = max(0, Int(ceil(setup.resendAfter.timeIntervalSince(timeline.date))))
-          let disabled = setup.busy || seconds > 0
-          Button { Task { await setup.resend() } } label: {
-            RText(L.t("cash.deposit_setup.confirm_phone.resend_code") + (seconds > 0 ? " (\(seconds))" : ""), .body17, weight: .bold, token: disabled ? .labelQuaternary : .blue)
-          }.disabled(disabled).accessibilityIdentifier("cash-setup-resend-code")
+        let seconds = max(0, Int(ceil(setup.resendAfter.timeIntervalSince(resendNow))))
+        let disabled = setup.busy || seconds > 0
+        Button { Task { await setup.resend() } } label: {
+          RText(L.t("cash.deposit_setup.confirm_phone.resend_code") + (seconds > 0 ? " (\(seconds))" : ""), .body17, weight: .bold, token: disabled ? .labelQuaternary : .blue)
+        }
+        .disabled(disabled).accessibilityIdentifier("cash-setup-resend-code")
+        .task(id: "\(setup.resendAfter.timeIntervalSinceReferenceDate)|\(scenePhase)") {
+          while !Task.isCancelled {
+            resendNow = Date()
+            guard setup.resendAfter > resendNow, scenePhase == .active else { return }
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+          }
         }
         if setup.notice == .error { RText(L.t("cash.deposit_setup.confirm_phone.error"), .body17, weight: .semibold, token: .red) }
       }

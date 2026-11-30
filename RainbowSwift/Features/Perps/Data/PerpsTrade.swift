@@ -120,11 +120,16 @@ func perpsAssetPrice(_ value: String) -> String {
   return "\(isNegative ? "-" : "")$\(AmountFormatting.grouped(rounded, fractionDigits: fractionDigits))"
 }
 
-/// TradeListItem.tsx:38 date-fns format 'MMM d, h:mm aaa' (lowercase am/pm).
-func perpsTradeRowDate(_ time: Int64) -> String {
+private let perpsTradeDateFormatter: DateFormatter = {
   let formatter = DateFormatter()
   formatter.locale = Locale(identifier: "en_US_POSIX")
   formatter.dateFormat = "MMM d, h:mm"
-  let meridiem = Calendar.current.component(.hour, from: Date(timeIntervalSince1970: Double(time) / 1000)) < 12 ? "am" : "pm"
-  return "\(formatter.string(from: Date(timeIntervalSince1970: Double(time) / 1000))) \(meridiem)"
+  return formatter
+}()
+
+/// TradeListItem.tsx:38 date-fns format 'MMM d, h:mm aaa' (lowercase am/pm).
+func perpsTradeRowDate(_ time: Int64) -> String {
+  let date = Date(timeIntervalSince1970: Double(time) / 1000)
+  let meridiem = Calendar.current.component(.hour, from: date) < 12 ? "am" : "pm"
+  return "\(perpsTradeDateFormatter.string(from: date)) \(meridiem)"
 }

@@ -76,9 +76,6 @@ TMP="$(mktemp)"
     if [ "$name" = arcGraphQLURL ]; then
       echo "  // E2E seam matching rn-build/e2e/nft-proxy."
       echo "  static let $name = AppEnvironment.isTest ? \"http://127.0.0.1:5003/graphql\" : \"$(swift_escape "$(firebase_value "$key")")\""
-    elif [ "$name" = platformBaseURL ]; then
-      echo "  // E2E seam matching rn-build/e2e/hl-proxy (test builds only, -PLATFORM_API_BASE)."
-      echo "  static let $name = AppEnvironment.platformAPIBase ?? \"$(swift_escape "$(firebase_value "$key")")\""
     else
       echo "  static let $name = \"$(swift_escape "$(firebase_value "$key")")\""
     fi

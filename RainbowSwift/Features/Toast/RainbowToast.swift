@@ -133,12 +133,13 @@ struct RainbowToastDisplay: View {
     // RainbowToast.tsx:154-161,194-208.
     .animation(.interpolatingSpring(mass: 1, stiffness: 121.6, damping: 14), value: store.toasts.map(\.id))
     .animation(.interpolatingSpring(mass: 1, stiffness: 121.6, damping: 14), value: store.expanded)
+    // Routes.ios.tsx:289; config.tsx:169-176 leaves scroll interaction at its native default.
     .panModalSheet(item: $selected, onDismiss: {
       if let retry = retrySwap {
         retrySwap = nil
         router.retrySwap(after: retry.generation, prefill: retry.prefill)
       }
-    }, longFormHeight: .content, handleStyle: .slackBlur, interactWithScrollView: false) { transaction in
+    }, longFormHeight: .content, handleStyle: .slackBlur) { transaction in
       let row = ActivityRowModel(source: .pending(transaction))
       let current = activity.rows.first(where: { $0.id == row.id }) ?? row
       TransactionDetailsSheet(row: current) {

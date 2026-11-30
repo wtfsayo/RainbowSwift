@@ -109,8 +109,8 @@ struct AssetLineChart: View {
               .animation(.easeInOut(duration: 0.3), value: points)
           }
           if showExtremes,
-             let low = points.filter({ !excludeZero || $0.value != 0 }).min(by: { $0.value < $1.value }),
-             let high = points.filter({ !excludeZero || $0.value != 0 }).max(by: { $0.value < $1.value }),
+             let low = points.lazy.filter({ !excludeZero || $0.value != 0 }).min(by: { $0.value < $1.value }),
+             let high = points.lazy.filter({ !excludeZero || $0.value != 0 }).max(by: { $0.value < $1.value }),
              let first = points.first, let last = points.last, last.timestamp > first.timestamp {
             ChartExtremeLabel(text: valueFormatter(high.value), color: color.opacity(0.8),
                               x: chartRect.width * CGFloat((high.timestamp - first.timestamp) / (last.timestamp - first.timestamp)),
@@ -146,7 +146,7 @@ struct AssetLineChart: View {
             guard let first = data.first, let last = data.last, last.timestamp >= first.timestamp else { return }
             let domain = timeDomain ?? (first.timestamp...last.timestamp)
             let time = domain.lowerBound + (domain.upperBound - domain.lowerBound) * Double(cursor / width)
-            selectedPoint = points.filter { !excludeZero || $0.value != 0 }
+            selectedPoint = points.lazy.filter { !excludeZero || $0.value != 0 }
               .min { abs($0.timestamp - time) < abs($1.timestamp - time) }
           }
         }

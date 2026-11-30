@@ -18,6 +18,9 @@ struct CashFlowScreen: View {
   @State private var paymentMethodsPresented = false
   @State private var orders = CashBuyOrderStore.shared
   @State private var dragOffset: CGFloat = 0
+  @State private var panelHeight: CGFloat = 0
+  @State private var closingPanel = false
+  @GestureState private var backdropDragging = false
   @Environment(\.colorScheme) private var colorScheme
 
   init(walletAddress: String, walletService: WalletService, signupEnabled: Bool, isHardwareWallet: Bool,
@@ -33,11 +36,21 @@ struct CashFlowScreen: View {
   var body: some View {
     GeometryReader { geometry in
       ZStack(alignment: .bottom) {
-        if isPanel || isFullScreenCash {
-          RColor.shellBlack.opacity(isFullScreenCash ? 1 : 0.7).ignoresSafeArea()
+        if isPanel || isFullScreenCash || isFiatOnRamp {
+          RColor.shellBlack.opacity(isFullScreenCash || isFiatOnRamp ? 1 : 0.7).ignoresSafeArea()
             .onTapGesture {
-              if (!isFullScreenCash || isKeypadPanel) && !cashProcessing && !orderProcessing {
+              if (!isFullScreenCash || isKeypadPanel) && !cashProcessing && !orderProcessing && !closingPanel {
                 onClose()
+              }
+            }
+            // Routes.ios.tsx:319,323 and config.tsx:197-207 use a draggable panelConfig backdrop.
+            .gesture(DragGesture(coordinateSpace: .global)
+              .updating($backdropDragging) { _, active, _ in active = true }
+              .onChanged { if isDraggable { updatePanelDrag($0.translation.height) } }
+              .onEnded { if isDraggable { finishPanelDrag(velocity: $0.velocity.height, completed: true, screenHeight: geometry.size.height) } })
+            .onChange(of: backdropDragging) { _, active in
+              if !active && isDraggable && dragOffset != 0 && !closingPanel {
+                finishPanelDrag(velocity: 0, completed: false, screenHeight: geometry.size.height)
               }
             }
         }
@@ -49,11 +62,7 @@ struct CashFlowScreen: View {
             if isPanel {
               Capsule().fill(colorScheme == .dark ? RColor.cashGrabberSRGBDark : RColor.cashGrabberSRGBLight).frame(width: 36, height: 5)
                 .padding(.top, 14)
-                .gesture(DragGesture().onChanged { if !cashProcessing && !orderProcessing { dragOffset = max(0, $0.translation.height) } }
-                  .onEnded { value in
-                    if value.translation.height > 100 && !cashProcessing && !orderProcessing { onClose() }
-                    else { dragOffset = 0 }
-                  })
+                .allowsHitTesting(false)
             }
           }
           .overlay {
@@ -72,15 +81,28 @@ struct CashFlowScreen: View {
           }
           .padding(.horizontal, isPanel ? 8 : 0)
           .padding(.bottom, isPanel ? (screen == .addCash ? 8 : max(geometry.safeAreaInsets.bottom, 8)) - geometry.safeAreaInsets.bottom : 0)
+          .background(GeometryReader { proxy in
+            Color.clear.onAppear { panelHeight = proxy.size.height }
+              .onChange(of: proxy.size.height) { _, height in panelHeight = height }
+          })
+          .background(PanModalBodyPan(
+            enabled: isDraggable && !cashProcessing && !orderProcessing && !paymentMethodsPresented && !closingPanel,
+            interactWithScrollView: true, expansion: 0, priorityRegions: [],
+            windowFrameChanged: { _ in },
+            changed: updatePanelDrag,
+            ended: { _, velocity, completed in
+              finishPanelDrag(velocity: velocity, completed: completed, screenHeight: geometry.size.height)
+            }
+          ))
           .ignoresSafeArea(.container, edges: isKeypadPanel ? .all : [])
           .mask {
-            if isFullScreenCash && !isKeypadPanel {
+            if (isFullScreenCash && !isKeypadPanel) || isFiatOnRamp {
               RoundedRectangle(cornerRadius: screenCornerRadius, style: .continuous).ignoresSafeArea()
             } else {
               Rectangle().ignoresSafeArea()
             }
           }
-          .offset(y: isPanel ? dragOffset : 0)
+          .offset(y: isDraggable ? dragOffset : 0)
           .allowsHitTesting(!paymentMethodsPresented)
           .accessibilityHidden(paymentMethodsPresented)
         if paymentMethodsPresented {
@@ -113,6 +135,30 @@ struct CashFlowScreen: View {
       if case .setup = screen, setup.phoneVerified, setup.kycSubmitted { await setup.checkKYC() }
     }
   }
+  // PanModalPresentationController.swift:664-708,738-746,795-800.
+  private func updatePanelDrag(_ value: CGFloat) {
+    guard isDraggable && !cashProcessing && !orderProcessing && !closingPanel else { return }
+    dragOffset = value < 0 ? 12 * asinh(value / 12) : value
+  }
+
+  private func finishPanelDrag(velocity: CGFloat, completed: Bool, screenHeight: CGFloat) {
+    guard isDraggable && !cashProcessing && !orderProcessing && !closingPanel else {
+      withAnimation(.spring(response: 0.3, dampingFraction: 1)) { dragOffset = 0 }
+      return
+    }
+    let releaseVelocity = dragOffset < 0 ? velocity / cosh(dragOffset / 12) : velocity
+    let dismiss = completed && (releaseVelocity > 300 || (abs(releaseVelocity) <= 300 && dragOffset >= panelHeight / 2))
+    if dismiss {
+      closingPanel = true
+      withAnimation(.spring(response: 0.3, dampingFraction: 1)) { dragOffset = screenHeight }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { onClose() }
+    } else {
+      withAnimation(.spring(response: 0.3, dampingFraction: 1)) { dragOffset = 0 }
+    }
+  }
+  // Routes.ios.tsx:306; config.tsx:239-249 uses expandedAssetSheetV2Config.
+  private var isFiatOnRamp: Bool { if case .fiatOnRamp = screen { return true }; return false }
+  private var isDraggable: Bool { isPanel || isFiatOnRamp }
   private var orderProcessing: Bool { screen == .addCash && orders.isProcessing }
   private var isKeypadPanel: Bool {
     if case .addCash = screen { return keypadPresented }

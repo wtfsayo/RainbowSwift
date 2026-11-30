@@ -13,6 +13,7 @@ struct ExpandedAssetSheet: View {
   let onSend: () -> Void
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.panModalBottomInset) private var bottomInset
+  @Environment(\.scenePhase) private var scenePhase
   @Environment(\.panModalDismiss) private var dismissAsset
   @Environment(AppModel.self) private var model
   @Environment(AppRouter.self) private var router
@@ -38,6 +39,11 @@ struct ExpandedAssetSheet: View {
   @State private var detailsOpen = true
   @State private var networks = BackendNetworksStore.shared
   @State private var showSendSheet = false
+  @State private var showWalletError = false
+  @State private var restoreAfterError = false
+  @State private var showRestore = false
+  @State private var backupAfterRestore = false
+  @State private var showBackupPrompt = false
   @State private var swapPrefill: SwapPrefill?
   @State private var showSwapSheet = false
   @State private var airdrops = AirdropsStore()
@@ -49,9 +55,10 @@ struct ExpandedAssetSheet: View {
   @State private var holderTab = "holding"
   @State private var selectedPnl: SpotSelection?
   @State private var ownTrade: SpotTrade?
-  @State private var liveTokens = LiveTokenStore()
+  @State private var liveTokens = LiveTokenStore.shared
+  private var quote: LiveTokenStore.Quote? { liveTokens.quote(for: "\(initialAsset.address):\(initialAsset.chainId)") }
   @State private var balancePositions = PositionsStore()
-  @State private var externalToken: (key: String, fields: [String: Any])?
+  @State private var externalToken: (key: String, base: WalletAsset, fields: [String: Any], asset: WalletAsset)?
   @State private var accent: Color = RColor.Legacy.blueGreyDark
   @State private var coinPreferences = CoinListPreferences.shared
   @State private var inspectedCandlePrice: Double?
@@ -66,8 +73,9 @@ struct ExpandedAssetSheet: View {
 
   private var asset: WalletAsset {
     let currency = NativeCurrency.selected.code
-    guard let externalToken, externalToken.key == "\(initialAsset.id)|\(currency)" else { return initialAsset }
-    return initialAsset.mergingExternalToken(externalToken.fields, currency: currency)
+    guard let externalToken, externalToken.key == "\(initialAsset.id)|\(currency)",
+          externalToken.base == initialAsset else { return initialAsset }
+    return externalToken.asset
   }
 
 
@@ -140,6 +148,14 @@ struct ExpandedAssetSheet: View {
       .allowsHitTesting(false)
     }
     .safeAreaInset(edge: .bottom, spacing: 0) {
+      let owned = accountAsset != nil
+      let network = networkSupport
+      let swapEnabled = remoteConfig.bool("swagg_enabled") && network?.enabledServices?.swap?.enabled == true
+      let showBuyEth = remoteConfig.bool("f2c_enabled") && UserAssetsStore.chainsWithBalance(assets: model.assetStore.userAssets ?? [], positions: balancePositions.positions).isEmpty
+      let showBuySell = swapEnabled && network?.testnet != true && owned
+      let showBuyAsset = swapEnabled && !owned && !showBuyEth
+      // SheetFooter.tsx:42 requires an explicitly transferable owned asset.
+      let showSend = owned && asset.transferable == true
       if showBuySell || showBuyAsset || showBuyEth || showSend {
         VStack(spacing: 0) {
           LinearGradient(colors: [sheetBackground.opacity(0), sheetBackground], startPoint: .top, endPoint: .bottom)
@@ -155,22 +171,29 @@ struct ExpandedAssetSheet: View {
                 showSendSheet = true
               } label: {
                 RText("􀈟", RainbowType(size: 20, lineHeight: 24, tracking: 0, weight: .heavy),
-                      color: RColor.surfacePrimary, align: .center)
+                      token: .label, align: .center)
                   .frame(width: 48, height: 48)
-                  .background(accent, in: RoundedRectangle(cornerRadius: 16))
+                  .background(accent, in: Capsule())
               }
-              .buttonStyle(.pressAnimation())
+              .buttonStyle(.pressAnimation(scaleTo: 0.9))
               .accessibilityLabel(L.t("button.send"))
             }
             if showBuyEth {
               Button {
+                // BuyActionButton.tsx:24-36 routes damaged wallets to the error sheet.
                 guard router.allowsWalletAction(inSheet: true) else { return }
-                router.presentBuy()
+                if let account = model.account, WalletService.shared.isDamaged(account) {
+                  showWalletError = true
+                } else {
+                  router.presentBuy()
+                }
               } label: {
-                RText("􀍰 \(L.t("button.buy_eth"))", .title20, weight: .heavy, token: .label, numberOfLines: 1)
-                .frame(maxWidth: .infinity).frame(height: 48)
-                .background(accent, in: Capsule())
-              }.buttonStyle(.pressAnimation())
+                // BuyActionButton.tsx:47-48 uses the cash feature flag for its label.
+                RText("􀍰 \(router.isCashEnabled ? L.t("cash.add_cash") : L.t("button.buy_eth"))", .title20, weight: .heavy, token: .label, numberOfLines: 1, align: .center)
+                  .padding(.horizontal, 19)
+                  .frame(maxWidth: .infinity).frame(height: 48)
+                  .background(accent, in: Capsule())
+              }.buttonStyle(.pressAnimation(scaleTo: 0.9))
             }
             if showBuyAsset {
               swapButton(L.t("expanded_state.asset.buy_asset", ["assetSymbol": asset.symbol]), input: false)
@@ -186,6 +209,32 @@ struct ExpandedAssetSheet: View {
     .rainbowSheet(isPresented: $showSendSheet) {
       SendSheet(prefill: SendPrefill(recipient: nil, assetAddress: asset.address, chainId: asset.chainId, amount: nil))
     }
+    .panModalSheet(isPresented: $showWalletError, onDismiss: {
+      if restoreAfterError {
+        restoreAfterError = false
+        showRestore = true
+      }
+    }, longFormHeight: .fixed(370 + bottomInset), background: RColor.surfaceSecondaryElevated,
+       showsHandle: true, handleStyle: .sheet, interactWithScrollView: false) {
+      WalletErrorSheet(onRestore: { restoreAfterError = true })
+    }
+    .panModalSheet(isPresented: $showRestore, onDismiss: {
+      if backupAfterRestore {
+        backupAfterRestore = false
+        showBackupPrompt = true
+      }
+    }, showsHandle: false, avoidsKeyboard: false) {
+      ImportOrWatchWalletSheet(type: .import) { completion in
+        backupAfterRestore = completion == .backupCloud
+        showRestore = false
+      }
+    }
+    .panModalSheet(isPresented: $showBackupPrompt, onDismiss: {
+      BackupsStore.recordPromptDismissal()
+    }, longFormHeight: .fixed(424), background: RColor.surfaceSecondaryElevated,
+       showsHandle: true, handleStyle: .sheet, interactWithScrollView: false) {
+      BackupPrompt(variant: .cloud) { showBackupPrompt = false }
+    }
     .panModalSheet(item: $selectedClaim, topOffset: 0, cornerRadius: 0, backdropOpacity: 0.8,
                    background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { claim in
       ClaimAirdropSheet(airdrop: claim, network: claimNetwork) { airdrops.markClaimed(claim.id) }
@@ -200,6 +249,10 @@ struct ExpandedAssetSheet: View {
       SwapScreen(prefill: swapPrefill, onSubmitted: dismissAsset)
     }
     .watchingModeAlert(inSheet: true)
+    .onChange(of: initialAsset) { _, base in
+      guard let token = externalToken, token.key == "\(base.id)|\(currencyCode)" else { return }
+      externalToken = (token.key, base, token.fields, base.mergingExternalToken(token.fields, currency: currencyCode))
+    }
     .task(id: "\(asset.id)|\(NativeCurrency.selected.code)") {
       metadata = nil
       metadataLoading = true
@@ -248,41 +301,36 @@ struct ExpandedAssetSheet: View {
       guard let chains = try? await WalletSummaryClient().supportedChains(), !Task.isCancelled else { return }
       await balancePositions.load(address: address, currency: currency, chainIds: chains.positions)
     }
-    .task(id: "\(asset.id)|\(NativeCurrency.selected.code)") {
+    .task(id: "\(initialAsset.id)|\(currencyCode)|\(scenePhase)") {
+      guard scenePhase == .active else { return }
       let currency = NativeCurrency.selected.code
       let key = "\(initialAsset.id)|\(currency)"
       let query = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { name symbol decimals iconUrl colors { primary fallback } networks transferable type price { value relativeChange24h } } }"
       if let token = ExternalTokenCache.cached(address: initialAsset.address, chainID: initialAsset.chainId, currency: currency, query: query) {
-        externalToken = (key, token)
+        externalToken = (key, initialAsset, token, initialAsset.mergingExternalToken(token, currency: currency))
       }
       while !Task.isCancelled {
         if let token = try? await ExternalTokenCache.fetch(address: initialAsset.address, chainID: initialAsset.chainId, currency: currency, query: query), !Task.isCancelled {
-          externalToken = (key, token)
+          externalToken = (key, initialAsset, token, initialAsset.mergingExternalToken(token, currency: currency))
         }
         // RN ExpandedAssetSheetContext.tsx:140-142 refreshes token metadata every 30 seconds.
-        try? await Task.sleep(for: .seconds(30))
+        do { try await Task.sleep(for: .seconds(30)) } catch { return }
       }
     }
     .task(id: asset.chainId) {
       _ = try? await BackendNetworksClient().fetchNetworks()
     }
-    .task(id: "\(asset.id)|\(NativeCurrency.selected.code)") {
-      while !Task.isCancelled {
-        try? await liveTokens.refresh(address: asset.address, chainId: asset.chainId)
-        // RN liveTokensStore.ts:21,68-70 uses a five-second default stale time.
-        try? await Task.sleep(for: LiveTokenStore.refreshInterval)
-      }
-    }
+    .liveTokenSubscription(tokenId: "\(asset.address):\(asset.chainId)", route: .expandedAsset)
     .task(id: "\(asset.id)|\(asset.iconURL?.absoluteString ?? "")|\(asset.primaryColor ?? "")|\(colorScheme)") {
       let color = await AssetColor.color(for: asset, isDark: colorScheme == .dark)
       if !Task.isCancelled { accent = color }
     }
     .task(id: model.account?.address) {
       guard let address = model.account?.address else { return }
-      guard let networks = try? await BackendNetworksClient().fetchNetworks() else { return }
+      guard let networks = try? await BackendNetworksClient().fetchNetworks(), !Task.isCancelled else { return }
       claimNetwork = networks.first { $0.id == asset.chainId }
       await airdrops.load(address: address, currency: NativeCurrency.selected.code, chainIDs: networks.map(\.id))
-      while claimable == nil, airdrops.pagination?.next != nil, airdrops.error == nil {
+      while !Task.isCancelled, claimable == nil, airdrops.pagination?.next != nil, airdrops.error == nil {
         await airdrops.loadNextPage()
       }
     }
@@ -409,20 +457,18 @@ struct ExpandedAssetSheet: View {
 
   private var balance: some View {
     let ownedAsset = accountAsset ?? asset
-    let livePrice = liveTokens.quote.flatMap { Decimal(string: $0.price) }
+    let livePrice = quote.flatMap { Decimal(string: $0.price) }
     let fallbackPrice = ownedAsset.nativePrice ?? 0
     let fallbackTime = ownedAsset.priceChangedAt.flatMap {
       Double($0) ?? ISO8601DateFormatter().date(from: $0)?.timeIntervalSince1970
         ?? ISO8601DateFormatter.fractional.date(from: $0)?.timeIntervalSince1970
     } ?? 0
-    let quoteTime = liveTokens.quote?.updateTime.flatMap {
-      ISO8601DateFormatter().date(from: $0) ?? ISO8601DateFormatter.fractional.date(from: $0)
-    }
+    let quoteTime = quote?.updatedAt
     let pnlPrice = quoteTime.map { $0.timeIntervalSince1970 >= fallbackTime } == true
       && livePrice.map { !$0.isNaN && $0 >= 0 } == true ? livePrice : nil
     let price = inspectedCandlePrice.map { Decimal($0) } ?? pnlPrice ?? fallbackPrice
     let uncapped = ownedAsset.amount * price
-    let cap = liveTokens.quote?.reliability?.metadata?.liquidityCap.flatMap { Decimal(string: $0) }
+    let cap = quote?.reliability?.metadata?.liquidityCap.flatMap { Decimal(string: $0) }
     let capped = cap.map { uncapped > $0 } ?? false
     return VStack(spacing: 12) {
     VStack(spacing: 12) {
@@ -473,33 +519,37 @@ struct ExpandedAssetSheet: View {
     networks.networks.first { $0.id == asset.chainId }
   }
 
-  private var showBuySell: Bool {
-    remoteConfig.bool("swagg_enabled") && networkSupport?.enabledServices?.swap?.enabled == true && networkSupport?.testnet == false && isOwnedAsset
-  }
-
-  private var showBuyAsset: Bool {
-    remoteConfig.bool("swagg_enabled") && networkSupport?.enabledServices?.swap?.enabled == true && !isOwnedAsset && !showBuyEth
-  }
-
-  private var showBuyEth: Bool {
-    remoteConfig.bool("f2c_enabled") && UserAssetsStore.chainsWithBalance(assets: model.assetStore.userAssets ?? [], positions: balancePositions.positions).isEmpty
-  }
-
-  private var showSend: Bool {
-    isOwnedAsset && (asset.transferable ?? true)
-  }
 
   private func swapButton(_ title: String, input: Bool) -> some View {
     Button {
       guard router.allowsWalletAction(inSheet: true) else { return }
-      swapPrefill = SwapPrefill(inputAsset: input ? asset : nil, outputAsset: input ? nil : asset)
+      // SwapActionButton.tsx:89-142 picks native output for sells and the largest same-chain input for buys.
+      let userAssets = model.assetStore.userAssets ?? []
+      if input {
+        let native = networkSupport?.nativeAsset
+        let output: WalletAsset? = native.flatMap { native in
+          guard native.address.lowercased() != asset.address.lowercased() else { return nil }
+          return userAssets.first { $0.chainId == asset.chainId && $0.address.lowercased() == native.address.lowercased() }
+            ?? WalletAsset(token: native.address, chainId: asset.chainId, chainName: networkSupport?.name,
+                           symbol: native.symbol, name: native.name, decimals: native.decimals,
+                           iconURL: native.iconURL.flatMap(URL.init(string:)), primaryColor: nil, isNativeAsset: true)
+        }
+        swapPrefill = SwapPrefill(inputAsset: accountAsset ?? asset, outputAsset: output)
+      } else {
+        let source = userAssets.filter {
+          $0.chainId == asset.chainId && $0.address.lowercased() != asset.address.lowercased()
+        }.max { $0.nativeValue < $1.nativeValue }
+        swapPrefill = SwapPrefill(inputAsset: source, outputAsset: asset)
+      }
       showSwapSheet = true
     } label: {
-      RText(title, .body17, weight: .heavy, token: .label, numberOfLines: 1, align: .center)
+      // SwapActionButton.tsx:158-171 and SheetActionButton.tsx:63-64,83 use a padded, single-line 20pt pill.
+      RText(title, .title20, weight: .heavy, token: .label, numberOfLines: 1, align: .center)
+        .padding(.horizontal, 19)
         .frame(maxWidth: .infinity).frame(height: 48)
-        .background(accent, in: RoundedRectangle(cornerRadius: 16))
+        .background(accent, in: Capsule())
     }
-    .buttonStyle(.pressAnimation())
+    .buttonStyle(.pressAnimation(scaleTo: 0.9))
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(title)
     .accessibilityIdentifier(input ? "sell-action-button" : "buy-action-button")
@@ -604,7 +654,7 @@ struct ExpandedAssetSheet: View {
         } else if let metadata {
           let creator = metadata.rainbowTokenDetails?.onchainData?.creatorAddress
           let candidates: [(String, String?)] = [
-            ("market_cap", metadata.marketCap.flatMap { $0.value == 0 ? nil : formattedStat(liveTokens.quote?.marketData?.circulatingMarketCap.flatMap(Double.init) ?? $0.value, currency: true) }),
+            ("market_cap", metadata.marketCap.flatMap { $0.value == 0 ? nil : formattedStat(quote?.marketData?.circulatingMarketCap.flatMap(Double.init) ?? $0.value, currency: true) }),
             ("volume_24_hours", metadata.volume1d.flatMap { $0.value == 0 ? nil : formattedStat($0.value, currency: true) }),
             ("created", asset.creationDate.map { formattedCreationDate($0) }),
             ("fully_diluted_valuation", metadata.fullyDilutedValuation.flatMap { $0.value == 0 ? nil : formattedStat($0.value, currency: true) }),
@@ -868,7 +918,8 @@ struct ExpandedAssetSheet: View {
 
 
   private var historySection: some View {
-    VStack(alignment: .leading, spacing: 24) {
+    let filtered = filteredInteractions
+    return VStack(alignment: .leading, spacing: 24) {
       sectionHeader(L.t("expanded_state.sections.history.title"), icon: "􀐫", isOpen: $historyOpen)
       if historyOpen {
         if interactions.contains(where: { $0.label == "bought" }) && interactions.contains(where: { $0.label == "sold" }) {
@@ -887,7 +938,7 @@ struct ExpandedAssetSheet: View {
           }
         }
         VStack(spacing: 24) {
-          ForEach(Array((historyExpanded ? filteredInteractions : Array(filteredInteractions.prefix(4))).enumerated()), id: \.offset) { _, item in
+          ForEach(Array((historyExpanded ? filtered[...] : filtered.prefix(4)).enumerated()), id: \.offset) { _, item in
             Button {
               if let value = item.explorerURL, let url = URL(string: value) { openURL(url) }
             } label: {
@@ -917,7 +968,7 @@ struct ExpandedAssetSheet: View {
               }.frame(height: 32, alignment: .top)
             }.buttonStyle(.pressAnimation(scaleTo: 0.94))
           }
-          if filteredInteractions.count > 4 {
+          if filtered.count > 4 {
             Button {
               historyExpanded.toggle()
             } label: {
@@ -1354,15 +1405,19 @@ private struct CandleResponse: Decodable {
   struct Payload: Decodable { let c, h, l, o, t, v: [String] }
   struct Result: Decodable { let payload: Payload }
   struct Metadata: Decodable { let count: Int }
-  let result: Result
-  let metadata: Metadata
-  var count: Int { metadata.count }
-  var bars: [ChartCandle] {
-    let p = result.payload
+  let count: Int
+  let bars: [ChartCandle]
+
+  private enum CodingKeys: String, CodingKey { case result, metadata }
+
+  init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    let p = try container.decode(Result.self, forKey: .result).payload
+    count = try container.decode(Metadata.self, forKey: .metadata).count
     let length = [p.c.count, p.h.count, p.l.count, p.o.count, p.t.count, p.v.count].min() ?? 0
     let fractional = ISO8601DateFormatter(); fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     let standard = ISO8601DateFormatter()
-    return (0..<length).compactMap { index in
+    bars = (0..<length).compactMap { index in
       guard let date = fractional.date(from: p.t[index]) ?? standard.date(from: p.t[index]),
             let open = Double(p.o[index]), let high = Double(p.h[index]), let low = Double(p.l[index]),
             let close = Double(p.c[index]), let volume = Double(p.v[index]),
@@ -1411,6 +1466,7 @@ private struct CandleResponse: Decodable {
 private struct AssetCandlestickChart: View {
   let asset: WalletAsset
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.scenePhase) private var scenePhase
   let accent: Color
   private var selectorBackground: Color { colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white }
   @Binding var displayedPrice: Double?
@@ -1430,6 +1486,7 @@ private struct AssetCandlestickChart: View {
   @State private var refreshFailed = false
   @State private var hasHistory = true
   @State private var loadingHistory = false
+  @State private var historyTask: Task<Void, Never>?
   @State private var retry = 0
   @Binding var snapSignal: Int
 
@@ -1438,16 +1495,25 @@ private struct AssetCandlestickChart: View {
       CandlestickChart(candles: candles, symbol: asset.symbol, accent: accent,
                        background: selectorBackground,
                        loading: loading, failed: failed, onRetry: { retry += 1 },
-                       onLoadHistory: { Task { await loadHistory() } },
+                       onLoadHistory: {
+                         guard scenePhase == .active, historyTask == nil, !loadingHistory else { return }
+                         historyTask = Task {
+                           await loadHistory()
+                           if !Task.isCancelled { historyTask = nil }
+                         }
+                       },
                        displayedPrice: $displayedPrice, displayedChange: $displayedChange,
                        isInspecting: $isInspecting, snapSignal: snapSignal)
         .id(resolution)
     }
     .onChange(of: displayedPrice, initial: true) { _, value in inspectedPrice = isInspecting ? value : nil }
     .onChange(of: isInspecting) { _, value in inspectedPrice = value ? displayedPrice : nil }
-    .onDisappear { inspectedPrice = nil }
+    .onDisappear { inspectedPrice = nil; historyTask?.cancel(); historyTask = nil }
     .onChange(of: resolution, initial: true) { _, value in timeframeLabel = value.label }
-    .task(id: "\(asset.id):\(resolution.rawValue):\(retry):\(NativeCurrency.selected.code)") {
+    .task(id: "\(asset.id):\(resolution.rawValue):\(retry):\(NativeCurrency.selected.code):\(scenePhase)") {
+      historyTask?.cancel()
+      historyTask = nil
+      guard scenePhase == .active else { return }
       let requested = resolution
       let currency = NativeCurrency.selected.code
       let key = AssetCandleCache.key(asset: asset, resolution: requested.rawValue, currency: currency)
@@ -1465,7 +1531,7 @@ private struct AssetCandlestickChart: View {
         if cached == nil {
           candles = response.candles
           hasHistory = response.hasHistory
-        } else {
+        } else if response.candles != candles {
           merge(response.candles)
         }
         if let entry = AssetCandleCache.query.cached(key) {
@@ -1507,16 +1573,18 @@ private struct AssetCandlestickChart: View {
     let count = min(500, 5000 - candles.count)
     do {
       let response = try await AssetCandleCache.request(asset: asset, resolution: requested.rawValue, currency: currency, count: count, start: first.date.timeIntervalSince1970)
-      guard requested == resolution, currency == NativeCurrency.selected.code else { return }
+      guard !Task.isCancelled, requested == resolution, currency == NativeCurrency.selected.code else { return }
       let previous = candles.first?.date
       merge(response.bars)
       historyFailed = false
       hasHistory = response.count >= count && candles.count < 5000 && candles.first?.date != previous
       if let entry = AssetCandleCache.query.cached(key) {
         AssetCandleCache.query.set(.init(candles: candles, hasHistory: hasHistory), for: key, fetchedAt: entry.fetchedAt)
+      } else {
+        AssetCandleCache.query.set(.init(candles: candles, hasHistory: hasHistory), for: key)
       }
     } catch {
-      if requested == resolution, currency == NativeCurrency.selected.code { historyFailed = true }
+      if !Task.isCancelled, requested == resolution, currency == NativeCurrency.selected.code { historyFailed = true }
     }
   }
 

@@ -25,7 +25,7 @@ private final class CoinMotion {
       resumeAt = previous + 0.5
       while !Task.isCancelled {
         // RN rainbow-coin-effect/utils.ts:112-120 drives continuous animation with Reanimated.
-        try? await Task.sleep(for: .milliseconds(16))
+        do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
         let now = Date.timeIntervalSinceReferenceDate
         let dt = min(now - previous, 0.05)
         previous = now
@@ -100,7 +100,7 @@ struct RainbowCoinEffect: View {
     .onTapGesture { motion.spin(extra: false) }
     .onLongPressGesture { motion.spin(extra: true) }
     .accessibilityLabel("Coin")
-    .onAppear { colors = Self.gradientColors(color, dark: colorScheme == .dark); motion.start() }
+    .onAppear { colors = Self.gradientColors(color, dark: colorScheme == .dark); if scenePhase == .active { motion.start() } }
     .onDisappear { motion.stop() }
     .onChange(of: colorScheme) { _, mode in colors = Self.gradientColors(color, dark: mode == .dark) }
     .onChange(of: color) { _, newColor in colors = Self.gradientColors(newColor, dark: colorScheme == .dark) }

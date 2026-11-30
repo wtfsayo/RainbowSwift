@@ -9,6 +9,7 @@ import CoreImage.CIFilterBuiltins
 struct ReceiveModal: View {
   @Environment(AppModel.self) private var app
   @Environment(\.panModalDismiss) private var dismiss
+  @Environment(\.scenePhase) private var scenePhase
   @State private var matrix: [[Bool]] = []
   @State private var toastVisible = false
   @State private var copyCount = 0
@@ -52,7 +53,7 @@ struct ReceiveModal: View {
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
             .overlay(alignment: .topLeading) {
-              TimelineView(.animation(minimumInterval: 1 / 60, paused: particles.isEmpty)) { timeline in
+              TimelineView(.animation(minimumInterval: 1 / 60, paused: particles.isEmpty || scenePhase != .active)) { timeline in
                 ForEach(particles) { particle in
                   let progress = CGFloat(min(max(timeline.date.timeIntervalSince(particle.start) / 0.5, 0), 1))
                   let scale = progress < 0.06 ? progress / 0.06 * 1.2 : (progress < 0.2 ? 1.2 - (progress - 0.06) / 0.14 * 0.2 : (1 - progress) / 0.8)

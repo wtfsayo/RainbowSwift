@@ -76,7 +76,9 @@ struct FiatOnRampSheet: View {
             }
           }
         }
-      }.padding(.top, 12)
+        // Capsize-trimmed text ends at the baseline; pad the clip bounds so descenders aren't cut, without moving layout.
+        .padding(.vertical, 8)
+      }.padding(.vertical, -8).padding(.top, 12)
     }.frame(maxWidth: .infinity, alignment: .leading).padding(20).background(RColor.surfaceSecondaryElevated, in: RoundedRectangle(cornerRadius: 20))
   }
   private func accent(_ value: String) -> Color {

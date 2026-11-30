@@ -74,7 +74,7 @@ struct RestoreSheet: View {
       VStack(alignment: .leading, spacing: 44) {
         VStack(alignment: .leading, spacing: 0) {
           fileRow(files[0], title: L.t("back_up.cloud.most_recent_backup"), icon: "􀣔")
-          RText(L.t("back_up.cloud.latest_backup", ["date": files[0].lastModified.map { Self.format($0, "M/d/yy 'at' h:mm a") } ?? "Unknown Date"]),
+          RText(L.t("back_up.cloud.latest_backup", ["date": files[0].lastModified.map { Self.backupFormatter.string(from: $0) } ?? "Unknown Date"]),
                 RainbowType(size: 14, lineHeight: 19, tracking: 0, weight: .regular), token: .secondary60)
             .padding(.horizontal, 16).padding(.top, 17)
         }
@@ -87,7 +87,7 @@ struct RestoreSheet: View {
               ForEach(Array(files.dropFirst().enumerated()), id: \.element.id) { index, file in
                 if index > 0 { Capsule().rainbowForeground(.divider60).frame(height: 2) }
                 fileRow(file, title: L.t("back_up.cloud.older_backups_title", [
-                  "date": Self.format(file.date, "M/d/yy"), "time": Self.time(file.date),
+                  "date": Self.dateFormatter.string(from: file.date), "time": Self.timeFormatter.string(from: file.date),
                 ]), surface: false)
               }
               if files.count == 1 { menuRow(L.t("back_up.cloud.no_older_backups"), surface: false) }
@@ -146,18 +146,22 @@ struct RestoreSheet: View {
     }
   }
 
-  private static func format(_ date: Date, _ pattern: String) -> String {
+  private static let backupFormatter: DateFormatter = {
     let formatter = DateFormatter()
-    formatter.dateFormat = pattern
-    return formatter.string(from: date)
-  }
-
-  private static func time(_ date: Date) -> String {
+    formatter.dateFormat = "M/d/yy 'at' h:mm a"
+    return formatter
+  }()
+  private static let dateFormatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.dateFormat = "M/d/yy"
+    return formatter
+  }()
+  private static let timeFormatter: DateFormatter = {
     let formatter = DateFormatter()
     formatter.dateStyle = .none
     formatter.timeStyle = .short
-    return formatter.string(from: date)
-  }
+    return formatter
+  }()
 }
 
 // RestoreCloudStep.tsx:107-267

@@ -13,6 +13,7 @@ struct RainbowSwiftApp: App {
   @Environment(\.scenePhase) private var scenePhase
 
   init() {
+    EmuProxyURLProtocol.registerIfEnabled()
     _ = KeyboardFrameTracker.shared
     _ = PanModalKeyboardFrameTracker.shared
     let model = AppModel()
@@ -24,10 +25,11 @@ struct RainbowSwiftApp: App {
   var body: some Scene {
     WindowGroup {
       observedRootContent
+        // Routes.ios.tsx:286-289,295; config.tsx:63-92 uses the native scroll interaction default.
         .panModalSheet(item: Binding<WalletConnectService.Proposal?>(get: {
           guard case .proposal(let proposal) = walletConnect.requestQueue.presentation(proposals: walletConnect.proposals, notice: walletConnect.notice) else { return nil }
           return proposal
-        }, set: { _ in }), topOffset: 0, background: .clear, showsHandle: false, interactWithScrollView: false) { proposal in
+        }, set: { _ in }), topOffset: 0, background: .clear, showsHandle: false) { proposal in
           WalletConnectApprovalSheet(input: .proposal(proposal)).environment(app)
         }
         .panModalSheet(item: Binding<DappRequest?>(get: {
@@ -36,7 +38,7 @@ struct RainbowSwiftApp: App {
           case .connect, .switchNetwork: return request
           default: return nil
           }
-        }, set: { _ in }), topOffset: 0, background: .clear, showsHandle: false, interactWithScrollView: false) { request in
+        }, set: { _ in }), topOffset: 0, background: .clear, showsHandle: false) { request in
           DappRequestPresenter(request: request, queue: walletConnect.requestQueue).environment(app).id(request.id)
         }
         .sheet(item: Binding<DappRequest?>(get: {
@@ -57,7 +59,7 @@ struct RainbowSwiftApp: App {
             walletConnect.dismissNotice()
           }
         }), onDismiss: { walletConnect.noticeDidDismiss() }, longFormHeight: noticeHeight, topOffset: 0,
-           showsHandle: false, interactWithScrollView: false) { notice in
+           showsHandle: false) { notice in
           WalletConnectNoticeSheet(notice: notice)
         }
         .alert("WalletConnect", isPresented: Binding(get: { walletConnect.errorMessage != nil }, set: { if !$0 { walletConnect.errorMessage = nil } })) {
@@ -65,7 +67,8 @@ struct RainbowSwiftApp: App {
         } message: { Text(walletConnect.errorMessage ?? "") }
         .task { await remoteConfig.run() }
         .preferredColorScheme(theme == "dark" ? .dark : theme == "light" ? .light : nil)
-        .tint(Color.blue50)
+        // No app-wide tint: RN sets no window tintColor, so native menus, alerts, switches and carets keep their
+        // system colours (menu icons in label colour, alert buttons and carets systemBlue, switches systemGreen).
     }
   }
 
@@ -159,7 +162,7 @@ private struct NotificationActivityWindowContent: View {
         router.retrySwap(after: retry.generation, prefill: retry.prefill)
       }
     }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7,
-       background: RColor.surfacePrimaryElevated, handleStyle: .slackBlur, interactWithScrollView: false) { row in
+       background: RColor.surfacePrimaryElevated, handleStyle: .slackBlur) { row in
       TransactionDetailsSheet(row: row) {
         retrySwap = (router.notificationOverlay.generation, row.swapRetryPrefill(assets: app.assetStore.userAssets ?? []))
         router.notificationOverlay.transaction = nil
@@ -271,7 +274,7 @@ struct RootView: View {
       revokeRequest = request
     }
     .panModalSheet(item: $revokeRequest, topOffset: 0, cornerRadius: 0, background: .clear,
-                   showsHandle: false, interactWithScrollView: false, transitionDuration: 0.3, springDamping: 1) { request in
+                   showsHandle: false, transitionDuration: 0.3, springDamping: 1) { request in
       RevokeDelegationPanel(request: request, networks: delegationNetworks,
         service: DelegationExecutionRevokeService(service: DelegationExecutionService(remoteConfig: remoteConfig), wallet: app.walletService),
         gas: DelegationMeteorologyGasSource())
@@ -462,10 +465,11 @@ struct MainTabView: View {
 
   private var modalDismissible: Bool { router.sheet != .notificationPermission }
 
+  // config.tsx:63-92,210-222,252-263; RNCMScreen.m:65 defaults scroll interaction to true.
   private var modalScrollInteraction: Bool {
     switch router.sheet {
-    case .registerENS, .profile, .settings, .perps, .polymarket: true
-    default: false
+    case .swap, .airdrops: false
+    default: true
     }
   }
 

@@ -65,9 +65,10 @@ private final class SigningWindow: UIWindow {
 private struct LedgerSigningWindowContent: View {
   @ObservedObject private var state = LedgerSigningState.shared
   var body: some View {
+    // Routes.ios.tsx:249-252; config.tsx:373-383 leaves scroll interaction at its native default.
     Color.clear.panModalSheet(isPresented: $state.presented, onDismiss: { state.cancel() },
       longFormHeight: .fixed(534), backdropOpacity: 1, background: RColor.surfaceSecondary,
-      handleStyle: .sheet, interactWithScrollView: false, transitionDuration: 0.2, springDamping: 1) {
+      handleStyle: .sheet, transitionDuration: 0.2, springDamping: 1) {
         LedgerSigningSheet(state: state)
       }
   }

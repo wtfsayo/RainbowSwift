@@ -31,6 +31,7 @@ struct EthCard: View {
   let priceChange24h: Double?
   let chartPoints: [EthChartPoint]
   var accent: Color = .blue50
+  var isAccentLoaded = true
   var chainBadgeURL: URL?
   var addCashEnabled = true
   var isCashEnabled = false
@@ -41,7 +42,8 @@ struct EthCard: View {
   @AppStorage(.nativeCurrency) private var currencyCode: String
   private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var noChartData = false
-  private var loadedPrice: Bool { price != nil && priceChange24h != nil }
+  // EthCard.tsx:126 waits for the account accent as well as the price change.
+  private var loadedPrice: Bool { isAccentLoaded && price != nil && priceChange24h != nil }
   private var loadedChart: Bool { loadedPrice && !chartPoints.isEmpty }
   private var negative: Bool { (priceChange24h ?? 0) < 0 }
   private var changeColor: Color { negative ? RColor.Legacy.red : RColor.Legacy.green }
@@ -116,15 +118,19 @@ struct EthCard: View {
     AmountFormatting.nativeDisplay(Decimal(value), currency: currency)
   }
 
-  static func formatChange(_ value: Double) -> String {
-    let digits = value > 0 && value < 1 ? min(8, max(2, Int(floor(-log10(value))) + 2)) : 2
+  private static let changeFormatters: [NumberFormatter] = (2...8).map { digits in
     let formatter = NumberFormatter()
     formatter.locale = Locale(identifier: "en_US")
     formatter.numberStyle = .decimal
     formatter.minimumFractionDigits = 2
     formatter.maximumFractionDigits = digits
     formatter.roundingMode = .halfUp
-    return formatter.string(from: NSNumber(value: value)) ?? ""
+    return formatter
+  }
+
+  static func formatChange(_ value: Double) -> String {
+    let digits = value > 0 && value < 1 ? min(8, max(2, Int(floor(-log10(value))) + 2)) : 2
+    return changeFormatters[digits - 2].string(from: NSNumber(value: value)) ?? ""
   }
 }
 

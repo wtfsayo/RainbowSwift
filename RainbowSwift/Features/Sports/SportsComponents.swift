@@ -178,18 +178,34 @@ struct SportsGameCard: View {
     }
   }
 
-  private var timeLabel: String {
-    if let label = sportsGameStatusLabel(game, uppercaseLive: true) { return label }
-    guard let raw = game.startTime else { return "" }
-    let date = ISO8601DateFormatter().date(from: raw) ?? ISO8601DateFormatter.fractionalSports.date(from: raw)
-    guard let date else { return "" }
+  private static let gameTimeFormatter: DateFormatter = {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: L.shared.language)
     formatter.setLocalizedDateFormatFromTemplate("jm")
-    let time = formatter.string(from: date)
-    guard !Calendar.current.isDateInToday(date) else { return time }
+    return formatter
+  }()
+  private static let gameDayFormatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: L.shared.language)
     formatter.setLocalizedDateFormatFromTemplate("MMMd")
-    return formatter.string(from: date) + " · " + time
+    return formatter
+  }()
+
+  private var timeLabel: String {
+    if let label = sportsGameStatusLabel(game, uppercaseLive: true) { return label }
+    guard let raw = game.startTime else { return "" }
+    let date = ISO8601DateFormatter.sports.date(from: raw) ?? ISO8601DateFormatter.fractionalSports.date(from: raw)
+    guard let date else { return "" }
+    let locale = Locale(identifier: L.shared.language)
+    if Self.gameTimeFormatter.locale != locale {
+      Self.gameTimeFormatter.locale = locale
+      Self.gameTimeFormatter.setLocalizedDateFormatFromTemplate("jm")
+      Self.gameDayFormatter.locale = locale
+      Self.gameDayFormatter.setLocalizedDateFormatFromTemplate("MMMd")
+    }
+    let time = Self.gameTimeFormatter.string(from: date)
+    guard !Calendar.current.isDateInToday(date) else { return time }
+    return Self.gameDayFormatter.string(from: date) + " · " + time
   }
 }
 
@@ -229,11 +245,12 @@ struct SportsGameScore: View {
 }
 
 private extension ISO8601DateFormatter {
-  static var fractionalSports: ISO8601DateFormatter {
+  static let sports = ISO8601DateFormatter()
+  static let fractionalSports: ISO8601DateFormatter = {
     let formatter = ISO8601DateFormatter()
     formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     return formatter
-  }
+  }()
 }
 
 private func odds(_ value: String?) -> String {

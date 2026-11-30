@@ -286,12 +286,15 @@ struct AddCashSheet: View {
     }
     return parts.joined(separator: ".")
   }
-  private func formattedUSD(_ value: Decimal) -> String {
+  private static let usdFormatter: NumberFormatter = {
     let formatter = NumberFormatter()
     formatter.numberStyle = .currency
     formatter.currencyCode = "USD"
     formatter.locale = Locale(identifier: "en_US")
-    return formatter.string(from: NSDecimalNumber(decimal: value)) ?? ""
+    return formatter
+  }()
+  private func formattedUSD(_ value: Decimal) -> String {
+    Self.usdFormatter.string(from: NSDecimalNumber(decimal: value)) ?? ""
   }
   private static let minimumAmount: Decimal = 5
   private var validAmount: Bool { guard let value = Decimal(string: amount) else { return false }; return value >= Self.minimumAmount && value <= Decimal(string: "9999.99")! }

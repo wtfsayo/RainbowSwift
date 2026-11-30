@@ -449,6 +449,7 @@
 		D3D8F121E29869739402D112 /* KeyboardFrameTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13DDB05124E3F97BBBE73CBC /* KeyboardFrameTracker.swift */; };
 		D42B964A63D5920104BA6FB2 /* id_ID.json in Resources */ = {isa = PBXBuildFile; fileRef = 2ABF4134BB6F326CF8F20C6B /* id_ID.json */; };
 		D522A4110B733DBA2CEBC032 /* AssetLineChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF676AFC8A97A32BE8615444 /* AssetLineChart.swift */; };
+		D58E865B2A6CECFB4F884110 /* EmuProxyURLProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A5ECE258664EB272FFE1EA9 /* EmuProxyURLProtocol.swift */; };
 		D60A9F16B46DA935B52D829F /* SF-Pro-Rounded-Medium.otf in Resources */ = {isa = PBXBuildFile; fileRef = 1327BEB74865FAE6A3971180 /* SF-Pro-Rounded-Medium.otf */; };
 		D6FF98D99D1C8EB5B8AC9E3B /* WalletConnectService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06C2D324391A0A27E56CDF84 /* WalletConnectService.swift */; };
 		D77DA8D6D78175B4E043B9B6 /* HyperliquidSigningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6341C0F2BE68CF3CA6A8C2C /* HyperliquidSigningTests.swift */; };
@@ -661,6 +662,7 @@
 		3A1FD88E40D3B21A7B2E3428 /* TestLaunch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestLaunch.swift; sourceTree = "<group>"; };
 		3A28B97A537FF97EE861CFA4 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		3A3A4054F93AB4AB06E2855D /* AnimatedNumber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimatedNumber.swift; sourceTree = "<group>"; };
+		3A5ECE258664EB272FFE1EA9 /* EmuProxyURLProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmuProxyURLProtocol.swift; sourceTree = "<group>"; };
 		3ABCFF4CB34CFB3D40B633E2 /* ClaimablesDecodeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaimablesDecodeTests.swift; sourceTree = "<group>"; };
 		3AC95BFCE1C6A88FD4A425C3 /* RegisterENSFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegisterENSFlow.swift; sourceTree = "<group>"; };
 		3B5DC4B5A672AF2D844384E7 /* EthereumTransactionSigner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EthereumTransactionSigner.swift; sourceTree = "<group>"; };
@@ -1870,6 +1872,7 @@
 				2EFA3E0AF52607DDD5F36277 /* Gas */,
 				3A48E859463713E674168D1E /* HardwareWallet */,
 				33D57F08205C497773FF168F /* Identity */,
+				CB27AFBBAC226F415658954C /* Networking */,
 				66F42E815C34747EDCC73234 /* Notifications */,
 				6688E25AFB39105D693A9097 /* Platform */,
 				B53434815EBF35D03558F8C8 /* RNBW */,
@@ -2129,6 +2132,14 @@
 				455985D1EC063473AF21EBC2 /* zh_CN.json */,
 			);
 			path = Localization;
+			sourceTree = "<group>";
+		};
+		CB27AFBBAC226F415658954C /* Networking */ = {
+			isa = PBXGroup;
+			children = (
+				3A5ECE258664EB272FFE1EA9 /* EmuProxyURLProtocol.swift */,
+			);
+			path = Networking;
 			sourceTree = "<group>";
 		};
 		CF77CC3494669FB8BFCA6160 /* Review */ = {
@@ -2846,6 +2857,7 @@
 				5B6028C2F02060F5D0736AF4 /* ENSRegistrationComponents.swift in Sources */,
 				07B47E53629AE5DD96D45CAE /* ENSRegistrationMetadata.swift in Sources */,
 				1A3177BF2EC07485F071A165 /* ENSTransfer.swift in Sources */,
+				D58E865B2A6CECFB4F884110 /* EmuProxyURLProtocol.swift in Sources */,
 				B27E00D2DDA19D059816EC56 /* EnsResolver.swift in Sources */,
 				25488C8CB2B7EB044EDDAB3D /* Env.swift in Sources */,
 				DB8D8585931BC55616104E22 /* EthCard.swift in Sources */,

@@ -1324,8 +1324,10 @@ struct SwapScreen: View {
     }
   }
 
+  // GasButton.tsx:140,166-178 and meteorology.ts:89-131: urgent, fast, normal (suggestion key order), then custom;
+  // each item shows its Gwei range as the subtitle (discoverabilityTitle) and an SF Symbol icon.
   @ViewBuilder private var gasSpeedMenuItems: some View {
-    ForEach([GasSpeed.normal, .fast, .urgent, .custom], id: \.self) { speed in
+    ForEach([GasSpeed.urgent, .fast, .normal, .custom], id: \.self) { speed in
       Button {
         if speed == .custom {
           openGasPanel()
@@ -1337,12 +1339,9 @@ struct SwapScreen: View {
           }
         }
       } label: {
-        Label {
-          Text(L.t("gas.speeds.\(speed.rawValue)"))
-          if let subtitle = gasSpeedSubtitle(speed) { Text(subtitle) }
-        } icon: {
-          Image(systemName: gasSpeedMenuIcon(speed))
-        }
+        Text(L.t("gas.speeds.\(speed.rawValue)"))
+        if let subtitle = gasSpeedSubtitle(speed) { Text(subtitle) }
+        Image(systemName: gasSpeedMenuIcon(speed))
       }
     }
   }
@@ -1647,9 +1646,10 @@ private struct SwapCaret: View {
   let color: Color
   let native: Bool
   @State private var started = Date()
+  @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
-    TimelineView(.animation) { context in
+    TimelineView(.animation(paused: AppEnvironment.isTest || scenePhase != .active)) { context in
       let elapsed = context.date.timeIntervalSince(started).truncatingRemainder(dividingBy: 1)
       let phase = elapsed < 0.7 ? (elapsed - 0.4) / 0.3 : (elapsed - 0.7) / 0.3
       let fade = caretCurve(max(0, phase))

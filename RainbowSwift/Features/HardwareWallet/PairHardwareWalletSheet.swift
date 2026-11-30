@@ -230,12 +230,13 @@ private struct LedgerCircles: View {
     let yOffset = CGFloat.random(in: -48...48)
   }
 
+  @Environment(\.scenePhase) private var scenePhase
   @State private var particles: [Particle] = RColor.ledgerParticles.map { Particle(color: $0) }
   @State private var connection: Double = 0
   let connected: Bool
 
   var body: some View {
-    TimelineView(.animation) { timeline in
+    TimelineView(.animation(paused: scenePhase != .active)) { timeline in
       Canvas { context, size in
         let seconds = timeline.date.timeIntervalSinceReferenceDate
         let scalar = 0.5 - 0.4 * connection

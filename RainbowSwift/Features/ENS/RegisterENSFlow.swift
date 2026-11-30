@@ -15,6 +15,7 @@ import OSLog
 
 struct RegisterENSFlow: View {
   @AppStorage(.nativeCurrency) private var currencyCode: String
+  @Environment(\.scenePhase) private var scenePhase
   private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   var initialName: String? = nil
   private var editName: String? = nil
@@ -89,6 +90,7 @@ struct RegisterENSFlow: View {
   @State private var confirmation: Confirmation = .details
   @State private var commitment: ENSCommitment?
   @State private var waitingSince: Date?
+  @State private var waitingClock = Date()
   @State private var error: String?
   @State private var recordsLoading = false
   @State private var uploading: Set<String> = []
@@ -870,9 +872,8 @@ struct RegisterENSFlow: View {
         RText(L.t("profiles.confirm.transaction_pending_description"), .deprecated16, weight: .semibold, token: .secondary60, align: .center)
       }.padding(.top, 90)
     case .waiting:
-      TimelineView(.periodic(from: .now, by: 1)) { context in
-        let seconds = max(0, 60 - Int(context.date.timeIntervalSince(waitingSince ?? context.date)))
-        VStack(spacing: 34) {
+      let seconds = max(0, 60 - Int(waitingClock.timeIntervalSince(waitingSince ?? waitingClock)))
+      VStack(spacing: 34) {
           registrationStepIndicator(2)
           if seconds == 0 {
             // LargeCountdownClock.tsx:131-135 shows the checkmark when the countdown completes.
@@ -892,8 +893,14 @@ struct RegisterENSFlow: View {
             RText(L.t("profiles.confirm.wait_one_minute"), .heading22, weight: .heavy)
             RText(L.t("profiles.confirm.wait_one_minute_description"), .deprecated16, weight: .semibold, token: .secondary60, align: .center)
           }
-        }.padding(.top, 24)
-      }
+      }.padding(.top, 24)
+        .task(id: "\(waitingSince?.timeIntervalSinceReferenceDate ?? 0)|\(scenePhase)") {
+          while !Task.isCancelled {
+            waitingClock = Date()
+            guard let waitingSince, waitingClock.timeIntervalSince(waitingSince) < 60, scenePhase == .active else { return }
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+          }
+        }
     case .primary where primaryNameToSet != nil:
       EmptyView()
     case .register, .records, .primary:
@@ -1005,7 +1012,7 @@ struct RegisterENSFlow: View {
   }
 
   private func registrationStepIndicator(_ step: Int) -> some View {
-    TimelineView(.animation) { timeline in
+    TimelineView(.animation(paused: scenePhase != .active)) { timeline in
       let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3)
       let opacity = phase < 1 ? phase : phase < 2 ? 1 : 3 - phase
       let offset = phase < 1 ? -phase : phase < 2 ? -1.0 : phase - 3

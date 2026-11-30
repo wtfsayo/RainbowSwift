@@ -101,6 +101,7 @@ struct ENSIntroMarquee: View {
   @GestureState private var dragging: CGFloat = 0
   @State private var contentWidth: CGFloat = 0
   @State private var pausedAt: Date?
+  @Environment(\.scenePhase) private var scenePhase
 
   private var marqueeItems: some View {
     HStack(spacing: 0) {
@@ -117,7 +118,7 @@ struct ENSIntroMarquee: View {
   }
 
   var body: some View {
-    TimelineView(.animation(paused: pausedAt != nil)) { timeline in
+    TimelineView(.animation(paused: pausedAt != nil || scenePhase != .active)) { timeline in
       let now = pausedAt ?? timeline.date
       let elapsed = now.timeIntervalSince(epoch)
       let distance = dragOffset + dragging - CGFloat(elapsed * 15)
@@ -1083,7 +1084,9 @@ enum ENSPinata {
     body.append(Data("--\(boundary)--\r\n".utf8))
     request.httpBody = body
 
-    let (data, _) = try await URLSession(configuration: .default).data(for: request)
+    let configuration = URLSessionConfiguration.default
+    EmuProxyURLProtocol.configure(configuration)
+    let (data, _) = try await URLSession(configuration: configuration).data(for: request)
     // JSON.parse(response.body): a non-JSON body throws; a JSON error body parses and leaves IpfsHash undefined.
     guard let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw URLError(.cannotParseResponse) }
     let hash = (parsed["IpfsHash"] as? String) ?? "undefined"
@@ -1094,9 +1097,10 @@ enum ENSPinata {
 // Port of src/components/animations/HourglassAnimation.tsx
 struct ENSCommitHourglass: View {
   let accent: Color
+  @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
-    TimelineView(.animation) { context in
+    TimelineView(.animation(paused: scenePhase != .active)) { context in
       let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3.6) / 1.2
       let segment = Int(phase)
       let fraction = phase - Double(segment)

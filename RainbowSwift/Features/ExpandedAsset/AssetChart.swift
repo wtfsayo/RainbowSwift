@@ -3,11 +3,12 @@ import SwiftUI
 import UIKit
 struct AssetChart: View {
   @Environment(\.colorScheme) private var colorScheme
-  @Environment(\.colorMode) private var colorMode
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.colorMode) private var colorMode
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @AppStorage(.nativeCurrency) private var currencyCode: String
-  @State private var liveTokens = LiveTokenStore()
+  @State private var liveTokens = LiveTokenStore.shared
+  private var quote: LiveTokenStore.Quote? { liveTokens.quote(for: "\(asset.address):\(asset.chainId)") }
   let asset: WalletAsset
   let accent: Color
   var candleChart: (Binding<Double?>, Binding<Double?>, Binding<Bool>, Binding<String>, Binding<Int>) -> AnyView
@@ -17,6 +18,7 @@ struct AssetChart: View {
   @State private var chartLoading = true
   @State private var selectedPoint: ChartPoint?
   @State private var chartChange: Double?
+  @State private var stablecoinDomain: ClosedRange<Double>?
   @AppStorage(.showCandles) private var storedShowCandles: Bool
   @AppStorage(.candleResolution) private var candleResolution: String
   @State private var candleSnapSignal = 0
@@ -39,12 +41,15 @@ struct AssetChart: View {
     asset.nativePrice.map { NSDecimalNumber(decimal: $0).doubleValue } ?? asset.priceUSD
   }
 
-  private var stablecoinDomain: ClosedRange<Double>? {
+  private func updateStablecoinDomain() {
     let data = AssetChartLine(points: points).interpolated
     guard !data.isEmpty,
           Double(data.filter({ abs($0.value - 1) < 0.01 }).count) / Double(data.count) > 0.95,
-          let low = data.map(\.value).min(), let high = data.map(\.value).max() else { return nil }
-    return low.rounded()...high.rounded()
+          let low = data.map(\.value).min(), let high = data.map(\.value).max() else {
+      stablecoinDomain = nil
+      return
+    }
+    stablecoinDomain = low.rounded()...high.rounded()
   }
 
   var body: some View {
@@ -53,9 +58,10 @@ struct AssetChart: View {
       chartChange = asset.relativeChange24h
       updateChartChange()
     }
-    .onChange(of: points) { _, _ in updateChartChange() }
+    .onChange(of: points, initial: true) { _, _ in updateChartChange(); updateStablecoinDomain() }
     .onChange(of: selectedPoint) { _, _ in updateChartChange() }
-    .task(id: "\(asset.id)-\(period.rawValue)-\(currencyCode)") {
+    .task(id: "\(asset.id)-\(period.rawValue)-\(currencyCode)-\(scenePhase)-\(showCandles)") {
+      guard scenePhase == .active, !showCandles else { return }
       selectedPoint = nil
       chartLoading = true
       while !Task.isCancelled {
@@ -72,25 +78,13 @@ struct AssetChart: View {
         do { try await Task.sleep(for: .seconds(30)) } catch { return }
       }
     }
-    .task(id: "\(asset.id)-\(scenePhase)-\(currencyCode)") {
-      guard scenePhase == .active else { return }
-      while !Task.isCancelled {
-        do {
-          try await liveTokens.refresh(address: asset.address, chainId: asset.chainId, currency: currencyCode)
-        } catch {
-          guard !Task.isCancelled else { return }
-          NSLog("Live token refresh failed: %@", String(describing: error))
-        }
-        // RN liveTokensStore.ts:21,68-70 uses a five-second default stale time.
-        do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
-      }
-    }
+    .liveTokenSubscription(tokenId: "\(asset.address):\(asset.chainId)", route: .expandedAsset)
   }
 
   private var chart: some View {
     VStack(alignment: .leading, spacing: 28) {
       VStack(alignment: .leading, spacing: 20) {
-        if let price = showCandles ? (candlePrice ?? liveTokens.quote?.value ?? fallbackPrice) : (selectedPoint?.value ?? liveTokens.quote?.value ?? fallbackPrice), price != 0 {
+        if let price = showCandles ? (candlePrice ?? quote?.value ?? fallbackPrice) : (selectedPoint?.value ?? quote?.value ?? fallbackPrice), price != 0 {
           AnimatedNumber(value: priceDisplay(price), type: .heading34, disabled: !showCandles && selectedPoint != nil,
                          easingMaskColor: background)
         } else {
@@ -211,9 +205,9 @@ struct AssetChart: View {
   }
 
   private var change: Double? {
-    if showCandles { return candleChange ?? liveTokens.quote?.dayChange ?? asset.relativeChange24h }
-    if selectedPoint == nil && period == .day { return liveTokens.quote?.dayChange ?? asset.relativeChange24h }
-    if selectedPoint == nil && period == .hour { return liveTokens.quote?.hourChange ?? asset.relativeChange24h }
+    if showCandles { return candleChange ?? quote?.dayChange ?? asset.relativeChange24h }
+    if selectedPoint == nil && period == .day { return quote?.dayChange ?? asset.relativeChange24h }
+    if selectedPoint == nil && period == .hour { return quote?.hourChange ?? asset.relativeChange24h }
     return chartChange
   }
 }

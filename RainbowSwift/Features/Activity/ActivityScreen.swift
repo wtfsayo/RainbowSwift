@@ -14,6 +14,7 @@ struct ActivityScreen: View {
   @Environment(ActivityStore.self) private var store
   @AppStorage(.nativeCurrency) private var currencyCode: String
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.scenePhase) private var scenePhase
   @State private var selectedTransaction: ActivityRowModel?
   @State private var showChangeWallet = false
   @State private var scrollOffset: CGFloat = 0
@@ -125,13 +126,14 @@ struct ActivityScreen: View {
     .background(RColor.surfacePrimary.ignoresSafeArea())
     .navigationBarBackButtonHidden(true)
     .panModalSheet(isPresented: $showChangeWallet, topOffset: 0, cornerRadius: 0, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { ChangeWalletSheet() }
+    // Routes.ios.tsx:289; config.tsx:169-176 leaves scroll interaction at its native default.
     .panModalSheet(item: $selectedTransaction, onDismiss: {
       if let address = app.account?.address { Task { await store.refresh(address: address) } }
       if let retry = retrySwap {
         retrySwap = nil
         router.retrySwap(after: retry.generation, prefill: retry.prefill)
       }
-    }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7, background: RColor.surfacePrimaryElevated, handleStyle: .slackBlur, interactWithScrollView: false) { row in
+    }, longFormHeight: .content, cornerRadius: 39, backdropOpacity: 0.7, background: RColor.surfacePrimaryElevated, handleStyle: .slackBlur) { row in
       let current = store.rows.first(where: { $0.id == row.id }) ?? row
       TransactionDetailsSheet(row: current) {
         retrySwap = (router.notificationOverlay.generation, current.swapRetryPrefill(assets: app.assetStore.userAssets ?? []))
@@ -140,8 +142,8 @@ struct ActivityScreen: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("transaction-details-sheet")
     }
-    .task(id: "\(app.account?.address ?? "")|\(currencyCode)") {
-      guard let address = app.account?.address else { return }
+    .task(id: "\(app.account?.address ?? "")|\(currencyCode)|\(scenePhase)") {
+      guard scenePhase == .active, let address = app.account?.address else { return }
       await store.refresh(address: address)
       while !Task.isCancelled {
         // RN resources/transactions/consolidatedTransactions.ts:15.

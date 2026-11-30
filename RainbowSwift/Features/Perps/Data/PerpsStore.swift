@@ -208,7 +208,7 @@ struct PerpsDex: Decodable { let name: String; let fullName: String? }
 
 struct HyperliquidInfoClient {
   var session: URLSession = .shared
-  let endpoint = URL(string: AppEnvironment.hyperliquidAPIBase + "/info")!
+  let endpoint = URL(string: "https://api.hyperliquid.xyz/info")!
 
   func request<T: Decodable>(_ body: [String: Any], as type: T.Type = T.self) async throws -> T {
     var request = URLRequest(url: endpoint)

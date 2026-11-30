@@ -15,11 +15,13 @@ struct SwapAmountSlider: View {
   let onChange: (Double) -> Void
 
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.scenePhase) private var scenePhase
   @State private var dragging = false
   @State private var dragStart = 0.0
   @State private var position = 0.0
   @State private var overshoot = 0.0
   @State private var endpoint = 0
+  @State private var quoteProgress = 0.0
 
   var body: some View {
     VStack(spacing: 14) {
@@ -27,7 +29,7 @@ struct SwapAmountSlider: View {
         if !symbol.isEmpty { RainbowCoinIcon(icon: icon, symbol: symbol, size: 16) }
         HStack(spacing: 3) {
           if hasBalance { RText(L.t(isBridging ? "swap.modal_types.bridge" : "swap.modal_types.swap"), .sub15, weight: .bold, token: colorScheme == .dark ? .labelQuaternary : .labelTertiary) }
-          TimelineView(.animation(paused: !staleOutput)) { context in
+          TimelineView(.animation(paused: !staleOutput || scenePhase != .active)) { context in
             let pulse = staleOutput ? 0.75 + 0.25 * cos(context.date.timeIntervalSinceReferenceDate * .pi) : 1
             RText(hasBalance ? "\(Int((position * 100).rounded()))%" : L.t("swap.no_balance"), .sub15, weight: .heavy, token: .labelSecondary)
               .opacity((hasBalance && position > 0 && !staleOutput ? 1 : 0.2) * pulse)
@@ -66,12 +68,16 @@ struct SwapAmountSlider: View {
         .frame(height: 16)
         .overlay(alignment: .trailing) {
           if let quoteUpdatedAt, !dragging {
-            TimelineView(.periodic(from: quoteUpdatedAt, by: 0.1)) { context in
-              let progress = max(0, min(1, 1 - context.date.timeIntervalSince(quoteUpdatedAt) / SwapRefreshPolicy.interval))
-              Capsule().fill(assetColor.opacity(0.55))
-                .frame(width: max(0, usable * CGFloat(progress)), height: 2)
-            }
-            .allowsHitTesting(false)
+            Capsule().fill(assetColor.opacity(0.55))
+              .frame(width: max(0, usable * CGFloat(quoteProgress)), height: 2)
+              .allowsHitTesting(false)
+              .task(id: "\(quoteUpdatedAt.timeIntervalSinceReferenceDate)|\(scenePhase)") {
+                while !Task.isCancelled {
+                  quoteProgress = max(0, min(1, 1 - Date().timeIntervalSince(quoteUpdatedAt) / SwapRefreshPolicy.interval))
+                  guard quoteProgress > 0, scenePhase == .active else { return }
+                  do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                }
+              }
           }
         }
         .contentShape(Rectangle().inset(by: -10))

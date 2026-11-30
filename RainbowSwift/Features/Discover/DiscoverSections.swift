@@ -31,7 +31,7 @@ struct DiscoverSections: View {
         Color.clear.preference(key: DiscoverScrollOffsetKey.self, value: -geometry.frame(in: .named("discover-scroll")).minY)
       }.frame(height: 0).id("discover-top")
       if let sections = surface.tabs.first(where: { $0.id == tab })?.items {
-        VStack(alignment: .leading, spacing: 32) {
+        LazyVStack(alignment: .leading, spacing: 32) {
           ForEach(sections) { section in
             if ["market_pill.carousel", "market_tile.carousel", "market_tile.grid"].contains(section.display ?? ""),
                let placement = section.placement {
@@ -49,12 +49,12 @@ struct DiscoverSections: View {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                       if let tokenItems {
                         ForEach(Array(tokenItems.prefix(section.limit ?? tokenItems.count))) { token in
-                          Button { onSelect(token) } label: { DiscoverTokenCard(token: token, tile: true, flexible: true) }
+                          Button { onSelect(token) } label: { DiscoverTokenCard(token: token, tile: true, flexible: true, isActive: isActive && router.selectedTab == .discover) }
                             .buttonStyle(.pressAnimation(scaleTo: 0.96))
                         }
                       } else if let perpItems {
                         ForEach(Array(perpItems.prefix(section.limit ?? perpItems.count))) { market in
-                          Button { navigateToPerps(.market(market)) } label: { DiscoverPerpCard(market: market, tile: true, flexible: true) }
+                          Button { navigateToPerps(.market(market)) } label: { DiscoverPerpCard(market: market, tile: true, flexible: true, isActive: isActive && router.selectedTab == .discover) }
                             .buttonStyle(.pressAnimation(scaleTo: 0.96))
                         }
                       } else {
@@ -63,15 +63,15 @@ struct DiscoverSections: View {
                     }.padding(.horizontal, 12)
                   } else {
                     ScrollView(.horizontal) {
-                      HStack(spacing: 12) {
+                      LazyHStack(spacing: 12) {
                         if let tokenItems {
                           ForEach(Array(tokenItems.prefix(section.limit ?? tokenItems.count))) { token in
-                            Button { onSelect(token) } label: { DiscoverTokenCard(token: token, tile: isTile) }
+                            Button { onSelect(token) } label: { DiscoverTokenCard(token: token, tile: isTile, isActive: isActive && router.selectedTab == .discover) }
                               .buttonStyle(.pressAnimation(scaleTo: 0.96))
                           }
                         } else if let perpItems {
                           ForEach(Array(perpItems.prefix(section.limit ?? perpItems.count))) { market in
-                            Button { navigateToPerps(.market(market)) } label: { DiscoverPerpCard(market: market, tile: isTile) }
+                            Button { navigateToPerps(.market(market)) } label: { DiscoverPerpCard(market: market, tile: isTile, isActive: isActive && router.selectedTab == .discover) }
                               .buttonStyle(.plain)
                           }
                         } else {
@@ -93,16 +93,16 @@ struct DiscoverSections: View {
                 VStack(alignment: .leading, spacing: 20) {
                   title(section, root: surface.placementSources[placement] == "hyperliquid" ? "perps" : "tokens",
                         loaded: !(items?.isEmpty ?? true) || !(perpItems?.isEmpty ?? true))
-                  VStack(spacing: 8) {
+                  LazyVStack(spacing: 8) {
                     if let items {
                       ForEach(Array(items.prefix(section.limit ?? items.count))) { token in
-                        Button { onSelect(token) } label: { DiscoverMarketRow(token: token) }
+                        Button { onSelect(token) } label: { DiscoverMarketRow(token: token, isActive: isActive && router.selectedTab == .discover) }
                           .buttonStyle(.pressAnimation(scaleTo: 0.96))
                       }
                     } else if let perpItems {
                       ForEach(Array(perpItems.prefix(section.limit ?? perpItems.count))) { market in
                         Button { navigateToPerps(.market(market)) } label: {
-                          DiscoverPerpRow(market: market)
+                          DiscoverPerpRow(market: market, isActive: isActive && router.selectedTab == .discover)
                         }.buttonStyle(.plain)
                       }
                     } else {
@@ -124,7 +124,7 @@ struct DiscoverSections: View {
                     LazyHStack(spacing: 12) {
                       if let items {
                         ForEach(Array(items.prefix(section.limit ?? items.count))) { event in
-                          DiscoverPredictionCard(event: event, isActive: isActive) { selectedEvent = event }
+                          DiscoverPredictionCard(event: event, isActive: isActive && router.selectedTab == .discover) { selectedEvent = event }
                         }
                       } else {
                         ForEach(0..<5) { _ in BlockSkeleton(borderRadius: 30).frame(width: 280, height: 280) }
@@ -146,9 +146,9 @@ struct DiscoverSections: View {
                   if let items {
                     let visible = expandedPredictionSections.contains(section.id) ? items : Array(items.prefix(section.limit ?? items.count))
                     if isList {
-                      VStack(spacing: 8) {
+                      LazyVStack(spacing: 8) {
                         ForEach(visible) { event in
-                          Button { selectedEvent = event } label: { DiscoverPredictionEventCard(event: event, isActive: isActive) }
+                          Button { selectedEvent = event } label: { DiscoverPredictionEventCard(event: event, isActive: isActive && router.selectedTab == .discover) }
                             .buttonStyle(.pressAnimation(scaleTo: 0.96))
                         }
                         if visible.count < items.count {
@@ -164,7 +164,7 @@ struct DiscoverSections: View {
                     } else if isGrid {
                       LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                         ForEach(visible) { event in
-                          Button { selectedEvent = event } label: { DiscoverPredictionEventCard(event: event, isActive: isActive) }
+                          Button { selectedEvent = event } label: { DiscoverPredictionEventCard(event: event, isActive: isActive && router.selectedTab == .discover) }
                             .buttonStyle(.pressAnimation(scaleTo: 0.96))
                         }
                       }.padding(.horizontal, 12)
@@ -172,7 +172,7 @@ struct DiscoverSections: View {
                       ScrollView(.horizontal) {
                         LazyHStack(spacing: isEvent ? 8 : 12) {
                           ForEach(visible) { event in
-                            Button { selectedEvent = event } label: { DiscoverPredictionEventCard(event: event, isActive: isActive) }
+                            Button { selectedEvent = event } label: { DiscoverPredictionEventCard(event: event, isActive: isActive && router.selectedTab == .discover) }
                               .buttonStyle(.pressAnimation(scaleTo: 0.96))
                               .frame(width: isEvent ? UIScreen.main.bounds.width - (visible.count == 1 ? 24 : 30) : (UIScreen.main.bounds.width - 48) / 2)
                           }
@@ -341,6 +341,7 @@ private struct DiscoverPerpCard: View {
   let market: PerpsMarket
   let tile: Bool
   var flexible = false
+  let isActive: Bool
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
   @State private var livePrices = DiscoverPerpPrices.shared
@@ -370,7 +371,7 @@ private struct DiscoverPerpCard: View {
             RText(String(format: "%@ %.2f%%", change >= 0 ? "↑" : "↓", abs(change)), .sub15, weight: .bold,
                   color: change >= 0 ? RColor.positive : RColor.negative)
           }
-          DiscoverPerpSparkline(market: market, price: price).frame(height: 52).padding(.top, 6)
+          DiscoverPerpSparkline(market: market, price: price, isActive: isActive).frame(height: 52).padding(.top, 6)
           Spacer(minLength: 0)
           VStack(alignment: .leading, spacing: 12) {
             RText(market.symbol.components(separatedBy: ":").last ?? market.symbol, .body17, weight: .bold, numberOfLines: 1)
@@ -411,8 +412,8 @@ private struct DiscoverPerpCard: View {
         .overlay(Capsule().strokeBorder((colorScheme == .dark ? RColor.Wallet.white05 : RColor.Wallet.white80)))
       }
     }
-    .task(id: "\(market.dex)-\(scenePhase)") {
-      guard scenePhase == .active else { return }
+    .task(id: "\(market.dex)-\(scenePhase)-\(isActive)") {
+      guard isActive && scenePhase == .active else { return }
       await livePrices.subscribe(dex: market.dex)
     }
   }
@@ -458,6 +459,8 @@ private struct DiscoverPerpIcon: View {
 private struct DiscoverPerpSparkline: View {
   let market: PerpsMarket
   let price: String
+  let isActive: Bool
+  @Environment(\.scenePhase) private var scenePhase
   @State private var points: [Double] = []
   private var positive: Bool { (Double(price) ?? 0) >= (Double(market.context.prevDayPx) ?? 0) }
   var body: some View {
@@ -468,19 +471,24 @@ private struct DiscoverPerpSparkline: View {
       DiscoverSparkline(points: points)
         .stroke(positive ? RColor.positive : RColor.negative, style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
     }
-      .task(id: market.symbol) {
-        let end = Int64(Date().timeIntervalSince1970 * 1000)
-        let candles: [PerpsCandle]? = try? await HyperliquidInfoClient().request(["type": "candleSnapshot", "req": [
-          "coin": market.symbol, "interval": "1h", "startTime": end - 86_400_000, "endTime": end
-        ]])
-        points = (candles ?? []).filter { $0.T > end - 86_400_000 && $0.T < end }
-          .sorted { $0.T < $1.T }.compactMap { Double($0.c) }
+      .task(id: "\(market.symbol)-\(scenePhase)-\(isActive)") {
+        guard isActive && scenePhase == .active else { return }
+        let symbol = market.symbol
+        if let result = await DiscoverChartCache.load(key: "perp:\(symbol)", fetch: {
+          let end = Int64(Date().timeIntervalSince1970 * 1000)
+          guard let candles: [PerpsCandle] = try? await HyperliquidInfoClient().request(["type": "candleSnapshot", "req": [
+            "coin": symbol, "interval": "1h", "startTime": end - 86_400_000, "endTime": end
+          ]]) else { return nil }
+          return candles.filter { $0.T > end - 86_400_000 && $0.T < end }
+            .sorted { $0.T < $1.T }.compactMap { Double($0.c) }
+        }), !Task.isCancelled, points != result { points = result }
       }
   }
 }
 
 private struct DiscoverPerpRow: View {
   let market: PerpsMarket
+  let isActive: Bool
   @Environment(\.scenePhase) private var scenePhase
   @State private var livePrices = DiscoverPerpPrices.shared
   private var price: String {
@@ -502,12 +510,12 @@ private struct DiscoverPerpRow: View {
         }
       }
       Spacer(minLength: 0)
-      DiscoverPerpSparkline(market: market, price: price).frame(width: 64, height: 34).padding(.trailing, 4)
+      DiscoverPerpSparkline(market: market, price: price, isActive: isActive).frame(width: 64, height: 34).padding(.trailing, 4)
     }
     .padding(.leading, 12).padding(.trailing, 18).frame(height: 64)
     .background(RColor.surfaceSecondaryElevated.opacity(0.4), in: RoundedRectangle(cornerRadius: 24))
-    .task(id: "\(market.dex)-\(scenePhase)") {
-      guard scenePhase == .active else { return }
+    .task(id: "\(market.dex)-\(scenePhase)-\(isActive)") {
+      guard isActive && scenePhase == .active else { return }
       await livePrices.subscribe(dex: market.dex)
     }
   }
@@ -690,17 +698,18 @@ private struct DiscoverMarketRow: View {
   @Environment(\.scenePhase) private var scenePhase
   @AppStorage(.nativeCurrency) private var currencyCode: String
   private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
-  @State private var liveTokens = LiveTokenStore()
+  @State private var liveTokens = LiveTokenStore.shared
+  private var quote: LiveTokenStore.Quote? { liveTokens.quote(for: "\(token.address):\(token.chainId)") }
   @State private var chartPoints: [Double]?
   let token: DiscoverMarketToken
+  let isActive: Bool
   @State private var accent = Color.clear
   private var livePrice: Double {
-    guard let quote = liveTokens.quote, let updateTime = quote.updateTime,
-          let date = ISO8601DateFormatter().date(from: updateTime) ?? ISO8601DateFormatter.fractional.date(from: updateTime),
+    guard let quote, let date = quote.updatedAt,
           floor(date.timeIntervalSince1970) >= token.priceUpdatedAt else { return token.price }
     return quote.value ?? token.price
   }
-  private var liveChange: Double { liveTokens.quote?.dayChange ?? token.change }
+  private var liveChange: Double { quote?.dayChange ?? token.change }
   private var points: [Double] { chartPoints ?? token.points }
   private var changeColor: Color {
     liveChange > 0 ? RColor.positive : liveChange < 0 ? RColor.negative : RColor.labelTertiary
@@ -749,8 +758,30 @@ private struct DiscoverMarketRow: View {
       let color = await AssetColor.color(for: token.walletAsset(networks: [:]), isDark: colorScheme == .dark)
       if !Task.isCancelled { accent = color }
     }
-    .modifier(DiscoverTokenPolling(token: token, currency: currencyCode, scenePhase: scenePhase,
-                                   liveTokens: liveTokens, chartPoints: $chartPoints))
+    .liveTokenSubscription(tokenId: "\(token.address):\(token.chainId)", route: .discover)
+    .modifier(DiscoverTokenPolling(token: token, currency: currencyCode, scenePhase: scenePhase, isActive: isActive, chartPoints: $chartPoints))
+  }
+}
+
+@MainActor private enum DiscoverChartCache {
+  private struct Entry {
+    let points: [Double]
+    let fetchedAt: Date
+  }
+  private static var entries: [String: Entry] = [:]
+  private static var pending: [String: Task<[Double]?, Never>] = [:]
+
+  static func load(key: String, fetch: @escaping @MainActor () async -> [Double]?) async -> [Double]? {
+    let now = Date()
+    entries = entries.filter { now.timeIntervalSince($0.value.fetchedAt) < 300 }
+    if let entry = entries[key], now.timeIntervalSince(entry.fetchedAt) < 120 { return entry.points }
+    if let task = pending[key] { return await task.value }
+    let task = Task { await fetch() }
+    pending[key] = task
+    let points = await task.value
+    pending[key] = nil
+    if let points { entries[key] = Entry(points: points, fetchedAt: Date()) }
+    return points
   }
 }
 
@@ -758,32 +789,24 @@ private struct DiscoverTokenPolling: ViewModifier {
   let token: DiscoverMarketToken
   let currency: String
   let scenePhase: ScenePhase
-  let liveTokens: LiveTokenStore
+  let isActive: Bool
   @Binding var chartPoints: [Double]?
 
   func body(content: Content) -> some View {
     content
-      .task(id: "\(token.id)-\(currency)-\(scenePhase)") {
-        guard scenePhase == .active else { return }
-        while !Task.isCancelled {
-          try? await liveTokens.refresh(address: token.address, chainId: token.chainId, currency: currency)
-          // RN liveTokensStore.ts:21,68-70 uses a five-second default stale time.
-          do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
-        }
-      }
-      .task(id: "\(token.id)-\(currency)-\(scenePhase)") {
-        chartPoints = nil
-        guard scenePhase == .active else { return }
+      .onChange(of: "\(token.id)-\(currency)") { _, _ in chartPoints = nil }
+      .task(id: "\(token.id)-\(currency)-\(scenePhase)-\(isActive)") {
+        guard isActive && scenePhase == .active else { return }
         let query = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { priceCharts { day { points } } } }"
         while !Task.isCancelled {
-          if let result = try? await ExternalTokenCache.fetch(address: token.address, chainID: token.chainId, currency: currency, query: query),
-             !Task.isCancelled,
-             let charts = result["priceCharts"] as? [String: Any],
-             let day = charts["day"] as? [String: Any],
-             let rawPoints = day["points"] as? [[Double]] {
-            chartPoints = rawPoints.compactMap { $0.count >= 2 && $0[1].isFinite ? $0[1] : nil }
-          }
-          // RN createLineChartDataStore.ts:94,98-99 refreshes stale chart data after two minutes.
+          let key = "token:\(token.address.lowercased()):\(token.chainId):\(currency)"
+          if let points = await DiscoverChartCache.load(key: key, fetch: {
+            guard let result = try? await ExternalTokenCache.fetch(address: token.address, chainID: token.chainId, currency: currency, query: query),
+                  let charts = result["priceCharts"] as? [String: Any],
+                  let day = charts["day"] as? [String: Any],
+                  let rawPoints = day["points"] as? [[Double]] else { return nil }
+            return rawPoints.compactMap { $0.count >= 2 && $0[1].isFinite ? $0[1] : nil }
+          }), !Task.isCancelled, chartPoints != points { chartPoints = points }
           do { try await Task.sleep(for: .seconds(120)) } catch { return }
         }
       }
@@ -1011,16 +1034,18 @@ private struct DiscoverTokenCard: View {
   let token: DiscoverMarketToken
   let tile: Bool
   var flexible = false
+  let isActive: Bool
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var scenePhase
   @AppStorage(.nativeCurrency) private var currencyCode: String
   private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
-  @State private var liveTokens = LiveTokenStore()
+  @State private var liveTokens = LiveTokenStore.shared
+  private var quote: LiveTokenStore.Quote? { liveTokens.quote(for: "\(token.address):\(token.chainId)") }
   @State private var chartPoints: [Double]?
   @State private var accent = Color.clear
 
-  private var livePrice: Double { liveTokens.quote?.value ?? token.price }
-  private var liveChange: Double { liveTokens.quote?.dayChange ?? token.change }
+  private var livePrice: Double { quote?.value ?? token.price }
+  private var liveChange: Double { quote?.dayChange ?? token.change }
   private var points: [Double] { chartPoints ?? token.points }
 
   private var changeColor: Color {
@@ -1092,8 +1117,8 @@ private struct DiscoverTokenCard: View {
       let color = await AssetColor.color(for: token.walletAsset(networks: [:]), isDark: colorScheme == .dark)
       if !Task.isCancelled { accent = color }
     }
-    .modifier(DiscoverTokenPolling(token: token, currency: currencyCode, scenePhase: scenePhase,
-                                   liveTokens: liveTokens, chartPoints: $chartPoints))
+    .liveTokenSubscription(tokenId: "\(token.address):\(token.chainId)", route: .discover)
+    .modifier(DiscoverTokenPolling(token: token, currency: currencyCode, scenePhase: scenePhase, isActive: isActive, chartPoints: $chartPoints))
   }
 }
 

@@ -24,6 +24,7 @@ struct WelcomeScreen: View {
 
   @Environment(\.openURL) private var openURL
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.scenePhase) private var scenePhase
   @State private var started = false
   @State private var contentScale: CGFloat = 1
   @State private var buttonScale: CGFloat = 1
@@ -39,7 +40,7 @@ struct WelcomeScreen: View {
           .offset(y: (geo.safeAreaInsets.bottom - geo.safeAreaInsets.top) / 2)
 
         // screens/WelcomeScreen/WelcomeScreen.tsx:91 suppresses animation in test mode.
-        TimelineView(.animation(paused: AppEnvironment.isTest)) { timeline in
+        TimelineView(.animation(paused: AppEnvironment.isTest || scenePhase != .active)) { timeline in
           let color = AppEnvironment.isTest ? RColor.welcomeAnimation[0] : cycleColor(at: timeline.date)
           VStack(spacing: 0) {
             color

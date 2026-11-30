@@ -7,7 +7,7 @@ final class WalletDataCoordinator {
   let ethCard = EthCardLoader()
   var ethBadgeURL: URL? = BackendNetworksStore.shared.networks.first { $0.id == 1 }?.icons?.badgeURL.flatMap(URL.init(string:))
   let nftStore = NFTStore()
-  let liveTokens = LiveTokenStore()
+  let liveTokens = LiveTokenStore.shared
   let balancePositions = PositionsStore()
   let balanceClaimables = ClaimablesStore()
   let perps = PerpsStore.shared

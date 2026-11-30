@@ -5,6 +5,7 @@ import SwiftUI
 struct PerpsTradeDetailsGraphic: View {
   let trade: PerpsTrade
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.scenePhase) private var scenePhase
   @State private var sparks = (0..<12).map { _ in Spark() }
 
   private struct Spark {
@@ -72,7 +73,7 @@ struct PerpsTradeDetailsGraphic: View {
 
   var body: some View {
     GeometryReader { geometry in
-      TimelineView(.animation(paused: outcome == .info)) { timeline in
+      TimelineView(.animation(paused: outcome == .info || scenePhase != .active)) { timeline in
         Canvas { context, size in
           let width = size.width
           let dark = colorScheme == .dark
@@ -123,8 +124,8 @@ struct PerpsTradeDetailsGraphic: View {
     }
     .frame(height: 245)
     .clipped()
-    .task(id: outcome == .info) {
-      guard outcome != .info else { return }
+    .task(id: outcome != .info && scenePhase == .active) {
+      guard outcome != .info, scenePhase == .active else { return }
       await withTaskGroup(of: Void.self) { group in
         for index in sparks.indices {
           group.addTask { await animateSpark(index) }

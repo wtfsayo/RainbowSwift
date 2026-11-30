@@ -226,9 +226,7 @@ struct UniqueTokenExpandedSheet: View {
       }
       guard !text.isEmpty, !text.hasPrefix("http://") else { return nil }
       let original = text
-      let parser = DateFormatter()
-      parser.locale = Locale(identifier: "en_US_POSIX")
-      parser.dateFormat = "dd-MMM-yyyy"
+      let parser = Self.traitDateParser
       var lowercase = false
       if name != "date" {
         if let date = parser.date(from: text) {
@@ -249,14 +247,27 @@ struct UniqueTokenExpandedSheet: View {
     }
   }
 
-  private func traitDate(_ date: Date) -> String {
+  private static let traitDateParser: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = "dd-MMM-yyyy"
+    return formatter
+  }()
+  private static let traitMonthFormatter: DateFormatter = {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.dateFormat = "MMM"
+    return formatter
+  }()
+  private static let traitOrdinalFormatter: NumberFormatter = {
+    let formatter = NumberFormatter()
+    formatter.numberStyle = .ordinal
+    return formatter
+  }()
+
+  private func traitDate(_ date: Date) -> String {
     let day = Calendar.current.component(.day, from: date)
-    let ordinal = NumberFormatter()
-    ordinal.numberStyle = .ordinal
-    return "\(formatter.string(from: date)) \(ordinal.string(from: NSNumber(value: day)) ?? String(day)), \(Calendar.current.component(.year, from: date))"
+    return "\(Self.traitMonthFormatter.string(from: date)) \(Self.traitOrdinalFormatter.string(from: NSNumber(value: day)) ?? String(day)), \(Calendar.current.component(.year, from: date))"
   }
 
   private func markdown(_ text: String) -> some View {

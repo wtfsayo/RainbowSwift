@@ -342,7 +342,9 @@ private final class WalletConnectSocket: NSObject, WebSocketConnecting, URLSessi
   private var socket: URLSessionWebSocketTask?
   init(url: URL) { request = URLRequest(url: url) }
   func connect() {
-    let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+    let configuration = URLSessionConfiguration.default
+    EmuProxyURLProtocol.configure(configuration)
+    let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
     self.session = session
     let socket = session.webSocketTask(with: request)
     self.socket = socket

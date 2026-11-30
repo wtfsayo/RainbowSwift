@@ -83,6 +83,10 @@ struct PerpsNavigator: View {
     .panModalSheet(isPresented: isDestination { if case .explain = $0 { true } else { false } }, topOffset: 0, cornerRadius: 0, backdropOpacity: 0.8, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { PerpsExplainSheet() }
     .environment(store)
     .environment(polling)
+    .onChange(of: polling.isNewPositionScreenActive, initial: true) { _, active in
+      LiveTokenStore.shared.setPerpsFast(active)
+    }
+    .onDisappear { LiveTokenStore.shared.setPerpsFast(false) }
     .onAppear {
       guard !didInitializeDestination else { return }
       didInitializeDestination = true
@@ -383,22 +387,15 @@ struct PerpsAccountScreen: View {
 private struct PerpsPositionMarkPrice: View {
   let symbol: String
   let fallback: String?
-  @Environment(\.scenePhase) private var scenePhase
-  @State private var liveTokens = LiveTokenStore()
+  @State private var liveTokens = LiveTokenStore.shared
+  private var quote: LiveTokenStore.Quote? { liveTokens.quote(for: "\(symbol):\(PerpsDepositExecution.hypercoreChainID)") }
+  private var livePrice: String? { quote?.midPrice ?? quote?.price }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       RText(L.t("perps.positions.mark_price"), .mini11, weight: .bold, token: .labelQuaternary)
-      RText((liveTokens.quote?.midPrice ?? liveTokens.quote?.price ?? fallback).map(perpsAssetPrice) ?? "-", .sub15, weight: .heavy)
+      RText((livePrice ?? fallback).map(perpsAssetPrice) ?? "-", .sub15, weight: .heavy)
     }
-    .task(id: "\(symbol)-\(scenePhase)") {
-      guard scenePhase == .active else { return }
-      // RN liveTokensStore.ts:21-27 polls active-route subscriptions at two or five seconds.
-      while !Task.isCancelled {
-        do { try await liveTokens.refresh(address: symbol, chainId: PerpsDepositExecution.hypercoreChainID, currency: "USD") }
-        catch { if !Task.isCancelled { Log.warn("[perps] mark price refresh failed: \(error.localizedDescription)") } }
-        do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
-      }
-    }
+    .liveTokenSubscription(tokenId: "\(symbol):\(PerpsDepositExecution.hypercoreChainID)", route: .perps)
   }
 }

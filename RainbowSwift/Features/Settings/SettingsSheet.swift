@@ -271,11 +271,12 @@ struct SettingsSheet: View {
     .alert(L.t("settings.notifications_section.error_alert_title"), isPresented: Binding(get: { notificationState.error != nil }, set: { if !$0 { notificationState.error = nil } })) {
       Button(L.t("button.ok"), role: .cancel) { notificationState.error = nil }
     } message: { Text(notificationState.error ?? "") }
+    // Routes.ios.tsx:186,229; config.tsx:139-157,409-420 use the native scroll interaction default.
     .panModalSheet(isPresented: $cloudState.showingCloudBackup, onDismiss: {
       cloudState.cloudBackupAccount = nil
       cloudState.cloudBackupAddToCurrent = false
       refreshCloudBackups()
-    }, background: RColor.surfaceSecondary, handleStyle: .sheet, interactWithScrollView: false,
+    }, background: RColor.surfaceSecondary, handleStyle: .sheet,
        avoidsKeyboard: true) {
       CloudBackupCreateSheet(account: cloudState.cloudBackupAccount, addToCurrentBackup: cloudState.cloudBackupAddToCurrent)
     }
@@ -303,7 +304,7 @@ struct SettingsSheet: View {
       Button(L.t("button.ok"), role: .cancel) {}
     }
     .panModalSheet(isPresented: $cloudState.showingBackupLearn, backdropOpacity: 1,
-                   handleStyle: .sheet, interactWithScrollView: false,
+                   handleStyle: .sheet,
                    transitionDuration: 0.3, springDamping: 1) {
       LearnWebViewScreen(url: URL(string: "https://learn.rainbow.me/the-importance-of-backups")!)
     }
@@ -319,8 +320,7 @@ struct SettingsSheet: View {
         secretState.isBackingUp = true
         navigation.path.append(.warning)
       }
-    }, longFormHeight: .fixed(424), background: RColor.surfaceSecondary, handleStyle: .sheet,
-       interactWithScrollView: false) {
+    }, longFormHeight: .fixed(424), background: RColor.surfaceSecondary, handleStyle: .sheet) {
       BackupPrompt(variant: BackupsStore.backupProvider == .cloud ? .cloud : .manual, onDone: {
         creationState.showingNewWalletBackup = false
       }, onBackup: {
@@ -906,7 +906,7 @@ struct SettingsSheet: View {
               group {
                 backupAction(L.t("back_up.cloud.most_recent_backup"), icon: "􀣔") { cloudState.selectedCloudBackup = latest }
               }
-              RText(L.t("back_up.cloud.latest_backup", ["date": backupDate(latest.lastModified ?? latest.date, format: "M/d/yy 'at' h:mm a")]), .caption14, token: .secondary60).padding(.horizontal, 16)
+              RText(L.t("back_up.cloud.latest_backup", ["date": Self.backupTimestampFormatter.string(from: latest.lastModified ?? latest.date)]), .caption14, token: .secondary60).padding(.horizontal, 16)
             }
           }
           RText(L.t("back_up.cloud.older_backups"), .caption14, weight: .bold, token: .secondary60).padding(.horizontal, 16)
@@ -918,7 +918,7 @@ struct SettingsSheet: View {
                 if index > 0 { separator }
                 Button { cloudState.selectedCloudBackup = file } label: {
                   HStack {
-                    RText(L.t("back_up.cloud.older_backups_title", ["date": backupDate(file.date, format: "M/d/yy"), "time": backupDate(file.date, format: "h:mm a")]), itemType, token: .action, numberOfLines: 1)
+                    RText(L.t("back_up.cloud.older_backups_title", ["date": Self.backupDayFormatter.string(from: file.date), "time": Self.backupTimeFormatter.string(from: file.date)]), itemType, token: .action, numberOfLines: 1)
                     Spacer(minLength: 0)
                   }.padding(.horizontal, 16).frame(height: 52).contentShape(Rectangle())
                 }.buttonStyle(.pressAnimation(scaleTo: 0.96))
@@ -931,11 +931,15 @@ struct SettingsSheet: View {
     }.background(RColor.surfacePrimary)
   }
 
-  private func backupDate(_ date: Date, format: String) -> String {
+  private static let backupTimestampFormatter = backupFormatter("M/d/yy 'at' h:mm a")
+  private static let backupDayFormatter = backupFormatter("M/d/yy")
+  private static let backupTimeFormatter = backupFormatter("h:mm a")
+
+  private static func backupFormatter(_ format: String) -> DateFormatter {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.dateFormat = format
-    return formatter.string(from: date)
+    return formatter
   }
 
   private func deleteCloudBackups() {
@@ -1057,7 +1061,7 @@ struct SettingsSheet: View {
               }
             }
             if !isBackedUp(account), BackupsStore.backupProvider == .cloud, let latest = cloudFiles.first {
-              RText(L.t("back_up.cloud.latest_backup", ["date": backupDate(latest.lastModified ?? latest.date, format: "M/d/yy 'at' h:mm a")]), .caption14, token: .secondary60)
+              RText(L.t("back_up.cloud.latest_backup", ["date": Self.backupTimestampFormatter.string(from: latest.lastModified ?? latest.date)]), .caption14, token: .secondary60)
                 .padding(.horizontal, 16)
             }
           }.padding(.horizontal, 19).padding(.top, 36)

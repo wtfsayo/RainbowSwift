@@ -749,6 +749,16 @@ private func aboutStat(_ icon: String, _ title: String, _ value: String, highlig
     .background(highlighted ? perpsGreen.opacity(0.03) : .clear, in: RoundedRectangle(cornerRadius: 14))
     .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(highlighted ? perpsGreen.opacity(0.02) : .clear, lineWidth: 5 / 3))
 }
+private let compactUSDFormatters: [NumberFormatter] = [false, true].map { grouped in
+  let formatter = NumberFormatter()
+  formatter.locale = Locale(identifier: "en_US_POSIX")
+  formatter.numberStyle = .decimal
+  formatter.usesGroupingSeparator = grouped
+  formatter.minimumFractionDigits = grouped ? 2 : 0
+  formatter.maximumFractionDigits = 2
+  return formatter
+}
+
 private func compactUSD(_ value: Decimal) -> String {
   let magnitude = abs(value)
   let divisor: Decimal = magnitude >= 1_000_000_000_000 ? 1_000_000_000_000 : magnitude >= 1_000_000_000 ? 1_000_000_000 : magnitude >= 1_000_000 ? 1_000_000 : magnitude >= 1_000 ? 1_000 : 1
@@ -756,13 +766,7 @@ private func compactUSD(_ value: Decimal) -> String {
   var scaled = magnitude / divisor
   var rounded = Decimal()
   NSDecimalRound(&rounded, &scaled, 2, .plain)
-  let formatter = NumberFormatter()
-  formatter.locale = Locale(identifier: "en_US_POSIX")
-  formatter.numberStyle = .decimal
-  formatter.usesGroupingSeparator = suffix.isEmpty
-  formatter.minimumFractionDigits = suffix.isEmpty ? 2 : 0
-  formatter.maximumFractionDigits = 2
-  let formatted = formatter.string(from: NSDecimalNumber(decimal: rounded)) ?? "0"
+  let formatted = compactUSDFormatters[suffix.isEmpty ? 1 : 0].string(from: NSDecimalNumber(decimal: rounded)) ?? "0"
   return "\(value < 0 ? "-" : "")$\(formatted)\(suffix)"
 }
 private func percent(_ value: String) -> String { "\(AmountFormatting.plainString(perpsDecimal(value) * 100))%" }

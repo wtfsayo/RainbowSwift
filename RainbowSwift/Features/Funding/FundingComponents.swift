@@ -253,14 +253,16 @@ struct FundingNumberPad: View {
 struct FundingCaret: View {
   let color: Color
   let value: String
+  @Environment(\.scenePhase) private var scenePhase
   @State private var visible = true
 
   var body: some View {
     RoundedRectangle(cornerRadius: 1).fill(color)
       .frame(width: 3, height: 41)
       .opacity(visible ? 1 : 0)
-      .task(id: value) {
+      .task(id: "\(value)|\(scenePhase)") {
         visible = true
+        guard scenePhase == .active else { return }
         // RN InputValueCaret.tsx:32-42 animates the caret on a 400 ms interval.
         while !Task.isCancelled {
           try? await Task.sleep(for: .milliseconds(400))
