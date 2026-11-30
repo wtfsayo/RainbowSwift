@@ -26,7 +26,6 @@ extension Preference where Value == Data? {
   private(set) var unpinnedAddresses: [String]
   private(set) var hasAutoPinnedAddresses: Bool
   private(set) var hasShownEditHintTooltip: Bool
-  private var loading = false
 
   private init() {
     let saved = Preference<Data?>.pinnedWallets.value.flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } ?? Saved()
@@ -65,16 +64,14 @@ extension Preference where Value == Data? {
     persist()
   }
 
-  /// ChangeWalletSheet.tsx:152-173: once the shared wallet summary (with its retries) has counts, pin the owned
-  /// wallets with the most Rainbow transactions.
-  func autoPin(wallets: [Account], currency: String) async throws {
-    guard !loading, !hasAutoPinnedAddresses, pinnedAddresses.isEmpty else { return }
+  /// ChangeWalletSheet.tsx:78-80,152-165; useWalletTransactionCounts.ts:18-38.
+  /// A failed or absent summary must not be treated as zero transaction counts.
+  func autoPin(wallets: [Account], allAddresses: [String], currency: String, initialPinnedAddressCount: Int) async throws {
+    guard !hasAutoPinnedAddresses, initialPinnedAddressCount == 0 else { return }
     let eligible = wallets.filter { !$0.isReadOnly }
     guard !eligible.isEmpty else { return }
-    loading = true
-    defer { loading = false }
-    let counts = try await WalletSummaryClient().transactionCounts(addresses: wallets.map(\.address), currency: currency)
-    guard !hasAutoPinnedAddresses, pinnedAddresses.isEmpty else { return }
+    let counts = try await WalletSummaryClient().transactionCounts(addresses: allAddresses, currency: currency)
+    guard !Task.isCancelled, !hasAutoPinnedAddresses else { return }
     func count(_ account: Account) -> Int { counts[account.address.lowercased()] ?? 0 }
     let ranked = eligible.enumerated().sorted {
       let lhs = count($0.element), rhs = count($1.element)

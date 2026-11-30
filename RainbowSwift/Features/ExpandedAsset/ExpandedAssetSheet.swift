@@ -44,8 +44,7 @@ struct ExpandedAssetSheet: View {
   @State private var showRestore = false
   @State private var backupAfterRestore = false
   @State private var showBackupPrompt = false
-  @State private var swapPrefill: SwapPrefill?
-  @State private var showSwapSheet = false
+  @State private var swapSelection: AssetSwapSelection?
   @State private var airdrops = AirdropsStore()
   @State private var claimOpen = true
   @State private var selectedClaim: Airdrop?
@@ -188,10 +187,27 @@ struct ExpandedAssetSheet: View {
                   router.presentBuy()
                 }
               } label: {
-                // BuyActionButton.tsx:47-48 uses the cash feature flag for its label.
-                RText("􀍰 \(router.isCashEnabled ? L.t("cash.add_cash") : L.t("button.buy_eth"))", .title20, weight: .heavy, token: .label, numberOfLines: 1, align: .center)
-                  .padding(.horizontal, 19)
+                // BuyActionButton.tsx:47-48 wraps the card glyph above the clipped label in a narrow column.
+                Color.clear
                   .frame(maxWidth: .infinity).frame(height: 48)
+                  .overlay {
+                    GeometryReader { geometry in
+                      ViewThatFits(in: .horizontal) {
+                        RText("􀍰 \(router.isCashEnabled ? L.t("cash.add_cash") : L.t("button.buy_eth"))", .title20, weight: .heavy, token: .label, numberOfLines: 1)
+                          .fixedSize(horizontal: true, vertical: false)
+                        VStack(spacing: 0) {
+                          RText("􀍰", .title20, weight: .heavy, token: .label, numberOfLines: 1)
+                            .frame(height: 22)
+                          RText(router.isCashEnabled ? L.t("cash.add_cash") : L.t("button.buy_eth"), .title20, weight: .heavy, token: .label, numberOfLines: 1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .frame(width: max(0, geometry.size.width - 28), height: 22, alignment: .leading)
+                            .clipShape(Rectangle())
+                        }
+                      }
+                      .frame(width: max(0, geometry.size.width - 16), height: geometry.size.height)
+                      .frame(width: geometry.size.width)
+                    }
+                  }
                   .background(accent, in: Capsule())
               }.buttonStyle(.pressAnimation(scaleTo: 0.9))
             }
@@ -243,10 +259,10 @@ struct ExpandedAssetSheet: View {
                    background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) { selection in
       SpotPnlSheet(asset: asset, wallet: selection.address, initialTrade: selection.trade, marketCap: metadata?.marketCap?.value)
     }
-    .panModalSheet(isPresented: $showSwapSheet, longFormHeight: .full, topOffset: 0, cornerRadius: 0,
+    .panModalSheet(item: $swapSelection, longFormHeight: .full, topOffset: 0, cornerRadius: 0,
                    backdropOpacity: 0.9, background: .clear, showsHandle: false,
-                   transitionDuration: 0.3, springDamping: 1, avoidsKeyboard: false) {
-      SwapScreen(prefill: swapPrefill, onSubmitted: dismissAsset)
+                   transitionDuration: 0.3, springDamping: 1, avoidsKeyboard: false) { selection in
+      SwapScreen(prefill: selection.prefill, onSubmitted: dismissAsset)
     }
     .watchingModeAlert(inSheet: true)
     .onChange(of: initialAsset) { _, base in
@@ -523,25 +539,31 @@ struct ExpandedAssetSheet: View {
   private func swapButton(_ title: String, input: Bool) -> some View {
     Button {
       guard router.allowsWalletAction(inSheet: true) else { return }
-      // SwapActionButton.tsx:89-142 picks native output for sells and the largest same-chain input for buys.
+      // SwapActionButton.tsx:89-142 selects the native output for sells.
       let userAssets = model.assetStore.userAssets ?? []
+      let nativeAddress = networkSupport?.nativeAsset?.address.lowercased()
+      func isNative(_ candidate: WalletAsset) -> Bool {
+        candidate.isNativeAsset || candidate.address.lowercased() == "eth" ||
+          (nativeAddress != nil && candidate.address.lowercased() == nativeAddress)
+      }
       if input {
         let native = networkSupport?.nativeAsset
         let output: WalletAsset? = native.flatMap { native in
-          guard native.address.lowercased() != asset.address.lowercased() else { return nil }
-          return userAssets.first { $0.chainId == asset.chainId && $0.address.lowercased() == native.address.lowercased() }
+          guard !isNative(asset) else { return nil }
+          return userAssets.first { $0.chainId == asset.chainId && isNative($0) }
             ?? WalletAsset(token: native.address, chainId: asset.chainId, chainName: networkSupport?.name,
                            symbol: native.symbol, name: native.name, decimals: native.decimals,
                            iconURL: native.iconURL.flatMap(URL.init(string:)), primaryColor: nil, isNativeAsset: true)
         }
-        swapPrefill = SwapPrefill(inputAsset: accountAsset ?? asset, outputAsset: output)
+        swapSelection = AssetSwapSelection(prefill: SwapPrefill(inputAsset: accountAsset ?? asset, outputAsset: output))
       } else {
-        let source = userAssets.filter {
-          $0.chainId == asset.chainId && $0.address.lowercased() != asset.address.lowercased()
-        }.max { $0.nativeValue < $1.nativeValue }
-        swapPrefill = SwapPrefill(inputAsset: source, outputAsset: asset)
+        // SwapActionButton.tsx:130-142 chooses the first different same-chain user asset.
+        let source = userAssets.first {
+          $0.chainId == asset.chainId &&
+            !($0.address.lowercased() == asset.address.lowercased() || (isNative($0) && isNative(asset)))
+        }
+        swapSelection = AssetSwapSelection(prefill: SwapPrefill(inputAsset: source, outputAsset: asset))
       }
-      showSwapSheet = true
     } label: {
       // SwapActionButton.tsx:158-171 and SheetActionButton.tsx:63-64,83 use a padded, single-line 20pt pill.
       RText(title, .title20, weight: .heavy, token: .label, numberOfLines: 1, align: .center)
@@ -1194,6 +1216,11 @@ private struct ExpandedAssetSheetModifier<Sheet: View>: ViewModifier {
       }
   }
 }
+private struct AssetSwapSelection: Identifiable {
+  let id = UUID()
+  let prefill: SwapPrefill
+}
+
 
 
 private struct SpotSelection: Identifiable {

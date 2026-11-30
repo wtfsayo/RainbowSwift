@@ -268,6 +268,8 @@ struct WalletView: View {
       guard let address = app.account?.address else { return }
       Task { await nftStore.refreshRequested(address: address) }
     }
+    .onChange(of: liveBalanceDisplay, initial: true) { _, _ in publishLiveBalance() }
+    .onChange(of: "\(app.account?.address ?? "")|\(currencyCode)", initial: true) { _, _ in publishLiveBalance() }
     .onChange(of: "\(app.account?.address ?? "")|\(currencyCode)", initial: true) { _, _ in
       let address = app.account?.address ?? ""
       coinPreferences.load(address: address)
@@ -721,6 +723,13 @@ struct WalletView: View {
     let polymarketValue = (polymarketWallet.collateralBalance ?? 0) +
       Decimal(polymarket.positions.reduce(0) { $0 + $1.currentValue })
     return AmountFormatting.nativeDisplay(assets + positions + claimables + perpsValue + polymarketValue, currency: currency)
+  }
+
+  private func publishLiveBalance() {
+    let shared = WalletLiveBalance.shared
+    shared.address = app.account?.address
+    shared.currency = currencyCode
+    shared.display = liveBalanceDisplay
   }
 
   private var canEditProfile: Bool {

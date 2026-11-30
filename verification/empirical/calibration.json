@@ -1,0 +1,32 @@
+{
+  "repeat_root": "/Users/studio/Documents/GitHub/tmp/rn-build/repeat",
+  "eligible_counts": {
+    "rn": 75,
+    "port": 74
+  },
+  "flow_coverage": {
+    "rn": {
+      "screens/Discover": 27,
+      "screens/Home": 14,
+      "settings/Settings": 11,
+      "transactions/SwapTransaction": 23
+    },
+    "port": {
+      "screens/Discover": 26,
+      "screens/Home": 14,
+      "settings/Settings": 11,
+      "transactions/SwapTransaction": 23
+    }
+  },
+  "min_per_app": 20,
+  "calibrated": true,
+  "thresholds": {
+    "image_ssim": 0.8984088414914381,
+    "text_precision": 0.727,
+    "text_recall": 0.6958241758241758,
+    "ocr_median_dx": 2.0,
+    "ocr_median_dy": 2.0999999999999943,
+    "ocr_max_dx": 181.08142857142855,
+    "ocr_max_dy": 418.3499999999999
+  }
+}

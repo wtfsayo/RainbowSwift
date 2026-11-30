@@ -1,0 +1,16 @@
+(set-logic QF_LRA)
+(set-option :produce-models true)
+; Both implementations intentionally preserve a below-anchor resistance.
+; f and its inverse are the identity, satisfying all resistance assumptions.
+(declare-const anchor Real)
+(declare-const resistance Real)
+(declare-const current Real)
+(declare-const delta Real)
+(define-fun mn ((a Real) (b Real)) Real (ite (<= a b) a b))
+(define-fun mx ((a Real) (b Real)) Real (ite (>= a b) a b))
+(assert (= anchor 0)) (assert (= resistance (- 1)))
+(assert (= current (- 1))) (assert (= delta (- 1)))
+(define-fun step () Real (mx (+ current delta) (mn anchor resistance)))
+(assert (< step anchor))
+(check-sat)
+(get-value (anchor resistance current delta step))

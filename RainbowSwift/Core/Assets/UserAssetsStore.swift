@@ -19,10 +19,10 @@ final class UserAssetsStore {
     userAssets = account.flatMap { loadCachedAssets(address: $0.address, currency: NativeCurrency.selected.code) }
     userAssetsLoading = userAssets == nil
   }
-  // assets/utils.ts:84,431-432 filters nonpositive quantities; old caches may predate that filter.
+  // assets/utils.ts:58-59,84 filters platform results, but not Anvil's testnet assets.
   private func loadCachedAssets(address: String, currency: String) -> [WalletAsset]? {
     WalletDataCache.load([WalletAsset].self, name: "assets", address: address, currency: currency, version: 2)
-      .map { $0.filter { $0.amount > 0 } }
+      .map { assets in TransferNetwork.connectedToAnvil ? assets : assets.filter { $0.amount > 0 } }
   }
 
 
@@ -38,7 +38,7 @@ final class UserAssetsStore {
   @MainActor func refresh(account: () -> Account?) async {
     guard let address = account()?.address else { return }
     let currency = NativeCurrency.selected.code
-    let key = address.lowercased() + "|" + currency.lowercased()
+    let key = address.lowercased() + "|" + currency.lowercased() + "|" + String(TransferNetwork.connectedToAnvil)
     if cacheKey != key {
       cacheKey = key
       userAssets = loadCachedAssets(address: address, currency: currency)
@@ -52,9 +52,8 @@ final class UserAssetsStore {
     // RN resources/assets/anvilAssets.ts:22-24 loads Anvil assets separately.
     if TransferNetwork.connectedToAnvil {
       do {
-        // PlatformClient.filterAndSort applies assets/utils.ts:84,431-432 to both platform fetches.
-        // Anvil bypasses PlatformClient, so apply the same positive-balance rule here.
-        let assets = try await anvilAssets(address: address).filter { $0.amount > 0 }
+        // assets/utils.ts:31-48 and anvilAssets.ts:95-118 retain zero-balance token rows.
+        let assets = try await anvilAssets(address: address)
         guard !Task.isCancelled, requestID == currentRequest, account()?.address == address, NativeCurrency.selected.code == currency, TransferNetwork.connectedToAnvil else { return }
         userAssets = assets
         WalletDataCache.save(assets, name: "assets", address: address, currency: currency, version: 2)

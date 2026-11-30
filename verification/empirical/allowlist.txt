@@ -1,0 +1,2 @@
+# Exact checkpoint path<TAB>documented automation artifact or data-drift reason.
+# No checkpoint is exempt without independent evidence of its cause.

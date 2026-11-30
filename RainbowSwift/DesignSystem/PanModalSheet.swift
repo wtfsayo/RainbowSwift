@@ -216,6 +216,9 @@ private struct PanModalPresentation<Content: View>: View {
   let canDismiss: () -> Bool
   @ViewBuilder let content: () -> Content
   @State private var dragOffset: CGFloat = 0
+  /// Gesture-relative state for RN's incremental applyTranslation (PanModalPresentationController.swift:53,611,736-760).
+  @State private var lastDragTranslation: CGFloat?
+  @State private var dragResistance: CGFloat?
   @GestureState private var backdropDragging = false
   @State private var contentHeight: CGFloat = 0
   @State private var rootHeight: CGFloat = 0
@@ -253,16 +256,25 @@ private struct PanModalPresentation<Content: View>: View {
       let displayHeight = height + max(0, -dragOffset)
       let sheetOffset = max(0, dragOffset) + (visible ? 0 : displayHeight)
       let sheetProgress = displayHeight > 0 ? 1 - sheetOffset / displayHeight : 0
+      let anchoredOffset = height - maxHeight
       let updateDrag: (CGFloat) -> Void = { value in
         guard allowsDragToDismiss && !dismissDisabled else { return }
-        // PanModalPresentationController.swift:738-748: asinh resistance past the long form, clamped at the
-        // anchored (max-height) position, so full-height sheets never rise above their resting top.
-        let limit = height - longHeight
-        let resisted = value < limit ? limit + 12 * asinh((value - limit) / 12) : value
-        dragOffset = max(resisted, height - maxHeight)
+        // PanModalPresentationController.swift:611: resistance starts at min(long form, current position).
+        if lastDragTranslation == nil { dragResistance = min(height - longHeight, dragOffset) }
+        let delta = value - (lastDragTranslation ?? 0)
+        lastDragTranslation = value
+        guard delta != 0 else { return }
+        // PanModalPresentationController.swift:736-760 applies each translation increment: undo the asinh
+        // resistance, add the delta, re-apply it, and clamp at the anchored position. Movement consumed by the
+        // clamp is not remembered, so reversing at the clamp moves the sheet immediately.
+        let resistance = dragResistance ?? (height - longHeight)
+        let unresisted = dragOffset < resistance ? resistance + 12 * sinh((dragOffset - resistance) / 12) : dragOffset
+        let proposed = unresisted + delta
+        let next = proposed < resistance ? resistance + 12 * asinh((proposed - resistance) / 12) : proposed
+        dragOffset = max(next, min(anchoredOffset, resistance))
       }
       let finishDrag: (CGFloat, CGFloat, Bool) -> Void = { _, velocity, completed in
-        finish(velocity: velocity, completed: completed, height: height, longHeight: longHeight)
+        finish(velocity: velocity, completed: completed, height: height, longHeight: longHeight, anchoredOffset: anchoredOffset)
       }
       ZStack(alignment: .bottom) {
         // PanModalPresentationController.swift:453 adds the pan recognizer to the container view, so a drag that starts on
@@ -369,7 +381,10 @@ private struct PanModalPresentation<Content: View>: View {
     .ignoresSafeArea()
   }
 
-  private func finish(velocity: CGFloat, completed: Bool, height: CGFloat, longHeight: CGFloat) {
+  private func finish(velocity: CGFloat, completed: Bool, height: CGFloat, longHeight: CGFloat, anchoredOffset: CGFloat) {
+    let resistance = dragResistance ?? (height - longHeight)
+    lastDragTranslation = nil
+    dragResistance = nil
     guard !closing else { return }
     guard allowsDragToDismiss && !dismissDisabled else {
       withAnimation(animation) { dragOffset = 0 }
@@ -378,8 +393,7 @@ private struct PanModalPresentation<Content: View>: View {
     let position = -height + dragOffset
     let longPosition = -longHeight
     let shortPosition = -height
-    // PanModalPresentationController.swift:710-711,795-800: cancellation never dismisses;
-    // velocity is attenuated by the derivative of the over-drag resistance.
+    // PanModalPresentationController.swift:710-711: cancellation never dismisses.
     if !completed {
       let targetLong = abs(position - longPosition) < abs(position - shortPosition)
       withAnimation(animation) {
@@ -388,9 +402,13 @@ private struct PanModalPresentation<Content: View>: View {
       }
       return
     }
-    let velocity = position < longPosition ? velocity / cosh((position - longPosition) / 12) : velocity
+    // PanModalPresentationController.swift:795-800 releaseVelocity: upward velocity at the clamp is dropped;
+    // otherwise it is attenuated by the derivative of the over-drag resistance.
+    let velocity = dragOffset <= min(anchoredOffset, resistance) && velocity < 0
+      ? 0 : (dragOffset < resistance ? velocity / cosh((dragOffset - resistance) / 12) : velocity)
     let target: Int
-    if abs(velocity) > 300 {
+    // PanModalPresentationController.swift:758-760: |v| - 1000 * (1 - snapMovementSensitivity 0.7) > 0.
+    if abs(velocity) - 1000 * (1 - 0.7) > 0 {
       if velocity < 0 {
         target = 0
       } else if position < shortPosition && abs(position - longPosition) < abs(position) {

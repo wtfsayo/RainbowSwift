@@ -38,7 +38,12 @@ enum AmountFormatting {
   /// convertAmountToNativeDisplayWorklet(value, nativeCurrency): grouped, currency decimals (ETH trims zeros), symbol prefix (RUB suffix).
   static func nativeDisplay(_ value: Decimal, currency: NativeCurrency) -> String {
     let decimals = min(currency.decimals, 6)
-    var number = grouped(round(value, places: decimals), fractionDigits: decimals)
+    // RN nativeDisplay.ts:59-73 formats the JavaScript Number, including a rounded negative zero.
+    let numberValue = NSDecimalNumber(decimal: value).doubleValue
+    let decimalValue = Decimal(string: String(numberValue), locale: Locale(identifier: "en_US_POSIX")) ?? value
+    let rounded = round(decimalValue, places: decimals)
+    var number = grouped(rounded, fractionDigits: decimals)
+    if numberValue < 0 && rounded == 0 { number = "-" + number }
     if currency.trimsTrailingZeros, number.contains(".") {
       while number.last == "0" { number.removeLast() }
       if number.last == "." { number.removeLast() }
@@ -59,7 +64,9 @@ enum AmountFormatting {
     let magnitude = abs(value)
     if magnitude < minRepresentable { return "< \(plainString(minRepresentable))" }
     let exponent = Int(floor(log10(NSDecimalNumber(decimal: magnitude).doubleValue)))
-    var result = plainString(round(magnitude, places: digits - 1 - exponent))
+    let rounded = round(magnitude, places: digits - 1 - exponent)
+    // RN utilities.ts:581-583 converts the rounded value back to a JS Number.
+    var result = rounded >= Decimal(string: "1e21")! ? String(NSDecimalNumber(decimal: rounded).doubleValue) : plainString(rounded)
     let currentPlaces = result.firstIndex(of: ".").map { result.distance(from: $0, to: result.endIndex) - 1 } ?? 0
     if currentPlaces < minDecimalPlaces {
       if !result.contains(".") { result += "." }
@@ -71,7 +78,9 @@ enum AmountFormatting {
   /// formatPercentChange: "-" → "- ", always "%"; nil → "-".
   static func percentChange(_ percent: Double?) -> String {
     guard let percent, percent.isFinite else { return "-" }
-    let digits = significantDigits(Decimal(percent), minDecimalPlaces: 2, minRepresentable: 0.01)
+    // RN utilities.ts:580-583 rounds the decimal representation, not the binary Double.
+    guard let decimal = Decimal(string: String(percent), locale: Locale(identifier: "en_US_POSIX")) else { return "-" }
+    let digits = significantDigits(decimal, minDecimalPlaces: 2, minRepresentable: 0.01)
     let spaced = digits.replacingOccurrences(of: "-", with: "- ")
     return spaced.hasSuffix("%") ? spaced : spaced + "%"
   }
@@ -92,9 +101,15 @@ enum AmountFormatting {
       let digits = String(exponent).compactMap(\.wholeNumberValue).map { String(superscripts[$0]) }.joined()
       return "\(symbol)\(sign)\(String(format: "%.2f", magnitude / pow(10, Double(exponent))))×10\(digits)"
     }
-    if magnitude >= 10 { return symbol + sign + AmountFormatting.grouped(AmountFormatting.round(Decimal(magnitude), places: 2), fractionDigits: 2) }
     if magnitude >= 1 {
-      return "\(symbol)\(sign)" + AmountFormatting.grouped(AmountFormatting.round(Decimal(magnitude), places: 4), fractionDigits: 4)
+      let places = magnitude >= 10 ? 2 : 4
+      var number = AmountFormatting.grouped(AmountFormatting.round(Decimal(magnitude), places: places), fractionDigits: places)
+      // RN formatAssetPrice.ts:170-175 delegates to nativeDisplay, which trims ETH zeros.
+      if currency.trimsTrailingZeros, number.contains(".") {
+        while number.last == "0" { number.removeLast() }
+        if number.last == "." { number.removeLast() }
+      }
+      return symbol + sign + number
     }
     if magnitude == 0 { return "\(symbol)0.00" }
     if magnitude >= 0.0001 {

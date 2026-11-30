@@ -2,6 +2,14 @@
 import Foundation
 import Observation
 
+// useLiveWalletBalance.ts:14-53: the selected account's live total is shared with ChangeWalletSheet.
+@MainActor @Observable final class WalletLiveBalance {
+  static let shared = WalletLiveBalance()
+  var address: String?
+  var currency = ""
+  var display: String?
+}
+
 @MainActor @Observable
 final class WalletDataCoordinator {
   let ethCard = EthCardLoader()

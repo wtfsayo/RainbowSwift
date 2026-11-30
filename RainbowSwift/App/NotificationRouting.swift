@@ -136,14 +136,8 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
       }
       guard let action = marketingRoutes[route] else { return }
       router.notificationNavigationBegan()
-      if route == "PROFILE_SCREEN" {
-        action(route, props, router)
-      } else {
-        router.dismissThen { [weak router] in
-          guard let router else { return }
-          action(route, props, router)
-        }
-      }
+      // NotificationsHandler.tsx:153-162 dispatches the route directly with handleAction (navigate).
+      action(route, props, router)
     case "wc":
       Log.debug("[NotificationsHandler]: handling wallet connect notification")
     default:
@@ -160,13 +154,13 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
     }
     add(["STACK", "SWIPE_LAYOUT"]) { _, _, router in router.selectedTab = .wallet }
     add(["PROFILE_SCREEN"]) { [weak self] _, _, router in _ = self?.openActivity(router) }
-    add(["WALLET_SCREEN"]) { _, _, router in router.sheet = nil; router.selectedTab = .wallet }
-    add(["DISCOVER_SCREEN"]) { _, _, router in router.sheet = nil; router.selectedTab = .discover }
+    add(["WALLET_SCREEN"]) { _, _, router in router.dismissAll(); router.selectedTab = .wallet }
+    add(["DISCOVER_SCREEN"]) { _, _, router in router.dismissAll(); router.selectedTab = .discover }
     add(["DAPP_BROWSER_SCREEN"]) { _, props, router in
       if let url = props["url"] as? String { BrowserStore.shared.open(url) }
-      router.sheet = nil; router.selectedTab = .browser
+      router.dismissAll(); router.selectedTab = .browser
     }
-    add(["SPORTS_SCREEN"]) { _, _, router in router.sheet = nil; router.selectedTab = .sports }
+    add(["SPORTS_SCREEN"]) { _, _, router in router.dismissAll(); router.selectedTab = .sports }
     add(["APP_ICON_UNLOCK_SHEET"]) { _, props, router in
       guard let key = props["appIconKey"] as? String, let icon = SettingsAppIcon.all.first(where: { $0.id == key }) else { return }
       router.present(.iconUnlock(icon))
@@ -240,7 +234,7 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
     add(["PERPS_TRADE_HISTORY_SCREEN"]) { _, _, router in router.present(.perps(.history)) }
     add(["PERPS_EXPLAIN_SHEET"]) { _, _, router in router.present(.perps(.explain)) }
     add(["POLYMARKET_BROWSE_EVENTS_SCREEN", "POLYMARKET_NAVIGATOR"]) { _, _, router in router.present(.polymarket(page: .browse, destination: nil, category: nil, sportsScope: nil)) }
-    add(["POLYMARKET_ACCOUNT_SCREEN"]) { _, _, router in router.present(.polymarket(page: .portfolio, destination: nil, category: nil, sportsScope: nil)) }
+    add(["POLYMARKET_ACCOUNT_SCREEN"]) { _, _, router in router.present(.polymarketAccount) }
     add(["POLYMARKET_SEARCH_SCREEN"]) { _, _, router in router.present(.polymarket(page: .search, destination: nil, category: nil, sportsScope: nil)) }
     add(["POLYMARKET_DEPOSIT_SCREEN"]) { _, _, router in router.present(.polymarket(page: .browse, destination: .deposit, category: nil, sportsScope: nil)) }
     add(["POLYMARKET_WITHDRAWAL_SCREEN"]) { _, _, router in router.present(.polymarket(page: .browse, destination: .withdrawal, category: nil, sportsScope: nil)) }
@@ -250,7 +244,7 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, MessagingD
       router.present(.polymarket(page: .browse, destination: .event(eventID), category: nil, sportsScope: nil))
     }
     add(["RNBW_AIRDROP_SCREEN"]) { _, _, router in router.present(.rnbwAirdrop) }
-    add(["RNBW_MEMBERSHIP_SCREEN", "RNBW_REWARDS_SCREEN"]) { _, _, router in router.sheet = nil; router.selectedTab = .rnbw }
+    add(["RNBW_MEMBERSHIP_SCREEN", "RNBW_REWARDS_SCREEN"]) { _, _, router in router.dismissAll(); router.selectedTab = .rnbw }
     add(["RNBW_STAKING_SCREEN"]) { _, _, router in router.present(.staking) }
     add(["RNBW_REWARDS_CLAIM_SHEET"]) { _, _, router in router.present(.membership(.rewardsClaim)) }
     add(["RNBW_MEMBERSHIP_TIERS_SHEET"]) { _, _, router in router.present(.membership(.tiers)) }

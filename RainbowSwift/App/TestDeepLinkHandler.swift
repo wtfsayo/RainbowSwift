@@ -18,7 +18,7 @@ enum TestDeepLinkHandler {
       }
       if let name = value("name"), let account = app.account { app.rename(account, label: name) }
       app.completeOnboarding()
-      router.sheet = nil
+      router.dismissAll()
       router.selectedTab = .wallet
     case "setExperimentalFlag":
       guard let name = value("flag"), let flag = ExperimentalFlags.Flag(rawValue: name) else { return }

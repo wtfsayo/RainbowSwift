@@ -26,11 +26,21 @@ struct ChangeWalletSheet: View {
     if let currentAccountAddress { return wallet.address.caseInsensitiveCompare(currentAccountAddress) == .orderedSame }
     return wallet.id == app.selectedAccountID
   }
+
+  // ChangeWalletSheet.tsx:118-130 uses useLiveWalletBalance for the selected account.
+  private func balanceText(_ wallet: Account) -> String? {
+    if wallet.id == app.selectedAccountID,
+       liveBalance.address == wallet.address, liveBalance.currency == currencyCode,
+       let display = liveBalance.display {
+      return display
+    }
+    return balances[wallet.id]
+  }
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
   @Environment(RemoteConfigStore.self) private var remoteConfig
   @Environment(\.dismiss) private var dismiss
-  @Environment(\.dismissThen) private var dismissThen
+  @Environment(\.colorScheme) private var colorScheme
   @AppStorage(.nativeCurrency) private var currencyCode: String
   private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var editMode = false
@@ -41,7 +51,9 @@ struct ChangeWalletSheet: View {
   @AppStorage(.experimental(.notifications)) private var notificationsEnabled: Bool
   @State private var settingsDestination: WalletSettingsDestination?
   @State private var pinStore = WalletPinStore.shared
+  @State private var liveBalance = WalletLiveBalance.shared
   @State private var draggingAddress: String?
+  @State private var initialPinnedAddressCount: Int?
   @State private var showEditHint = false
   @State private var dragOffset: CGFloat = 0
   @State private var scrollState = WalletListScrollState()
@@ -49,10 +61,13 @@ struct ChangeWalletSheet: View {
 
   var body: some View {
     GeometryReader { geo in
-      let gridHeight = pinnedWallets.isEmpty ? 20 : CGFloat((pinnedWallets.count + 2) / 3) * 175 + 48
-      // layout.ts:4 MAX_PANEL_HEIGHT = min(690, DEVICE_HEIGHT - 100); DEVICE_HEIGHT includes the safe areas.
+      // PinnedWalletsGrid.tsx:34-37,90-98,136,239-245: three columns, 26pt gaps and two 18pt text lines.
+      let avatarSize = floor(min(105, (geo.size.width - 108) / 3))
+      let gridRows = (pinnedWallets.count + 2) / 3
+      let gridHeight: CGFloat = gridRows == 0 ? 20 : 48 + CGFloat(gridRows) * (avatarSize + 24 + 36) + CGFloat(gridRows - 1) * 26
+      // layout.ts:4-6; WalletList.tsx:107-117,153-156: footer reserves 91 - 24pt.
       let deviceHeight = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
-      let panelHeight = min(690, deviceHeight - 100, 58 + gridHeight + CGFloat(unpinnedWallets.count) * 64 + (pinnedWallets.isEmpty || unpinnedWallets.isEmpty ? 0 : 77) + 67)
+      let panelHeight = min(690, deviceHeight - 100, 58 + (visibleWallets.isEmpty ? 0 : gridHeight + CGFloat(unpinnedWallets.count) * 64 + (pinnedWallets.isEmpty || unpinnedWallets.isEmpty ? 0 : 79) + 67))
       ZStack(alignment: .bottom) {
         RColor.shellBlackAlpha0_7
           .ignoresSafeArea()
@@ -87,7 +102,7 @@ struct ChangeWalletSheet: View {
                     pinnedWallet(wallet, width: geo.size.width)
                   }
                   ForEach(0..<((3 - pinnedWallets.count % 3) % 3), id: \.self) { _ in
-                    Circle().fill(RColor.fill).frame(width: min(105, (geo.size.width - 108) / 3))
+                    Circle().fill(RBackground.fillQuaternary.resolve(mode: colorScheme == .dark ? .dark : .light, accent: nil).color).frame(width: avatarSize)
                       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                   }
                 }.padding(.top, 20).padding(.bottom, 28)
@@ -114,12 +129,9 @@ struct ChangeWalletSheet: View {
             HStack {
               Spacer()
               Button {
-                dismissThen {
-                  router.dismissThen {
-                    router.selectedTab = .wallet
-                    router.present(.addWallet)
-                  }
-                }
+                // ChangeWalletSheet.tsx:391-394 replaces this route with ADD_WALLET_NAVIGATOR.
+                router.selectedTab = .wallet
+                router.replace(.addWallet)
               } label: {
                 HStack(spacing: 5) {
                   RText("􀅼", RainbowType(size: 17, lineHeight: 20, tracking: 0, weight: .heavy), token: .label)
@@ -193,6 +205,7 @@ struct ChangeWalletSheet: View {
         }, including: editMode ? .subviews : .all)
     }
     .onAppear {
+      if initialPinnedAddressCount == nil { initialPinnedAddressCount = pinStore.pinnedAddresses.count }
       if !pinStore.hasShownEditHintTooltip {
         withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.5)) { showEditHint = true }
         pinStore.markEditHintShown()
@@ -231,8 +244,13 @@ struct ChangeWalletSheet: View {
       Button(L.t("button.ok"), role: .cancel) { error = nil }
     } message: { Text(error ?? "") }
     .task(id: "\(app.wallets.map(\.id))|\(currencyCode)") { await loadBalances() }
-    .task(id: "\(app.wallets.map(\.id))|\(currencyCode)") {
-      do { try await pinStore.autoPin(wallets: app.wallets, currency: currencyCode) }
+    .task(id: "\(app.wallets.map(\.id))|\(hideReadOnlyWallets)|\(currencyCode)") {
+      // ChangeWalletSheet.tsx:78-80,152-165 snapshots pins at sheet entry, but counts every wallet.
+      if initialPinnedAddressCount == nil { initialPinnedAddressCount = pinStore.pinnedAddresses.count }
+      do {
+        try await pinStore.autoPin(wallets: visibleWallets, allAddresses: app.wallets.map(\.address),
+                                   currency: currencyCode, initialPinnedAddressCount: initialPinnedAddressCount ?? 0)
+      }
       catch is CancellationError { }
       catch { Log.warn("[wallet] Auto-pin failed: \(error.localizedDescription)") }
     }
@@ -291,7 +309,7 @@ struct ChangeWalletSheet: View {
         RText(walletMenuTitle(wallet), .body17,
               resolvedColor: { [self] mode, contextAccent in isSelected(wallet) ? .blue50 : RForeground.label.resolve(mode: mode, accent: contextAccent) }, numberOfLines: 1)
           .accessibilityIdentifier("change-wallet-address-row-label-\(walletMenuTitle(wallet))")
-        if let balance = balances[wallet.id] {
+        if let balance = balanceText(wallet) {
           RText(balance, .caption13, token: .labelSecondary, numberOfLines: 1)
         } else {
           RText(L.t("wallet.change_wallet.loading_balance"), .caption13, token: .labelSecondary, numberOfLines: 1)
@@ -394,7 +412,7 @@ struct ChangeWalletSheet: View {
   }
 
   private func pinnedWalletContent(_ wallet: Account, width: CGFloat) -> some View {
-    let size = min(105, (width - 108) / 3)
+    let size = floor(min(105, (width - 108) / 3))
     return VStack(spacing: 12) {
         ZStack(alignment: .bottomTrailing) {
           Group {
@@ -431,7 +449,7 @@ struct ChangeWalletSheet: View {
           .truncationMode(.middle)
           .accessibilityIdentifier("change-wallet-address-row-label-\(walletMenuTitle(wallet, firstSectionLength: 4))")
       }
-      if let balance = balances[wallet.id] {
+      if let balance = balanceText(wallet) {
         RText(balance, .caption13, token: .labelSecondary, numberOfLines: 1)
       } else {
         RText(L.t("wallet.change_wallet.loading_balance"), .caption13, token: .labelSecondary, numberOfLines: 1)
@@ -525,13 +543,13 @@ struct ChangeWalletSheet: View {
         balances[wallet.id] = AmountFormatting.nativeSignificantDisplay(total, currency: currency)
       }
     }
-    if let selected = app.account, cached[selected.address.lowercased()] == nil, let assets = app.assetStore.userAssets {
-      balances[selected.id] = AmountFormatting.nativeSignificantDisplay(assets.reduce(Decimal.zero) { $0 + $1.nativeValue }, currency: currency)
-    }
     guard !wallets.isEmpty else { return }
     do {
       let totals = try await WalletSummaryClient().balances(addresses: addresses, currency: currencyCode)
       guard !Task.isCancelled else { return }
+      // useWalletTransactionCounts.ts:18-38: reconsider pins when summary data arrives.
+      try await pinStore.autoPin(wallets: visibleWallets, allAddresses: addresses, currency: currencyCode,
+                                 initialPinnedAddressCount: initialPinnedAddressCount ?? pinStore.pinnedAddresses.count)
       for wallet in wallets {
         if let total = totals[wallet.address.lowercased()] {
           balances[wallet.id] = AmountFormatting.nativeSignificantDisplay(total, currency: currency)

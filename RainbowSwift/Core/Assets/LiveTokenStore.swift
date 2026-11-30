@@ -238,7 +238,7 @@ private struct LiveTokenSubscription: ViewModifier {
     "\(router.selectedTab.rawValue)|\(router.sheet?.id ?? "")|\(scenePhase)|\(currency)"
   }
   private func updateEnvironment() {
-    LiveTokenStore.shared.updateEnvironment(tab: router.selectedTab, sheetID: router.sheet?.id,
+    LiveTokenStore.shared.updateEnvironment(tab: router.selectedTab, sheetID: router.sheet?.accessibilityIdentifier,
                                             active: scenePhase == .active, currency: currency)
   }
   func body(content: Content) -> some View {

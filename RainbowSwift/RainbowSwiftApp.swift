@@ -175,6 +175,8 @@ private struct NotificationActivityWindowContent: View {
 private struct ActivityOverlay: View {
   @Binding var isPresented: Bool
   var onDismiss: (() -> Void)? = nil
+  var childLevel: Int? = nil
+  var bottomInset: CGFloat = 0
   @State private var visible = false
   @State private var dragOffset: CGFloat = 0
 
@@ -198,6 +200,7 @@ private struct ActivityOverlay: View {
               }
             }
           )
+          .modifier(RootSheetPresenter(level: childLevel ?? -1, bottomInset: bottomInset))
           .accessibilityIdentifier(AppRouter.Sheet.activity.accessibilityIdentifier)
           .accessibilityAction(.escape) { isPresented = false }
           .frame(height: sheetHeight)
@@ -265,7 +268,7 @@ struct RootView: View {
       if AppEnvironment.isTest {
         DevButton {
           connectedToAnvil.toggle()
-          router.sheet = nil
+          router.dismissAll()
           router.selectedTab = .wallet
         }.ignoresSafeArea()
       }
@@ -364,31 +367,45 @@ struct MainTabView: View {
       }
     }
     .ignoresSafeArea(.keyboard)
-    // config.tsx:63-91,564-573: shadowBlack at 0.8, 39pt corners, safe-area top + 15,
-    // 0.3s damping 1; tap and downward pan dismiss.
-    .overlay {
-      ActivityOverlay(isPresented: Binding(
-        get: { router.sheet == .activity },
-        set: { if !$0 && router.sheet == .activity { router.sheet = nil } }
-      ), onDismiss: router.sheetDidDismiss)
-    }
     .background(router.selectedTab.backgroundColor(isDark: colorScheme == .dark).ignoresSafeArea())
     .background(GeometryReader { geometry in
       Color.clear.onAppear { bottomInset = geometry.safeAreaInsets.bottom }
         .onChange(of: geometry.safeAreaInsets.bottom) { _, value in bottomInset = value }
     })
-    // AppRouter.presentAfterDismiss: RN goBack → navigate handoffs present the next route once this one is gone.
-    .rainbowSheet(item: route(kind: .sheet), onDismiss: router.sheetDidDismiss, content: present)
-    .rainbowFullScreenCover(item: route(kind: .cover), onDismiss: router.sheetDidDismiss, content: present)
-    .panModalSheet(item: route(kind: .pan), onDismiss: router.sheetDidDismiss,
-                   longFormHeight: modalHeight, topOffset: modalTopOffset,
-                   cornerRadius: modalCornerRadius, backdropOpacity: modalBackdrop,
-                   background: modalBackground, showsHandle: modalShowsHandle,
-                   handleStyle: modalHandleStyle, allowsDragToDismiss: modalDismissible,
-                   allowsTapToDismiss: modalDismissible, interactWithScrollView: modalScrollInteraction,
-                   shortFormHeight: modalShortHeight, transitionDuration: 0.3, springDamping: 1,
-                   avoidsKeyboard: modalAvoidsKeyboard, content: present)
+    .modifier(RootSheetPresenter(level: 0, bottomInset: bottomInset))
     .watchingModeAlert(inSheet: false)
+  }
+}
+
+private struct RootSheetPresenter: ViewModifier {
+  @Environment(AppModel.self) private var app
+  @Environment(AppRouter.self) private var router
+  @Environment(RemoteConfigStore.self) private var remoteConfig
+  let level: Int
+  let bottomInset: CGFloat
+
+  func body(content: Content) -> some View {
+    content
+      .overlay {
+        ActivityOverlay(isPresented: Binding(
+          get: { router.sheet(at: level) == .activity },
+          set: { if !$0 { router.dismissSheet(at: level, matching: .activity) } }
+        ), onDismiss: { router.sheetDidDismiss(at: level) }, childLevel: level + 1, bottomInset: bottomInset)
+      }
+      .rainbowSheet(item: route(kind: .sheet), onDismiss: { router.sheetDidDismiss(at: level) }, content: presentChild)
+      .rainbowFullScreenCover(item: route(kind: .cover), onDismiss: { router.sheetDidDismiss(at: level) }, content: presentChild)
+      .panModalSheet(item: route(kind: .pan), onDismiss: { router.sheetDidDismiss(at: level) },
+                     longFormHeight: modalHeight, topOffset: modalTopOffset,
+                     cornerRadius: modalCornerRadius, backdropOpacity: modalBackdrop,
+                     background: modalBackground, showsHandle: modalShowsHandle,
+                     handleStyle: modalHandleStyle, allowsDragToDismiss: modalDismissible,
+                     allowsTapToDismiss: modalDismissible, interactWithScrollView: modalScrollInteraction,
+                     shortFormHeight: modalShortHeight, transitionDuration: 0.3, springDamping: 1,
+                     avoidsKeyboard: modalAvoidsKeyboard, content: presentChild)
+  }
+
+  private func presentChild(_ sheet: AppRouter.Sheet) -> AnyView {
+    AnyView(present(sheet).modifier(RootSheetPresenter(level: level + 1, bottomInset: bottomInset)))
   }
 
   private enum RouteKind { case sheet, cover, pan }
@@ -402,12 +419,16 @@ struct MainTabView: View {
   }
 
   private func route(kind: RouteKind) -> Binding<AppRouter.Sheet?> {
-    Binding(get: { router.sheet.flatMap { $0 != .activity && self.kind($0) == kind ? $0 : nil } },
-            set: { value in if value != nil || router.sheet.map({ self.kind($0) == kind }) == true { router.sheet = value } })
+    Binding(get: { router.sheet(at: level).flatMap { $0 != .activity && self.kind($0) == kind ? $0 : nil } },
+            set: { value in
+              if value == nil, let route = router.sheet(at: level), self.kind(route) == kind {
+                router.dismissSheet(at: level, matching: route)
+              }
+            })
   }
 
   private var modalHeight: PanModalHeight {
-    switch router.sheet {
+    switch router.sheet(at: level) {
     case .walletError: .fixed(370 + bottomInset)
     case .externalLink: .fixed(380)
     case .wcNotice(.error(let key)): .fixed(key == "request_unsupported_methods" ? 250 : 270)
@@ -417,8 +438,8 @@ struct MainTabView: View {
   }
 
   private var modalTopOffset: CGFloat? {
-    switch router.sheet {
-    case .swap, .perps, .polymarket, .staking, .rnbwAirdrop, .fiatOnRamp,
+    switch router.sheet(at: level) {
+    case .swap, .perps, .polymarket, .polymarketAccount, .staking, .rnbwAirdrop, .fiatOnRamp,
          .changeWallet, .airdrops, .rewardsEstimate, .polymarketDescription, .spotExcluded,
          .wcNotice, .noNeedWC: 0
     default: nil
@@ -426,17 +447,17 @@ struct MainTabView: View {
   }
 
   private var modalCornerRadius: CGFloat {
-    switch router.sheet {
-    case .perps, .polymarket, .staking, .rnbwAirdrop, .fiatOnRamp: screenCornerRadius
+    switch router.sheet(at: level) {
+    case .perps, .polymarket, .polymarketAccount, .staking, .rnbwAirdrop, .fiatOnRamp: screenCornerRadius
     case .swap, .changeWallet, .airdrops, .rewardsEstimate, .polymarketDescription, .spotExcluded: 0
     default: 39
     }
   }
 
   private var modalBackdrop: Double {
-    switch router.sheet {
+    switch router.sheet(at: level) {
     case .swap: 0.9
-    case .perps, .polymarket, .staking, .rnbwAirdrop, .fiatOnRamp, .receive, .settings,
+    case .perps, .polymarket, .polymarketAccount, .staking, .rnbwAirdrop, .fiatOnRamp, .receive, .settings,
          .registerENS, .addWallet, .chooseWalletGroup, .importWallet, .pairHardware, .learn, .notificationPermission: 1
     case .profile(_, false): 1
     default: 0.7
@@ -444,7 +465,7 @@ struct MainTabView: View {
   }
 
   private var modalBackground: Color {
-    switch router.sheet {
+    switch router.sheet(at: level) {
     case .swap, .changeWallet, .airdrops, .rewardsEstimate, .polymarketDescription, .spotExcluded: .clear
     // AddWalletNavigator.tsx:27-30: SimpleSheet and its container use surfaceSecondary.
     case .addWallet: RColor.surfaceSecondary
@@ -454,36 +475,36 @@ struct MainTabView: View {
   }
 
   private var modalShowsHandle: Bool {
-    switch router.sheet {
+    switch router.sheet(at: level) {
     case .walletError, .restore, .externalLink, .profile, .iconUnlock: true
     default: false
     }
   }
 
   private var modalHandleStyle: PanModalHandleStyle {
-    if case .externalLink = router.sheet { return .slackBlur }
+    if case .externalLink = router.sheet(at: level) { return .slackBlur }
     return .sheet
   }
 
-  private var modalDismissible: Bool { router.sheet != .notificationPermission }
+  private var modalDismissible: Bool { router.sheet(at: level) != .notificationPermission }
 
   // config.tsx:63-92,210-222,252-263; RNCMScreen.m:65 defaults scroll interaction to true.
   private var modalScrollInteraction: Bool {
-    switch router.sheet {
+    switch router.sheet(at: level) {
     case .swap, .airdrops: false
     default: true
     }
   }
 
   private var modalAvoidsKeyboard: Bool {
-    switch router.sheet {
+    switch router.sheet(at: level) {
     case .swap, .perps, .addWallet, .importWallet: false
     default: true
     }
   }
 
   private var modalShortHeight: CGFloat? {
-    if case .profile(_, true) = router.sheet { return 281 }
+    if case .profile(_, true) = router.sheet(at: level) { return 281 }
     return nil
   }
 
@@ -499,6 +520,8 @@ struct MainTabView: View {
       case .perps(let destination): PerpsNavigator(destination: destination)
       case .polymarket(let page, let destination, let category, let sportsScope):
         PolymarketNavigator(page: page, destination: destination, category: category, sportsScope: sportsScope)
+      case .polymarketAccount:
+        PolymarketNavigator(page: .portfolio, destination: nil, category: nil, sportsScope: nil)
       case .rewards: RewardsScreen()
       case .membership(let destination): MembershipScreen(destination: destination)
       case .iconUnlock(let icon):

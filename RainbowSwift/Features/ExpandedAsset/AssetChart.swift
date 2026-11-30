@@ -259,7 +259,11 @@ struct TimeframeSelector<Item: Hashable>: View {
         .contentMargins(.leading, 28, for: .scrollContent)
         .contentMargins(.trailing, rightInset, for: .scrollContent)
         .onAppear {
-          if scrollable { proxy.scrollTo(selected, anchor: .center) }
+          // TimeframeSelector.tsx:394-398 centers against the full width, not the asymmetric content margins.
+          if scrollable {
+            let anchor = UnitPoint(x: 0.5 + ((rightInset - 28) / 2 + 10) / max(geometry.size.width, 1), y: 0.5)
+            proxy.scrollTo(selected, anchor: anchor)
+          }
         }
       }
       // TimeframeSelector.tsx:127-146: background fades cover the insets; the right one swallows touches.

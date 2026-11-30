@@ -293,17 +293,23 @@ enum PerpsChartRange: String, CaseIterable {
   }
 
   var availableBalance: Decimal? {
+    var balance: Decimal
     if abstraction == "unifiedAccount" {
       guard let spot else { return nil }
       guard let usdc = spot.balances.first(where: { $0.coin == "USDC" }) else { return 0 }
       guard let total = Decimal(string: usdc.total, locale: Locale(identifier: "en_US_POSIX")),
             let hold = Decimal(string: usdc.hold, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
-      return total - hold
+      balance = total - hold
+    } else {
+      guard abstraction != nil else { return nil }
+      balance = accounts.values.reduce(Decimal.zero) {
+        $0 + (Decimal(string: $1.withdrawable, locale: Locale(identifier: "en_US_POSIX")) ?? 0)
+      }
     }
-    guard abstraction != nil else { return nil }
-    return accounts.values.reduce(Decimal.zero) {
-      $0 + (Decimal(string: $1.withdrawable, locale: Locale(identifier: "en_US_POSIX")) ?? 0)
-    }
+    // hyperliquidAccountStore.ts:54-57 uses safeMath.ts:559-565 to truncate to USD decimals.
+    var truncated = Decimal()
+    NSDecimalRound(&truncated, &balance, 2, balance < 0 ? .up : .down)
+    return truncated
   }
 
   init(client: HyperliquidInfoClient = HyperliquidInfoClient(), platform: PlatformClient = PlatformClient()) {

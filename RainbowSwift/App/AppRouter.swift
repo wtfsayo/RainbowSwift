@@ -31,6 +31,7 @@ final class AppRouter {
     case send(SendPrefill?), swap(SwapPrefill?)
     case perps(PerpsDestination?)
     case polymarket(page: PolymarketPage, destination: PolymarketDestination?, category: String?, sportsScope: String?)
+    case polymarketAccount
     case membership(MembershipDestination?)
     case cash(initialScreen: CashFlowScreen.Screen?, showPaymentMethods: Bool)
     case registerENS(mode: String?, name: String?, focus: String?, avatar: URL?)
@@ -42,7 +43,64 @@ final class AppRouter {
     case receive, changeWallet, activity, connectedApps, noNeedWC
     case rewards, staking, airdrops, rnbwAirdrop, fiatOnRamp
     case restore, notificationPermission, walletError, addWallet, chooseWalletGroup, pairHardware, spotExcluded
-    var id: String { accessibilityIdentifier }
+    // Routes.ios.tsx:179-350; StackRouter.tsx:357-392 matches route names, not display ids or params.
+    var id: String {
+      switch self {
+      case .send: "SendSheetNavigator"
+      case .swap: "Swap"
+      case .perps(.deposit): "PerpsDepositScreen"
+      case .perps(.withdrawal): "PerpsWithdrawalScreen"
+      case .perps(.history): "PerpsTradeHistoryScreen"
+      case .perps(.explain): "PerpsExplainSheet"
+      case .perps(.market): "PerpsDetailScreen"
+      case .perps: "PerpsNavigator"
+      case .polymarket(_, .deposit, _, _): "PolymarketDepositScreen"
+      case .polymarket(_, .withdrawal, _, _): "PolymarketWithdrawalScreen"
+      case .polymarket(_, .event, _, _): "PolymarketEventScreen"
+      case .polymarket(_, .explain, _, _): "PolymarketExplainSheet"
+      case .polymarket: "PolymarketNavigator"
+      case .polymarketAccount: "PolymarketAccountScreen"
+      case .membership(.tiers): "RnbwMembershipTiersSheet"
+      case .membership(.unstake): "RnbwUnstakeSheet"
+      case .membership(.stakingLearn): "RnbwStakingLearnScreen"
+      case .membership(.rewardsClaim): "RnbwRewardsClaimSheet"
+      case .membership: "RnbwMembershipScreen"
+      case .cash(_, true): "CashPaymentMethodsSheet"
+      case .cash(.intro, false): "CashDepositIntroPanel"
+      case .cash(.setup, false): "CashDepositSetupScreen"
+      case .cash(.signIn, false): "CashSignInScreen"
+      case .cash(.fiatOnRamp, false): "FiatOnRampSheet"
+      case .cash: "AddCashSheet"
+      case .profile(_, true): "ProfilePreviewSheet"
+      case .profile(_, false): "ProfileSheet"
+      case .registerENS: "RegisterEnsNavigator"
+      case .polymarketDescription: "PolymarketMarketDescriptionSheet"
+      case .importWallet: "ImportOrWatchWalletSheet"
+      case .learn: "LearnWebViewScreen"
+      case .externalLink: "ExternalLinkWarningSheet"
+      case .wcNotice: "WalletConnectRedirectSheet"
+      case .rewardsEstimate: "RnbwRewardsEstimateSheet"
+      case .iconUnlock: "AppIconUnlockSheet"
+      case .settings: "SettingsSheet"
+      case .receive: "ReceiveModal"
+      case .changeWallet: "ChangeWalletSheet"
+      case .activity: "ProfileScreen"
+      case .connectedApps: "ConnectedDapps"
+      case .noNeedWC: "NoNeedWCSheet"
+      case .rewards: "RnbwRewardsScreen"
+      case .staking: "RnbwStakingScreen"
+      case .airdrops: "AirdropsSheet"
+      case .rnbwAirdrop: "RnbwAirdropScreen"
+      case .fiatOnRamp: "FiatOnRampSheet"
+      case .restore: "RestoreSheet"
+      case .notificationPermission: "NotificationPermissionScreen"
+      case .walletError: "WalletErrorSheet"
+      case .addWallet: "AddWalletNavigator"
+      case .chooseWalletGroup: "ChooseWalletGroup"
+      case .pairHardware: "PairHardwareWalletNavigator"
+      case .spotExcluded: "SpotPnlExcludedTokensSheet"
+      }
+    }
     static func == (lhs: Sheet, rhs: Sheet) -> Bool { lhs.id == rhs.id }
 
     /// Container ids the UI tests query.
@@ -55,7 +113,7 @@ final class AppRouter {
       case .activity: "activity-sheet-screen"
       case .swap: "swap-screen"
       case .perps: "perps-navigator"
-      case .polymarket: "polymarket-navigator"
+      case .polymarket, .polymarketAccount: "polymarket-navigator"
       case .rewards: "rnbw-rewards-screen"
       case .membership: "rnbw-membership-screen"
       case .staking: "rnbw-staking-screen"
@@ -86,12 +144,61 @@ final class AppRouter {
 
   }
 
+  private(set) var sheets: [Sheet] = []
+  /// The focused root route; assigning nil dismisses only that route.
   var sheet: Sheet? {
-    didSet {
-      if oldValue != nil && sheet == nil { isDismissingSheet = true }
+    get { sheets.last }
+    set {
+      if let newValue { present(newValue) }
+      else { dismissTop() }
     }
   }
-  private var isDismissingSheet = false
+  private var dismissingLevel: Int?
+  private var isDismissingSheet: Bool { dismissingLevel != nil }
+
+  func sheet(at level: Int) -> Sheet? {
+    sheets.indices.contains(level) ? sheets[level] : nil
+  }
+
+  func dismissSheet(at level: Int, matching route: Sheet) {
+    guard sheet(at: level) == route else { return }
+    dismissingLevel = level
+    sheets.removeSubrange(level...)
+  }
+
+  func dismissTop() {
+    guard let route = sheet else { return }
+    dismissSheet(at: sheets.count - 1, matching: route)
+  }
+
+  func dismissAll() {
+    guard !sheets.isEmpty else { return }
+    dismissingLevel = 0
+    sheets.removeAll()
+  }
+
+  // StackRouter.tsx:357-392,402-424,451-465: navigate reuses the last matching route or pushes.
+  private func navigate(_ route: Sheet) {
+    if let index = sheets.lastIndex(of: route) {
+      sheets.removeSubrange((index + 1)...)
+      sheets[index] = route
+    } else {
+      sheets.append(route)
+    }
+  }
+
+  // StackRouter.tsx:228-261: replace changes the focused route without preserving it.
+  func replace(_ route: Sheet) {
+    if dismissNotificationActivityThen({ self.replace(route) }) { return }
+    switch route {
+    case .send, .swap:
+      guard allowsWalletAction() else { return }
+    default: break
+    }
+    if sheets.isEmpty { sheets.append(route) }
+    else { sheets[sheets.count - 1] = route }
+  }
+
   let notificationOverlay = NotificationOverlayCoordinator()
   private let dismissal = SheetDismissal()
 
@@ -115,7 +222,9 @@ final class AppRouter {
   func dismissThen(_ action: @escaping () -> Void) {
     if dismissNotificationActivityThen({ self.dismissThen(action) }) { return }
     guard sheet != nil || isDismissingSheet else { action(); return }
-    dismissal.dismissThen(action) { sheet = nil }
+    dismissal.dismissThen(action) {
+      if !isDismissingSheet { dismissTop() }
+    }
   }
 
 
@@ -126,8 +235,9 @@ final class AppRouter {
     }
   }
 
-  func sheetDidDismiss() {
-    isDismissingSheet = false
+  func sheetDidDismiss(at level: Int) {
+    guard dismissingLevel == level else { return }
+    dismissingLevel = nil
     dismissal.didDismiss()
   }
   var watchingAlertPresented = false
@@ -145,21 +255,21 @@ final class AppRouter {
     switch sheet {
     case .send(let prefill): presentSend(prefill)
     case .swap(let prefill): presentSwap(prefill)
-    default: self.sheet = sheet
+    default: navigate(sheet)
     }
   }
 
   func presentSend(_ prefill: SendPrefill?) {
     if dismissNotificationActivityThen({ self.presentSend(prefill) }) { return }
     guard allowsWalletAction() else { return }
-    sheet = .send(prefill)
+    navigate(.send(prefill))
   }
 
 
   func presentSwap(_ prefill: SwapPrefill?) {
     if dismissNotificationActivityThen({ self.presentSwap(prefill) }) { return }
     guard allowsWalletAction() else { return }
-    sheet = .swap(prefill)
+    navigate(.swap(prefill))
   }
 
 
@@ -179,7 +289,12 @@ final class AppRouter {
   func presentBuy() {
     if dismissNotificationActivityThen({ self.presentBuy() }) { return }
     guard allowsWalletAction() else { return }
-    sheet = isCashEnabled ? .cash(initialScreen: nil, showPaymentMethods: false) : .fiatOnRamp
+    if isCashEnabled {
+      let screen = CashSetupSession.shared.initialScreen(requested: nil)
+      navigate(.cash(initialScreen: screen, showPaymentMethods: false))
+    } else {
+      navigate(.fiatOnRamp)
+    }
   }
 
   /// SwipeNavigator focused route. Lives here (Observation) so the tab bar, the scene switcher and any screen that

@@ -797,9 +797,12 @@ struct SwapScreen: View {
     slippageTenths = defaultSlippageTenths(for: asset?.chainId ?? 1)
     if let asset {
       sell = SwapAsset(asset)
-      amount = AmountFormatting.plainString(asset.amount / 2)
-      sliderDerivedAmount = amount
-      amountFromSlider = true
+      // navigateToSwaps.ts:195-204 derives the initial amount from the selected balance.
+      if asset.amount > 0 {
+        amount = AmountFormatting.plainString(asset.amount / 2)
+        sliderDerivedAmount = amount
+        amountFromSlider = true
+      }
     }
     let output: SwapAsset? = initial?.outputAsset.map(SwapAsset.init)
     buy = output
