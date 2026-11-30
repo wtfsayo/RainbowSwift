@@ -236,6 +236,8 @@ final class PolymarketSigner: @unchecked Sendable {
   static func authenticated() async throws -> PolymarketSigner {
     do {
       return PolymarketSigner(key: try await WalletService.shared.signingKey())
+    } catch is CancellationError {
+      throw CancellationError()
     } catch {
       throw PolymarketError.signerUnavailable("[PolymarketClients] Failed to load wallet: \(error.localizedDescription)")
     }

@@ -227,6 +227,8 @@ struct WalletDiagnosticsSheet: View {
         }
         guard scenePhase == .active else { return }
         secrets[wallet.id] = secret
+      } catch is CancellationError {
+        return
       } catch {
         operationError = error.localizedDescription
       }

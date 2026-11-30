@@ -40,7 +40,10 @@ enum WalletKeychain {
     ]
     if let context { query[kSecUseAuthenticationContext as String] = context }
     var result: CFTypeRef?
-    guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+    let status = SecItemCopyMatching(query as CFDictionary, &result)
+    // keychain.ts:251-256 treats an explicit user cancellation separately from authentication failures.
+    if status == errSecUserCanceled { throw CancellationError() }
+    guard status == errSecSuccess,
           let data = result as? Data, let payload = String(data: data, encoding: .utf8) else { throw WalletError.keychain }
     return payload
   }

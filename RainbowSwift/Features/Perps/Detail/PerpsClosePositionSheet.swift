@@ -102,6 +102,8 @@ struct PerpsClosePositionSheet: View {
       }
       await store.refresh(address: account.address)
       dismiss()
+    } catch is CancellationError {
+      return
     } catch { self.error = error.localizedDescription }
   }
 }

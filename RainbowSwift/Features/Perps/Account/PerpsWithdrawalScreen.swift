@@ -133,6 +133,8 @@ struct PerpsWithdrawalScreen: View {
           await store.refresh(address: account.address)
         }
       }
+    } catch is CancellationError {
+      return
     } catch { self.error = error.localizedDescription }
   }
 }

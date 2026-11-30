@@ -73,6 +73,8 @@ struct ChangeWalletSheet: View {
           .frame(height: 14)
           .padding(.top, 32).padding(.bottom, 12)
           ScrollView {
+            // A zero-spacing stack: ScrollView's implicit stack would add ~8pt above the list.
+            VStack(spacing: 0) {
             WalletListScrollProbe(state: scrollState).frame(height: 0)
             // WalletList.tsx:128-137
             if !visibleWallets.isEmpty {
@@ -102,9 +104,12 @@ struct ChangeWalletSheet: View {
             .padding(.bottom, 67)
               .transition(.opacity)
             }
+            }
           }
           .animation(.linear(duration: 0.075), value: visibleWallets.isEmpty)
           .scrollIndicators(.visible)
+          // WalletList.tsx:146: scrollIndicatorInsets bottom FOOTER_HEIGHT - 24.
+          .contentMargins(.bottom, 67, for: .scrollIndicators)
           .overlay(alignment: .bottom) {
             HStack {
               Spacer()
@@ -334,7 +339,8 @@ struct ChangeWalletSheet: View {
         }
       }
     }
-    .frame(height: 64).contentShape(Rectangle())
+    // AddressRow.tsx:141-142: the 64pt row box top-aligns its content (Inline at the top, 24pt below).
+    .frame(height: 64, alignment: .top).contentShape(Rectangle())
   }
 
   private func menu(_ wallet: Account) -> some View {
@@ -515,11 +521,12 @@ struct ChangeWalletSheet: View {
     let cached = WalletSummaryClient().cachedBalances(addresses: addresses, currency: currencyCode)
     for wallet in wallets {
       if let total = cached[wallet.address.lowercased()] {
-        balances[wallet.id] = AmountFormatting.nativeDisplay(total, currency: currency)
+        // useWalletBalances.ts:64 / useLiveWalletBalance.ts:53 format with convertAmountToNativeDisplay.
+        balances[wallet.id] = AmountFormatting.nativeSignificantDisplay(total, currency: currency)
       }
     }
     if let selected = app.account, cached[selected.address.lowercased()] == nil, let assets = app.assetStore.userAssets {
-      balances[selected.id] = AmountFormatting.nativeDisplay(assets.reduce(Decimal.zero) { $0 + $1.nativeValue }, currency: currency)
+      balances[selected.id] = AmountFormatting.nativeSignificantDisplay(assets.reduce(Decimal.zero) { $0 + $1.nativeValue }, currency: currency)
     }
     guard !wallets.isEmpty else { return }
     do {
@@ -527,7 +534,7 @@ struct ChangeWalletSheet: View {
       guard !Task.isCancelled else { return }
       for wallet in wallets {
         if let total = totals[wallet.address.lowercased()] {
-          balances[wallet.id] = AmountFormatting.nativeDisplay(total, currency: currency)
+          balances[wallet.id] = AmountFormatting.nativeSignificantDisplay(total, currency: currency)
         }
       }
     } catch {

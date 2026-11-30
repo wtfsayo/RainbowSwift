@@ -109,7 +109,9 @@ enum PerpsRules {
   }
 
   static func liquidationPrice(market: PerpsMarket, margin: Decimal, entry: Decimal, leverage: Int, isLong: Bool) -> Decimal? {
-    guard margin > 0, entry > 0, leverage > 1 else { return nil }
+    guard entry > 0, leverage > 1 else { return nil }
+    // calculateLiquidationPrice.ts:83-84,134 returns zero when no liquidation price can be calculated.
+    guard margin > 0 else { return 0 }
     let notional = margin * entry
     let tier = market.marginTiers.first { tier in
       guard let bound = Decimal(string: tier.lowerBound) else { return false }

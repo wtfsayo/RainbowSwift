@@ -50,6 +50,16 @@ final class AmountFormattingTests: XCTestCase {
     }
   }
 
+  // Outputs RN's change-wallet sheet shows for these totals (convertAmountToNativeDisplay).
+  func testNativeSignificantUSDMatchesRainbow() {
+    let cases: [(String, String)] = [
+      ("0.0145", "$0.0145"), ("0.00457", "$0.00457"), ("1.01", "$1.01"), ("0", "$0.00"), ("1234.5", "$1,234.50"),
+    ]
+    for (value, expected) in cases {
+      XCTAssertEqual(AmountFormatting.nativeSignificantDisplay(Decimal(string: value)!, currency: .usd), expected, value)
+    }
+  }
+
   func testRawAmountConversionIsExact() {
     XCTAssertEqual(AmountFormatting.plainString(AmountFormatting.decimalAmount(raw: "1500000000000000000", decimals: 18)!), "1.5")
     XCTAssertEqual(AmountFormatting.plainString(AmountFormatting.decimalAmount(raw: "123456", decimals: 6)!), "0.123456")

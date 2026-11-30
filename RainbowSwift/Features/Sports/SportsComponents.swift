@@ -21,8 +21,9 @@ struct SportsGameCard: View {
   @State private var livePrices: [String: String] = [:]
   @Environment(\.colorScheme) private var colorScheme
   let competition: SportsScope?
+  var competitionId: String? = nil
   var sportId: String? = nil
-  var onOutcome: ((SportsOutcome) -> Void)? = nil
+  var onOutcome: ((SportsOutcome, String) -> Void)? = nil
 
   var body: some View {
     VStack(spacing: 0) {
@@ -93,13 +94,32 @@ struct SportsGameCard: View {
         SportsGameScore(score: game.scoreColumns, participantIndex: index)
       }
       if let outcome = participant.moneylineOutcome, let onOutcome {
-        Button { onOutcome(outcome) } label: { SportsOdds(price: price(for: outcome)) }
+        // GameCard.tsx:129-134 and BetButton.tsx:35,62 pass the resolved badge color.
+        Button { onOutcome(outcome, badgeColor(for: participant)) } label: { SportsOdds(price: price(for: outcome)) }
           .buttonStyle(.pressAnimation(scaleTo: 0.96))
       } else {
         SportsOdds(price: participant.moneylineOutcome.flatMap { price(for: $0) })
       }
     }
     .padding(.horizontal, 12).frame(height: 52)
+  }
+
+  // sportsIcons.ts:32-55 supplies competition artwork colors before the API scope color.
+  private static let iconColors = [
+      "atp": "#3A38D7", "baseball": "#59A3F9", "basketball": "#FF6A37", "codmw": "#434343",
+      "cs2": "#D8A73A", "dota2": "#F44336", "esports": "#F64437", "football": "#BB523A",
+      "hockey": "#9ADDFA", "lol": "#0BC8E3", "mlb": "#004685", "mlbb": "#FF4E00",
+      "mls": "#E2231A", "mma": "#FD595C", "nba": "#0B5CBD", "nfl": "#004590",
+      "nhl": "#9BA2A6", "soccer": "#1CB967", "tennis": "#D6FE51", "ufc": "#D20A0A",
+      "val": "#FF4655", "wnba": "#FF4713", "wta": "#7814FF",
+  ]
+
+  private func badgeColor(for participant: SportsParticipant) -> String {
+    if let color = participant.color ?? competitionId.flatMap({ Self.iconColors[$0] }) ?? competition?.color { return color }
+    var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+    UIColor(RColor.grey60).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+    return String(format: "#%02x%02x%02x%02x", Int((red * 255).rounded()), Int((green * 255).rounded()),
+                  Int((blue * 255).rounded()), Int((alpha * 255).rounded()))
   }
 
   private var drawRow: some View {

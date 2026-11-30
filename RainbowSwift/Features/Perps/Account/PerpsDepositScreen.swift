@@ -329,6 +329,8 @@ struct PerpsDepositScreen: View {
           }
         } catch { Log.warn("[perps] deposit confirmation failed: \(error.localizedDescription)") }
       }
+    } catch is CancellationError {
+      return
     } catch { self.error = error.localizedDescription }
   }
 }

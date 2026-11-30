@@ -123,6 +123,8 @@ struct PerpsTriggerOrderSheet: View {
       try await HyperliquidExchangeClient.shared.createTrigger(market: market, positionIsLong: isLong, triggerPrice: price, takeProfit: takeProfit, address: account.address)
       try await store.refreshOrders(address: account.address)
       dismiss()
+    } catch is CancellationError {
+      return
     } catch { self.error = error.localizedDescription }
   }
 }

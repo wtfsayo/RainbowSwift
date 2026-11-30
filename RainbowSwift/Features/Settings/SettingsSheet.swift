@@ -1490,6 +1490,8 @@ struct SettingsSheet: View {
         secretState.secret = "0x" + (try await service.signingKey().data.hexString)
       }
       navigation.path.append(.secret)
+    } catch is CancellationError {
+      return
     } catch { secretState.authenticationError = true }
   }
 

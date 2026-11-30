@@ -195,6 +195,7 @@ struct PolymarketTradeSheet: View {
   let event: PolymarketEvent
   let outcomeIndex: Int
   let tokenID: String?
+  let accentOverride: PolymarketThemeColor?
   let onSuccess: (() -> Void)?
   @Environment(AppModel.self) private var app
   @Environment(\.colorMode) private var colorMode
@@ -207,11 +208,12 @@ struct PolymarketTradeSheet: View {
   @State private var balanceAttempt = 0
   @State private var showingDeposit = false
 
-  init(market: PolymarketMarket, event: PolymarketEvent, outcomeIndex: Int, tokenID: String?, onSuccess: (() -> Void)? = nil) {
+  init(market: PolymarketMarket, event: PolymarketEvent, outcomeIndex: Int, tokenID: String?, accentOverride: PolymarketThemeColor? = nil, onSuccess: (() -> Void)? = nil) {
     self.market = market
     self.event = event
     self.outcomeIndex = outcomeIndex
     self.tokenID = tokenID
+    self.accentOverride = accentOverride
     self.onSuccess = onSuccess
     // RN `routeDetails ?? fetchedDetails` (:90-92): details handed in by the route skip the fetch and the skeleton.
     _details = State(initialValue: tokenID.map { NewPositionLoad<String>.loaded($0) } ?? .loading)
@@ -219,7 +221,7 @@ struct PolymarketTradeSheet: View {
 
   private var mode: RColorMode { colorMode ?? (colorScheme == .dark ? .dark : .light) }
   private var isDark: Bool { mode.isDark }
-  private var accent: Color { wallet.outcomeAccent(market: market, outcomeIndex: outcomeIndex).color(for: mode) }
+  private var accent: Color { (accentOverride ?? wallet.outcomeAccent(market: market, outcomeIndex: outcomeIndex)).color(for: mode) }
   /// RN :223 / :375 `isDarkMode ? opacity(accentColor, 0.08) : white(0.9)`.
   private var cardColor: Color { isDark ? accent.opacity(0.08) : RColor.Polymarket.p3WhiteCard }
   private var buttonColor: Color { newPositionButtonColor(accent: accent) }
@@ -326,16 +328,19 @@ private struct NewPositionForm: View {
   @State private var errorTitle = ""
   @State private var errorMessage = ""
   @State private var amount = ""
+  @State private var quotedAmount = ""
+  @State private var submissionBalance: Decimal?
   @State private var initializedAmount = false
   @State private var book: PolymarketOrderBook?
   @State private var feeInfo: PolymarketFeeInfo?
 
   private var quote: PolymarketBuyOrderExecution {
-    PolymarketBuyOrderQuote.calculate(feeInfo: feeInfo, orderBook: book, buyAmountUsd: amount.isEmpty ? "0" : amount)
+    PolymarketBuyOrderQuote.calculate(feeInfo: feeInfo, orderBook: book, buyAmountUsd: quotedAmount.isEmpty ? "0" : quotedAmount)
   }
+  private var availableBalance: Decimal { submissionBalance ?? balance }
   private var validation: PolymarketBuyOrderValidation {
-    PolymarketBuyOrderQuote.validate(buyAmount: amount.isEmpty ? "0" : amount,
-                                    availableBalance: NSDecimalNumber(decimal: balance).stringValue,
+    PolymarketBuyOrderQuote.validate(buyAmount: quotedAmount.isEmpty ? "0" : quotedAmount,
+                                    availableBalance: NSDecimalNumber(decimal: availableBalance).stringValue,
                                     minBuyAmountUsd: quote.formMinBuyAmountUsd)
   }
 
@@ -356,8 +361,10 @@ private struct NewPositionForm: View {
         title: event.title.isEmpty ? market.question : event.title, subtitle: subtitle,
         groupItemTitle: market.groupItemTitle, outcome: outcome, outcomeIndex: outcomeIndex
       )
-      NewPositionAmountCard(mode: mode, accent: accent, cardColor: cardColor, balance: balance, amount: $amount,
-                            minimum: Decimal(string: quote.formMinBuyAmountUsd) ?? 1)
+      NewPositionAmountCard(mode: mode, accent: accent, cardColor: cardColor, balance: availableBalance, amount: $amount,
+                            minimum: Decimal(string: quote.formMinBuyAmountUsd) ?? 1,
+                            isAboveMax: validation.isAboveMax, isBelowMin: validation.isBelowMin,
+                            onSettle: { quotedAmount = amount })
     }
     NewPositionOrderSummary(
       spread: quote.isQuoteReady ? cents(quote.spread) : nil,
@@ -367,7 +374,7 @@ private struct NewPositionForm: View {
     if quote.hasBlockedLiquidity {
       NewPositionLiquidityCard(noSellers: quote.hasNoLiquidityAtMarketPrice)
     }
-    if balance > 0 {
+    if availableBalance > 0 {
       NewPositionHoldButton(color: buttonColor,
                             disabled: !PolymarketBuyOrderQuote.canSubmit(validation: validation, execution: quote),
                             processing: processing) { Task { await submit() } }
@@ -386,7 +393,20 @@ private struct NewPositionForm: View {
       var rounded = Decimal()
       NSDecimalRound(&rounded, &initial, 2, .plain)
       amount = rounded == 0 ? "0" : newPositionFormattedAmount(rounded)
+      quotedAmount = amount
       initializedAmount = true
+    }
+    // AmountInputCard.tsx:209-215 debounces edits by 200ms, flushing on blur or slider settle.
+    .task(id: amount) {
+      do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+      quotedAmount = amount
+    }
+    // AmountInputCard.tsx:340-367 clamps the entry when the available balance changes.
+    .onChange(of: availableBalance) { _, newBalance in
+      if (Decimal(string: amount) ?? 0) > newBalance {
+        amount = newBalance > 0 ? newPositionFormattedAmount(newBalance) : ""
+        quotedAmount = amount
+      }
     }
     .task(id: tokenID) {
       do {
@@ -416,8 +436,9 @@ private struct NewPositionForm: View {
   }
 
   @MainActor private func submit() async {
-    guard !processing, app.account?.isReadOnly == false,
-          PolymarketBuyOrderQuote.canSubmit(validation: validation, execution: quote),
+    // PolymarketNewPositionSheet.tsx:168 silently ignores read-only wallets.
+    guard !processing, app.account?.isReadOnly == false else { return }
+    guard PolymarketBuyOrderQuote.canSubmit(validation: validation, execution: quote),
           let conditionID = market.conditionId,
           let versionName = market.version, let version = PolymarketMarketVersion(rawValue: versionName),
           outcomeIndex >= 0, outcomeIndex < market.tokenIDs.count, market.tokenIDs[outcomeIndex] == tokenID,
@@ -432,7 +453,9 @@ private struct NewPositionForm: View {
       return
     }
     processing = true
-    defer { processing = false }
+    // PolymarketNewPositionSheet.tsx:125-126,170 freezes balance until the submission finishes.
+    submissionBalance = availableBalance
+    defer { processing = false; submissionBalance = nil }
     let wallet = PolymarketStore.sharedWallet
     let updates = PolymarketPositionUpdates.shared
     var trackedProxy = proxy
@@ -449,7 +472,7 @@ private struct NewPositionForm: View {
       let request = PolymarketBuyOrder(
         tokenID: tokenID, conditionID: conditionID, version: version, negRisk: negRisk,
         secondsDelay: Int(delay), minTickSize: tick, bookTickSize: book?.tick_size.flatMap(Double.init),
-        orderSpendCapUsd: spend, availableBalanceUsd: balance,
+        orderSpendCapUsd: spend, availableBalanceUsd: availableBalance,
         quote: PolymarketOrderQuote(expectedTokens: tokens, expectedUsd: tokens * average,
                                    quotedTotalFeeUsd: fee, quotedRainbowFeeUsd: rainbowFee,
                                    bestPriceUsd: best, orderPriceUsd: worst, spread: spread))
@@ -468,6 +491,9 @@ private struct NewPositionForm: View {
       } else {
         if let onSuccess { onSuccess() } else { dismiss() }
       }
+    } catch is CancellationError {
+      // User-cancelled signing leaves the form open; the deferred cleanup resets submission state.
+      return
     } catch let error as PolymarketError {
       if error.isUnfilledOrder {
         showOrderAlert(title: "predictions.errors.order.unfilled.title", message: "predictions.errors.order.unfilled.message")
@@ -608,11 +634,12 @@ private struct NewPositionAmountCard: View {
   let balance: Decimal
   @Binding var amount: String
   var minimum: Decimal
+  let isAboveMax: Bool
+  let isBelowMin: Bool
+  let onSettle: () -> Void
   @FocusState private var isAmountFocused: Bool
 
   private var hasBalance: Bool { balance > 0 }
-  private var isAboveMax: Bool { (Decimal(string: amount) ?? 0) > balance }
-  private var isBelowMin: Bool { (Decimal(string: amount) ?? 0) < minimum }
 
   var body: some View {
     VStack(spacing: 20) {
@@ -643,13 +670,16 @@ private struct NewPositionAmountCard: View {
           }
           .accessibilityLabel(L.t("predictions.new_position.amount"))
       }
-      NewPositionAmountSlider(mode: mode, accent: accent, balance: balance, amount: $amount)
+      NewPositionAmountSlider(mode: mode, accent: accent, balance: balance, amount: $amount, onSettle: onSettle)
     }
     .padding(20)
     .frame(maxWidth: .infinity)
     .frame(height: polymarketInputCardHeight, alignment: .top)
     .background(cardColor, in: RoundedRectangle(cornerRadius: 28))
     .overlay { if mode.isDark { RoundedRectangle(cornerRadius: 28).strokeBorder(accent.opacity(0.06), lineWidth: 2) } }
+    .onChange(of: isAmountFocused) { _, focused in
+      if !focused { onSettle() }
+    }
   }
 
   /// AmountInputCardSubtitle.tsx:35-45: balance + "Available", "No Balance" at zero, red + "Max" above the balance.
@@ -681,7 +711,7 @@ private struct NewPositionAmountCard: View {
   }
 
   private var displayedAmount: String {
-    guard !amount.isEmpty else { return "" }
+    guard !amount.isEmpty, (Decimal(string: amount) ?? 0) != 0 else { return "" }
     let decimalIndex = amount.firstIndex(of: ".") ?? amount.endIndex
     let integer = amount[..<decimalIndex]
     var grouped = ""
@@ -714,6 +744,9 @@ private struct NewPositionAmountSlider: View {
   let accent: Color
   let balance: Decimal
   @Binding var amount: String
+  let onSettle: () -> Void
+  @State private var startProgress: Double?
+  @State private var previousProgress: Double?
 
   private var progress: Double {
     guard balance > 0 else { return 0 }
@@ -727,18 +760,51 @@ private struct NewPositionAmountSlider: View {
         Capsule().fill(mode.isDark ? RColor.Polymarket.marketButtonDark : accent.opacity(0.12))
         Capsule().fill(accent).frame(width: max(10, proxy.size.width * progress))
       }
-      .contentShape(Rectangle().inset(by: -12))
+      .contentShape(Rectangle().inset(by: -20))
+      // Slider.tsx:170-185 uses translation from the initial value, not the touch location.
       .gesture(DragGesture(minimumDistance: 0).onChanged { value in
         guard balance > 0, proxy.size.width > 0 else { return }
-        let fraction = Decimal(min(1, max(0, Double(value.location.x / proxy.size.width))))
-        var raw = balance * fraction
-        var rounded = Decimal()
-        NSDecimalRound(&rounded, &raw, 2, .plain)
-        amount = rounded == 0 ? "" : newPositionFormattedAmount(rounded)
+        if startProgress == nil {
+          // Slider.tsx:159-163 gives a soft impact on touch.
+          UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+          startProgress = progress
+          previousProgress = progress
+        }
+        let fraction = min(1, max(0, (startProgress ?? 0) + Double(value.translation.width / proxy.size.width)))
+        if let previousProgress {
+          if fraction >= 0.995 && previousProgress < 0.995 {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+          } else if fraction < 0.005 && previousProgress >= 0.005 {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+          }
+        }
+        previousProgress = fraction
+        setProgress(fraction)
+      }.onEnded { value in
+        guard balance > 0, proxy.size.width > 0 else {
+          UINotificationFeedbackGenerator().notificationOccurred(.error)
+          return
+        }
+        var fraction = progress
+        // Slider.tsx:234-300 snaps edges and fast swipes to the next quarter.
+        if fraction >= 0.995 { fraction = 1 }
+        else if fraction <= 0.005 { fraction = 0 }
+        else {
+          let velocity = Double((value.predictedEndTranslation.width - value.translation.width) / 0.2)
+          if abs(velocity) > 100 {
+            let points = [0.0, 0.25, 0.5, 0.75, 1.0]
+            fraction = velocity > 0
+              ? (points.first { $0 > fraction + 0.005 } ?? 1)
+              : (points.last { $0 < fraction - 0.005 } ?? 0)
+          }
+        }
+        setProgress(fraction)
+        startProgress = nil
+        previousProgress = nil
+        onSettle()
       })
     }
     .frame(height: 10)
-    .disabled(balance <= 0)
     .accessibilityElement()
     .accessibilityLabel(L.t("predictions.new_position.amount"))
     .accessibilityValue("\(Int((progress * 100).rounded()))%")
@@ -748,7 +814,15 @@ private struct NewPositionAmountSlider: View {
       var rounded = Decimal()
       NSDecimalRound(&rounded, &raw, 2, .plain)
       amount = rounded == 0 ? "" : newPositionFormattedAmount(rounded)
+      onSettle()
     }
+  }
+
+  private func setProgress(_ fraction: Double) {
+    var raw = balance * Decimal(fraction)
+    var rounded = Decimal()
+    NSDecimalRound(&rounded, &raw, 2, .plain)
+    amount = rounded == 0 ? "" : newPositionFormattedAmount(rounded)
   }
 }
 
@@ -823,6 +897,7 @@ private struct NewPositionHoldButton: View {
   @State private var pressing = false
   @State private var progress: CGFloat = 0
   @State private var showSpinner = false
+  @State private var activating = false
 
   var body: some View {
     GeometryReader { geometry in
@@ -842,19 +917,18 @@ private struct NewPositionHoldButton: View {
       .scaleEffect(pressing ? 0.96 : 1)
       .contentShape(Capsule())
       .onLongPressGesture(minimumDuration: 0.5, maximumDistance: 30, pressing: { down in
-        guard !disabled && !processing else { return }
+        guard !disabled && !processing && !activating else { return }
         pressing = down
         withAnimation(down ? .linear(duration: 0.5) : .spring()) {
           progress = down ? 1 : 0
         }
       }, perform: {
-        guard !disabled && !processing else { return }
-        action()
+        activate()
       })
       .accessibilityElement()
       .accessibilityLabel(L.t("predictions.new_position.hold_to_place_bet"))
       .accessibilityAddTraits(.isButton)
-      .accessibilityAction { if !disabled && !processing { action() } }
+      .accessibilityAction { activate() }
     }
     .task(id: processing) {
       if processing {
@@ -867,6 +941,19 @@ private struct NewPositionHoldButton: View {
       }
     }
     .frame(height: 48)
+  }
+
+  private func activate() {
+    guard !disabled && !processing && !activating else { return }
+    activating = true
+    UINotificationFeedbackGenerator().notificationOccurred(.success)
+    // HoldToActivateButton.tsx:152-163 waits for the 150ms scale-back before submission.
+    withAnimation(.linear(duration: 0.15)) { pressing = false }
+    Task {
+      try? await Task.sleep(for: .milliseconds(150))
+      action()
+      activating = false
+    }
   }
 }
 
@@ -1007,31 +1094,58 @@ struct PolymarketTradeEntry: Identifiable {
   let marketID: String?
   let outcomeIndex: Int?
   let tokenID: String?
+  let accent: PolymarketThemeColor
 }
 
 struct PolymarketTradeEntrySheet: View {
   let entry: PolymarketTradeEntry
   @State private var store = PolymarketStore()
+  @Environment(\.colorMode) private var colorMode
+  @Environment(\.colorScheme) private var colorScheme
+  @State private var loading = true
   @State private var attempt = 0
 
   var body: some View {
     Group {
       if let event = store.event, let market = event.markets?.first(where: { $0.id == entry.marketID }),
          let index = entry.outcomeIndex, index >= 0, index < market.outcomeNames.count,
-         let token = entry.tokenID, !token.isEmpty {
-        PolymarketTradeSheet(market: market, event: event, outcomeIndex: index, tokenID: token)
-      } else if store.isLoading {
-        ProgressView()
+         let token = entry.tokenID, !token.isEmpty, market.active == true, market.closed != true,
+         market.archived != true, market.acceptingOrders == true,
+         index < market.tokenIDs.count, market.tokenIDs[index] == token {
+        PolymarketTradeSheet(market: market, event: event, outcomeIndex: index, tokenID: token, accentOverride: entry.accent)
       } else {
-        VStack(spacing: 20) {
-          RText(L.t("sports.entry_error"), .body17, weight: .bold, token: .labelSecondary, align: .center)
-          Button(L.t("sports.retry")) { attempt += 1 }
-        }.padding(32)
+        let mode = colorMode ?? (colorScheme == .dark ? .dark : .light)
+        let accent = entry.accent.color(for: mode)
+        VStack(alignment: .leading, spacing: 28) {
+          RText(L.t("predictions.new_position.title"), .heading26, weight: .heavy)
+          if loading || store.isLoading {
+            // PolymarketNewPositionSheet.tsx:91-98 uses the full sheet skeleton while details load.
+            NewPositionSkeleton(accent: accent,
+                                cardColor: mode.isDark ? accent.opacity(0.08) : RColor.Polymarket.p3WhiteCard,
+                                buttonColor: newPositionButtonColor(accent: accent))
+          } else {
+            NewPositionBetDetailsError { attempt += 1 }
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 32).padding(.top, 43).padding(.bottom, 24)
+        .background {
+          ZStack {
+            mode.isDark ? RColor.Polymarket.p3Black : RColor.Polymarket.fundingBackgroundLight
+            LinearGradient(colors: mode.isDark ? [accent.opacity(0.22), accent.opacity(0)] : [accent.opacity(0), accent.opacity(0.06)],
+                           startPoint: mode.isDark ? .top : UnitPoint(x: 0.5, y: 0.12),
+                           endPoint: mode.isDark ? .bottom : UnitPoint(x: 0.5, y: 0.82))
+          }.ignoresSafeArea()
+        }
+        .polymarketPanel()
       }
     }
     .task(id: attempt) {
+      loading = true
+      defer { loading = false }
       guard let eventID = entry.eventID else { return }
-      await store.load(eventId: eventID)
+      // PolymarketNewPositionSheet.tsx:94 forces a fresh request on retry.
+      await store.load(eventId: eventID, force: attempt > 0)
     }
   }
 }

@@ -24,6 +24,7 @@ struct PerpsPager: View {
   @State private var drag: CGFloat = 0
   @State private var choosingPosition = false
   @State private var selectedSymbol: String?
+  @State private var positionReset = 0
   @State private var didInitializeDestination = false
   @State private var query = ""
   @FocusState private var searchFocused: Bool
@@ -50,6 +51,8 @@ struct PerpsPager: View {
                 externalQuery: $query,
                 onBack: { goBack(fallback: .account) },
                 onSelectMarket: { symbol in
+                  // hlNewPositionStore.ts:84-89 resets the form on every market selection.
+                  positionReset += 1
                   selectedSymbol = symbol
                   navigate(.newPosition)
                 },
@@ -66,7 +69,7 @@ struct PerpsPager: View {
                 }, onBack: {
                   goBack(fallback: .search)
                 })
-                .id(selectedSymbol)
+                .id(positionReset)
                 .offset(x: offset(for: .newPosition, width: pager.size.width))
                 .allowsHitTesting(page == .newPosition)
                 .accessibilityHidden(page != .newPosition)
@@ -106,10 +109,11 @@ struct PerpsPager: View {
       didInitializeDestination = true
       if case .search = destination { navigate(.search) }
       if case .searchNewPosition = destination { choosingPosition = true; navigate(.search) }
-      if let initialPosition { selectedSymbol = initialPosition; navigate(.newPosition) }
+      if let initialPosition { positionReset += 1; selectedSymbol = initialPosition; navigate(.newPosition) }
     }
     .onChange(of: requestedPosition) { _, symbol in
       guard let symbol else { return }
+      positionReset += 1
       selectedSymbol = symbol
       navigate(.newPosition)
       requestedPosition = nil

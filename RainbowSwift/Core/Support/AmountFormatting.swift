@@ -46,6 +46,13 @@ enum AmountFormatting {
     return currency.symbolFollowsAmount ? number + currency.symbol : currency.symbol + number
   }
 
+  /// convertAmountToNativeDisplay(value, nativeCurrency) (nativeDisplay.ts:83-97): handleSignificantDecimals with the
+  /// currency's decimals, so small totals keep significant digits ($0.0145); right-aligned symbols follow a space.
+  static func nativeSignificantDisplay(_ value: Decimal, currency: NativeCurrency) -> String {
+    let display = significantDecimals(value, decimals: currency.decimals)
+    return currency.symbolFollowsAmount ? "\(display) \(currency.symbol)" : currency.symbol + display
+  }
+
   /// toSignificantDigits({ value, significantDigits: 3, minDecimalPlaces, minRepresentable })
   static func significantDigits(_ value: Decimal, digits: Int = 3, minDecimalPlaces: Int = 2, minRepresentable: Decimal = 0.001) -> String {
     if value == 0 { return minDecimalPlaces > 0 ? "0." + String(repeating: "0", count: minDecimalPlaces) : "0" }

@@ -10,6 +10,9 @@ struct PolymarketMarket: Codable, Identifiable {
   let groupItemTitle: String?
   let active: Bool?
   let closed: Bool?
+  // polymarketOrderDetailsStore.ts:55-58 rejects archived or non-tradable sports markets.
+  let archived: Bool?
+  let acceptingOrders: Bool?
   let outcomes: String?
   let outcomePrices: String?
   let lastTradePrice: Double?

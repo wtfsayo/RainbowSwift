@@ -195,6 +195,7 @@ struct PerpsNewPositionScreen: View {
   @Environment(\.dismiss) private var dismiss
   @State private var isLong = true
   @State private var amount = ""
+  @State private var didInitializeAmount = false
   @State private var leverage = 1.0
   @State private var submitting = false
   @State private var submissionError: String?
@@ -253,11 +254,10 @@ struct PerpsNewPositionScreen: View {
                         } else if value < minimumMargin {
                           RText(perpsFormatUSD(minimumMargin) + " " + L.t("perps.inputs.minimum"), .sub15, weight: .bold, color: RColor.negative)
                         } else if value > maximum {
-                          RText(perpsFormatUSD(maximum) + " " + L.t("perps.inputs.max"), .sub15, weight: .bold, color: RColor.negative)
+                          // AmountInputCardSubtitle.tsx:35-45 shows the available balance even when the tier limit is exceeded.
+                          RText(perpsFormatUSD(balance) + " " + L.t("perps.inputs.max"), .sub15, weight: .bold, color: RColor.negative)
                         } else {
-                          Button { amount = AmountFormatting.plainString(maximum) } label: {
-                            RText(perpsFormatUSD(balance) + " " + L.t("perps.inputs.available"), .sub15, weight: .bold, token: .labelTertiary)
-                          }
+                          RText(perpsFormatUSD(balance) + " " + L.t("perps.inputs.available"), .sub15, weight: .bold, token: .labelTertiary)
                         }
                       }
                     }
@@ -369,11 +369,12 @@ struct PerpsNewPositionScreen: View {
             var raw = balance, rounded = Decimal()
             NSDecimalRound(&rounded, &raw, 2, .plain)
             amount = AmountFormatting.plainString(rounded)
-          } else {
+          } else if !didInitializeAmount {
             initializeAmount()
           }
         }
         .onChange(of: app.account?.address) { _, _ in
+          didInitializeAmount = false
           amount = ""
           initializeAmount()
         }
@@ -386,7 +387,9 @@ struct PerpsNewPositionScreen: View {
 
 
   private func initializeAmount() {
-    guard amount.isEmpty, let balance = store.availableBalance else { return }
+    // AmountInputCard.tsx:340-373 preserves a cleared input when the balance changes.
+    guard !didInitializeAmount, let balance = store.availableBalance else { return }
+    didInitializeAmount = true
     var raw = min(balance, max(10, balance / 2)), rounded = Decimal()
     NSDecimalRound(&rounded, &raw, 2, .plain)
     amount = AmountFormatting.plainString(rounded)
@@ -414,7 +417,8 @@ struct PerpsNewPositionScreen: View {
   private func footer(_ market: PerpsMarket) -> some View {
     HStack(spacing: 12) {
       Button { if let onBack { onBack() } else { dismiss() } } label: {
-        RText("\u{100BF6}", .title20, weight: .black, color: isLong ? .black : .white)
+        // PerpsNavigatorFooter.tsx:61-63,201 uses theme-aware text on the back button.
+        RText("􀯶", .title20, weight: .black, color: colorScheme == .dark && isLong ? .black : .white)
           .frame(width: 48, height: 48).background(isLong ? RColor.Perps.tradePositive : RColor.Perps.tradeNegative, in: Circle())
       }.buttonStyle(.pressAnimation())
       DelegationHoldToActivateButton(
@@ -487,16 +491,34 @@ struct PerpsNewPositionScreen: View {
   }
 
   @MainActor private func submit(_ market: PerpsMarket) async {
-    guard !submitting, canSubmit, let account = app.account else { return }
+    // hyperliquid-exchange-client.ts:99-103 treats a read-only wallet as a canceled order.
+    guard !submitting, canSubmit, let account = app.account, !account.isReadOnly else { return }
     submitting = true
     defer { submitting = false }
     do {
       let triggers: [(price: String, takeProfit: Bool)] = [(takeProfit, true), (stopLoss, false)].compactMap { price, kind in price.map { ($0, kind) } }
-      try await HyperliquidExchangeClient.shared.openPosition(market: market, isLong: isLong, margin: amount, leverage: Int(leverage), address: account.address, triggers: triggers)
+      // PerpsNavigatorFooter.tsx:225-234 reads the latest midprice at submission, not at render time.
+      let currentMarket = store.markets.first(where: { $0.symbol == symbol }) ?? market
+      try await HyperliquidExchangeClient.shared.openPosition(market: currentMarket, isLong: isLong, margin: amount, leverage: Int(leverage), address: account.address, triggers: triggers)
       await store.refresh(address: account.address)
       if let onSuccess { onSuccess() } else { dismiss() }
+    } catch is CancellationError {
+      return
+    } catch WalletError.noWallet {
+      // hyperliquid-exchange-client.ts:38-49,102-103 treats an unavailable signing wallet as canceled.
+      return
+    } catch LedgerError.status(0x6985) {
+      return
     } catch {
-      submissionError = error.localizedDescription
+      // utils.ts:46-50 strips Hyperliquid's order and asset wrapper from the alert.
+      let message = error.localizedDescription
+      if let regex = try? NSRegularExpression(pattern: #"Order \d+: (.+)\. asset=\d+"#),
+         let match = regex.firstMatch(in: message, range: NSRange(message.startIndex..., in: message)),
+         let range = Range(match.range(at: 1), in: message) {
+        submissionError = String(message[range])
+      } else {
+        submissionError = message
+      }
     }
   }
 }
@@ -523,7 +545,8 @@ private struct PerpsNewTriggerSheet: View {
     return isLong ? targetValue <= boundary : targetValue >= boundary
   }
   private var valid: Bool {
-    PerpsRules.triggerIsValid(target: Decimal(targetValue), current: Decimal(current), isLong: isLong, takeProfit: isProfit, liquidation: liquidation)
+    // CreateTriggerOrderBottomSheet.tsx:163-170 accepts equality below the current price.
+    PerpsRules.triggerIsValid(target: Decimal(targetValue), current: Decimal(current), isLong: isLong, takeProfit: isProfit, liquidation: liquidation, allowsEqualBelow: true)
   }
 
 

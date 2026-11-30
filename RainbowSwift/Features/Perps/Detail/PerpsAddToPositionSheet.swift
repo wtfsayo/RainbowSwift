@@ -127,6 +127,8 @@ struct PerpsAddToPositionSheet: View {
         margin: amount, leverage: position.leverage.value, address: account.address)
       await store.refresh(address: account.address)
       dismiss()
+    } catch is CancellationError {
+      return
     } catch { self.error = error.localizedDescription }
   }
 }

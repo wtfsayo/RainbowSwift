@@ -433,11 +433,14 @@ struct SportsScreen: View {
 
   private func gameButton(_ game: SportsGame, scopeId: String?) -> some View {
     let competitionId = scopeId.flatMap { game.competitionIds.contains($0) ? $0 : nil } ?? game.competitionIds.first
-    return SportsGameCard(game: game, competition: competitionId.flatMap { store.catalog?.scope($0) },
+    return SportsGameCard(game: game, competition: competitionId.flatMap { store.catalog?.scope($0) }, competitionId: competitionId,
                    sportId: game.competitionIds.lazy.compactMap { id in
                      store.catalog?.parent(id)?.id ?? store.catalog?.sports.first(where: { $0.id == id })?.id
-                   }.first) { outcome in
-      selectedOutcome = PolymarketTradeEntry(eventID: outcome.eventId, marketID: outcome.marketId, outcomeIndex: outcome.outcomeIndex, tokenID: outcome.tokenId)
+                   }.first) { outcome, badgeColor in
+      // useSportsGamePress.ts:17-20 derives the sheet accent from the pressed badge.
+      let accent = PolymarketTeamColors.highContrastColor(badgeColor)
+        ?? PolymarketTeamColors.colorBySeed(outcome.tokenId ?? "")
+      selectedOutcome = PolymarketTradeEntry(eventID: outcome.eventId, marketID: outcome.marketId, outcomeIndex: outcome.outcomeIndex, tokenID: outcome.tokenId, accent: accent)
     }
     .contentShape(Rectangle())
     .onTapGesture {
