@@ -102,11 +102,8 @@ struct PerpsNavigator: View {
     }
     .task(id: scenePhase == .active ? (polling.isNewPositionScreenActive ? 2 : 5) : 0) {
       guard scenePhase == .active else { return }
-      // RN liveTokensStore.ts:21-27 polls active-route subscriptions at two or five seconds.
-      while !Task.isCancelled {
-        await store.refreshMidPrices()
-        do { try await Task.sleep(for: polling.isNewPositionScreenActive ? .seconds(2) : LiveTokenStore.refreshInterval) } catch { return }
-      }
+      // RN liveTokensStore.ts:117-125: the new-position route uses the fast tier.
+      await store.subscribeMidPrices(fast: polling.isNewPositionScreenActive)
     }
   }
 }

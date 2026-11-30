@@ -229,13 +229,16 @@ struct SwapScreen: View {
     guard sell != nil, buy != nil, (sellAmount ?? 0) > 0 || (requestedOutput ?? 0) > 0 else { return nil }
     if let code = quoteErrorCode {
       let key: String
+      // RN useSwapWarning.ts:166-171 and SwapWarning.tsx:20-31 stringify an unknown title as "undefined".
       switch code {
+      case 0, 501: key = "no_quote_available"
       case 502: key = "insufficient_liquidity"
       case 503: key = "fee_on_transfer"
       case 504: key = "no_route_found"
-      default: key = "no_quote_available"
+      default: key = "undefined"
       }
-      return (L.t("exchange.quote_errors.\(key)"), "", RColor.labelTertiary)
+      // AnimatedText.tsx:47-50 defaults to label when the warning color is undefined.
+      return key == "undefined" ? (key, "", RColor.label) : (L.t("exchange.quote_errors.\(key)"), "", RColor.labelTertiary)
     }
     guard quoteIsCurrent, let quote, let input = sellAmount, let output = quotedOutput else { return nil }
     guard let inputPrice = inputNativePrice, inputPrice > 0, let outputPrice = outputNativePrice, outputPrice > 0 else {
@@ -933,6 +936,8 @@ struct SwapScreen: View {
             RText(displayed.isEmpty ? "0" : displayed, .heading30, weight: .bold,
                   color: displayed.isEmpty || displayed == "0" ? (colorScheme == .dark ? RColor.Wallet.paleLabel : RColor.Wallet.darkLabel).opacity(0.2) : (isSell ? sellAmountColor : buyAmountColor),
                   numberOfLines: 1)
+              // RN SwapInputAsset.tsx:78-80 identifies the amount text.
+              .accessibilityIdentifier(isSell ? "swap-asset-amount" : "")
               .overlay(alignment: .leading) {
                 if (displayed.isEmpty || displayed == "0") && focusedEntry == (isSell ? .inputAmount : .outputAmount) && !sliderDragging {
                   SwapCaret(color: isSell ? sellAmountColor : buyAmountColor, native: false).id(displayed)
@@ -960,6 +965,8 @@ struct SwapScreen: View {
           .background(isSell ? sellColor : buyColor, in: RoundedRectangle(cornerRadius: 24))
           .shadow(color: (isSell ? sellColor : buyColor).opacity(colorScheme == .dark ? 0 : 0.2), radius: 9, y: 6)
         }.buttonStyle(.pressAnimation())
+        // RN SwapInputAsset.tsx:40-47 and SwapOutputAsset.tsx:44-51 identify the token selectors.
+        .accessibilityIdentifier(isSell ? "swap-input-asset-action-button" : "swap-output-asset-action-button")
       }
       HStack {
         let value = isSell ? sellAmount : quotedOutput
@@ -997,6 +1004,9 @@ struct SwapScreen: View {
         }.buttonStyle(.plain)
       }
     }
+    // RN SwapInputAsset.tsx:125-127 identifies the input content container.
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier(isSell ? "swap-asset-input" : "")
     .padding(.horizontal, 20).frame(height: 104)
     // useSwapInputStyles.ts:34-56: high-contrast asset color at 8% with a 6% stroke.
     .background(colorScheme == .dark ? (isSell ? sellColor : buyColor).opacity(0.08) : RColor.Wallet.white80,
@@ -1266,6 +1276,8 @@ struct SwapScreen: View {
       }
     }
     .disabled(gasSuggestions == nil)
+    // RN GasButton.tsx:184-199 identifies the context-menu trigger.
+    .accessibilityIdentifier("gas-speed-pager-button")
   }
 
   private var swapGasMenu: some View {
@@ -1302,20 +1314,25 @@ struct SwapScreen: View {
       }.buttonStyle(.plain)
       Spacer()
       HStack(spacing: 8) {
-        Menu {
-          gasSpeedMenuItems
-        } label: {
-          HStack(spacing: 5) {
-            RText(gasSpeedGlyph(gasSpeed), RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .bold),
-                  color: gasSpeed == .urgent ? Color.yellow60 : gasSpeed == .fast ? Color.red50 : gasSpeed == .custom ? RColor.labelSecondary : Color.blue50)
-            RText(L.t("gas.speeds.\(gasSpeed.rawValue)"), .sub15, weight: .heavy)
-            RText("􀆏", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .bold), token: .labelSecondary)
+        // RN GasButton.tsx:184-199 keeps the pager container and its menu trigger distinct.
+        ZStack {
+          Menu {
+            gasSpeedMenuItems
+          } label: {
+            HStack(spacing: 5) {
+              RText(gasSpeedGlyph(gasSpeed), RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .bold),
+                    color: gasSpeed == .urgent ? Color.yellow60 : gasSpeed == .fast ? Color.red50 : gasSpeed == .custom ? RColor.labelSecondary : Color.blue50)
+              RText(L.t("gas.speeds.\(gasSpeed.rawValue)"), .sub15, weight: .heavy)
+              RText("􀆏", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .bold), token: .labelSecondary)
+            }
+            .padding(.horizontal, 8).frame(height: 30)
+            .overlay(Capsule().stroke(buyColor, lineWidth: 2))
           }
-          .padding(.horizontal, 8).frame(height: 30)
-          .overlay(Capsule().stroke(buyColor, lineWidth: 2))
+          .buttonStyle(.pressAnimation(scaleTo: 0.825))
+          .disabled(gasSuggestions == nil)
+          .accessibilityIdentifier("gas-speed-pager-button")
         }
-        .buttonStyle(.pressAnimation(scaleTo: 0.825))
-        .disabled(gasSuggestions == nil)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("gas-speed-pager")
         Button { openGasPanel() } label: {
           RText("􀌆", RainbowType(size: 15, lineHeight: 18, tracking: 0, weight: .heavy), token: .label).frame(width: 30, height: 30)

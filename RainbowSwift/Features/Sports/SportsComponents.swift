@@ -17,8 +17,7 @@ func sportsGameStatusLabel(_ game: SportsGame, uppercaseLive: Bool = false) -> S
 
 struct SportsGameCard: View {
   let game: SportsGame
-  @Environment(\.scenePhase) private var scenePhase
-  @State private var livePrices: [String: String] = [:]
+  private let liveTokens = LiveTokenStore.shared
   @Environment(\.colorScheme) private var colorScheme
   let competition: SportsScope?
   var competitionId: String? = nil
@@ -58,29 +57,6 @@ struct SportsGameCard: View {
     .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(colorScheme == .dark ? RColor.Polymarket.white03 : Color.white, lineWidth: 2))
     .shadow(color: RColor.Polymarket.black06, radius: 12, y: colorScheme == .dark ? 4 : 2)
     .shadow(color: colorScheme == .dark ? RColor.Polymarket.black00 : RColor.Polymarket.black02, radius: 3, y: 2)
-    .task(id: priceSubscriptionID) {
-      guard scenePhase == .active else { return }
-      let ids = tokenIDs
-      guard !ids.isEmpty, let url = URL(string: "https://clob.polymarket.com/midpoints") else { return }
-      while !Task.isCancelled {
-        do {
-          var request = URLRequest(url: url)
-          request.httpMethod = "POST"
-          request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-          request.httpBody = try JSONSerialization.data(withJSONObject: ids.map { ["token_id": $0] })
-          let (data, response) = try await URLSession.shared.data(for: request)
-          guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else { throw URLError(.badServerResponse) }
-          let prices = try JSONDecoder().decode([String: String].self, from: data)
-          guard !Task.isCancelled else { return }
-          livePrices.merge(prices) { _, new in new }
-        } catch {
-          if Task.isCancelled { return }
-          Log.warn("[sports] Failed to fetch live odds: \(error.localizedDescription)")
-        }
-        // RN liveTokensStore.ts:21-27 uses a five-second default refresh window.
-        do { try await Task.sleep(for: .seconds(5)) } catch { return }
-      }
-    }
   }
 
   // GameCard.tsx:257-280 fades dividers and omits the light header line.
@@ -157,14 +133,9 @@ struct SportsGameCard: View {
     }
   }
 
-  private var tokenIDs: [String] {
-    Array(Set(game.participants.prefix(2).compactMap { $0.moneylineOutcome?.tokenId } + [game.moneyline?.draw?.tokenId].compactMap { $0 })).sorted()
-  }
-
-  private var priceSubscriptionID: String { "\(scenePhase)-" + tokenIDs.joined(separator: ",") }
 
   private func price(for outcome: SportsOutcome) -> String? {
-    outcome.tokenId.flatMap { livePrices[$0] } ?? outcome.priceUsd
+    outcome.tokenId.flatMap { liveTokens.quote(for: "\($0):polymarket:midpoint")?.price } ?? outcome.priceUsd
   }
 
   @ViewBuilder private var gameTime: some View {
@@ -384,6 +355,7 @@ struct SportsBadge: View {
 }
 
 struct SportsGameSkeleton: View {
+  @Environment(\.colorScheme) private var colorScheme
   var body: some View {
     Skeleton {
       VStack(spacing: 2) {
@@ -405,6 +377,17 @@ struct SportsGameSkeleton: View {
           }.padding(.horizontal, 12).frame(height: 52)
         }
       }
-    }.frame(height: 158)
+    }
+    // RN GameCard.tsx:154-172,226-240 uses the same 24pt surface for the placeholder.
+    .frame(height: 162)
+    .background {
+      RoundedRectangle(cornerRadius: 24, style: .continuous)
+        .fill(colorScheme == .dark
+              ? RColor.Sports.cardDark.shadow(.inner(color: RColor.Polymarket.white15, radius: 30, y: 8))
+              : RColor.Sports.cardLight.shadow(.inner(color: .clear, radius: 0)))
+    }
+    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(colorScheme == .dark ? RColor.Polymarket.white03 : RColor.Sports.cardLight, lineWidth: 2))
+    .shadow(color: RColor.Polymarket.black06, radius: 12, y: colorScheme == .dark ? 4 : 2)
   }
 }

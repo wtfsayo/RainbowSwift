@@ -26,6 +26,22 @@ struct SportsScreen: View {
   @State private var livePulse = false
   @State private var searchTask: Task<Void, Never>?
   @State private var initialized = false
+  @State private var scheduleNow = Date()
+  @State private var viewport = CGRect.zero
+  @State private var cardFrames: [String: CGRect] = [:]
+
+  // RN SportsGamesList.tsx:49-53,92-96 tracks visible list and carousel cards together.
+  private var visibleTokenIDs: Set<String> {
+    guard viewport.width > 0, viewport.height > 0 else { return [] }
+    return Set(store.games.lazy.filter { game in
+      guard let frame = cardFrames[game.id], frame.width > 0, frame.height > 0 else { return false }
+      let intersection = frame.intersection(viewport)
+      return !intersection.isNull && intersection.width * intersection.height >= frame.width * frame.height * 0.01
+    }.flatMap { game in
+      (game.participants.prefix(2).compactMap { $0.moneylineOutcome?.tokenId } +
+       [game.moneyline?.draw?.tokenId].compactMap { $0 }).map { "\($0):polymarket:midpoint" }
+    })
+  }
 
   private var currentScope: SportsScope? { store.catalog?.scope(store.destination) }
   private var directory: [SportsScope] {
@@ -56,6 +72,21 @@ struct SportsScreen: View {
       PolymarketTradeEntrySheet(entry: selection)
     }
     .modifier(PolymarketHostLifecycle(wallet: predictionsWallet, positions: predictionsPositions, active: !predictionsHost, pollPrices: true))
+    .liveTokenSubscription(tokenIDs: visibleTokenIDs, route: .other)
+    // RN sportsWindowStore.ts:8-20 recalculates at local midnight and on resume.
+    .task(id: scenePhase) {
+      guard scenePhase == .active else { return }
+      scheduleNow = Date()
+      while !Task.isCancelled {
+        let calendar = Calendar.autoupdatingCurrent
+        let next = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: Date()))!
+        do { try await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow))) } catch { return }
+        scheduleNow = Date()
+        if selectedGame == nil && selectedOutcome == nil {
+          if searching { await store.search(query) } else { await store.load(store.destination) }
+        }
+      }
+    }
     .task(id: currencyCode) {
       guard !predictionsHost else { return }
       await conversionStore.refresh(currency: currencyCode)
@@ -105,6 +136,7 @@ struct SportsScreen: View {
             sportsList(height: geometry.size.height)
           }
         }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { viewport = $0 }
         .refreshable { if searching { await store.search(query) } else { await store.load(store.destination) } }
         .overlay(alignment: .bottom) {
           if !searching { categories.padding(.bottom, predictionsHost ? 12 : TabBarMetrics.height + 20).ignoresSafeArea(.container, edges: .bottom) }
@@ -335,7 +367,7 @@ struct SportsScreen: View {
           }.padding(.horizontal, 20)
         }.frame(height: 36)
         ForEach(0..<count, id: \.self) { _ in
-          SportsGameSkeleton().padding(.horizontal, 12)
+          SportsGameSkeleton().padding(.horizontal, 12).padding(.bottom, 8)
         }
       }
     }
@@ -507,6 +539,8 @@ struct SportsScreen: View {
       selectedOutcome = PolymarketTradeEntry(eventID: outcome.eventId, marketID: outcome.marketId, outcomeIndex: outcome.outcomeIndex, tokenID: outcome.tokenId, accent: accent)
     }
     .contentShape(Rectangle())
+    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cardFrames[game.id] = $0 }
+    .onDisappear { cardFrames.removeValue(forKey: game.id) }
     .onTapGesture {
       // Navigation.tsx:210: prefetchRoute warms the event store as navigation dispatches.
       PolymarketStore.prefetchEvent(game.id)
@@ -561,8 +595,9 @@ struct SportsScreen: View {
         return (catalog?.scope(id)?.name ?? id, Array(games.prefix(30)), id)
       }
     }
-    let calendar = Calendar.current
-    let today = calendar.startOfDay(for: Date())
+    // RN browse.ts:24-35 uses local calendar-day boundaries, including DST.
+    let calendar = Calendar.autoupdatingCurrent
+    let today = calendar.startOfDay(for: scheduleNow)
     let tomorrow = calendar.date(byAdding: .day, value: 1, to: today)!
     let end = calendar.date(byAdding: .day, value: 7, to: today)!
     let eligible = store.games.filter { game in

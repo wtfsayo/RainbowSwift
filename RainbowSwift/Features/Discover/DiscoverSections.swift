@@ -252,10 +252,8 @@ struct DiscoverSections: View {
       .environment(PerpsStore.shared)
       .task(id: scenePhase) {
         guard scenePhase == .active else { return }
-        while !Task.isCancelled {
-          await PerpsStore.shared.refreshMidPrices()
-          do { try await Task.sleep(for: LiveTokenStore.refreshInterval) } catch { return }
-        }
+        // RN liveTokensStore.ts:117-125: perps detail uses the default tier.
+        await PerpsStore.shared.subscribeMidPrices(fast: false)
       }
     }
     .panModalSheet(isPresented: $showingPerpsPosition, onDismiss: { requestedPerpsPosition = nil },

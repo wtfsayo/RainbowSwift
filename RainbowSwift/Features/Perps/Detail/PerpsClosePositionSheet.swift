@@ -8,6 +8,7 @@ struct PerpsClosePositionSheet: View {
   @Environment(\.panModalDismiss) private var dismiss
   @Environment(\.panModalBottomInset) private var bottomInset
   @Environment(PerpsStore.self) private var store
+  @Environment(\.scenePhase) private var scenePhase
   @State private var fraction = 1.0
   @State private var processing = false
   @State private var error: String?
@@ -56,6 +57,12 @@ struct PerpsClosePositionSheet: View {
       .padding(.horizontal, 8)
       Color.clear.frame(height: max(8, bottomInset + 5))
     }
+      // ClosePositionBottomSheet.tsx:103-109 subscribes the position's Hyperliquid mid-price.
+      .liveTokenSubscription(tokenId: "\(position.coin):\(PerpsDepositExecution.hypercoreChainID)", route: .perpsFast)
+      .task(id: scenePhase) {
+        guard scenePhase == .active else { return }
+        await store.subscribeMidPrices(fast: true)
+      }
       .panModalSheet(item: $selectedTrade, onDismiss: {
         Task {
           if let address = app.account?.address { await store.refresh(address: address) }

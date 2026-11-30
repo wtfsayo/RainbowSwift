@@ -3,6 +3,9 @@ import SwiftUI
 extension RColor {
   // Port of src/features/sports/ui/sportsIcons.ts:27-55.
   enum Sports {
+    // RN GameCard.tsx:172 uses grey100 in dark mode and white100 in light mode.
+    static let cardDark = Color.black
+    static let cardLight = Color.white
     static let icons: [String: (color: String, darken: Double)] = [
       "atp": ("#3A38D7", 0.4), "baseball": ("#59A3F9", 0.3),
       "basketball": ("#FF6A37", 0.3), "codmw": ("#434343", 0.4),

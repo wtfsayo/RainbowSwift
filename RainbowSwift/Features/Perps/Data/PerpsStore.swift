@@ -274,6 +274,9 @@ enum PerpsChartRange: String, CaseIterable {
   private var dexIDs: [String] = []
   private var loadedAddress: String?
   private var addressGeneration = 0
+  @ObservationIgnored private var midPriceSubscribers: [UUID: Bool] = [:]
+  @ObservationIgnored private var midPricePolling: Task<Void, Never>?
+  @ObservationIgnored private var midPriceFast = false
   private struct CachedAccount: Codable {
     let accounts: [String: PerpsClearinghouse]
     let spot: PerpsSpotState?
@@ -381,6 +384,35 @@ enum PerpsChartRange: String, CaseIterable {
       error = nil
     } catch {
       self.error = error.localizedDescription
+    }
+  }
+
+  // src/state/liveTokens/liveTokensStore.ts:21-22,117-125: close/new-position use 2s; other routes use 5s.
+  func subscribeMidPrices(fast: Bool) async {
+    let id = UUID()
+    midPriceSubscribers[id] = fast
+    updateMidPricePolling()
+    defer {
+      midPriceSubscribers[id] = nil
+      updateMidPricePolling()
+    }
+    while !Task.isCancelled {
+      do { try await Task.sleep(for: .seconds(3600)) } catch { return }
+    }
+  }
+
+  private func updateMidPricePolling() {
+    let fast = midPriceSubscribers.values.contains(true)
+    guard midPricePolling == nil || midPriceSubscribers.isEmpty || fast != midPriceFast else { return }
+    midPricePolling?.cancel()
+    midPricePolling = nil
+    guard !midPriceSubscribers.isEmpty else { return }
+    midPriceFast = fast
+    midPricePolling = Task {
+      while !Task.isCancelled {
+        await refreshMidPrices()
+        do { try await Task.sleep(for: fast ? .seconds(2) : .seconds(5)) } catch { return }
+      }
     }
   }
 

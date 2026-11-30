@@ -157,7 +157,7 @@ for k,v in dict(DIM1=line(dim,'export const TAB_BAR_HORIZONTAL_INSET').replace('
 (here/'generated.js').write_text(js)
 # Translate only Swift environment access and route lookup; geometry lines remain from source.
 lines = [line(tab, 'let '+x+' =') for x in ('inset','barWidth','tabWidth','pillWidth','pillX')]
-expr='\n'.join(lines).replace('TabBarMetrics.windowWidth','deviceWidth').replace('TabBarMetrics.innerPadding','CGFloat(4)').replace('CGFloat(tabs.count)','CGFloat(count)').replace('CGFloat(tabs.firstIndex(of: focused) ?? 0)','CGFloat(index)')
+expr='\n'.join(lines).replace('TabBarMetrics.windowWidth','deviceWidth').replace('TabBarMetrics.initialWidth','initialWidth').replace('TabBarMetrics.initialInset','safeBottom + 6').replace('TabBarMetrics.innerPadding','CGFloat(4)').replace('CGFloat(tabs.count)','CGFloat(count)').replace('CGFloat(tabs.firstIndex(of: focused) ?? 0)','CGFloat(index)')
 tabSwift='''import Foundation
 let text = try String(contentsOfFile: CommandLine.arguments[1], encoding: .utf8)
 var changed = 0, stable = 0, n = 0; var example = ""
@@ -169,7 +169,7 @@ for row in text.split(separator: "\\n") {
  n += 1
 }
 print("pill stable-width mismatches: \\(stable)/100000")
-print("pill changed-width (ungated) mismatches: \\(changed)/100000 \\(example)")
-if stable != 0 { exit(1) }
+print("pill changed-width mismatches: \\(changed)/100000 \\(example)")
+if stable != 0 || changed != 0 { exit(1) }
 '''.replace('EXPR',expr)
 (here/'generated-tab.swift').write_text(tabSwift)

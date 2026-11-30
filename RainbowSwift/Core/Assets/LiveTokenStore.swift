@@ -161,6 +161,8 @@ import Observation
   // liveTokensStore.ts:84-87: local pan-modal asset/PnL and perps sheets override the selected
   // tab; app-router sheets override tabs, with the perps navigator as its own route.
   private var activeRoute: Route {
+    if !(counts[.perpsFast] ?? [:]).isEmpty { return .perpsFast }
+    if !(counts[.predictionEvent] ?? [:]).isEmpty { return .predictionEvent }
     if sheetID == nil || sheetID == "airdrops-sheet" {
       if !(counts[.spotPnl] ?? [:]).isEmpty { return .spotPnl }
       if !(counts[.expandedAsset] ?? [:]).isEmpty { return .expandedAsset }
@@ -188,7 +190,11 @@ import Observation
     polling = Task {
       let suffix = ":\(PerpsDepositExecution.hypercoreChainID)"
       let hyperIDs = ids.filter { $0.hasSuffix(suffix) || $0.hasSuffix(":hl") }
-      let regularIDs = ids.filter { !$0.hasSuffix(suffix) && !$0.hasSuffix(":hl") }
+      // polymarketAdapter.ts:20-49 partitions CLOB token IDs by price type.
+      let polymarketIDs = ids.filter { id in
+        ["buy", "sell", "midpoint"].contains { id.hasSuffix(":polymarket:\($0)") }
+      }
+      let regularIDs = ids.filter { !hyperIDs.contains($0) && !polymarketIDs.contains($0) }
       // liveTokensStore.ts:81 throttles parameter changes by 250 ms.
       do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
       while !Task.isCancelled {
@@ -207,6 +213,10 @@ import Observation
                                               metadata: .init(liquidityCap: "1000000000"))), for: id)
           }
         }
+        if !polymarketIDs.isEmpty {
+          await fetchPolymarketPrices(polymarketIDs, generation: currentGeneration)
+          guard !Task.isCancelled, generation == currentGeneration else { return }
+        }
         if !regularIDs.isEmpty {
           do {
             let response: Response = try await PlatformClient().get("/prices/GetCurrentPrices", query: [
@@ -222,6 +232,52 @@ import Observation
         // liveTokensStore.ts:117-125: perps new-position/close and prediction event routes use 2s.
         do { try await Task.sleep(for: interval) } catch { return }
       }
+    }
+  }
+
+  // src/state/liveTokens/polymarketAdapter.ts:34-85 batches side prices and midpoints separately.
+  private func fetchPolymarketPrices(_ ids: [String], generation: Int) async {
+    let parsed: [(id: String, token: String, type: String)] = ids.compactMap { id in
+      guard let range = id.range(of: ":polymarket:", options: .backwards) else { return nil }
+      return (id, String(id[..<range.lowerBound]), String(id[range.upperBound...]))
+    }
+    let sides = parsed.filter { $0.type != "midpoint" }
+    let midpoints = parsed.filter { $0.type == "midpoint" }
+    do {
+      var sidePrices: [String: [String: String]] = [:]
+      var midpointPrices: [String: String] = [:]
+      if !sides.isEmpty {
+        var request = URLRequest(url: URL(string: "https://clob.polymarket.com/prices")!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: sides.map {
+          ["token_id": $0.token, "side": $0.type.uppercased()]
+        })
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse).map({ 200..<300 ~= $0.statusCode }) == true else { throw URLError(.badServerResponse) }
+        sidePrices = try JSONDecoder().decode([String: [String: String]].self, from: data)
+      }
+      if !midpoints.isEmpty {
+        var request = URLRequest(url: URL(string: "https://clob.polymarket.com/midpoints")!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: midpoints.map { ["token_id": $0.token] })
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse).map({ 200..<300 ~= $0.statusCode }) == true else { throw URLError(.badServerResponse) }
+        midpointPrices = try JSONDecoder().decode([String: String].self, from: data)
+      }
+      guard !Task.isCancelled, self.generation == generation else { return }
+      for item in parsed {
+        let midpoint = midpointPrices[item.token]
+        guard let price = sidePrices[item.token]?[item.type.uppercased()] ?? midpoint, !price.isEmpty else { continue }
+        setQuote(Quote(price: price, midPrice: midpoint, updateTime: ISO8601DateFormatter().string(from: Date()),
+                       change: .init(change1hPct: "0", change24hPct: "0"),
+                       marketData: .init(circulatingMarketCap: "0"),
+                       reliability: .init(status: "PRICE_RELIABILITY_STATUS_TRUSTED",
+                                          metadata: .init(liquidityCap: "1000000000"))), for: item.id)
+      }
+    } catch {
+      if !Task.isCancelled { Log.warn("[polymarket] live prices failed: \(error.localizedDescription)") }
     }
   }
 }

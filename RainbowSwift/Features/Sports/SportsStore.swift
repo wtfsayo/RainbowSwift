@@ -93,7 +93,8 @@ private struct SportsResponse: Decodable { let result: SportsResult }
       if destination == "all" {
         games = []
       } else {
-        let calendar = Calendar.current
+        // RN browse.ts:24-35 uses the device's local calendar and seven calendar days.
+        let calendar = Calendar.autoupdatingCurrent
         let start = calendar.startOfDay(for: Date())
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -135,7 +136,8 @@ private struct SportsResponse: Decodable { let result: SportsResult }
     errorStatusCode = nil
     if !sameSearch { games = []; nextPageToken = nil }
     guard !query.isEmpty else { games = []; nextPageToken = nil; isLoading = false; return }
-    let calendar = Calendar.current
+    // RN browse.ts:24-35 applies the same local window to search.
+    let calendar = Calendar.autoupdatingCurrent
     let start = calendar.startOfDay(for: Date())
     let formatter = ISO8601DateFormatter()
     formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

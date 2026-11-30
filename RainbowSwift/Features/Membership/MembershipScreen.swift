@@ -144,8 +144,10 @@ struct MembershipScreen: View {
           let label = L.t("button.claim")
           RText(label, .heading22, weight: .heavy, color: .clear)
             .overlay {
+              // The mask is bounded by the gradient's frame; extend it so descenders ("y") are not cut off.
               LinearGradient(colors: RColor.RnbwButton.text, startPoint: .top, endPoint: .bottom)
                 .mask(RText(label, .heading22, weight: .heavy))
+                .padding(.vertical, -8)
             }
             .padding(.horizontal, 16).frame(height: 44)
             .background(Capsule().fill(LinearGradient(colors: RColor.RnbwButton.fill, startPoint: .top, endPoint: .bottom)))
@@ -204,6 +206,7 @@ struct MembershipScreen: View {
                 .overlay {
                   LinearGradient(colors: RColor.RnbwButton.text, startPoint: .top, endPoint: .bottom)
                     .mask(RText(label, .heading22, weight: .heavy))
+                    .padding(.vertical, -8)
                 }
                 .frame(maxWidth: .infinity).frame(height: 44)
                 .background {

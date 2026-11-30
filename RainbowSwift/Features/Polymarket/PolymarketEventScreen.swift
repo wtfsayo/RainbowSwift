@@ -18,7 +18,7 @@ struct PolymarketEventScreen: View {
   @State private var selectedPosition: PolymarketPosition?
   @State private var store = PolymarketStore()
   @State private var sports = SportsStore()
-  @State private var livePrices = PolymarketLivePrices()
+  @State private var liveTokens = LiveTokenStore.shared
   @State private var visibleMarketTokens: [String: String] = [:]
   @State private var selectedBetType = "moneyline"
   @State private var selectedLines: [String: Double] = [:]
@@ -113,10 +113,6 @@ struct PolymarketEventScreen: View {
           do { try await Task.sleep(for: .seconds(60)) } catch { break }
         }
       }
-      .task(id: "\(visibleMarketTokens.values.sorted().joined(separator: ",")):\(scenePhase)") {
-        guard scenePhase == .active else { return }
-        await livePrices.poll(tokenIDs: Array(visibleMarketTokens.values), includeBuy: false)
-      }
       .panModalSheet(item: $selectedMarket, onDismiss: { initialTradeToken = nil }, topOffset: 0, cornerRadius: 0, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1, avoidsKeyboard: true) { market in
         if let event = store.event {
           if let index = selectedOutcome {
@@ -145,6 +141,8 @@ struct PolymarketEventScreen: View {
       .alert(L.t("sports.entry_error"), isPresented: $entryError) {
         Button(L.t("button.ok"), role: .cancel) {}
       }
+      // MarketRow.tsx:61-65 subscribes each visible outcome's sell token.
+      .liveTokenSubscription(tokenIDs: Set(visibleMarketTokens.values.filter { !$0.isEmpty }.map { "\($0):polymarket:sell" }), route: .predictionEvent)
     }
   }
 
@@ -400,7 +398,7 @@ struct PolymarketEventScreen: View {
   private func outcomeRow(market: PolymarketMarket, title: String, index: Int, single: Bool) -> some View {
     let ids = market.tokenIDs
     let fallback = single || game != nil || store.event?.hasGame == true ? (index < market.prices.count ? Double(market.prices[index]) : nil) : (market.lastTradePrice ?? 0)
-    let price = index < ids.count ? (livePrices.sell[ids[index]] ?? fallback) : fallback
+    let price = index < ids.count ? (liveTokens.quote(for: "\(ids[index]):polymarket:sell").flatMap { Double($0.price) } ?? fallback) : fallback
     let resolved = single ? (market.version == "v2" ? market.resolutionStatus == "resolved" : ((market.version == nil || market.version == "v1") && market.umaResolutionStatus == "resolved")) : (game == nil && store.event?.hasGame != true && market.closed == true)
     let won = market.prices.firstIndex(of: "1") == index
     let outcome = index < market.outcomeNames.count ? market.outcomeNames[index] : title

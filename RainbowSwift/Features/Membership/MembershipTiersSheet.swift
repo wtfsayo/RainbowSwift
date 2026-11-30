@@ -103,6 +103,7 @@ struct MembershipBadge: View {
       .overlay {
         LinearGradient(colors: tier.textColors(dark: dark), startPoint: .top, endPoint: .bottom)
           .mask(RText(tier.name.localizedUppercase, height == 36 ? .body17 : .heading22, weight: .heavy))
+          .padding(.vertical, -8)
       }
       .padding(.horizontal, height == 36 ? 14 : 16)
       .frame(height: height)

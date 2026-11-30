@@ -30,7 +30,7 @@ for(let i=0;i<200000;i++) {
 await Bun.write(process.argv[2],text);
 '''.replace('ENUM',enum).replace('BLOCK',block).replace('CODES', ','.join(codes))
 (p/'generated-warning.ts').write_text(js)
-switch = 'switch code {' + between(port, 'switch code {', '\n      return (L.t("exchange.quote_errors.')
+switch = 'switch code {' + between(port, 'switch code {', '\n      // AnimatedText.tsx:')
 swift = '''import Foundation
 func warning(_ code: Int) -> String {
  let key: String
@@ -50,7 +50,7 @@ for row in text.split(separator:"\\n") {
  n += 1
 }
 print("quote error mappings, named codes and zero: \\(known)/\\(knownInputs) mismatches")
-print("quote error mappings, other codes (ungated): \\(outOfDomain)/\\(n-knownInputs) mismatches; \\(example)")
-if known > 0 { exit(1) }
+print("quote error mappings, other codes: \\(outOfDomain)/\\(n-knownInputs) mismatches; \\(example)")
+if known > 0 || outOfDomain > 0 { exit(1) }
 '''.replace('SWITCH',switch).replace('CODES', ','.join(codes))
 (p/'generated-warning.swift').write_text(swift)

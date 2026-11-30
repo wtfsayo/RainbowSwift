@@ -108,6 +108,16 @@ enum TabBarMetrics {
   static let pillHeight: CGFloat = 44
   static let iconSize: CGFloat = 28
 
+  // RN deviceUtils.ts:5-6,47 snapshots the window width at module load.
+  private static var capturedWidth: CGFloat?
+  static var initialWidth: CGFloat {
+    if let capturedWidth { return capturedWidth }
+    let width = windowWidth
+    if width > 0 { capturedWidth = width }
+    return width
+  }
+  static let initialInset: CGFloat = safeBottom + 6
+
   static var safeBottom: CGFloat {
     UIApplication.shared.connectedScenes
       .compactMap { ($0 as? UIWindowScene)?.keyWindow?.safeAreaInsets.bottom }
@@ -152,13 +162,12 @@ struct SwipeNavigatorTabBar: View {
 
   var body: some View {
     // Focus comes from the observed router (not an input): SwiftUI kept rendering this bar from its first selection
-    // when the focused tab was passed in, so the pill/icons never moved. Width comes from the window like
-    // RN's useDimensions().
+    // when the focused tab was passed in. RN SwipeNavigator.tsx:110,125-127 uses live width for tabs.
     let focused = router.selectedTab
     let safeBottom = TabBarMetrics.safeBottom
-    let inset = safeBottom + 6
-    let barWidth = TabBarMetrics.windowWidth - inset * 2
-    let tabWidth = (barWidth - TabBarMetrics.innerPadding * 2) / CGFloat(tabs.count)
+    let inset = TabBarMetrics.initialInset
+    let barWidth = TabBarMetrics.initialWidth - inset * 2
+    let tabWidth = (TabBarMetrics.windowWidth - inset * 2 - TabBarMetrics.innerPadding * 2) / CGFloat(tabs.count)
     let pillWidth = (barWidth - TabBarMetrics.innerPadding * 2) / 5
     let pillX = (tabWidth - pillWidth) / 2 + TabBarMetrics.innerPadding + tabWidth * CGFloat(tabs.firstIndex(of: focused) ?? 0)
     let totalHeight = TabBarMetrics.baseHeight + safeBottom + 6

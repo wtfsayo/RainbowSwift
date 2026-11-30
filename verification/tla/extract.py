@@ -19,7 +19,7 @@ sources = {
     workspace / 'rainbow/src/navigation/Navigation.tsx': '58b37098d93e94239074fd5ca893ab20846a11cb0d4b7cc3b1d50eac4d321483',
     repo / 'RainbowSwift/Features/ExpandedAsset/ExpandedAssetSheet.swift': 'db93526ed3beee01df894cea2a575dae8bcb9e9de282626a8e400f1dfd0885ef',
     repo / 'RainbowSwift/Features/Discover/DiscoverScreen.swift': '999ef42e1fa0618bcefe965bb59c997227dddadb229a9d69911193cbb3b1e670',
-    repo / 'RainbowSwift/Features/Membership/MembershipScreen.swift': 'b212c0641dd2bbfd80941127ee1feb819ff5abfc7123695588d0935ae742f44d',
+    repo / 'RainbowSwift/Features/Membership/MembershipScreen.swift': 'bfa1d808fa58d0d50482000d6b614198ceee688efce3bbf4dc1786a0b9c2f933',
     repo / 'RainbowSwift/Features/Wallet/WalletView.swift': 'd778c811281f6a8befd2695dbcb8bff6ac67960784b6b59aaee924a77095b62b',
     repo / 'RainbowSwift/Features/ChangeWallet/ChangeWalletSheet.swift': '2bf882a17facd8fe8a72e5812aef27ac08614a3a1fb8915b42b75a8a33da591f',
     workspace / 'rainbow/src/screens/change-wallet/ChangeWalletSheet.tsx': 'a7b6bb0691b00dc5c5ec86249490101c2ffa5e1771d73d499218dbd09ad902aa',
