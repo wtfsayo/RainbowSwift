@@ -10,6 +10,12 @@ struct BrowserHomepage: View {
   @Environment(\.colorScheme) private var colorScheme
   @State private var draggedSite: BrowserSite?
 
+  // Homepage.tsx:274-275 removes duplicate URLs before limiting the recent cards.
+  private var recentSites: [BrowserSite] {
+    var seen = Set<String>()
+    return Array(store.recents.filter { seen.insert($0.url).inserted }.prefix(6))
+  }
+
   var body: some View {
     GeometryReader { geometry in
       let width = max(1, (geometry.size.width - 60) / 2)
@@ -68,7 +74,7 @@ struct BrowserHomepage: View {
                 }
               }
             } else {
-              cards(Array(store.recents.prefix(6)), width: width, recent: true)
+              cards(recentSites, width: width, recent: true)
             }
           }
         }
@@ -91,16 +97,20 @@ struct BrowserHomepage: View {
   @ViewBuilder
   private func cards(_ sites: [BrowserSite], width: CGFloat, recent: Bool) -> some View {
     if recent {
-      // Homepage.tsx:286-294: recents are a plain row at device width; overflow clips at the screen edge.
-      cardRow(sites, width: width, recent: recent)
+      // Homepage.tsx:286-294 and Inline.tsx:38-52 wrap with 12pt gaps on both axes.
+      LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: 12), count: 2), alignment: .leading, spacing: 12) {
+        ForEach(sites) { site in
+          card(site, width: width, recent: true)
+        }
+      }
     } else {
       // Homepage.tsx:136-142: trending snaps to each card's leading edge with fast deceleration and no interval momentum.
       ScrollView(.horizontal) {
         cardRow(sites, width: width, recent: recent)
-          .padding(.horizontal, 24)
           .scrollTargetLayout()
       }
       .padding(.horizontal, -24)
+      .contentMargins(.horizontal, 24, for: .scrollContent)
       .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
       .scrollIndicators(.hidden)
     }
@@ -120,29 +130,33 @@ struct BrowserHomepage: View {
         }.buttonStyle(.pressAnimation(scaleTo: 0.94))
       }
       ForEach(sites) { site in
-        Button { store.open(site.url) } label: {
-          cardAppearance(site, width: width)
-        }
-        .buttonStyle(.pressAnimation(scaleTo: 0.94))
-        .overlay(alignment: .topTrailing) {
-          if recent {
-          Menu {
-            let isFavorite = store.isFavorite(site.url)
-            Button(L.t(isFavorite ? "dapp_browser.menus.undo_favorite" : "dapp_browser.menus.favorite"), systemImage: isFavorite ? "star.slash" : "star") {
-              var favorite = site
-              if !isFavorite { favorite.name = BrowserIdentity.favoriteName(for: site.url) }
-              store.toggleFavorite(favorite)
-            }
-            Button(L.t("dapp_browser.menus.remove"), systemImage: "trash") { store.recents.removeAll { $0.url == site.url } }
-          } label: {
-            RText("􀍠", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .heavy), token: .labelSecondary, align: .center)
-              .frame(width: 24, height: 24)
-              .rainbowBackground(.fillQuaternary, in: RoundedRectangle(cornerRadius: 12))
-              .frame(width: 48, height: 48)
+        card(site, width: width, recent: recent)
+      }
+    }
+  }
+
+  private func card(_ site: BrowserSite, width: CGFloat, recent: Bool) -> some View {
+    Button { store.open(site.url) } label: {
+      cardAppearance(site, width: width)
+    }
+    .buttonStyle(.pressAnimation(scaleTo: 0.94))
+    .overlay(alignment: .topTrailing) {
+      if recent {
+        Menu {
+          let isFavorite = store.isFavorite(site.url)
+          Button(L.t(isFavorite ? "dapp_browser.menus.undo_favorite" : "dapp_browser.menus.favorite"), systemImage: isFavorite ? "star.slash" : "star") {
+            var favorite = site
+            if !isFavorite { favorite.name = BrowserIdentity.favoriteName(for: site.url) }
+            store.toggleFavorite(favorite)
           }
-          .accessibilityLabel(L.t("dapp_browser.menus.remove"))
-          }
+          Button(L.t("dapp_browser.menus.remove"), systemImage: "trash") { store.recents.removeAll { $0.url == site.url } }
+        } label: {
+          RText("􀍠", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .heavy), token: .labelSecondary, align: .center)
+            .frame(width: 24, height: 24)
+            .rainbowBackground(.fillQuaternary, in: RoundedRectangle(cornerRadius: 12))
+            .frame(width: 48, height: 48)
         }
+        .accessibilityLabel(L.t("dapp_browser.menus.remove"))
       }
     }
   }

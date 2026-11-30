@@ -7,8 +7,14 @@ struct WalletSummaryClient {
     let currency: String
   }
 
+  private struct Summary {
+    var balances: [String: Decimal] = [:]
+    /// useWalletTransactionCounts.ts:21-34: meta.rainbow.transactions per lowercased address.
+    var transactionCounts: [String: Int] = [:]
+  }
+
   // useWalletSummaryStore.ts:55-63 keeps previous data and persists it despite cacheTime: 0.
-  @MainActor private static let cache = QueryCache<SummaryKey, [String: Decimal]>(staleTime: 120, cacheTime: .infinity)
+  @MainActor private static let cache = QueryCache<SummaryKey, Summary>(staleTime: 120, cacheTime: .infinity)
 
   private struct CachedBalance: Codable {
     let addresses: [String]
@@ -31,7 +37,12 @@ struct WalletSummaryClient {
           let positions_value: Decimal?
           let claimables_value: Decimal?
         }
+        struct Meta: Decodable {
+          struct Rainbow: Decodable { let transactions: Int? }
+          let rainbow: Rainbow?
+        }
         let summary: Summary
+        let meta: Meta?
       }
       let addresses: [String: Entry]
     }
@@ -52,7 +63,7 @@ struct WalletSummaryClient {
   @MainActor
   func cachedBalances(addresses: [String], currency: String) -> [String: Decimal] {
     let key = SummaryKey(addresses: addresses.sorted(), currency: currency)
-    if let cached = Self.cache.cached(key) { return cached.value }
+    if let cached = Self.cache.cached(key) { return cached.value.balances }
     var balances: [String: Decimal] = [:]
     for address in addresses {
       if let balance = Self.cachedBalance(address: address, addresses: addresses, currency: currency) {
@@ -64,6 +75,17 @@ struct WalletSummaryClient {
 
   @MainActor
   func balances(addresses: [String], currency: String) async throws -> [String: Decimal] {
+    try await summary(addresses: addresses, currency: currency).balances
+  }
+
+  /// Rainbow-originated transaction counts from the same shared summary request (useWalletTransactionCounts.ts:17-41).
+  @MainActor
+  func transactionCounts(addresses: [String], currency: String) async throws -> [String: Int] {
+    try await summary(addresses: addresses, currency: currency).transactionCounts
+  }
+
+  @MainActor
+  private func summary(addresses: [String], currency: String) async throws -> Summary {
     let key = SummaryKey(addresses: addresses.sorted(), currency: currency)
     // useWalletSummaryStore.ts:58 retries 10 times with createQueryStore backoff (QueryRetry).
     return try await Self.cache.fetch(key) { try await QueryRetry.run(retries: 10) {
@@ -82,16 +104,17 @@ struct WalletSummaryClient {
         throw NSError(domain: "WalletSummaryHTTP", code: http.statusCode)
       }
       let entries = try JSONDecoder().decode(Response.self, from: data).data.addresses
-      var balances: [String: Decimal] = [:]
+      var summary = Summary()
       for (address, entry) in entries {
-        balances[address.lowercased()] = (entry.summary.asset_value ?? 0) + (entry.summary.positions_value ?? 0) + (entry.summary.claimables_value ?? 0)
+        summary.balances[address.lowercased()] = (entry.summary.asset_value ?? 0) + (entry.summary.positions_value ?? 0) + (entry.summary.claimables_value ?? 0)
+        summary.transactionCounts[address.lowercased()] = entry.meta?.rainbow?.transactions ?? 0
       }
       for address in addresses {
-        if let balance = balances[address.lowercased()] {
+        if let balance = summary.balances[address.lowercased()] {
           Self.saveBalance(balance, address: address, addresses: addresses, currency: currency)
         }
       }
-      return balances
+      return summary
     } }
   }
 }

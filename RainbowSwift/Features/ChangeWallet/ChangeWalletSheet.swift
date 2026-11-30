@@ -50,7 +50,9 @@ struct ChangeWalletSheet: View {
   var body: some View {
     GeometryReader { geo in
       let gridHeight = pinnedWallets.isEmpty ? 20 : CGFloat((pinnedWallets.count + 2) / 3) * 175 + 48
-      let panelHeight = min(690, geo.size.height - 100, 58 + gridHeight + CGFloat(unpinnedWallets.count) * 64 + (pinnedWallets.isEmpty || unpinnedWallets.isEmpty ? 0 : 77) + 67)
+      // layout.ts:4 MAX_PANEL_HEIGHT = min(690, DEVICE_HEIGHT - 100); DEVICE_HEIGHT includes the safe areas.
+      let deviceHeight = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
+      let panelHeight = min(690, deviceHeight - 100, 58 + gridHeight + CGFloat(unpinnedWallets.count) * 64 + (pinnedWallets.isEmpty || unpinnedWallets.isEmpty ? 0 : 77) + 67)
       ZStack(alignment: .bottom) {
         RColor.shellBlackAlpha0_7
           .ignoresSafeArea()
@@ -131,7 +133,9 @@ struct ChangeWalletSheet: View {
         }
         .padding(.horizontal, 20)
         .frame(height: panelHeight)
-        .background(RColor.listPanelBackground, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
+        .background(RColor.listPanelBackground)
+        // ListPanel.tsx:472-476 Panel: borderRadius PANEL_BORDER_RADIUS with overflow hidden.
+        .clipShape(RoundedRectangle(cornerRadius: 42, style: .continuous))
         .overlay {
           RoundedRectangle(cornerRadius: 42, style: .continuous)
             .strokeBorder(RColor.separatorSecondary, lineWidth: 1)
@@ -157,7 +161,8 @@ struct ChangeWalletSheet: View {
           }
         }
         .padding(.horizontal, 8)
-        .padding(.bottom, max(geo.safeAreaInsets.bottom + 5, 8))
+        // ListPanel.tsx:36 PANEL_BOTTOM_OFFSET = max(safeAreaBottom + 5, 8); the host ignores safe areas, so read the window's.
+        .padding(.bottom, max(TabBarMetrics.safeBottom + 5, 8))
       }
       .ignoresSafeArea()
       .simultaneousGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
@@ -221,8 +226,8 @@ struct ChangeWalletSheet: View {
       Button(L.t("button.ok"), role: .cancel) { error = nil }
     } message: { Text(error ?? "") }
     .task(id: "\(app.wallets.map(\.id))|\(currencyCode)") { await loadBalances() }
-    .task(id: app.wallets.map(\.id)) {
-      do { try await pinStore.autoPin(wallets: app.wallets) }
+    .task(id: "\(app.wallets.map(\.id))|\(currencyCode)") {
+      do { try await pinStore.autoPin(wallets: app.wallets, currency: currencyCode) }
       catch is CancellationError { }
       catch { Log.warn("[wallet] Auto-pin failed: \(error.localizedDescription)") }
     }

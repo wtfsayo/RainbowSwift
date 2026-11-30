@@ -139,6 +139,8 @@ final class BrowserStore {
   var featured: BrowserFeaturedResult?
   let requestQueue = DappProvider.shared.queue
   var requestedURL: URL?
+  /// BrowserContext tabViewProgress (0 browsing … 100 tab overview); SwipeNavigator.tsx hideForBrowserTabViewStyle reads it.
+  var tabViewProgress: CGFloat = 0
   private(set) var restored = false
   private var screenshotPaths: [UUID: String] = [:]
   private(set) var screenshotURLs: [UUID: String] = [:]

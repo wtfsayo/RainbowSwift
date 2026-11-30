@@ -432,19 +432,13 @@ private struct PerpsPriceChart: View {
           .id(range)
         }
       }
-      ScrollView(.horizontal, showsIndicators: false) {
-        HStack { ForEach(PerpsChartRange.allCases, id: \.self) { item in
-          Button {
-            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-            if range == item { snapSignal += 1 } else { resolutionValue = item.rawValue }
-          } label: {
-            RText(item.label, .caption13, weight: .heavy, resolvedColor: { [self] mode, contextAccent in range == item ? perpsGreen : RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) })
-              .frame(minWidth: 44, minHeight: 44)
-              .background(range == item ? perpsGreen.opacity(0.06) : .clear, in: Capsule())
-          }.buttonStyle(.plain).accessibilityAddTraits(range == item ? .isSelected : [])
-            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: range)
-        }}
-      }.scrollIndicators(.hidden).padding(.horizontal, 16)
+      // PerpDetailScreen.tsx:133-142 uses TimeframeSelector without the chart type toggle.
+      TimeframeSelector(items: PerpsChartRange.allCases, selected: range,
+                        label: { $0.label }, scrollable: true,
+                        accent: perpsGreen, background: perpsBackground) { item in
+        if range == item { snapSignal += 1 } else { resolutionValue = item.rawValue }
+      }
+      .padding(.top, 4) // Chart.tsx:157-186 uses a 20pt chart-to-selector gap.
     }.task(id: "\(symbol):\(range.rawValue):\(scenePhase == .active)") {
       candleGeneration = UUID()
       let selected = range

@@ -65,36 +65,17 @@ extension Preference where Value == Data? {
     persist()
   }
 
-  func autoPin(wallets: [Account]) async throws {
+  /// ChangeWalletSheet.tsx:152-173: once the shared wallet summary (with its retries) has counts, pin the owned
+  /// wallets with the most Rainbow transactions.
+  func autoPin(wallets: [Account], currency: String) async throws {
     guard !loading, !hasAutoPinnedAddresses, pinnedAddresses.isEmpty else { return }
     let eligible = wallets.filter { !$0.isReadOnly }
     guard !eligible.isEmpty else { return }
-    guard let url = URL(string: Env.addysBaseURL + "/summary") else { throw URLError(.badURL) }
     loading = true
     defer { loading = false }
-    var request = URLRequest(url: url, timeoutInterval: 30)
-    request.httpMethod = "POST"
-    request.setValue("Bearer \(Env.addysAPIKey)", forHTTPHeaderField: "Authorization")
-    request.setValue("application/json", forHTTPHeaderField: "Accept")
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONSerialization.data(withJSONObject: [
-      "currency": NativeCurrency.selected.code, "addresses": wallets.map(\.address), "enableThirdParty": true
-    ])
-    let (data, response) = try await URLSession.shared.data(for: request)
-    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-      throw URLError(.badServerResponse)
-    }
-    guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let payload = root["data"] as? [String: Any], let entries = payload["addresses"] as? [String: Any] else {
-      throw URLError(.cannotParseResponse)
-    }
+    let counts = try await WalletSummaryClient().transactionCounts(addresses: wallets.map(\.address), currency: currency)
     guard !hasAutoPinnedAddresses, pinnedAddresses.isEmpty else { return }
-    func count(_ account: Account) -> Int {
-      let entry = entries[account.address.lowercased()] as? [String: Any]
-      let meta = entry?["meta"] as? [String: Any]
-      let rainbow = meta?["rainbow"] as? [String: Any]
-      return rainbow?["transactions"] as? Int ?? 0
-    }
+    func count(_ account: Account) -> Int { counts[account.address.lowercased()] ?? 0 }
     let ranked = eligible.enumerated().sorted {
       let lhs = count($0.element), rhs = count($1.element)
       return lhs == rhs ? $0.offset < $1.offset : lhs > rhs

@@ -92,6 +92,7 @@ struct DappBrowserScreen: View {
         .padding(.bottom, addressFocused ? max(0, keyboardHeight - TabBarMetrics.height) : 0)
         .allowsHitTesting(!showingTabs)
         .accessibilityHidden(showingTabs)
+        .overlay(alignment: .top) { tabViewToolbar }
     }
     .background {
       browserBackground
@@ -203,12 +204,6 @@ struct DappBrowserScreen: View {
             if !addressFocused && store.active.isHome && address.isEmpty {
               RText(L.t("dapp_browser.address_bar.input_placeholder"), .body17, weight: .bold, token: .labelQuaternary, align: .center)
                 .allowsHitTesting(false)
-            } else if !addressFocused && !store.active.isHome {
-              RText(address, .body17, weight: .bold, token: .label, numberOfLines: 1)
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .clipped()
-                .allowsHitTesting(false)
             }
           }
           .accessibilityLabel(L.t("dapp_browser.address_bar.input_placeholder"))
@@ -230,12 +225,34 @@ struct DappBrowserScreen: View {
       }
       .frame(height: 48)
       .foregroundStyle(RColor.label)
-      .background {
-        RoundedRectangle(cornerRadius: 18, style: .continuous)
-          .fill(.ultraThinMaterial)
-          .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(RColor.fillSecondary))
-          .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(colorScheme == .dark ? RColor.separatorSecondary : .clear, lineWidth: 4 / 3))
+      // SearchInput.tsx:412-430,530-560: the URL is centred across the whole bar with 40pt insets, clipped
+      // (not ellipsised) under a right fade mask (FadeMask fadeEdgeInset 36, fadeWidth 12).
+      .overlay {
+        if !addressFocused && !store.active.isHome {
+          GeometryReader { bar in
+            ViewThatFits(in: .horizontal) {
+              RText(address, .body17, weight: .bold, token: .label, numberOfLines: 1, align: .center)
+                .fixedSize()
+                .frame(maxWidth: .infinity)
+              RText(address, .body17, weight: .bold, token: .label, numberOfLines: 1)
+                .fixedSize()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 40)
+            .frame(width: bar.size.width, height: bar.size.height)
+            .clipped()
+            .mask {
+              LinearGradient(stops: [
+                .init(color: RColor.shellBlack, location: 0),
+                .init(color: RColor.shellBlack, location: max(0, (bar.size.width - 48) / max(1, bar.size.width))),
+                .init(color: RColor.shellBlack.opacity(0), location: max(0, (bar.size.width - 36) / max(1, bar.size.width))),
+              ], startPoint: .leading, endPoint: .trailing)
+            }
+          }
+          .allowsHitTesting(false)
+        }
       }
+      .modifier(BrowserButtonChrome(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), lightShadows: false))
       Button {
         if addressFocused { addressFocused = false }
         else { setTabViewVisible(true) }
@@ -243,12 +260,7 @@ struct DappBrowserScreen: View {
         RText(addressFocused ? "􀆈" : "􀐅", RainbowType(size: 17, lineHeight: 20, tracking: 0, weight: .heavy),
               weight: .heavy, token: addressFocused ? .labelSecondary : .label, align: .center)
           .frame(width: 44, height: 44)
-          .background {
-            Circle()
-              .fill(.ultraThinMaterial)
-              .overlay(Circle().fill(RColor.fillSecondary))
-              .overlay(Circle().strokeBorder(RColor.shellWhite.opacity(colorScheme == .dark ? 0.08 : 0), lineWidth: 1))
-          }
+          .modifier(BrowserButtonChrome(shape: Circle(), lightShadows: false, hideDarkModeShadows: true))
       }
       .accessibilityLabel(addressFocused ? L.t("button.done") : "Tabs")
       .contextMenu {
@@ -436,7 +448,7 @@ struct DappBrowserScreen: View {
                   // fading out as the tab overview appears.
                   if colorScheme == .dark, !tab.isHome {
                     RoundedRectangle(cornerRadius: transform.borderRadius, style: .continuous)
-                      .strokeBorder(RColor.shellWhite.opacity(0.08), lineWidth: 4 / 3)
+                      .strokeBorder(RColor.shellWhiteAlpha0_08, lineWidth: 4 / 3)
                       .opacity(max(0, 1 - min(100, tabViewProgress) / 100))
                       .allowsHitTesting(false)
                   }
@@ -471,9 +483,10 @@ struct DappBrowserScreen: View {
             }
           }
           .frame(width: size.width, height: contentHeight, alignment: .top)
+          // DappBrowser.tsx:139-158 disables only the overview scroll view, not its sibling tabs.
+          .background(BrowserOverviewScrollControl(isEnabled: showingTabs))
         }
         .coordinateSpace(name: "browserTabScroll")
-        .scrollDisabled(!showingTabs)
         .scrollIndicators(.hidden)
         .onPreferenceChange(BrowserScrollOffsetKey.self) { tabScrollOffset = $0 }
         .onAppear {
@@ -486,23 +499,44 @@ struct DappBrowserScreen: View {
         }
       }
     }
-    .overlay(alignment: .bottom) {
-      HStack {
-        iconButton(L.t("dapp_browser.menus.new_tab"), image: "􀅼") {
-          store.newTab()
-          setTabViewVisible(false)
-        }
-        Spacer()
-        Button(L.t("button.done")) { setTabViewVisible(false) }
-          .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
-          .padding(.horizontal, 20).frame(height: 44)
-          .background(RColor.fillSecondary, in: Capsule())
+  }
+
+  // TabViewToolbar.tsx:26-62: the bar is pinned over the bottom bar slot (container TAB_BAR_HEIGHT + 86, padding
+  // top 20, horizontal 16), so its 44pt row sits 22pt above the tab bar; opacity progress/75, scale 0.95→1.
+  private var tabViewToolbar: some View {
+    HStack {
+      tabViewToolbarButton(L.t("dapp_browser.menus.new_tab"), width: 44) {
+        store.newTab()
+        setTabViewVisible(false)
+      } label: {
+        RText("􀅼", RainbowType(size: 20, lineHeight: 24, tracking: 0, weight: .heavy), token: .label, align: .center)
       }
-      .padding(16)
-      .modifier(TabViewToolbarAnimation(progress: tabViewProgress))
-      .allowsHitTesting(showingTabs)
-      .accessibilityHidden(!showingTabs)
+      Spacer()
+      tabViewToolbarButton(L.t("button.done")) { setTabViewVisible(false) } label: {
+        RText(L.t("button.done"), .title20, weight: .heavy, token: .label, align: .center).padding(.horizontal, 20)
+      }
     }
+    .padding(.horizontal, 16)
+    .padding(.top, 22)
+    .modifier(TabViewToolbarAnimation(progress: tabViewProgress))
+    .allowsHitTesting(showingTabs)
+    .accessibilityHidden(!showingTabs)
+  }
+
+  // TabViewToolbar.tsx:105-181 BaseButton: 44pt capsule, 8pt bled press target, light shadows.
+  private func tabViewToolbarButton<Label: View>(_ accessibility: String, width: CGFloat? = nil,
+                                                 action: @escaping () -> Void,
+                                                 @ViewBuilder label: () -> Label) -> some View {
+    Button(action: action) {
+      label()
+        .frame(width: width, height: 44)
+        .modifier(BrowserButtonChrome(shape: Capsule(style: .continuous), lightShadows: true))
+        .padding(8)
+        .contentShape(Rectangle())
+    }
+    .padding(-8)
+    .buttonStyle(.pressAnimation())
+    .accessibilityLabel(accessibility)
   }
 
   private func tabSurface(_ tab: BrowserTab, size: CGSize) -> some View {
@@ -510,6 +544,8 @@ struct DappBrowserScreen: View {
       RColor.surfacePrimaryElevated
       if tab.isHome {
         BrowserHomepage(store: store)
+          // Homepage.tsx:87-97 scrolls independently; thumbnails belong to the overview.
+          .scrollDisabled(showingTabs)
       } else if tab.id == store.activeID {
         BrowserWebView(tab: tab, store: store) { router.present(.noNeedWC) }
           .frame(width: size.width, height: size.height + (showingTabs ? 62 : 0))
@@ -594,6 +630,7 @@ struct DappBrowserScreen: View {
     showingTabs = visible
     withAnimation(.spring(duration: 0.8, bounce: 0.18), completionCriteria: .removed) {
       tabViewProgress = visible ? 100 : 0
+      store.tabViewProgress = tabViewProgress
     } completion: {
       guard showingTabs == visible else { return }
       if visible { store.captureScreenshotIfNeeded(store.active) }
@@ -669,6 +706,7 @@ struct DappBrowserScreen: View {
           switchState.translationX = -CGFloat(target - index) * (size.width + 40) / 1.25
           switchState.gestureProgress = entering ? 100 : 0
           tabViewProgress = entering ? 100 : 0
+          store.tabViewProgress = tabViewProgress
         } completion: {
           store.activeID = targetID
           switchState = BrowserTabSwitchState()
@@ -723,6 +761,43 @@ struct DappBrowserScreen: View {
   }
 }
 
+private struct BrowserOverviewScrollControl: UIViewRepresentable {
+  let isEnabled: Bool
+
+  func makeUIView(context: Context) -> ScrollControlView {
+    let view = ScrollControlView()
+    view.isUserInteractionEnabled = false
+    return view
+  }
+
+  func updateUIView(_ view: ScrollControlView, context: Context) {
+    view.isEnabled = isEnabled
+  }
+
+  final class ScrollControlView: UIView {
+    var isEnabled = false {
+      didSet { updateScrollView() }
+    }
+
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      updateScrollView()
+    }
+
+    private func updateScrollView() {
+      guard window != nil else { return }
+      var ancestor = superview
+      while let current = ancestor {
+        if let scrollView = current as? UIScrollView {
+          scrollView.isScrollEnabled = isEnabled
+          break
+        }
+        ancestor = current.superview
+      }
+    }
+  }
+}
+
 private struct TabViewBackgroundOpacity: AnimatableModifier {
   var progress: CGFloat
   var animatableData: CGFloat {
@@ -746,6 +821,29 @@ private struct TabViewToolbarAnimation: AnimatableModifier {
     content
       .opacity(min(1, max(0, progress / 75)))
       .scaleEffect(0.95 + 0.05 * progress / 100)
+  }
+}
+
+// SearchInput.tsx:363-365,446-455; TabButton.tsx:53-55,218-240; TabViewToolbar.tsx:117-181: 20-intensity blur under
+// dark fillSecondary / light white@0.9 with a dark-mode 4/3 separatorSecondary border.
+// DappBrowserShadows.tsx:14-55,142-157: grey100 shadows y2 r3 and y8 r12 (dark 0.2/0.3, light 0.02/0.06 or 0.04/0.08).
+private struct BrowserButtonChrome<S: InsettableShape>: ViewModifier {
+  @Environment(\.colorScheme) private var colorScheme
+  let shape: S
+  let lightShadows: Bool
+  var hideDarkModeShadows = false
+
+  func body(content: Content) -> some View {
+    let dark = colorScheme == .dark
+    let shadows = !(dark && hideDarkModeShadows)
+    content.background {
+      shape
+        .fill(dark ? RColor.fillSecondary : RColor.shellWhite.opacity(0.9))
+        .background(BrowserCloseBlur(style: dark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight).clipShape(shape))
+        .overlay(shape.strokeBorder(dark ? RColor.separatorSecondary : .clear, lineWidth: 4 / 3))
+        .shadow(color: RColor.shellBlack.opacity(shadows ? (dark ? 0.2 : lightShadows ? 0.02 : 0.04) : 0), radius: 3, y: 2)
+        .shadow(color: RColor.shellBlack.opacity(shadows ? (dark ? 0.3 : lightShadows ? 0.06 : 0.08) : 0), radius: 12, y: 8)
+    }
   }
 }
 

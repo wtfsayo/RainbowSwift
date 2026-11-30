@@ -10,7 +10,7 @@ struct AssetChart: View {
   @State private var liveTokens = LiveTokenStore()
   let asset: WalletAsset
   let accent: Color
-  var candleChart: (Binding<Double?>, Binding<Double?>, Binding<Bool>, Binding<String>) -> AnyView
+  var candleChart: (Binding<Double?>, Binding<Double?>, Binding<Bool>, Binding<String>, Binding<Int>) -> AnyView
   var background: Color { colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white }
   @State private var period: AssetChartPeriod = .day
   @State private var points: [ChartPoint] = []
@@ -18,6 +18,8 @@ struct AssetChart: View {
   @State private var selectedPoint: ChartPoint?
   @State private var chartChange: Double?
   @AppStorage(.showCandles) private var storedShowCandles: Bool
+  @AppStorage(.candleResolution) private var candleResolution: String
+  @State private var candleSnapSignal = 0
   @AppStorage(.experimental(.candlestickCharts)) private var experimentalCandles: Bool
   private var showCandles: Bool {
     (experimentalCandles || remoteConfig.bool("candlestick_charts_enabled")) && storedShowCandles
@@ -123,54 +125,35 @@ struct AssetChart: View {
       .scaleEffect(showCandles && candleInspecting ? 0.98 : 1)
       // Chart.tsx:213-218 uses buttonPressConfig.
       .animation(.timingCurve(0.25, 0.46, 0.45, 0.94, duration: 0.16), value: candleInspecting)
-      if showCandles {
-        candleChart($candlePrice, $candleChange, $candleInspecting, $candleTimeframe)
-          .padding(.horizontal, -24)
-          .padding(.top, 5)
-          // TimeframeSelector.tsx:477-489 right: 28 from the screen edge; this overlay's frame ends 24pt
-          // short of the screen because the -24 bleed does not widen the reported frame.
-          .overlay(alignment: .bottomTrailing) { chartTypeToggle.padding(.trailing, 4).offset(y: -2) }
-      } else {
+      // Chart.tsx:157-186 renders one selector below either chart with a 20pt gap.
       VStack(spacing: 20) {
-        AssetLineChart(points: points, color: accent, background: background,
-                       valueFormatter: priceDisplay, emptyText: "􀋪  " + L.t("expanded_state.chart.no_chart_data"),
-                       spinnerImage: "DiscoverSearchSpinner", selectedPoint: $selectedPoint,
-                       loading: chartLoading && points.isEmpty, valueDomain: stablecoinDomain)
-        .frame(height: 234)
-        .padding(.top, 20)
-        .padding(.bottom, 32)
-        .padding(.horizontal, -24)
-        HStack(spacing: 12) {
-          GeometryReader { geometry in
-            let width = (geometry.size.width - 12) / 5
-            ZStack(alignment: .leading) {
-              Capsule().fill(accent.opacity(0.06))
-                .overlay(Capsule().stroke(accent.opacity(0.06), lineWidth: 1))
-                .frame(width: width, height: 34)
-                .offset(x: CGFloat(AssetChartPeriod.allCases.firstIndex(of: period) ?? 0) * (width + 3))
-                .animation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70), value: period)
-              HStack(spacing: 3) {
-                ForEach(AssetChartPeriod.allCases) { item in
-                  Button {
-                    UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-                    period = item
-                  } label: {
-                    RText(item.label, .sub15, weight: item == period ? .heavy : .bold,
-                          resolvedColor: { [self] mode, contextAccent in item == period ? accent : RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) })
-                      .frame(width: width, height: 34)
-                  }
-                  .buttonStyle(.plain)
-                }
-              }
-            }
-          }
-          .frame(height: 34)
-          chartTypeToggle
+        if showCandles {
+          candleChart($candlePrice, $candleChange, $candleInspecting, $candleTimeframe, $candleSnapSignal)
+            .padding(.top, 5)
+        } else {
+          AssetLineChart(points: points, color: accent, background: background,
+                         valueFormatter: priceDisplay, emptyText: "􀋪  " + L.t("expanded_state.chart.no_chart_data"),
+                         spinnerImage: "DiscoverSearchSpinner", selectedPoint: $selectedPoint,
+                         loading: chartLoading && points.isEmpty, valueDomain: stablecoinDomain)
+            .frame(height: 234)
+            .padding(.top, 20)
+            .padding(.bottom, 32)
         }
-        // TimeframeSelector.tsx:31-35: BASE_HORIZONTAL_INSET 28 (content already sits at 24).
-        .padding(.horizontal, 4)
+        if showCandles {
+          TimeframeSelector(items: CandleResolution.allCases,
+                            selected: CandleResolution(rawValue: candleResolution) ?? .hour,
+                            label: { $0.label }, scrollable: true, accent: accent, background: background,
+                            toggle: AnyView(chartTypeToggle)) { item in
+            if item == (CandleResolution(rawValue: candleResolution) ?? .hour) { candleSnapSignal += 1 }
+            else { candleResolution = item.rawValue }
+          }
+        } else {
+          TimeframeSelector(items: AssetChartPeriod.allCases, selected: period,
+                            label: { $0.label }, scrollable: false, accent: accent, background: background,
+                            toggle: AnyView(chartTypeToggle)) { period = $0 }
+        }
       }
-      }
+      .padding(.horizontal, -24)
     }
   }
 
@@ -232,6 +215,79 @@ struct AssetChart: View {
     if selectedPoint == nil && period == .day { return liveTokens.quote?.dayChange ?? asset.relativeChange24h }
     if selectedPoint == nil && period == .hour { return liveTokens.quote?.hourChange ?? asset.relativeChange24h }
     return chartChange
+  }
+}
+
+// TimeframeSelector.tsx:31-36,107-156,394-399,477-546.
+struct TimeframeSelector<Item: Hashable>: View {
+  @Environment(\.colorScheme) private var colorScheme
+  let items: [Item]
+  let selected: Item
+  let label: (Item) -> String
+  let scrollable: Bool
+  let accent: Color
+  let background: Color
+  var toggle: AnyView? = nil
+  let onSelect: (Item) -> Void
+
+  var body: some View {
+    GeometryReader { geometry in
+      let rightInset: CGFloat = toggle == nil ? 28 : 74
+      let pillWidth = scrollable ? 56 : max(0, (geometry.size.width - 28 - rightInset - CGFloat(items.count - 1) * 3) / CGFloat(items.count))
+      ScrollViewReader { proxy in
+        ScrollView(.horizontal, showsIndicators: false) {
+          ZStack(alignment: .leading) {
+            Capsule()
+              .fill(accent.opacity(0.06))
+              .overlay(Capsule().stroke(accent.opacity(colorScheme == .dark ? 0.06 : 0.03), lineWidth: 2))
+              .frame(width: pillWidth, height: 34)
+              .offset(x: CGFloat(items.firstIndex(of: selected) ?? 0) * (pillWidth + 3))
+              .animation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70), value: selected)
+            HStack(spacing: 3) {
+              ForEach(items, id: \.self) { item in
+                Button {
+                  UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+                  onSelect(item)
+                } label: {
+                  RText(label(item), .sub15, weight: item == selected ? .heavy : .bold,
+                        resolvedColor: { mode, contextAccent in item == selected ? accent : RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) })
+                    .frame(width: pillWidth, height: 34)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(item == selected ? .isSelected : [])
+                .id(item)
+              }
+            }
+          }
+        }
+        .scrollIndicators(.hidden)
+        .scrollDisabled(!scrollable)
+        // TimeframeSelector.tsx:107-118,494: the scroll view spans the device; pills are inset by content padding.
+        .contentMargins(.leading, 28, for: .scrollContent)
+        .contentMargins(.trailing, rightInset, for: .scrollContent)
+        .onAppear {
+          if scrollable { proxy.scrollTo(selected, anchor: .center) }
+        }
+      }
+      // TimeframeSelector.tsx:127-146: background fades cover the insets; the right one swallows touches.
+      .overlay(alignment: .leading) {
+        if scrollable {
+          LinearGradient(colors: [background, background.opacity(0)], startPoint: .leading, endPoint: .trailing)
+            .frame(width: 28).allowsHitTesting(false)
+        }
+      }
+      .overlay(alignment: .trailing) {
+        if scrollable {
+          LinearGradient(colors: [background.opacity(0), background], startPoint: .leading, endPoint: .trailing)
+            .frame(width: rightInset).contentShape(Rectangle())
+        }
+      }
+      .overlay(alignment: .trailing) {
+        if let toggle { toggle.padding(.trailing, 28) }
+      }
+    }
+    .frame(height: 34)
   }
 }
 

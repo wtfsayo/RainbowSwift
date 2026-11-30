@@ -244,6 +244,7 @@ struct SwipeNavigatorTabBar: View {
           .strokeBorder(isDark ? RColor.shellPaleBorder : RColor.shellWhiteAlpha0_64, lineWidth: 4 / 3)
       }
       .shadow(color: RColor.shellBlack.opacity(isDark ? 0.6 : (focused == .browser ? 0 : 0.16)), radius: 18, x: 0, y: 12)
+      .modifier(BrowserTabViewHide(progress: focused == .browser ? browser.tabViewProgress : 0))
       .padding(.bottom, totalHeight - TabBarMetrics.baseHeight)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -412,3 +413,18 @@ struct EasingGradient: View {
   }
 }
 
+// SwipeNavigator.tsx:169-190 hideForBrowserTabViewStyle: opacity 1 - progress/75, translateY 0→28, no touches once fading.
+private struct BrowserTabViewHide: AnimatableModifier {
+  var progress: CGFloat
+  var animatableData: CGFloat {
+    get { progress }
+    set { progress = newValue }
+  }
+
+  func body(content: Content) -> some View {
+    content
+      .opacity(max(0, 1 - progress / 75))
+      .offset(y: 28 * min(1, max(0, progress / 100)))
+      .allowsHitTesting(progress <= 0)
+  }
+}

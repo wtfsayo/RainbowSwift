@@ -88,11 +88,11 @@ struct ExpandedAssetSheet: View {
           RText(asset.name, .heading22, weight: .heavy, color: accent, numberOfLines: 2)
             .shadow(color: colorScheme == .dark ? accent.opacity(0.24) : .clear, radius: 12)
             .accessibilityIdentifier("chart-header-\(asset.name)")
-          AssetChart(asset: asset, accent: accent) { price, change, inspecting, timeframe in
+          AssetChart(asset: asset, accent: accent) { price, change, inspecting, timeframe, snapSignal in
             AnyView(AssetCandlestickChart(asset: asset, accent: accent,
                                          displayedPrice: price, displayedChange: change,
                                          isInspecting: inspecting, timeframeLabel: timeframe,
-                                         inspectedPrice: $inspectedCandlePrice))
+                                         inspectedPrice: $inspectedCandlePrice, snapSignal: snapSignal))
           }
         }
         VStack(alignment: .leading, spacing: 28) {
@@ -117,7 +117,7 @@ struct ExpandedAssetSheet: View {
       .padding(.top, 96)
       .padding(.bottom, 32)
     }
-    .scrollIndicators(.visible)
+    .scrollIndicators(.hidden) // ExpandedAssetSheet.tsx:34 hides the vertical indicator.
     .background((colorScheme == .dark ? accent.interpolated(to: .black, t: 0.8) : .white).ignoresSafeArea())
     .overlay(alignment: .top) {
       let safeTop = UIApplication.shared.connectedScenes
@@ -1333,7 +1333,7 @@ private enum AssetSheetAPI {
     return try await decodeSuccessfulResponse(request)
   }
 }
-private enum CandleResolution: String, CaseIterable {
+enum CandleResolution: String, CaseIterable {
   case minute = "RESOLUTION_1_MIN", fiveMinutes = "RESOLUTION_5_MIN", fifteenMinutes = "RESOLUTION_15_MIN"
   case hour = "RESOLUTION_60_MIN", fourHours = "RESOLUTION_4_HR", twelveHours = "RESOLUTION_12_HR"
   case day = "RESOLUTION_1_DAY", week = "RESOLUTION_7_DAY"
@@ -1431,7 +1431,7 @@ private struct AssetCandlestickChart: View {
   @State private var hasHistory = true
   @State private var loadingHistory = false
   @State private var retry = 0
-  @State private var snapSignal = 0
+  @Binding var snapSignal: Int
 
   var body: some View {
     VStack(spacing: 0) {
@@ -1442,43 +1442,6 @@ private struct AssetCandlestickChart: View {
                        displayedPrice: $displayedPrice, displayedChange: $displayedChange,
                        isInspecting: $isInspecting, snapSignal: snapSignal)
         .id(resolution)
-      // TimeframeSelector.tsx:384-397 getInitialScrollPosition: open with the selected pill centred.
-      ScrollViewReader { proxy in
-      ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: 3) {
-          ForEach(CandleResolution.allCases, id: \.self) { item in
-            Button {
-              if item == resolution { snapSignal += 1 } else { resolution = item }
-            } label: {
-              RText(item.label, .sub15, weight: item == resolution ? .heavy : .bold,
-                    resolvedColor: { [self] mode, contextAccent in item == resolution ? accent : RForeground.labelQuaternary.resolve(mode: mode, accent: contextAccent) })
-                .frame(width: 56, height: 34)
-                .background(item == resolution ? accent.opacity(0.06) : .clear, in: Capsule())
-                .overlay(Capsule().stroke(item == resolution ? accent.opacity(0.06) : .clear, lineWidth: 1))
-            }
-            .accessibilityAddTraits(item == resolution ? .isSelected : [])
-            .id(item)
-          }
-        }
-        // TimeframeSelector.tsx:31-35,494: pills start at BASE_HORIZONTAL_INSET (28) and end clear of the
-        // chart-type toggle (RIGHT_INSET = 28 + 34 + 12). The chart frame is already screen-width.
-        .padding(.leading, 28).padding(.trailing, 74)
-      }
-      .scrollIndicators(.hidden)
-      .onAppear { proxy.scrollTo(resolution, anchor: .center) }
-      }
-      // TimeframeSelector.tsx:124-146: background-coloured edge fades; the right one sits under the
-      // toggle and swallows touches (pointerEvents="auto") so pills never peek out beneath it.
-      .overlay(alignment: .leading) {
-        LinearGradient(colors: [selectorBackground, selectorBackground.opacity(0)], startPoint: .leading, endPoint: .trailing)
-          .frame(width: 28).allowsHitTesting(false)
-      }
-      .overlay(alignment: .trailing) {
-        LinearGradient(colors: [selectorBackground.opacity(0), selectorBackground], startPoint: .leading, endPoint: .trailing)
-          .frame(width: 74).contentShape(Rectangle())
-      }
-      .padding(.top, 20)
-      .offset(y: -2)
     }
     .onChange(of: displayedPrice, initial: true) { _, value in inspectedPrice = isInspecting ? value : nil }
     .onChange(of: isInspecting) { _, value in inspectedPrice = value ? displayedPrice : nil }
