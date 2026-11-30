@@ -227,6 +227,7 @@ private struct PanModalPresentation<Content: View>: View {
   @State private var presentationGeneration = 0
   @State private var keyboard = KeyboardFrameTracker.shared
   @State private var windowFrame: CGRect = .zero
+  @State private var windowSafeAreaInsets: UIEdgeInsets?
   @State private var dragRegions: [CGRect] = []
   @State private var keyboardFrame = PanModalKeyboardFrameTracker.shared
 
@@ -234,7 +235,11 @@ private struct PanModalPresentation<Content: View>: View {
     GeometryReader { geometry in
       let overlap = windowFrame.intersection(keyboardFrame.frame)
       let keyboardOverlap = avoidsKeyboard && !overlap.isNull ? overlap.height : 0
-      let maxHeight = max(0, geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom - (topOffset ?? geometry.safeAreaInsets.top) - keyboardOverlap)
+      // PanModalPresentationController.swift:461-471 sizes its container from the full window;
+      // LayoutHelpers.swift:72-73 places long form at the window's top safe-area inset.
+      let topInset = windowSafeAreaInsets?.top ?? geometry.safeAreaInsets.top
+      let bottomInset = windowSafeAreaInsets?.bottom ?? geometry.safeAreaInsets.bottom
+      let maxHeight = max(0, geometry.size.height - (topOffset ?? topInset) - keyboardOverlap)
       let measuredHeight = contentHeight > 0 ? contentHeight : rootHeight
       let longHeight: CGFloat = {
         switch longFormHeight {
@@ -275,8 +280,8 @@ private struct PanModalPresentation<Content: View>: View {
           .accessibilityLabel("Dismiss")
           .accessibilityAddTraits(.isButton)
         content()
-          .environment(\.panModalTopInset, geometry.safeAreaInsets.top)
-          .environment(\.panModalBottomInset, geometry.safeAreaInsets.bottom)
+          .environment(\.panModalTopInset, topInset)
+          .environment(\.panModalBottomInset, bottomInset)
           .environment(\.panModalDismiss, { close() })
           .environment(\.dismissThen, { action in
             sheetDismissal?.dismissThen(action) { close() }
@@ -293,7 +298,7 @@ private struct PanModalPresentation<Content: View>: View {
           }
           .overlay(alignment: .top) {
             // SheetHandleFixedToTop.tsx:9-17: SHEET_HANDLE_HEIGHT 5 + DEFAULT_PADDING_VERTICAL 6 * 2 = 17pt header.
-            let handleHeight = topOffset == 0 && longFormHeight == .full ? geometry.safeAreaInsets.top + 12 : 17
+            let handleHeight = topOffset == 0 && longFormHeight == .full ? topInset + 12 : 17
             VStack(spacing: 0) {
               ZStack(alignment: .bottom) {
                 if showsHandle {
@@ -328,6 +333,9 @@ private struct PanModalPresentation<Content: View>: View {
             windowFrameChanged: { frame in
               if windowFrame != frame { DispatchQueue.main.async { windowFrame = frame } }
             },
+            windowInsetsChanged: { insets in
+              if windowSafeAreaInsets != insets { DispatchQueue.main.async { windowSafeAreaInsets = insets } }
+            },
             changed: updateDrag, ended: finishDrag
           ))
           .offset(y: sheetOffset - keyboardOverlap)
@@ -358,7 +366,7 @@ private struct PanModalPresentation<Content: View>: View {
       }
       .onDisappear { presentationGeneration += 1 }
     }
-    .ignoresSafeArea(.keyboard, edges: .bottom)
+    .ignoresSafeArea()
   }
 
   private func finish(velocity: CGFloat, completed: Bool, height: CGFloat, longHeight: CGFloat) {
@@ -445,6 +453,7 @@ struct PanModalBodyPan: UIViewRepresentable {
   let expansion: CGFloat
   let priorityRegions: [CGRect]
   let windowFrameChanged: (CGRect) -> Void
+  var windowInsetsChanged: (UIEdgeInsets) -> Void = { _ in }
   let changed: (CGFloat) -> Void
   let ended: (CGFloat, CGFloat, Bool) -> Void
 
@@ -464,6 +473,7 @@ struct PanModalBodyPan: UIViewRepresentable {
     coordinator.expansion = expansion
     coordinator.priorityRegions = priorityRegions
     coordinator.windowFrameChanged = windowFrameChanged
+    coordinator.windowInsetsChanged = windowInsetsChanged
     coordinator.changed = changed
     coordinator.ended = ended
     coordinator.setRecognizerEnabled(enabled)
@@ -484,6 +494,7 @@ struct PanModalBodyPan: UIViewRepresentable {
     var expansion: CGFloat = 0
     var priorityRegions: [CGRect] = []
     var windowFrameChanged: (CGRect) -> Void = { _ in }
+    var windowInsetsChanged: (UIEdgeInsets) -> Void = { _ in }
     var changed: (CGFloat) -> Void = { _ in }
     var ended: (CGFloat, CGFloat, Bool) -> Void = { _, _, _ in }
     private weak var probe: ProbeView?
@@ -511,7 +522,10 @@ struct PanModalBodyPan: UIViewRepresentable {
         window = view.window
         window?.addGestureRecognizer(pan)
       }
-      if let window { windowFrameChanged(window.convert(window.bounds, to: window.screen.coordinateSpace)) }
+      if let window {
+        windowFrameChanged(window.convert(window.bounds, to: window.screen.coordinateSpace))
+        windowInsetsChanged(window.safeAreaInsets)
+      }
     }
     func setRecognizerEnabled(_ enabled: Bool) {
       if pan.isEnabled != enabled { pan.isEnabled = enabled }
