@@ -770,13 +770,27 @@ private struct DiscoverMarketRow: View {
     .background(colorScheme == .dark ? RColor.Wallet.discoverSurface.opacity(0.4) : RColor.Wallet.white92)
     .clipShape(RoundedRectangle(cornerRadius: 24))
     .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder((colorScheme == .dark ? RColor.Wallet.white05 : RColor.Wallet.white80), lineWidth: colorScheme == .dark ? 1 : 2))
-    .task(id: "\(token.id)-\(colorScheme)") {
-      let color = await AssetColor.color(for: token.walletAsset(networks: [:]), isDark: colorScheme == .dark)
+    .task(id: "\(token.id)-\(currencyCode)-\(colorScheme)") {
+      let color = await discoverTokenAccent(token, currency: currencyCode, isDark: colorScheme == .dark)
       if !Task.isCancelled { accent = color }
     }
     .liveTokenSubscription(tokenId: "\(token.address):\(token.chainId)", route: .discover)
     .modifier(DiscoverTokenPolling(token: token, currency: currencyCode, scenePhase: scenePhase, isActive: isActive, chartPoints: $chartPoints))
   }
+}
+
+// useTokenMarketDisplay.ts:45-49 passes only the address, not the placement icon or colors.
+// useColorForAsset.ts:21-24,42-52 looks up that bare address in the external-token
+// mainnet cache before falling back to its deterministic address color.
+private func discoverTokenAccent(_ token: DiscoverMarketToken, currency: String, isDark: Bool) async -> Color {
+  let query = "query externalToken($address: String!, $chainId: Int!, $currency: String) { token(address: $address, chainID: $chainId, currency: $currency) { name symbol decimals iconUrl colors { primary fallback } networks transferable type price { value relativeChange24h } } }"
+  let cached = ExternalTokenCache.cached(address: token.address.lowercased(), chainID: 1, currency: currency, query: query)
+  let colors = cached?["colors"] as? [String: Any]
+  let asset = WalletAsset(token: token.address, chainId: token.chainId, chainName: nil,
+                          symbol: token.symbol, name: token.name, decimals: token.decimals,
+                          iconURL: (cached?["iconUrl"] as? String).flatMap(URL.init(string:)),
+                          primaryColor: colors?["primary"] as? String)
+  return await AssetColor.color(for: asset, fallbackColor: colors?["fallback"] as? String, isDark: isDark)
 }
 
 @MainActor private enum DiscoverChartCache {
@@ -1211,8 +1225,8 @@ private struct DiscoverTokenCard: View {
         .overlay(Capsule().strokeBorder((colorScheme == .dark ? RColor.Wallet.white05 : RColor.Wallet.white80)))
       }
     }
-    .task(id: "\(token.id)-\(colorScheme)") {
-      let color = await AssetColor.color(for: token.walletAsset(networks: [:]), isDark: colorScheme == .dark)
+    .task(id: "\(token.id)-\(currencyCode)-\(colorScheme)") {
+      let color = await discoverTokenAccent(token, currency: currencyCode, isDark: colorScheme == .dark)
       if !Task.isCancelled { accent = color }
     }
     .liveTokenSubscription(tokenId: "\(token.address):\(token.chainId)", route: .discover)
