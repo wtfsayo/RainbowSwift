@@ -436,11 +436,14 @@ struct SwapScreen: View {
 
   private var flipButton: some View {
       Button {
+        guard sell != nil || buy != nil else { return }
         let output: Decimal? = quote.flatMap { q in buy.map { AmountFormatting.decimalAmount(raw: q.buyAmount, decimals: $0.decimals) ?? 0 } }
         withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
           let previous = sell
           sell = buy
           buy = previous
+          // RN swap-provider.tsx:521-549 opens the missing side after a flip.
+          searchingSell = sell == nil ? true : (buy == nil ? false : nil)
           amount = output.map(AmountFormatting.plainString) ?? amount
           amountFromSlider = false
           nativeAmount = ""
@@ -591,7 +594,8 @@ struct SwapScreen: View {
         assetPanel(sell, isSell: true).padding(.top, 10)
           .matchedGeometryEffect(id: sell?.id ?? "sell", in: panelNamespace)
       }
-      if searchingSell != true && !searchFocused {
+      // RN useAnimatedSwapStyles.ts:68-87 keeps the flip visible for either list until search gains focus.
+      if !searchFocused {
       flipButton
       }
       if searchingSell == false {
@@ -809,6 +813,7 @@ struct SwapScreen: View {
     }
     let output: SwapAsset? = initial?.outputAsset.map(SwapAsset.init)
     buy = output
+    // RN swap-provider.tsx:209-215 opens the missing asset's list, not its search field.
     if output == nil { searchingSell = false } else { searchingSell = sell == nil ? true : nil }
     initialized = true
   }
@@ -833,7 +838,7 @@ struct SwapScreen: View {
   }
 
   private func tokenSearch(isSell: Bool) -> some View {
-    SwapTokenList(side: isSell ? .sell : .buy, inputAsset: sell?.walletAsset, selectedColor: isSell ? sellColor : (buy == nil ? .blue50 : buyColor), onFocusChange: { searchFocused = $0 }, onCancel: {
+    SwapTokenList(side: isSell ? .sell : .buy, inputAsset: sell?.walletAsset, hasSelectedAsset: isSell ? sell != nil : buy != nil, selectedColor: isSell ? sellColor : (buy == nil ? .blue50 : buyColor), onFocusChange: { searchFocused = $0 }, onCancel: {
       withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { searchingSell = nil }
     }) { selected in
       searchFocused = false

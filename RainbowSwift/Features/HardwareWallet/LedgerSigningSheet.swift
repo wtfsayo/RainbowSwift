@@ -24,8 +24,9 @@ struct LedgerSigningSheet: View {
             Image(colorScheme == .dark ? "dot-grid-dark" : "dot-grid-light")
               .resizable().frame(width: geometry.size.width * scale, height: geometry.size.width * scale)
               .overlay {
-                Image("ledger-nano").resizable().scaledToFit()
-                  .frame(width: 216 * scale, height: 292 * scale)
+                // PairHardwareWalletAgainSheet.tsx:107-113 uses ImageBackground's cover sizing.
+                Image("ledger-nano").resizable().scaledToFill()
+                  .frame(width: 216 * scale, height: 292 * scale).clipped()
                   .overlay(alignment: .top) {
                     HStack(spacing: 8) {
                       RText("Nano X", .body17, weight: .semibold)

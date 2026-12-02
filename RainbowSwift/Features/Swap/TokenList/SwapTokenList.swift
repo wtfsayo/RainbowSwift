@@ -9,6 +9,7 @@ struct SwapTokenList: View {
   enum Side { case sell, buy }
   let side: Side
   let inputAsset: WalletAsset?
+  var hasSelectedAsset: Bool?
   var selectedColor: Color = RColor.label
   var onFocusChange: (Bool) -> Void = { _ in }
   let onCancel: () -> Void
@@ -168,6 +169,7 @@ struct SwapTokenList: View {
           .foregroundColor(colorScheme == .dark ? RColor.Wallet.paleLabel.opacity(0.3) : RColor.labelQuaternary))
           .font(.custom(RainbowWeight.heavy.rawValue, size: 17))
           .focused($focused).textInputAutocapitalization(.never).autocorrectionDisabled()
+        // RN token-search/SearchInputButton.tsx:58-67,79-84: an unfocused sell search without an asset has no button.
         if focused {
           Button(L.t("button.cancel")) { query = ""; focused = false }
             .font(.custom(RainbowWeight.heavy.rawValue, size: 17))
@@ -176,23 +178,21 @@ struct SwapTokenList: View {
             .background(selectedColor.opacity(colorScheme == .dark ? 0.1 : 0.08), in: Capsule())
             .overlay(Capsule().stroke(selectedColor.opacity(colorScheme == .dark ? 0.06 : 0.01), lineWidth: 4.0 / 3.0))
             .buttonStyle(.pressAnimation(scaleTo: 0.8))
-        } else if side == .buy && query.isEmpty {
-          Button(L.t("button.paste")) { query = UIPasteboard.general.string ?? "" }
-            .font(.custom(RainbowWeight.heavy.rawValue, size: 17))
-            .foregroundStyle(Color.blue50)
-            .padding(.horizontal, 12 - 4.0 / 3.0).frame(height: 36)
-            .overlay(Capsule().stroke(Color.blue50.opacity(colorScheme == .dark ? 0.08 : 0.06), lineWidth: 4.0 / 3.0))
-            .buttonStyle(.pressAnimation(scaleTo: 0.8))
-        } else if !query.isEmpty {
-          Button(L.t("button.cancel")) { query = ""; focused = false }
+        } else if hasSelectedAsset ?? (side == .sell && inputAsset != nil) {
+          Button(L.t("button.close"), action: onCancel)
             .font(.custom(RainbowWeight.heavy.rawValue, size: 17))
             .foregroundStyle(selectedColor)
             .padding(.horizontal, 12 - 4.0 / 3.0).frame(height: 36)
             .background(selectedColor.opacity(colorScheme == .dark ? 0.1 : 0.08), in: Capsule())
             .overlay(Capsule().stroke(selectedColor.opacity(colorScheme == .dark ? 0.06 : 0.01), lineWidth: 4.0 / 3.0))
             .buttonStyle(.pressAnimation(scaleTo: 0.8))
-        } else {
-          Button(L.t("button.done"), action: onCancel).foregroundStyle(RColor.label)
+        } else if side == .buy {
+          Button(L.t("button.paste")) { query = UIPasteboard.general.string ?? "" }
+            .font(.custom(RainbowWeight.heavy.rawValue, size: 17))
+            .foregroundStyle(Color.blue50)
+            .padding(.horizontal, 12 - 4.0 / 3.0).frame(height: 36)
+            .overlay(Capsule().stroke(Color.blue50.opacity(colorScheme == .dark ? 0.08 : 0.06), lineWidth: 4.0 / 3.0))
+            .buttonStyle(.pressAnimation(scaleTo: 0.8))
         }
       }
       .padding(.horizontal, 20).frame(height: 76)

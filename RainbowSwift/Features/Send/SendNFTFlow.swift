@@ -175,6 +175,10 @@ struct SendNFTFlow: View {
     .task(id: "\(token.id)|\(recipient ?? "")|\(network?.id ?? 0)|\(app.account?.address ?? "")|\(profilesEnabled)") {
       await prepare()
     }
+    .task(id: "\(app.account?.address ?? "")|\(recipient ?? "")|\(NativeCurrency.selected.code)") {
+      guard let from = app.account?.address, let to = recipient, !from.isEmpty, !to.isEmpty else { return }
+      _ = await SendInteractionsCache.load(from: from, to: to, currency: NativeCurrency.selected.code)
+    }
     .task(id: token.id) {
       let urls = NFTImageURLs(images: token.images, imageCDNEnabled: remoteConfig.bool("image_cdn_enabled"))
       guard let image = urls.lowRes, let url = EnsResolver.resourceURL(image) else { return }

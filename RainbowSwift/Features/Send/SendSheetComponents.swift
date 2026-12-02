@@ -550,6 +550,7 @@ struct SendConfirmation: View {
   let fee: String
   let sending: Bool
   let networkName: String
+  let prefetchedAvatarURL: URL?
   var gasEstimating = false
   var insufficientGas = false
   var detailsContent: AnyView?
@@ -564,12 +565,12 @@ struct SendConfirmation: View {
   @State private var pressing = false
   @State private var progress: CGFloat = 0
   @State private var shimmer = false
-  @State private var biometry: LABiometryType = .none
+  private enum Biometry { case none, face, touch, passcode }
+  @State private var biometry: Biometry = .none
   @State private var explanation: ExplainContent?
   private enum InteractionHistory {
     case loading
     case loaded(total: Int, chain: Int)
-    case failed
   }
   @State private var interactionHistory: InteractionHistory = .loading
   @State private var recipientAvatarURL: URL?
@@ -591,7 +592,8 @@ struct SendConfirmation: View {
   }
 
   private var canSend: Bool { !sending && !gasEstimating && !insufficientGas && (!requiresNetworkCheck || supportsNetwork) }
-  private var tapToSend: Bool { biometry == .none || biometry == .faceID }
+  // HoldToAuthorizeButton.tsx:22-35 uses tap for Touch ID and passcode, hold for Face ID or none.
+  private var tapToSend: Bool { biometry == .touch || biometry == .passcode }
   private var sendLabel: String {
     if requiresNetworkCheck && !supportsNetwork { return "􀄨 " + L.t("wallet.transaction.complete_check") }
     if insufficientGas { return L.t("button.confirm_exchange.insufficient_funds") }
@@ -604,9 +606,12 @@ struct SendConfirmation: View {
     app.wallets.first { $0.address.caseInsensitiveCompare(recipientAddress) == .orderedSame }
   }
   private var recipientContact: Contact? { contacts.contact(for: recipientAddress) }
-  private var recipientImage: URL? { (profilesEnabled ? recipientAvatarURL : nil) ?? recipientWallet?.avatarURL }
+  private var recipientImage: URL? {
+    (profilesEnabled ? (prefetchedAvatarURL ?? recipientAvatarURL) : nil) ?? recipientWallet?.avatarURL
+  }
   private var recipientEmoji: String {
     if let emoji = ProfileNickname.firstEmoji(recipientWallet?.label ?? "") { return emoji }
+    if let emoji = ProfileNickname.firstEmoji(recipientContact?.nickname ?? "") { return emoji }
     return AccountProfile.addressHashedEmoji(recipientAddress)
   }
   private var recipientColor: Color {
@@ -618,7 +623,7 @@ struct SendConfirmation: View {
   // SendConfirmationSheet.tsx:352-356: useColorForAsset(asset), overridden by colors.appleBlue for NFTs.
   private var assetColor: Color { asset == nil ? RColor.Legacy.appleBlue : tokenColor }
 
-  init(asset: WalletAsset, amount: String, recipient: String, recipientAddress: String, fromAddress: String, isOwnWallet: Bool, fee: String, sending: Bool, networkName: String, gasEstimating: Bool = false, send: @escaping () -> Void) {
+  init(asset: WalletAsset, amount: String, recipient: String, recipientAddress: String, fromAddress: String, isOwnWallet: Bool, fee: String, sending: Bool, networkName: String, prefetchedAvatarURL: URL? = nil, gasEstimating: Bool = false, send: @escaping () -> Void) {
     self.asset = asset
     self.nft = nil
     self.nftChainId = nil
@@ -631,6 +636,7 @@ struct SendConfirmation: View {
     self.fee = fee
     self.sending = sending
     self.networkName = networkName
+    self.prefetchedAvatarURL = prefetchedAvatarURL
     self.send = send
     self.gasEstimating = gasEstimating
   }
@@ -649,6 +655,7 @@ struct SendConfirmation: View {
     self.insufficientGas = insufficientGas
     self.sending = sending
     self.networkName = networkName
+    self.prefetchedAvatarURL = nil
     self.send = send
     self.gasEstimating = gasEstimating
     self.detailsContent = detailsContent
@@ -686,11 +693,14 @@ struct SendConfirmation: View {
         RText(L.t("account.tx_to_lowercase"), .deprecated16, weight: .heavy, token: .secondary60)
           .padding(.horizontal, 10).frame(height: 30).background(RColor.fill, in: Capsule())
         Spacer()
-        VStack(spacing: -13) {
+        // SendConfirmationSheet.tsx:169-186 overlays two offset chevrons.
+        ZStack(alignment: .top) {
           RText("􀆈", .title20, weight: .semibold, color: RColor.Legacy.blueGreyDark.opacity(0.15))
           RText("􀆈", .title20, weight: .semibold, color: RColor.Legacy.blueGreyDark.opacity(0.09))
+            .offset(y: 11)
         }
-        .frame(width: 50, height: 34.5)
+        // SendConfirmationSheet.tsx:172,522-540 positions the 34.5pt chevrons in a 30pt row.
+        .frame(width: 50, height: 30, alignment: .top)
       }.padding(.vertical, 19)
       HStack {
         VStack(alignment: .leading, spacing: 12) {
@@ -717,21 +727,39 @@ struct SendConfirmation: View {
           }
           if isOwnWallet {
             RText(L.t("wallet.transaction.you_own_this_wallet"), .deprecated16, weight: .bold, token: .secondary60)
+              .frame(height: 18)
           } else if case .loading = interactionHistory {
+            // SendConfirmationSheet.tsx:568-577 shimmers only while the interactions query is loading.
             Skeleton { FakeText(width: 140, height: 18) }.frame(width: 140, height: 18)
           } else if case let .loaded(total, _) = interactionHistory {
             RText(total == 0 ? L.t("wallet.transaction.first_time_send") : L.t(total == 1 ? "wallet.transaction.previous_send" : "wallet.transaction.previous_sends", ["number": total]),
                   .deprecated16, weight: .bold, token: .secondary60)
+              .frame(height: 18)
           }
         }
-        Spacer()
-        if let recipientImage {
-          ENSAvatarCircle(url: recipientImage, size: 50)
-        } else {
-          Text(recipientEmoji)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // SendConfirmationSheet.tsx:582-587 uses a 50pt image or contact avatar.
+        Group {
+          if let recipientImage {
+            // imageStore.ts:21-24 converts SVG ENS images before display.
+            NFTArtworkImage(uri: recipientImage.absoluteString) { image in
+              image.resizable().scaledToFill()
+            } placeholder: { failed in
+              if failed, let walletImage = recipientWallet?.avatarURL {
+                NFTArtworkImage(uri: walletImage.absoluteString) { $0.resizable().scaledToFill() } placeholder: { _ in recipientFallbackAvatar }
+              } else {
+                recipientFallbackAvatar
+              }
+            }
             .frame(width: 50, height: 50)
-            .background(recipientColor, in: Circle())
+            .clipShape(Circle())
+          } else {
+            recipientFallbackAvatar
+          }
         }
+        .frame(width: 50, height: 50)
+        .fixedSize()
+        .layoutPriority(2)
       }
       // SendConfirmationSheet.tsx:590 specifies a zero-inset divider.
       .padding(.bottom, 30)
@@ -777,7 +805,8 @@ struct SendConfirmation: View {
       if let footerContent { footerContent.padding(.top, 19) }
     }
     .padding(.horizontal, 24)
-    .padding(.bottom, bottomInset + 19)
+    // SendConfirmationSheet.tsx:153-159 allocates 353pt plus the safe-area inset for the base sheet.
+    .padding(.bottom, bottomInset + 9)
     .fixedSize(horizontal: false, vertical: true)
     .panModalContent()
     .background(RColor.surfacePrimary)
@@ -787,10 +816,9 @@ struct SendConfirmation: View {
       // RN features/network/stores/backendNetworksStore.ts:118-136 retains bundled network data on refresh failure.
       if let refreshed = try? await BackendNetworksClient().fetchNetworks() { networks = refreshed }
     }
-    .task(id: recipientAddress) {
-      let name = recipientContact?.ens ?? recipientWallet?.ens ?? recipient
-      guard profilesEnabled, AddressValidation.getNameService(name) == .ens else { recipientAvatarURL = nil; return }
-      recipientAvatarURL = try? await EnsResolver().avatarURL(forName: name)
+    .task(id: recipient) {
+      guard profilesEnabled, AddressValidation.getNameService(recipient) == .ens else { recipientAvatarURL = nil; return }
+      recipientAvatarURL = try? await EnsResolver().avatarURL(forName: recipient)
     }
     .task(id: "\(asset?.id ?? "")|\(colorScheme)") {
       if let asset {
@@ -799,62 +827,19 @@ struct SendConfirmation: View {
       }
     }
   }
+  // ContactAvatar.js:45-51,117-129 and profileUtils.ts:82-95 provide the address-hashed fallback.
+  private var recipientFallbackAvatar: some View {
+    Text(recipientEmoji)
+      .font(.system(size: 28))
+      .frame(width: 50, height: 50)
+      .background(recipientColor, in: Circle())
+  }
+
   @MainActor private func loadInteractionHistory() async {
     guard !isOwnWallet, !fromAddress.isEmpty else { return }
-    interactionHistory = .loading
-    do {
-      struct NetworksResponse: Decodable {
-        struct Payload: Decodable {
-          struct Network: Decodable {
-            struct Services: Decodable {
-              struct Addys: Decodable { let interactionsWith: Bool }
-              let addys: Addys
-            }
-            let id: LossyInt
-            let enabledServices: Services
-          }
-          let networks: [Network]
-        }
-        let data: Payload
-      }
-      struct InteractionsResponse: Decodable {
-        struct Metadata: Decodable { let status: String }
-        struct Payload: Decodable {
-          struct Transaction: Decodable { let chain_id: LossyInt }
-          let transactions: [Transaction]
-        }
-        let meta: Metadata
-        let payload: Payload
-      }
-      guard let metadataURL = URL(string: Env.metadataBaseURL + "/v1/graph") else { throw RPCError.badResponse }
-      var metadataRequest = URLRequest(url: metadataURL)
-      metadataRequest.httpMethod = "POST"
-      metadataRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-      metadataRequest.httpBody = try JSONSerialization.data(withJSONObject: [
-        "query": "query getNetworks($device: Device!, $includeTestnets: Boolean!) { networks(device: $device, includeTestnets: $includeTestnets) { id enabledServices { addys { interactionsWith } } } }",
-        "variables": ["device": "APP", "includeTestnets": true],
-      ])
-      let (metadataData, metadataResponse) = try await URLSession.shared.data(for: metadataRequest)
-      guard let metadataHTTP = metadataResponse as? HTTPURLResponse, (200..<300).contains(metadataHTTP.statusCode) else { throw RPCError.badResponse }
-      let networks = try JSONDecoder().decode(NetworksResponse.self, from: metadataData).data.networks
-      let chainIds = networks.filter { $0.enabledServices.addys.interactionsWith }.map { String($0.id.value) }
-      guard !chainIds.isEmpty,
-            var components = URLComponents(string: Env.addysBaseURL + "/" + chainIds.joined(separator: ",") + "/" + fromAddress.lowercased() + "/transactions") else { throw RPCError.badResponse }
-      components.queryItems = [URLQueryItem(name: "currency", value: NativeCurrency.selected.code.lowercased()), URLQueryItem(name: "interactions_with", value: recipientAddress)]
-      guard let url = components.url else { throw RPCError.badResponse }
-      var request = URLRequest(url: url, timeoutInterval: 20)
-      request.setValue("Bearer \(Env.addysAPIKey)", forHTTPHeaderField: "Authorization")
-      let (data, response) = try await URLSession.shared.data(for: request)
-      guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw RPCError.badResponse }
-      let interactions = try JSONDecoder().decode(InteractionsResponse.self, from: data)
-      guard interactions.meta.status == "ok" else { throw RPCError.badResponse }
-      let total = interactions.payload.transactions.count
-      let chain = interactions.payload.transactions.filter { $0.chain_id.value == chainId }.count
-      guard !Task.isCancelled else { return }
-      interactionHistory = .loaded(total: total, chain: chain)
-    } catch {
-      if !Task.isCancelled { interactionHistory = .failed }
-    }
+    let counts = await SendInteractionsCache.load(from: fromAddress, to: recipientAddress, currency: currencyCode)
+    guard !Task.isCancelled else { return }
+    interactionHistory = .loaded(total: counts.values.reduce(0, +), chain: counts[chainId] ?? 0)
   }
 
   private var sendButton: some View {
@@ -866,9 +851,16 @@ struct SendConfirmation: View {
           .frame(width: 31, height: 31).rotationEffect(.degrees(-90)).padding(.leading, 15)
           .opacity(Double(min(1, progress * 4)))
           .scaleEffect(0.85 + 0.15 * max(0, min(1, (progress - 0.3) / 0.7)))
-        HStack(spacing: 6) {
-          if canSend && biometry != .none {
-            RText(biometry == .touchID ? "\u{1007D2}" : "\u{1003BD}", .title20, weight: .heavy, color: .white)
+        HStack(spacing: 8) {
+          // BiometricButtonContent.js:24-55: Ledger takes precedence over the device's auth icon.
+          if canSend && !sending {
+            if app.account?.ledgerDeviceID != nil {
+              SendLedgerIcon()
+                .stroke(Color.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                .frame(width: 21, height: 20)
+            } else if biometry != .none {
+              RText(biometry == .face ? "􀎽" : biometry == .touch ? "􀟒" : "􀒲", .title20, weight: .heavy, color: .white)
+            }
           }
           Text(sending ? L.t("wallet.transaction.sending_title") + "…" : sendLabel)
             .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
@@ -891,7 +883,15 @@ struct SendConfirmation: View {
       ])
       .onAppear {
         let context = LAContext()
-        biometry = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) ? context.biometryType : .none
+        if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) {
+          switch context.biometryType {
+          case .faceID: biometry = .face
+          case .touchID: biometry = .touch
+          default: biometry = .none
+          }
+        } else {
+          biometry = context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) ? .passcode : .none
+        }
         // RN components/animations/ShimmerAnimation.tsx:121.
         guard !AppEnvironment.isTest else { return }
         withAnimation(.timingCurve(0.76, 0, 0.24, 1, duration: 2.5).repeatForever(autoreverses: false)) {
@@ -921,5 +921,85 @@ struct SendConfirmation: View {
       .accessibilityLabel(sendLabel)
       .accessibilityAction { if canSend { send() } }
       .padding(.horizontal, -5)
+  }
+}
+
+// Port of src/components/icons/svg/LedgerIcon.tsx:7-17.
+private struct SendLedgerIcon: Shape {
+  func path(in rect: CGRect) -> Path {
+    var path = Path()
+    let x = rect.width / 21
+    let y = rect.height / 20
+    let corners: [(CGFloat, CGFloat)] = [(1, 1), (-1, 1), (1, -1), (-1, -1)]
+    for (sx, sy) in corners {
+      let originX: CGFloat = sx > 0 ? 1.9 : 19.1
+      let originY: CGFloat = sy > 0 ? 1.4 : 18.6
+      path.move(to: CGPoint(x: originX * x, y: (originY + sy * 3.5) * y))
+      path.addLine(to: CGPoint(x: originX * x, y: (originY + sy * 2.1) * y))
+      path.addQuadCurve(to: CGPoint(x: (originX + sx * 2.1) * x, y: originY * y),
+                        control: CGPoint(x: originX * x, y: originY * y))
+      path.addLine(to: CGPoint(x: (originX + sx * 4.5) * x, y: originY * y))
+    }
+    path.move(to: CGPoint(x: 9 * x, y: 7 * y))
+    path.addLine(to: CGPoint(x: 9 * x, y: 13 * y))
+    path.addLine(to: CGPoint(x: 12.4 * x, y: 13 * y))
+    return path
+  }
+}
+
+// Port of src/resources/addys/interactions.ts:98-145,164-179: shared queries remain fresh for 15 minutes.
+@MainActor enum SendInteractionsCache {
+  private struct Entry {
+    let started: Date
+    let task: Task<[Int: Int], Never>
+  }
+  private static var entries: [String: Entry] = [:]
+
+  static func load(from: String, to: String, currency: String) async -> [Int: Int] {
+    let key = "\(from.lowercased())|\(to.lowercased())|\(currency.lowercased())"
+    if let entry = entries[key], Date().timeIntervalSince(entry.started) < 15 * 60 {
+      return await entry.task.value
+    }
+    let task = Task { await fetch(from: from, to: to, currency: currency) }
+    entries[key] = Entry(started: Date(), task: task)
+    return await task.value
+  }
+
+  private static func fetch(from: String, to: String, currency: String) async -> [Int: Int] {
+    struct NetworksSnapshot: Decodable {
+      struct Network: Decodable {
+        struct Services: Decodable {
+          struct Addys: Decodable { let interactionsWith: Bool? }
+          let addys: Addys?
+        }
+        let id: LossyInt
+        let enabledServices: Services?
+      }
+      let networks: [Network]
+    }
+    struct InteractionsResponse: Decodable {
+      struct Payload: Decodable {
+        struct Transaction: Decodable { let chain_id: LossyInt }
+        let transactions: [Transaction]
+      }
+      let payload: Payload
+    }
+    do {
+      guard let snapshotURL = Bundle.main.url(forResource: "BackendNetworksSnapshot", withExtension: "json") else { throw RPCError.badResponse }
+      let snapshot = try JSONDecoder().decode(NetworksSnapshot.self, from: Data(contentsOf: snapshotURL))
+      let chainIds = snapshot.networks.filter { $0.enabledServices?.addys?.interactionsWith == true }.map { String($0.id.value) }
+      guard !chainIds.isEmpty,
+            var components = URLComponents(string: Env.addysBaseURL + "/" + chainIds.joined(separator: ",") + "/" + from.lowercased() + "/transactions") else { throw RPCError.badResponse }
+      components.queryItems = [URLQueryItem(name: "currency", value: currency.lowercased()), URLQueryItem(name: "interactions_with", value: to)]
+      guard let url = components.url else { throw RPCError.badResponse }
+      var request = URLRequest(url: url, timeoutInterval: 20)
+      request.setValue("Bearer \(Env.addysAPIKey)", forHTTPHeaderField: "Authorization")
+      let (data, response) = try await URLSession.shared.data(for: request)
+      guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw RPCError.badResponse }
+      let result = try JSONDecoder().decode(InteractionsResponse.self, from: data)
+      return result.payload.transactions.reduce(into: [:]) { $0[$1.chain_id.value, default: 0] += 1 }
+    } catch {
+      return [:]
+    }
   }
 }

@@ -54,6 +54,7 @@ struct PairHardwareWalletSheet: View {
         }
         LedgerCircles(connected: ledger.deviceID != nil)
           .frame(width: geometry.size.width * scale, height: geometry.size.width * 1.5 * scale)
+          .offset(y: (UIScreen.main.bounds.height - 100 - geometry.size.height) / 2)
           .opacity(searching ? 1 : 0)
           .animation(.easeInOut(duration: 0.2), value: searching)
           .allowsHitTesting(false)
@@ -79,8 +80,6 @@ struct PairHardwareWalletSheet: View {
           if searching {
             VStack(spacing: 16) {
               if ledger.deviceID != nil {
-                // PairHardwareWalletSuccessSheet.tsx:30-32
-                CheckmarkAnimation().padding(.bottom, 36)
                 Button { selectedDeviceID = ledger.deviceID; ledger.disconnect(); signingSetup = true } label: {
                   RText(L.t("button.next"), .title20, weight: .heavy, align: .center)
                     .frame(maxWidth: .infinity).frame(height: 56).rainbowBackground(.purple, in: Capsule())
@@ -230,30 +229,47 @@ private struct LedgerCircles: View {
     let yOffset = CGFloat.random(in: -48...48)
   }
 
-  @Environment(\.scenePhase) private var scenePhase
   @State private var particles: [Particle] = RColor.ledgerParticles.map { Particle(color: $0) }
   @State private var connection: Double = 0
   let connected: Bool
 
+  // NanoXDeviceAnimation.tsx:197-233 animates seven overlapping circles into green over two seconds.
   var body: some View {
-    TimelineView(.animation(paused: scenePhase != .active)) { timeline in
-      Canvas { context, size in
-        let seconds = timeline.date.timeIntervalSinceReferenceDate
-        let scalar = 0.5 - 0.4 * connection
-        for particle in particles {
-          let progress = particle.phase + particle.direction * seconds * 2 * .pi / 3
-          let x = size.width / 2 + CGFloat(-scalar * 48 + cos(progress) * scalar * 96) + particle.xOffset
-          let y = size.height / 2 + CGFloat(-scalar * 48 + sin(progress) * scalar * 96) + particle.yOffset
-          let color = particle.color.reanimatedInterpolate(to: RColor.Legacy.green, t: connection)
-          context.fill(Path(ellipseIn: CGRect(x: x - 48, y: y - 48, width: 96, height: 96)), with: .color(color.opacity(0.3)))
+    Particles(particles: particles, connection: connection)
+      .onAppear { if connected { connection = 1 } }
+      .onChange(of: connected) { _, value in
+        withAnimation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 2)) {
+          connection = value ? 1 : 0
         }
       }
-      .blur(radius: 36)
-      .clipped()
+  }
+
+  private struct Particles: View, Animatable {
+    let particles: [Particle]
+    var connection: Double
+    var animatableData: Double {
+      get { connection }
+      set { connection = newValue }
     }
-    .onChange(of: connected) { _, value in
-      withAnimation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 2)) {
-        connection = value ? 1 : 0
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+      TimelineView(.animation(paused: scenePhase != .active)) { timeline in
+        Canvas { context, size in
+          // NanoXDeviceAnimation.tsx:131-149 blurs the circles over an opaque surface, covering the grid.
+          context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(RColor.surfaceSecondary))
+          let seconds = timeline.date.timeIntervalSinceReferenceDate
+          let scalar = 0.5 - 0.4 * connection
+          for particle in particles {
+            let progress = particle.phase + particle.direction * seconds * 2 * .pi / 3
+            let x = size.width / 2 + CGFloat(-scalar * 48 + cos(progress) * scalar * 96) + particle.xOffset
+            let y = size.height / 2 + CGFloat(-scalar * 48 + sin(progress) * scalar * 96) + particle.yOffset
+            let color = particle.color.reanimatedInterpolate(to: RColor.Legacy.green, t: connection)
+            context.fill(Path(ellipseIn: CGRect(x: x - 48, y: y - 48, width: 96, height: 96)), with: .color(color.opacity(0.3)))
+          }
+        }
+        .blur(radius: 36)
+        .clipped()
       }
     }
   }

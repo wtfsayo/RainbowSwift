@@ -453,6 +453,11 @@ struct SendSheet: View {
       if let address = app.account?.address { await nftStore.load(address: address) }
     }
     .task(id: "\(recipient)|\(destinationChainId)") { await resolveRecipient() }
+    // interactions.ts:164-175 caches the recipient query; start it while the send form is open.
+    .task(id: "\(app.account?.address ?? "")|\(resolved ?? "")|\(currencyCode)") {
+      guard let from = app.account?.address, let to = resolved, !from.isEmpty, !to.isEmpty else { return }
+      _ = await SendInteractionsCache.load(from: from, to: to, currency: currencyCode)
+    }
     .onChange(of: canSelectAsset) { _, canSelect in
       if canSelect && (selected == nil || selectedNFT != nil) {
         recipientFocused = false
@@ -601,7 +606,7 @@ struct SendSheet: View {
       SendConfirmation(asset: quote.asset, amount: quote.amount, recipient: quote.recipient, recipientAddress: quote.recipientAddress,
                        fromAddress: quote.owner, isOwnWallet: quote.isOwnWallet,
                        fee: AmountFormatting.plainString((currentGasPrice(quote) * Decimal(quote.gasLimit) + quote.l1Fee) / pow(10, 18)),
-                       sending: sending, networkName: quote.asset.chainName ?? "Ethereum",
+                       sending: sending, networkName: quote.asset.chainName ?? "Ethereum", prefetchedAvatarURL: recipientAvatarURL,
                        gasEstimating: confirmationGasChecking || confirmationFeeID != gasEstimateID) {
         Task { await broadcast(quote) }
       }

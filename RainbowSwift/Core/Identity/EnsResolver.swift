@@ -85,17 +85,24 @@ struct EnsResolver {
     return Configuration(owner: owner, registrant: registrant, resolver: resolver, expiry: expiry)
   }
 
-  /// Reads a text record from the name's configured resolver.
+  /// RN features/ens/data/ens.ts:127-132 reads text through the universal resolver and CCIP.
   func text(forName name: String, key: String) async throws -> String? {
-    guard let node = Self.namehash(name), let resolver = try await resolver(for: node) else { return nil }
+    guard let normalized = AddressValidation.normalizedASCIIName(name),
+          let node = Self.namehash(normalized) else { return nil }
     let bytes = Data(key.utf8)
     let length = String(bytes.count, radix: 16)
     guard length.count <= 64 else { return nil }
     let padded = bytes.hexString + String(repeating: "0", count: (32 - bytes.count % 32) % 32 * 2)
-    let data = "0x59d1d43c" + node.dropFirst(2)
+    let data = "59d1d43c" + node.dropFirst(2)
       + String(repeating: "0", count: 62) + "40"
       + String(repeating: "0", count: 64 - length.count) + length + padded
-    return Self.decodeString(try await rpc.ethCall(to: resolver, data: data))
+    guard let call = Data(hexString: data) else { return nil }
+    do {
+      let result = try await ENSCallTransport.resolve(name: normalized, data: call)
+      return Self.decodeString("0x" + result.hexString)
+    } catch ENSCallTransport.ResolutionError.resolverNotFound {
+      return nil
+    }
   }
 
   func coinAddress(forName name: String, key: String) async throws -> String? {
@@ -114,20 +121,35 @@ struct EnsResolver {
     return ENSContenthash.decode(data)
   }
 
+  // imageStore.ts:18-24 reads the text and resolved owner together, allowing non-owner NFT avatars.
   func avatarURL(forName name: String) async throws -> URL? {
-    guard let record = try await text(forName: name, key: "avatar") else { return nil }
-    return try await imageURL(record: record)
+    async let record = text(forName: name, key: "avatar")
+    async let resolvedAddress = self.address(forName: name, chainId: 1)
+    guard let record = try await record, let address = try await resolvedAddress else { return nil }
+    return try await imageURL(record: record, ownerAddress: address)
   }
 
-  func imageURL(record: String) async throws -> URL? {
+  // Port of vendor/ens-avatar/src/{index.ts:48-82,utils.ts:42-128,specs/erc721.ts:15-40,specs/erc1155.ts:15-38}.
+  func imageURL(record: String, ownerAddress: String? = nil, allowNonOwnerNFTs: Bool = true) async throws -> URL? {
     let normalized = record.hasPrefix("did:nft:") ? String(record.dropFirst(8)).replacingOccurrences(of: "_", with: "/") : record
     let parts = normalized.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-    guard parts.count == 3, parts[0].lowercased().hasPrefix("eip155:") else { return Self.resourceURL(record) }
+    guard parts.count == 3, parts[0].lowercased().hasPrefix("eip155:") else { return Self.avatarResourceURL(record) }
     let asset = parts[1].split(separator: ":", maxSplits: 1).map(String.init)
-    guard parts[0].lowercased() == "eip155:1", asset.count == 2,
-          ["erc721", "erc1155"].contains(asset[0].lowercased()),
+    guard asset.count == 2, ["erc721", "erc1155"].contains(asset[0].lowercased()),
           AddressValidation.looksLikeAddress(asset[1]), let token = Self.uint256(parts[2]) else { return nil }
-    let selector = asset[0].lowercased() == "erc721" ? "c87b56dd" : "0e89341c"
+    let isERC721 = asset[0].lowercased() == "erc721"
+    if let ownerAddress, !allowNonOwnerNFTs {
+      guard AddressValidation.looksLikeAddress(ownerAddress) else { return nil }
+      let ownerWord = String(repeating: "0", count: 24) + ownerAddress.dropFirst(2)
+      let ownershipCall = isERC721 ? "0x6352211e" + token.hexString : "0x00fdd58e" + ownerWord + token.hexString
+      let ownership = try await rpc.ethCall(to: asset[1], data: ownershipCall)
+      if isERC721 {
+        guard Self.decodeAddress(ownership)?.caseInsensitiveCompare(ownerAddress) == .orderedSame else { return nil }
+      } else {
+        guard let value = Data(hexString: String(ownership.dropFirst(2))), value.contains(where: { $0 != 0 }) else { return nil }
+      }
+    }
+    let selector = isERC721 ? "c87b56dd" : "0e89341c"
     let result = try await rpc.ethCall(to: asset[1], data: "0x" + selector + token.hexString)
     guard var uri = Self.decodeString(result) else { return nil }
     uri = uri.replacingOccurrences(of: "{id}", with: token.hexString)
@@ -139,13 +161,24 @@ struct EnsResolver {
       guard let decoded = String(uri.dropFirst("data:application/json,".count)).removingPercentEncoding else { return nil }
       data = Data(decoded.utf8)
     } else {
-      guard let url = Self.resourceURL(uri) else { return nil }
+      guard let url = Self.avatarResourceURL(uri) else { return nil }
       let (body, response) = try await URLSession.shared.data(from: url)
       guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else { return nil }
       data = body
     }
-    guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any], let image = object["image"] as? String else { return nil }
-    return Self.resourceURL(image)
+    guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let image = (object["image"] as? String).flatMap({ $0.isEmpty ? nil : $0 })
+            ?? (object["image_url"] as? String).flatMap({ $0.isEmpty ? nil : $0 })
+            ?? (object["image_data"] as? String).flatMap({ $0.isEmpty ? nil : $0 }) else { return nil }
+    let value = image.hasPrefix("<svg") ? "data:image/svg+xml;base64," + Data(image.utf8).base64EncodedString() : image
+    return Self.avatarResourceURL(value)
+  }
+
+  private static func avatarResourceURL(_ value: String) -> URL? {
+    if value.hasPrefix("data:image/") { return URL(string: value) }
+    if value.hasPrefix("ipfs://ipfs/") { return resourceURL("ipfs://" + value.dropFirst(12)) }
+    if value.hasPrefix("ipns://ipns/") { return resourceURL("ipns://" + value.dropFirst(12)) }
+    return resourceURL(value)
   }
 
   static func resourceURL(_ value: String) -> URL? {
