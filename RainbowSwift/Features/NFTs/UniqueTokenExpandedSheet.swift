@@ -314,7 +314,9 @@ struct UniqueTokenExpandedSheet: View {
           header
           actions
           networkAndExpiry
+          // UniqueTokenExpandedState.tsx:537-555 retains the empty NFT info row and its section spacing.
           descriptionSection
+            .padding(.top, token.type == "nft" && token.description?.isEmpty == false ? 52 : 0)
           traitsSection
           ensProfileSection
           ensConfigurationSection
@@ -346,7 +348,11 @@ struct UniqueTokenExpandedSheet: View {
           .clipped()
         }
         RainbowBlurView(style: .light, intensity: 100)
-        Color(uiColor: UIColor(RColor.uniqueTokenExpandedSheet).resolvedColor(with: UITraitCollection(userInterfaceStyle: presentingColorScheme == .dark ? .dark : .light)))
+        // SlackSheet.tsx:64,86,94 applies the same 40% background to the container,
+        // wrapper and scroll view; these are ordinary view colors, not Skia/gradient colors.
+        ForEach(0..<3, id: \.self) { _ in
+          Color(uiColor: UIColor(RColor.uniqueTokenExpandedSheet).resolvedColor(with: UITraitCollection(userInterfaceStyle: presentingColorScheme == .dark ? .dark : .light)))
+        }
       }.ignoresSafeArea()
     }
     .preferredColorScheme(.dark)
@@ -493,7 +499,8 @@ struct UniqueTokenExpandedSheet: View {
             }
           }
           .font(.custom(RainbowWeight.heavy.rawValue, size: 16))
-          VStack(alignment: .leading, spacing: 15) {
+          // Header.tsx:362-390 uses a 15px Stack gap; account for the menu's 27pt layout box.
+          VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 24) {
               RText(title, RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .heavy))
                 .frame(maxWidth: .infinity, alignment: .leading)

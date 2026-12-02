@@ -89,8 +89,10 @@ struct AddWalletSheet: View {
             .padding(-12)
           RText(title, .title20, weight: .heavy)
             .fixedSize(horizontal: false, vertical: true)
+            .frame(width: UIScreen.main.bounds.width - 78, alignment: .leading)
           RText(description, .sub15, weight: .semibold, token: descriptionToken)
             .fixedSize(horizontal: false, vertical: true)
+            .frame(width: UIScreen.main.bounds.width - 78, alignment: .leading)
         }
         .frame(width: UIScreen.main.bounds.width - 78, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)

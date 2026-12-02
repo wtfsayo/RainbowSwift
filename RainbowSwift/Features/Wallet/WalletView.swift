@@ -704,7 +704,11 @@ struct WalletView: View {
   private var hasTokens: Bool { !ownedAssets.isEmpty }
   private var isLoadingUserAssets: Bool { app.assetStore.userAssets == nil && app.assetStore.userAssetsLoading }
   private var currentSummary: Decimal? { data.currentSummary(app: app, currency: currencyCode) }
-  private var showsBalanceRow: Bool { hasTokens || isLoadingUserAssets || currentSummary == nil }
+  // buildWalletSections.tsx:431 hides the balance only when user assets and the balance have both loaded and the brief list
+  // has no tokens; isLoadingBalance is `!balances[address]?.totalBalanceDisplay` (useWalletSectionsData.ts:139), i.e. no summary yet.
+  private var showsBalanceRow: Bool {
+    !visibleAssets.isEmpty || isLoadingUserAssets || currentSummary == nil
+  }
 
   private var liveBalanceDisplay: String? {
     let initialAssets = ownedAssets.reduce(Decimal.zero) { $0 + $1.nativeValue }

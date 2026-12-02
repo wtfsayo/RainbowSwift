@@ -6,19 +6,38 @@ struct SendNFTPicker: View {
   let store: NFTStore
   let onSelect: (UniqueToken) -> Void
   @State private var open: Set<String> = []
+  private struct Family: Identifiable {
+    let id: String
+    let tokens: [UniqueToken]
+  }
+
+  // useSendableUniqueTokens.ts:20-32 groups all sendable NFTs by collection name,
+  // including NFTs from different contracts or networks in the same family.
+  private var families: [Family] {
+    var grouped: [String: [UniqueToken]] = [:]
+    for collection in store.collections {
+      for token in store.tokens[collection.id.lowercased()] ?? [] {
+        // simplehash/utils.ts:36-56 permits ERC-721/1155 except POAP.
+        let standard = token.standard?.lowercased()
+        guard standard == "erc721" || standard == "erc1155",
+              token.contractAddress?.lowercased() != "0x22c1f6050e56d2876009903609a2cc3fef83b415" else { continue }
+        grouped[token.collectionName ?? collection.name, default: []].append(token)
+      }
+    }
+    return grouped.keys.sorted().map { Family(id: $0, tokens: grouped[$0]!) }
+  }
 
   var body: some View {
     VStack(spacing: 0) {
-      ForEach(store.collections.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) { collection in
-        let key = collection.id.lowercased()
-        let tokens = (store.tokens[key] ?? []).filter { $0.isSendable == true }
-        if !tokens.isEmpty {
-          Button {
-            if open.contains(key) { open.remove(key) } else { open.insert(key) }
-          } label: {
-            HStack(spacing: 10) {
-              RainbowCoinIcon(icon: collection.imageUrl.flatMap(URL.init(string:)), symbol: collection.name, size: 30)
-              RText(collection.name, .sub15Semibold, numberOfLines: 1)
+      ForEach(families) { family in
+        let key = family.id
+        let tokens = family.tokens
+        Button {
+          if open.contains(key) { open.remove(key) } else { open.insert(key) }
+        } label: {
+          HStack(spacing: 10) {
+              RainbowCoinIcon(icon: tokens.first?.collectionImageUrl.flatMap(URL.init(string:)), symbol: family.id, size: 30)
+              RText(family.id, .sub15Semibold, numberOfLines: 1)
               Spacer()
               RText(String(tokens.count), .sub15, token: .labelSecondary)
               Image("SettingsCaret").renderingMode(.template).resizable().frame(width: 8, height: 18)
@@ -40,15 +59,10 @@ struct SendNFTPicker: View {
               }.buttonStyle(.pressAnimation(scaleTo: 0.98))
               .accessibilityIdentifier("send-collectible")
             }
-          }
-        }
       }
     }
-    .task(id: store.collections.count) {
-      for collection in store.collections { await store.loadCollection(collection) }
-      if store.nextPageKey != nil { await store.loadNextPage() }
-    }
   }
+}
 }
 
 struct SendNFTFlow: View {
@@ -136,16 +150,27 @@ struct SendNFTFlow: View {
       Button(action: clear) {
         HStack(spacing: 12) {
           artwork.frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10))
+            // CollectiblesSendRow.tsx:55-71 includes the network badge on selected artwork.
+            .overlay(alignment: .bottomLeading) {
+              if let url = network?.icons?.badgeURL.flatMap(URL.init(string:)) {
+                AsyncImage(url: url) { image in
+                  image.resizable().scaledToFit()
+                } placeholder: { Color.clear }
+                .frame(width: 16, height: 16)
+                .clipShape(Circle())
+                .offset(x: -8, y: 4)
+              }
+            }
           VStack(alignment: .leading) {
             RText(title, .sub15Semibold, numberOfLines: 1)
-            if let collection = token.collectionName { RText(collection, .caption13, token: .labelSecondary, numberOfLines: 1) }
+            RText(token.name ?? token.collectionName ?? "", .caption13, weight: .bold, token: .labelSecondary, numberOfLines: 1)
           }
           Spacer()
           RText("􀁴", RainbowType(size: 18, lineHeight: 22, tracking: 0.6, weight: .heavy), weight: .heavy, color: nftColor)
         }.padding(.horizontal, 15).frame(height: 70).contentShape(Rectangle())
       }
-      // SendAssetForm.js:105-110: ShadowStack backgroundColor colors.white (#FFFFFF / dark #12131A), scaleTo 0.925.
-      .background(RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 20))
+      // SendAssetForm.js:105-116; CollectiblesSendRow.tsx:30-40,97.
+      .background(RColor.surfacePrimaryElevated, in: RoundedRectangle(cornerRadius: 20))
       .buttonStyle(.pressAnimation(scaleTo: 0.925))
       Spacer(minLength: 20)
       artwork
@@ -169,7 +194,7 @@ struct SendNFTFlow: View {
       .disabled(!reviewState.enabled || sending)
       SendGasButton(suggestions: suggestions, speed: $speed, gasLimit: preparedQuote?.gasLimit, customFee: customFee,
                     ethPrice: network.flatMap { app.assetStore.nativeAssetPrice(chainId: $0.id) }, l1Fee: preparedQuote?.l1Fee,
-                    chainId: network?.id ?? 1) { editingGas = true }
+                    chainId: network?.id ?? 1, accentColor: nftColor) { editingGas = true }
     }
     .padding(.horizontal, 19).padding(.bottom, 53)
     .task(id: "\(token.id)|\(recipient ?? "")|\(network?.id ?? 0)|\(app.account?.address ?? "")|\(profilesEnabled)") {

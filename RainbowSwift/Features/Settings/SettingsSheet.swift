@@ -790,8 +790,10 @@ struct SettingsSheet: View {
                 .padding(.top, 8).padding(.bottom, 16)
               Text(backupDescription)
                 .font(.custom(RainbowWeight.medium.rawValue, size: 14))
+                .tracking(RainbowType.deprecated14.tracking)
                 .foregroundStyle(RColor.secondary60)
                 .multilineTextAlignment(.center)
+                .modifier(CapsizeTrim(size: RainbowType.deprecated14.size, lineHeight: RainbowType.deprecated14.lineHeight))
                 .environment(\.openURL, OpenURLAction { url in
                   guard url == URL(string: "rainbow-settings://backup-learn")! else { return .systemAction }
                   cloudState.showingBackupLearn = true
@@ -1050,7 +1052,7 @@ struct SettingsSheet: View {
               }
               RText(L.t(backedUp ? (backupType == BackupProvider.cloud.rawValue ? "wallet.back_ups.backed_up" : "wallet.back_ups.backed_up_manually") : "wallet.back_ups.not_backed_up"), itemType, weight: .heavy, align: .center)
               RText(L.t(backedUp ? (backupType == BackupProvider.cloud.rawValue ? "wallet.back_ups.backed_up_to_cloud_message" : "wallet.back_ups.backed_up_message") : (BackupsStore.backupProvider == .cloud ? "wallet.back_ups.not_backed_up_to_cloud_message" : "wallet.back_ups.not_backed_up_message"), ["backupType": kind, "cloudPlatform": "iCloud"]),
-                    .caption14, token: .secondary60, align: .center).padding(.top, 16)
+                    .deprecated14, weight: .medium, token: .secondary60, align: .center).padding(.top, 16)
             }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 24)
           }.padding(.horizontal, 19).padding(.top, 12)
         }

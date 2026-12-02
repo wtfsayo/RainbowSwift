@@ -7,6 +7,7 @@ struct DappControlPanel: View {
   @Environment(AppModel.self) private var app
   @Environment(\.colorScheme) private var colorScheme
   @Environment(AppRouter.self) private var router
+  @Environment(\.panModalBottomInset) private var bottomInset
   @Environment(\.dismiss) private var dismiss
   @AppStorage(.nativeCurrency) private var currencyCode: String
   private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
@@ -53,7 +54,7 @@ struct DappControlPanel: View {
         RColor.shellBlackAlpha0_7.onTapGesture { dismiss() }
           .accessibilityHidden(true)
         Group {
-          if showingWallets { walletPanel(maxListHeight: geo.size.height + geo.safeAreaInsets.bottom - 182 - 65 - 56) }
+          if showingWallets { walletPanel(maxListHeight: geo.size.height + bottomInset - 182 - 65 - 56) }
           else if showingNetwork { networkPanel }
           else { homePanel.frame(height: origin == nil ? 266 : 334, alignment: .top) }
         }
@@ -70,7 +71,7 @@ struct DappControlPanel: View {
         }
         .offset(y: max(0, dragOffset))
         .padding(.horizontal, 8)
-        .padding(.bottom, max(geo.safeAreaInsets.bottom + 5, 8))
+        .padding(.bottom, max(bottomInset + 5, 8))
       }
       .ignoresSafeArea()
       // navigation/config.tsx:63–65,197–205, matching the other floating wallet panels.

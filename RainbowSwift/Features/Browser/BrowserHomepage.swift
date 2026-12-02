@@ -200,16 +200,25 @@ struct BrowserHomepage: View {
 
   private func siteIcon(_ site: BrowserSite, size: CGFloat) -> some View {
     ZStack {
-      RoundedRectangle(cornerRadius: size == 64 ? 16 : 12).fill(RColor.fillTertiary)
+      if size == 64 {
+        RoundedRectangle(cornerRadius: 16).fill(RColor.fillTertiary)
+      } else {
+        colorScheme == .dark ? Color.black : RColor.surfacePrimary
+      }
       if let image = site.image, let url = URL(string: image) {
         AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
           .frame(width: size, height: size).clipped()
-      } else {
+      } else if size == 64 {
         RText("􀎭", RainbowType(size: 28, lineHeight: 32, tracking: 0, weight: .black), color: RColor.labelQuaternary.opacity(colorScheme == .dark ? 0.4 : 0.6), align: .center)
       }
     }
     .frame(width: size, height: size)
     .clipShape(RoundedRectangle(cornerRadius: size == 64 ? 16 : 12))
+    .overlay {
+      if size == 64 {
+        RoundedRectangle(cornerRadius: 16).strokeBorder(colorScheme == .dark ? RColor.shellWhiteAlpha0_04 : RColor.shellBlackAlpha0_02, lineWidth: 4 / 3)
+      }
+    }
   }
 }
 

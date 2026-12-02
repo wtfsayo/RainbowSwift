@@ -47,7 +47,14 @@ struct PolymarketEventScreen: View {
             }
             if game == nil && sports.eventGames[eventId] == nil { header(event) }
             if event.closed != true && game == nil && !event.hasGame {
-              PolymarketHistoryChart(tokenIDs: chartTokenIDs(event))
+              let markets = chartMarkets(event)
+              PolymarketHistoryChart(
+                tokenIDs: markets.compactMap { $0.tokenIDs.first },
+                labels: markets.map { market in
+                  market.outcomeNames == ["Yes", "No"] ? (market.groupItemTitle ?? String(market.question.prefix(27)) + "…") : (market.outcomeNames.first ?? "Unknown")
+                },
+                seriesColors: markets.map { store.marketColors(for: $0).color.color(isDark: colorScheme == .dark) }
+              )
             }
             let eventPositions = positions.positions.filter { $0.eventId == eventId }
             if !eventPositions.isEmpty {
@@ -80,7 +87,8 @@ struct PolymarketEventScreen: View {
       // PolymarketEventScreen.tsx:262-300 measures the 96pt content inset from the full-screen top;
       // the presenting sheet draws the fixed safe-area handle above the scroll content.
       .ignoresSafeArea(.container, edges: .top)
-      .background((colorScheme == .dark ? RColor.Polymarket.fundingBackgroundDark : RColor.surfaceSecondary).ignoresSafeArea())
+      // PolymarketEventScreen.tsx:52-55 composites 92% black over the event color.
+      .background((colorScheme == .dark ? (store.event.map { (store.eventColor ?? PolymarketTeamColors.colorBySeed($0.id)).color(isDark: true).interpolated(to: .black, t: 0.92) } ?? RColor.Polymarket.fundingBackgroundDark) : RColor.surfaceSecondary).ignoresSafeArea())
       .task(id: app.account?.address) {
         guard let owner = app.account?.address else {
           await positions.loadPositions(address: nil)
@@ -246,10 +254,12 @@ struct PolymarketEventScreen: View {
     return date?.formatted(date: .abbreviated, time: .shortened) ?? ""
   }
 
-  private func chartTokenIDs(_ event: PolymarketEvent) -> [String] {
-    let markets = event.markets ?? []
-    if markets.count == 1 { return markets[0].tokenIDs }
-    return markets.filter { $0.closed != true }.compactMap { $0.tokenIDs.first }
+  // polymarketChartStore.ts:175-185,275-283 selects the top three active markets in reverse price order.
+  private func chartMarkets(_ event: PolymarketEvent) -> [PolymarketMarket] {
+    Array((event.markets ?? [])
+      .filter { $0.active == true && $0.closed != true && !$0.tokenIDs.isEmpty }
+      .sorted { (Double($0.prices.first ?? "") ?? 0) > (Double($1.prices.first ?? "") ?? 0) }
+      .prefix(3).reversed())
   }
 
   private func sportsMarkets(_ event: PolymarketEvent) -> some View {
@@ -409,7 +419,8 @@ struct PolymarketEventScreen: View {
     let team = PolymarketTeamColors.isTeamBasedOutcome(teamOutcome) && !(threeWay && teamIndex == 1) ? PolymarketTeamColors.team(outcome: teamOutcome, outcomeIndex: teamIndex, teams: store.teams) : nil
     let participant = team.flatMap { team in (sports.eventGames[eventId] ?? game)?.participants.first { $0.id == String(team.id) } }
     let teamImage = participant?.imageUrl ?? team?.logo
-    let accent = (threeWay ? PolymarketTeamColors.outcomeColors(market: market, outcome: title, outcomeIndex: teamIndex, teams: store.teams) : store.outcomeAccent(market: market, outcomeIndex: index)).color(isDark: colorScheme == .dark)
+    // MarketsSection.tsx:85-89 colors multi-market rows by market, not the Yes outcome.
+    let accent = (multiMarket ? store.marketColors(for: market).color : threeWay ? PolymarketTeamColors.outcomeColors(market: market, outcome: title, outcomeIndex: teamIndex, teams: store.teams) : store.outcomeAccent(market: market, outcomeIndex: index)).color(isDark: colorScheme == .dark)
     return Button {
       selectedOutcome = single ? index : nil
       selectedMarket = market

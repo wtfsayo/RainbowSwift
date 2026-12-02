@@ -341,7 +341,7 @@ struct ExpandedAssetSheet: View {
     }
     .liveTokenSubscription(tokenId: "\(asset.address):\(asset.chainId)", route: .expandedAsset)
     .task(id: "\(asset.id)|\(asset.iconURL?.absoluteString ?? "")|\(asset.primaryColor ?? "")|\(colorScheme)") {
-      let color = await AssetColor.color(for: asset, isDark: colorScheme == .dark)
+      let color = await expandedAssetColor(asset, isDark: colorScheme == .dark)
       if !Task.isCancelled { accent = color }
     }
     .task(id: model.account?.address) {
@@ -401,7 +401,7 @@ struct ExpandedAssetSheet: View {
         .background(accent.opacity(0.06), in: Circle())
         .overlay(Circle().stroke(accent.opacity(0.06), lineWidth: 1))
     }
-    .accessibilityLabel(L.t("expanded_state.asset.menu.share"))
+    .accessibilityLabel(L.t("button.more"))
   }
 
 
@@ -626,14 +626,15 @@ struct ExpandedAssetSheet: View {
     Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
   }
 
+  // AboutSection.tsx:95-102 treats empty metadata strings as absent.
   private var hasLaunchpadDetails: Bool {
-    metadata?.launchpad?.creatorAddress != nil || metadata?.launchpad?.launchpad?.name != nil ||
-      metadata?.launchpad?.launchpad?.platform != nil
+    metadata?.launchpad?.creatorAddress?.isEmpty == false || metadata?.launchpad?.launchpad?.name?.isEmpty == false ||
+      metadata?.launchpad?.launchpad?.platform?.isEmpty == false
   }
 
   private var deferAbout: Bool {
-    metadata?.launchpad?.creatorAddress != nil && metadata?.launchpad?.launchpad?.name == nil &&
-      metadata?.launchpad?.launchpad?.platform == nil
+    metadata?.launchpad?.creatorAddress?.isEmpty == false && metadata?.launchpad?.launchpad?.name?.isEmpty != false &&
+      metadata?.launchpad?.launchpad?.platform?.isEmpty != false
   }
 
   private var aboutSection: some View {
@@ -641,15 +642,15 @@ struct ExpandedAssetSheet: View {
       sectionHeader(L.t("expanded_state.sections.about.title"), icon: "􀅴", isOpen: $aboutOpen)
       if aboutOpen, let launchpad = metadata?.launchpad {
         VStack(spacing: 4) {
-          if let creator = launchpad.creatorAddress {
+          if let creator = launchpad.creatorAddress, !creator.isEmpty {
             creatorRow(creator, label: L.t("expanded_state.sections.about.created_by"), icon: "􀉭", highlighted: true)
           }
-          if let name = launchpad.launchpad?.name {
+          if let name = launchpad.launchpad?.name, !name.isEmpty {
             infoRow(L.t("expanded_state.sections.about.protocol"), value: name, highlighted: false,
                     icon: "􀐞", neutralTitle: true, valueIconURL: launchpad.launchpad?.protocolIconURL)
           }
-          if let platform = launchpad.launchpad?.platform {
-            infoRow(L.t("expanded_state.sections.about.created_via"), value: platform, highlighted: launchpad.launchpad?.name != nil,
+          if let platform = launchpad.launchpad?.platform, !platform.isEmpty {
+            infoRow(L.t("expanded_state.sections.about.created_via"), value: platform, highlighted: launchpad.launchpad?.name?.isEmpty == false,
                     icon: "􁝸", neutralTitle: true, valueIconURL: launchpad.launchpad?.platformIconURL)
           }
         }
@@ -1185,6 +1186,15 @@ struct ExpandedAssetSheet: View {
   }
 }
 
+// ExpandedAssetSheetContext.tsx:147-162 supplies blueGreyDark as the primary color
+// when an asset has no colors; useColorForAsset.ts:42-67 prefers that over the address palette.
+private func expandedAssetColor(_ asset: WalletAsset, isDark: Bool) async -> Color {
+  if asset.primaryColor == nil && asset.iconURL == nil && asset.address.lowercased() != "eth" {
+    return RColor.Legacy.blueGreyDark
+  }
+  return await AssetColor.color(for: asset, isDark: isDark)
+}
+
 
 extension View {
   func expandedAssetSheet<Content: View>(
@@ -1212,7 +1222,7 @@ private struct ExpandedAssetSheetModifier<Sheet: View>: ViewModifier {
                      content: sheetContent)
       .task(id: "\(item?.id ?? "")|\(colorScheme)") {
         if let item {
-          let color = await AssetColor.color(for: item, isDark: colorScheme == .dark)
+          let color = await expandedAssetColor(item, isDark: colorScheme == .dark)
           if !Task.isCancelled { accent = color }
         }
       }

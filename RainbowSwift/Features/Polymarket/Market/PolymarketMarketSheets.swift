@@ -30,6 +30,7 @@ extension View {
 struct PolymarketHistoryChart: View {
   let tokenIDs: [String]
   var labels: [String] = []
+  var seriesColors: [Color] = []
   var isMarketChart = false
   @AppStorage("polymarket.chartInterval") private var interval = "1d"
   @Environment(\.scenePhase) private var scenePhase
@@ -42,6 +43,21 @@ struct PolymarketHistoryChart: View {
   private let colors = RColor.Polymarket.marketSheetColors
   var body: some View {
     VStack(spacing: 8) {
+      // PolymarketChartHeader.tsx:69-77,121-142,341-353 sorts the legend by latest price.
+      let legend = series.indices.filter { $0 < labels.count && !series[$0].isEmpty }
+        .sorted { (series[$0].last?.p ?? 0) > (series[$1].last?.p ?? 0) }
+      if legend.count > 1 {
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 16) {
+            ForEach(legend, id: \.self) { index in
+              HStack(spacing: 6) {
+                Circle().fill(index < seriesColors.count ? seriesColors[index] : colors[index % colors.count]).frame(width: 6, height: 6)
+                RText(labels[index], .caption13, weight: .bold, token: .labelQuaternary, numberOfLines: 1)
+              }
+            }
+          }
+        }.frame(height: 18).padding(.bottom, 8)
+      }
       let points = series.flatMap { $0 }.filter { $0.t.isFinite && $0.p.isFinite }
       if let minT = points.map(\.t).min(), let maxT = points.map(\.t).max(), maxT > minT {
         let values = points.map { min(1, max(0, $0.p)) }
@@ -54,8 +70,7 @@ struct PolymarketHistoryChart: View {
           ChartSeries(points: line.filter { $0.t.isFinite && $0.p.isFinite }
             .sorted { $0.t < $1.t }
             .map { ChartPoint(timestamp: $0.t, value: min(1, max(0, $0.p))) },
-            color: colors[index % colors.count],
-            label: index < labels.count ? labels[index] : nil)
+            color: index < seriesColors.count ? seriesColors[index] : colors[index % colors.count])
         }, domain: lower < upper ? lower...upper : 0...1,
            valueFormatter: { "\(Int(($0 * 100).rounded()))%" })
         .frame(height: 272)

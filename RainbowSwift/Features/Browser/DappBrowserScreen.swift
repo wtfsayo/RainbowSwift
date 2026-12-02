@@ -560,11 +560,13 @@ struct DappBrowserScreen: View {
           .scrollDisabled(showingTabs)
       } else if tab.id == store.activeID {
         BrowserWebView(tab: tab, store: store) { router.present(.noNeedWC) }
-          .frame(width: size.width, height: size.height + 62)
+          // useAnimatedTab.ts:150-155 reserves the extra height below the WebView
+          // until the toolbar collapses; the available tab height already grows then.
+          .frame(width: size.width, height: size.height)
         if let screenshot = tab.screenshot,
            store.screenshotURLs[tab.id] == tab.url?.absoluteString {
           Image(uiImage: screenshot).resizable().scaledToFit()
-            .frame(width: size.width, height: size.height + 62, alignment: .top)
+            .frame(width: size.width, height: size.height, alignment: .top)
             // useTabScreenshotProvider.ts:27-38 crossfades the active snapshot back to its live web view.
             .opacity(snapshotTransitionID == tab.id || (showingTabs &&
               Date().timeIntervalSince(store.screenshotDates[tab.id] ?? .distantPast) < 60) ? 1 : 0)
@@ -588,7 +590,7 @@ struct DappBrowserScreen: View {
         }
       } else if let screenshot = tab.screenshot, store.screenshotURLs[tab.id] == tab.url?.absoluteString {
         Image(uiImage: screenshot).resizable().scaledToFit()
-          .frame(width: size.width, height: size.height + 62, alignment: .top)
+          .frame(width: size.width, height: size.height, alignment: .top)
       }
     }
   }

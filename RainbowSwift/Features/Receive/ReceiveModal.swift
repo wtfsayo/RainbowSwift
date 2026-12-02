@@ -71,7 +71,8 @@ struct ReceiveModal: View {
           .accessibilityLabel("\(L.t("wallet.settings.copy_address")), \(address)")
 
           ShareLink(item: address, subject: Text(L.t("wallet.my_account_address"))) {
-            Text("\u{100202} \(L.t("button.share"))")
+            // ShareButton.js:43-47 uses the standard share-up symbol.
+            Text("􀈂 \(L.t("button.share"))")
             .font(.custom(RainbowWeight.heavy.rawValue, size: 20))
             .tracking(0.6)
             .foregroundStyle(.white)

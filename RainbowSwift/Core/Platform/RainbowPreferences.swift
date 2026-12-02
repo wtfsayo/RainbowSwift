@@ -56,7 +56,9 @@ actor RainbowPreferences {
     return decoded
   }
 
-  func ids(_ key: RainbowPreferenceKey, address: String) async throws -> [String] {
+  /// preferences.ts:130-152 returns null on any GET failure or `success: false`, and
+  /// tokenPreferences.ts:45-61 / useHiddenTokens.ts:27-29 treat null as an empty id list.
+  func ids(_ key: RainbowPreferenceKey, address: String) async -> [String] {
     do {
       var request = request(key)
       guard var components = URLComponents(url: request.url!, resolvingAgainstBaseURL: false) else { throw Failure.invalidEncoding }
@@ -64,12 +66,11 @@ actor RainbowPreferences {
       guard let url = components.url else { throw Failure.invalidEncoding }
       request.url = url
       let result = try await response(request)
-      guard result.success else { throw Failure.unsuccessful(result.reason) }
-      guard let ids = result.data?[key.rawValue]?.ids else { throw Failure.missingData }
-      return ids
+      guard result.success else { return [] }
+      return result.data?[key.rawValue]?.ids ?? []
     } catch {
       Log.error("[preferences]: Preferences API failed to get preference key=\(key.rawValue): \(error.localizedDescription)")
-      throw error
+      return []
     }
   }
 

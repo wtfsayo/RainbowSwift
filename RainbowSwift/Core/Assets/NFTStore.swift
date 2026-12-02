@@ -268,7 +268,7 @@ final class NFTStore {
     if hiding { hiddenTokens.append(id) } else { hiddenTokens.removeAll { $0 == id } }
     persist()
     do {
-      let existing = try await RainbowPreferences.shared.ids(.hidden, address: requestedAddress)
+      let existing = await RainbowPreferences.shared.ids(.hidden, address: requestedAddress)
       guard accountGeneration == generation else { return }
       let updatedHidden = hiddenTokens
       let saved = try await RainbowPreferences.shared.set(existing.isEmpty ? .`init` : .update, .hidden, address: requestedAddress, ids: updatedHidden)
@@ -276,15 +276,10 @@ final class NFTStore {
       guard accountGeneration == generation else { return }
       if hiding, showcaseTokens.contains(id) {
         let updated = showcaseTokens.filter { $0 != id }
-        do {
-          let existingShowcase = try await RainbowPreferences.shared.ids(.showcase, address: requestedAddress)
-          let savedShowcase = (try? await RainbowPreferences.shared.set(existingShowcase.isEmpty ? .`init` : .update, .showcase, address: requestedAddress, ids: updated)) ?? false
-          guard accountGeneration == generation else { return }
-          if savedShowcase { showcaseTokens = updated }
-        } catch {
-          guard accountGeneration == generation else { return }
-          self.error = error.localizedDescription
-        }
+        let existingShowcase = await RainbowPreferences.shared.ids(.showcase, address: requestedAddress)
+        let savedShowcase = (try? await RainbowPreferences.shared.set(existingShowcase.isEmpty ? .`init` : .update, .showcase, address: requestedAddress, ids: updated)) ?? false
+        guard accountGeneration == generation else { return }
+        if savedShowcase { showcaseTokens = updated }
       }
     } catch {
       guard accountGeneration == generation else { return }
@@ -305,7 +300,7 @@ final class NFTStore {
     if adding { showcaseTokens.append(id) } else { showcaseTokens.removeAll { $0.lowercased() == id } }
     persist()
     do {
-      let existing = try await RainbowPreferences.shared.ids(.showcase, address: requestedAddress)
+      let existing = await RainbowPreferences.shared.ids(.showcase, address: requestedAddress)
       guard accountGeneration == generation else { return }
       let saved = (try? await RainbowPreferences.shared.set(existing.isEmpty ? .`init` : .update, .showcase, address: requestedAddress, ids: showcaseTokens)) ?? false
       guard saved else { throw NFTStoreError.invalidResponse }
@@ -329,18 +324,13 @@ final class NFTStore {
 
   private func refreshTokenPreferences(address: String, generation: Int) async {
     let generationAtStart = preferenceGeneration
-    do {
-      async let hidden = RainbowPreferences.shared.ids(.hidden, address: address)
-      async let showcase = RainbowPreferences.shared.ids(.showcase, address: address)
-      let values = try await (hidden, showcase)
-      guard accountGeneration == generation, preferenceGeneration == generationAtStart else { return }
-      hiddenTokens = values.0.map { $0.lowercased() }
-      showcaseTokens = values.1.map { $0.lowercased() }
-      persist()
-    } catch {
-      guard accountGeneration == generation else { return }
-      self.error = error.localizedDescription
-    }
+    async let hidden = RainbowPreferences.shared.ids(.hidden, address: address)
+    async let showcase = RainbowPreferences.shared.ids(.showcase, address: address)
+    let values = await (hidden, showcase)
+    guard accountGeneration == generation, preferenceGeneration == generationAtStart else { return }
+    hiddenTokens = values.0.map { $0.lowercased() }
+    showcaseTokens = values.1.map { $0.lowercased() }
+    persist()
   }
 
   func load(address: String, staleTime: TimeInterval = 600) async {

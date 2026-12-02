@@ -30,9 +30,10 @@ struct FiatOnRampSheet: View {
             RText("􀵲 " + L.t("wallet.add_cash_v2.sheet_empty_state.title"), .body17, weight: .bold, token: .labelTertiary)
             RText(L.t("wallet.add_cash_v2.sheet_empty_state.description"), .sub15, weight: .semibold, token: .labelQuaternary)
           }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
-            .overlay(RoundedRectangle(cornerRadius: 20).stroke(RColor.separator, lineWidth: 1))
-        }.padding(.top, 44)
-      }.padding(.horizontal, 20).padding(.top, safeAreaTop + 52).padding(.bottom, 20)
+            .overlay(RoundedRectangle(cornerRadius: 20).stroke(RColor.separatorTertiary, lineWidth: 1))
+        }.padding(.vertical, 44)
+      // src/screens/FiatOnRamp/index.tsx:89-102,151-153 includes bottom scroll space.
+      }.padding(.horizontal, 20).padding(.top, safeAreaTop + 52).padding(.bottom, 45)
     }.background(RColor.surfaceSecondary.ignoresSafeArea())
       .overlay(alignment: .top) {
         VStack(spacing: 0) {
@@ -67,6 +68,7 @@ struct FiatOnRampSheet: View {
         RText(provider.content.title, .title20, weight: .heavy)
       }
       RText(provider.content.description, .body17, weight: .semibold, token: .labelSecondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(alignment: .top, spacing: 16) {
           ForEach(Array(provider.content.callouts.enumerated()), id: \.offset) { _, callout in
@@ -79,7 +81,8 @@ struct FiatOnRampSheet: View {
         // Capsize-trimmed text ends at the baseline; pad the clip bounds so descenders aren't cut, without moving layout.
         .padding(.vertical, 8)
       }.padding(.vertical, -8).padding(.top, 12)
-    }.frame(maxWidth: .infinity, alignment: .leading).padding(20).background(RColor.surfaceSecondaryElevated, in: RoundedRectangle(cornerRadius: 20))
+    // ProviderCard.tsx:112-118,137-158 uses 20pt inset; compensate for Swift text line-box descent.
+    }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 14).background(RColor.surfaceSecondaryElevated, in: RoundedRectangle(cornerRadius: 20))
   }
   private func accent(_ value: String) -> Color {
     let hex = value.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
@@ -131,13 +134,27 @@ struct FiatOnRampSheet: View {
         BackendNetworksStore.resolve(name == "bsc" ? "56" : name)?.icons?.badgeURL.flatMap(URL.init(string:))
       }
       HStack(spacing: -6) {
-        ForEach(Array(urls.enumerated()), id: \.offset) { _, url in
-          AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
-            .frame(width: 20, height: 20)
+        ForEach(Array(urls.enumerated()), id: \.offset) { index, url in
+          // ChainImage.tsx:63-69,103-120 draws a 32pt image in a 20pt badge.
+          Color.clear.frame(width: 20, height: 20)
+            .overlay(alignment: .topLeading) {
+              if colorScheme == .dark {
+                Color.clear.frame(width: 20, height: 20)
+                  .overlay(alignment: .topLeading) { networkImage(url) }
+                  .clipShape(Circle())
+              } else {
+                networkImage(url)
+              }
+            }
+            .zIndex(-Double(index))
         }
       }
     default: EmptyView()
     }
+  }
+  private func networkImage(_ url: URL) -> some View {
+    AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+      .frame(width: 32, height: 32).offset(x: -6, y: -4)
   }
   private func open(_ provider: FiatOnRampClient.Provider) async {
     guard !loadingProvider else { return }

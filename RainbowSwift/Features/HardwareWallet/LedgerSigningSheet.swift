@@ -148,7 +148,8 @@ struct LedgerBlindSigningInstructions: View {
         RText(L.t(label), .title20, weight: .heavy, align: .center)
           .frame(maxWidth: .infinity).frame(height: 56).rainbowBackground(.purple, in: Capsule())
       }.disabled(disabled).buttonStyle(.pressAnimation(scaleTo: 0.9))
-        .padding(.horizontal, 20).padding(.bottom, 54 - (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.bottom ?? 0))
+        // Layout.tsx:9-16 places the action 54pt above the sheet bottom.
+        .padding(.horizontal, 20).padding(.bottom, 54)
     }.frame(maxWidth: .infinity, maxHeight: .infinity)
       .rainbowBackgroundMode(.surfaceSecondary)
   }

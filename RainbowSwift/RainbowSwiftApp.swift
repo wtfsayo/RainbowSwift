@@ -432,7 +432,8 @@ private struct RootSheetPresenter: ViewModifier {
     case .walletError: .fixed(370 + bottomInset)
     case .externalLink: .fixed(380)
     case .wcNotice(.error(let key)): .fixed(key == "request_unsupported_methods" ? 250 : 270)
-    case .wcNotice, .noNeedWC, .iconUnlock: .content
+    // ConnectedDappsSheet.js:52-70 is a content-sized <Sheet> (rows + insets.bottom), not a full-height modal.
+    case .wcNotice, .noNeedWC, .iconUnlock, .connectedApps: .content
     default: .full
     }
   }
@@ -469,6 +470,8 @@ private struct RootSheetPresenter: ViewModifier {
     case .swap, .changeWallet, .airdrops, .rewardsEstimate, .polymarketDescription, .spotExcluded: .clear
     // AddWalletNavigator.tsx:27-30: SimpleSheet and its container use surfaceSecondary.
     case .addWallet: RColor.surfaceSecondary
+    // ReceiveModal.js:70-73: SimpleSheet backgroundColor rgba(0,0,0,0.85).
+    case .receive: RColor.shellBlack.opacity(0.85)
     case .walletError: RColor.surfaceSecondaryElevated
     default: RColor.surfacePrimaryElevated
     }

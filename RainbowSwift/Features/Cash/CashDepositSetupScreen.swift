@@ -39,16 +39,18 @@ struct CashDepositSetupScreen: View {
               RText(title, .heading30, weight: .heavy, align: .center)
               RText(subtitle ?? "", .body17, weight: .bold, token: .labelQuaternary, align: .center)
             }
-          }.frame(maxWidth: .infinity, maxHeight: .infinity)
+          // SetupSuccessStepLayout.tsx:34-44 centers in the full screen, not above the action button.
+          }.frame(maxWidth: .infinity, maxHeight: .infinity).offset(y: -44)
         }
       } else {
         header
         ScrollView {
           VStack(alignment: .leading, spacing: 24) {
-            CashSetupTitle(text: title)
+            // SetupStepLayout.tsx:18-24 uses cap-height-trimmed heading metrics.
+            CashSetupTitle(text: title).padding(.bottom, -6)
             if let subtitle { RText(subtitle, .body17, weight: .bold, token: .labelSecondary) }
             content
-          }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 24)
+          }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 18)
         }
       }
       Button(action: advance) {
@@ -247,8 +249,9 @@ struct CashDepositSetupScreen: View {
             .frame(maxWidth: .infinity).frame(height: 56)
             .opacity(0).accessibilityIdentifier("otp-input")
         }
-        let seconds = max(0, Int(ceil(setup.resendAfter.timeIntervalSince(resendNow))))
-        let disabled = setup.busy || seconds > 0
+        // ConfirmPhoneStep.tsx:19-23 and useVerifyPhoneFlow.ts:41-45 clear cooldown after submission.
+        let seconds = setup.busy || setup.phoneVerified ? 0 : max(0, Int(ceil(setup.resendAfter.timeIntervalSince(resendNow))))
+        let disabled = setup.busy || setup.phoneVerified || seconds > 0
         Button { Task { await setup.resend() } } label: {
           RText(L.t("cash.deposit_setup.confirm_phone.resend_code") + (seconds > 0 ? " (\(seconds))" : ""), .body17, weight: .bold, token: disabled ? .labelQuaternary : .blue)
         }
@@ -270,6 +273,9 @@ struct CashDepositSetupScreen: View {
       VStack(alignment: .leading, spacing: 12) {
         RText(L.t("cash.deposit_setup.identity.date_of_birth"), .body17, weight: .bold).padding(.leading, 14)
         Button {
+          // useDatePicker.tsx:43-45 dismisses the keyboard before presenting the wheel.
+          focusedField = nil
+          UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
           let calendar = Calendar(identifier: .gregorian)
           let today = calendar.startOfDay(for: Date())
           let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today

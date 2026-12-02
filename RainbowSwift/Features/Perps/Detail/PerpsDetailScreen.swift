@@ -129,6 +129,8 @@ struct PerpsDetailScreen: View {
             }
             // PerpDetailScreen.tsx:203 uses the subtler tertiary separator.
             Rectangle().fill(RColor.separatorTertiary).frame(height: 1)
+            // CollapsibleSectionBase.tsx:49-62 keeps its content 24pt below the header.
+            VStack(alignment: .leading, spacing: 24) {
             sectionHeader(L.t("perps.about.title"), expanded: $aboutExpanded) { marketIcon(market, size: 24) }
             if aboutExpanded {
               VStack(spacing: 16) {
@@ -179,7 +181,9 @@ struct PerpsDetailScreen: View {
                 }
               }
             }
+            }
             separator
+            VStack(alignment: .leading, spacing: 24) {
             sectionHeader(L.t("perps.history.title"), expanded: $historyExpanded) { RText("􀐫", .title20, weight: .heavy, color: perpsGreen).frame(width: 24, height: 24) }
             if historyExpanded {
               // HistorySection.tsx:19-27 displays cached trades or "No trades", including after a fetch failure.
@@ -197,6 +201,7 @@ struct PerpsDetailScreen: View {
                   }
                 }
               }
+            }
             }
           }
           .padding(.horizontal, 24).padding(.top, 96).padding(.bottom, 92 + bottomInset)
@@ -729,7 +734,7 @@ struct PerpsExplainSheet: View {
 private func marketIcon(_ market: PerpsMarket, size: CGFloat) -> some View { PerpsTokenIcon(market: market, symbol: market.symbol, size: size) }
 private var separator: some View { Rectangle().fill(RColor.separatorSecondary).frame(height: 1) }
 private func pill(_ text: String) -> some View { RText(text, .sub15, weight: .heavy, token: .labelTertiary).padding(.horizontal, 6).frame(height: 24).background(perpsNeutralPill, in: RoundedRectangle(cornerRadius: 10)) }
-private func sectionHeader<Icon: View>(_ title: String, expanded: Binding<Bool>, @ViewBuilder icon: () -> Icon) -> some View { Button { expanded.wrappedValue.toggle() } label: { HStack(spacing: 10) { icon(); RText(title, .title20, weight: .heavy); Spacer(); RText("􀆈", .body17, weight: .heavy, color: perpsGreen).frame(width: 24, height: 14).rotationEffect(.degrees(expanded.wrappedValue ? 0 : -90)) } }.buttonStyle(.pressAnimation(scaleTo: 0.98)) }
+private func sectionHeader<Icon: View>(_ title: String, expanded: Binding<Bool>, @ViewBuilder icon: () -> Icon) -> some View { Button { expanded.wrappedValue.toggle() } label: { HStack(spacing: 10) { icon(); RText(title, .title20, weight: .heavy); Spacer(); RText("􀆈", .body17, weight: .heavy, color: perpsGreen).frame(width: 24, height: 14).rotationEffect(.degrees(expanded.wrappedValue ? 0 : -90)) }.frame(height: 14) }.buttonStyle(.pressAnimation(scaleTo: 0.98)) } // CollapsibleSectionBase.tsx:90-98
 private func stat(_ title: String, _ value: String, highlighted: Bool = false) -> some View { HStack { RText(title, .body17, weight: .semibold, token: .labelSecondary); Spacer(); RText(value, .body17, weight: .medium) }.padding(.horizontal, 10).frame(height: 36).background(highlighted ? perpsGreen.opacity(0.03) : .clear, in: RoundedRectangle(cornerRadius: 14)) }
 private struct PerpsAnnotation: Decodable { let displayName: String?; let description: String? }
 private func aboutStat(_ icon: String, _ title: String, _ value: String, highlighted: Bool = false, logo: String? = nil) -> some View {

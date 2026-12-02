@@ -110,6 +110,8 @@ struct BackendNetwork: Decodable, Hashable {
   let testnet: Bool
   let opStack: Bool
   let isInternal: Bool
+  // backendNetworksStore.ts:189-196,219-225 excludes synthetic test chains from metadata maps.
+  let hasBackendMetadata: Bool
   let icons: Icons?
   let colors: Colors?
   let defaultExplorer: Explorer?
@@ -128,6 +130,7 @@ struct BackendNetwork: Decodable, Hashable {
     self.testnet = true
     self.opStack = false
     self.isInternal = false
+    self.hasBackendMetadata = false
     self.icons = nil
     self.colors = nil
     self.defaultExplorer = nil
@@ -149,6 +152,7 @@ struct BackendNetwork: Decodable, Hashable {
     testnet = try c.decodeIfPresent(Bool.self, forKey: .testnet) ?? false
     opStack = try c.decodeIfPresent(Bool.self, forKey: .opStack) ?? false
     isInternal = try c.decodeIfPresent(Bool.self, forKey: .isInternal) ?? false
+    hasBackendMetadata = true
     icons = try c.decodeIfPresent(Icons.self, forKey: .icons)
     colors = try c.decodeIfPresent(Colors.self, forKey: .colors)
     defaultExplorer = try c.decodeIfPresent(Explorer.self, forKey: .defaultExplorer)

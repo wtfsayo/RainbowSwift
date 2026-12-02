@@ -535,11 +535,12 @@ struct ReplacementSheet: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      Text(kind == .cancel ? "☠️" : "🚀").font(.system(size: 48)).padding(.top, 30).padding(.bottom, 12)
+      // SpeedUpAndCancelSheet.tsx:478-500: fixed handle and centered 42pt description inset.
+      Text(kind == .cancel ? "☠️" : "🚀").font(.system(size: 36)).padding(.top, 30).padding(.bottom, 12)
       RText(L.t(kind == .cancel ? "wallet.transaction.speed_up.cancel_tx_title" : "wallet.transaction.speed_up.speed_up_title"), .heading22, weight: .heavy, token: .label)
         .padding(.bottom, 12)
-      RText(L.t(kind == .cancel ? "wallet.transaction.speed_up.cancel_tx_text" : "wallet.transaction.speed_up.speed_up_text"), .body17, token: .secondary60, align: .center)
-        .padding(.horizontal, 42).padding(.bottom, 30)
+      RText(L.t(kind == .cancel ? "wallet.transaction.speed_up.cancel_tx_text" : "wallet.transaction.speed_up.speed_up_text"), RainbowType(size: 17, lineHeight: 26, tracking: 0, weight: .regular), token: .secondary60, align: .center)
+        .padding(.horizontal, 18).padding(.bottom, 30)
       Rectangle().fill(RColor.separator).frame(width: 100, height: 1).padding(.bottom, 24)
       if kind == .cancel {
         action("􀎽 " + L.t("button.attempt_cancellation"), color: RColor.negative) { Task { await replace() } }
@@ -554,13 +555,16 @@ struct ReplacementSheet: View {
                     ethPrice: app.assetStore.nativeAssetPrice(chainId: pending.chainID), chainId: pending.chainID,
                     speeds: usesLegacyGas ? [.urgent] : [.urgent, .custom], allowsCustomSettings: !usesLegacyGas) {
         editingGas = true
-      }
+      }.padding(.top, 20)
       Spacer(minLength: 0)
     }
     .padding(.horizontal, 24)
     .frame(height: (kind == .cancel ? 491 : 442) + bottomInset)
     .panModalContent()
     .background(RColor.surfacePrimary)
+    .overlay(alignment: .top) {
+      Capsule().fill(RColor.labelTertiary).frame(width: 36, height: 5).padding(.top, 6)
+    }
     .task {
       guard let network = TransferNetwork.broadcasting(chainId: pending.chainID) else {
         error = RPCError.badResponse.localizedDescription
@@ -608,7 +612,7 @@ struct ReplacementSheet: View {
       RText(label, RainbowType(size: 20, lineHeight: 52, tracking: 0, weight: .bold), color: RColor.Legacy.blueGreyDark.opacity(0.8))
         .padding(.horizontal, 19)
         .frame(maxWidth: .infinity).frame(height: 52)
-        .background(RColor.surfacePrimary, in: Capsule())
+        .background(RColor.surfacePrimaryElevated, in: Capsule())
     }.buttonStyle(.pressAnimation(scaleTo: 0.96))
   }
 
@@ -744,17 +748,8 @@ private struct PendingTransactionDetailsSheet: View {
         }
         .padding(.vertical, 10)
         Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
-        if pending.assetType != "nft" && pending.action != "cancel" && pending.action != "speed_up" && !(pending.action == "swap" && pending.resolution == nil) {
-          HStack(spacing: 10) {
-            RainbowCoinIcon(icon: pending.iconURL, symbol: pending.symbol, size: 40)
-            VStack(alignment: .leading, spacing: 10) {
-              RText(L.t("transaction_details.value"), .caption13, weight: .semibold, token: .labelTertiary)
-              RText(AmountFormatting.balanceDisplay(AmountFormatting.decimalAmount(raw: pending.amountUnits, decimals: pending.decimals) ?? 0, decimals: pending.decimals, symbol: pending.symbol), .body17, weight: .semibold, token: .label)
-            }
-            Spacer()
-          }.padding(.vertical, 20)
-          Rectangle().fill(RColor.separatorSecondary).frame(height: 1)
-        }
+        // useSendSubmit.ts:207-215,580-591 creates local sends without changes, balance, or fee;
+        // TransactionDetailsValueAndFeeSection.tsx:24-39 therefore omits this section.
         if pending.relayExecutionID == nil || pending.hash != pending.relayExecutionID {
           TransactionHashAction(hash: pending.hash, display: AccountProfile.abbreviateAddress(pending.hash, truncationLength: 6, firstSectionLength: 6), feedback: copyFeedback)
             .padding(.top, 8).padding(.bottom, 20)

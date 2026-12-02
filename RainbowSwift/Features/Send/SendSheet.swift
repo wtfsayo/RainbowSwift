@@ -450,7 +450,20 @@ struct SendSheet: View {
     }
     .task(id: app.account?.address) {
       coinPreferences.load(address: app.account?.address ?? "")
-      if let address = app.account?.address { await nftStore.load(address: address) }
+      if let address = app.account?.address {
+        await nftStore.load(address: address)
+        // useSendableUniqueTokens.ts:8-23 fetches before the recipient is resolved.
+        // Load each collection as it arrives, including every paginated family.
+        var loaded: Set<String> = []
+        while !Task.isCancelled {
+          for collection in nftStore.collections where loaded.insert(collection.id.lowercased()).inserted {
+            await nftStore.loadCollection(id: collection.id)
+          }
+          guard let cursor = nftStore.nextPageKey else { break }
+          await nftStore.loadNextPage()
+          if nftStore.nextPageKey == cursor { break }
+        }
+      }
     }
     .task(id: "\(recipient)|\(destinationChainId)") { await resolveRecipient() }
     // interactions.ts:164-175 caches the recipient query; start it while the send form is open.
@@ -556,7 +569,8 @@ struct SendSheet: View {
     .confirmationDialog("", isPresented: $showingContactActions, titleVisibility: .hidden) {
       Button(L.t("contacts.options.delete"), role: .destructive) { removingContact = editingContact }
       Button(L.t("contacts.options.edit")) { showingContactProfile = true }
-      Button(L.t("wallet.settings.copy_address")) { UIPasteboard.general.string = resolved }
+      // SendHeader.tsx:162 uses the capitalized contact-menu label.
+      Button(L.t("wallet.settings.copy_address_capitalized")) { UIPasteboard.general.string = resolved }
       Button(L.t("contacts.options.cancel"), role: .cancel) {}
     }
     .confirmationDialog("", isPresented: Binding(get: { removingContact != nil }, set: { if !$0 { removingContact = nil } }), titleVisibility: .hidden) {
@@ -713,8 +727,12 @@ struct SendSheet: View {
       ? savedContact : contacts.contact(for: address)
     let wallet = app.wallets.first { $0.address.caseInsensitiveCompare(address) == .orderedSame }
     let name = contact?.nickname ?? wallet?.label ?? wallet?.ens
-    guard let name, !name.isEmpty, name != recipient else { return nil }
-    return name
+    if let name, !name.isEmpty, name != recipient { return name }
+    // AddressField.js:37,79 abbreviates a full hexadecimal address in the header.
+    if !recipientFocused && AddressValidation.isValidAddress(recipient) {
+      return AccountProfile.abbreviateAddress(recipient, truncationLength: 4, firstSectionLength: 4)
+    }
+    return nil
   }
   private var canSelectAsset: Bool {
     let input = recipient.trimmingCharacters(in: .whitespacesAndNewlines)

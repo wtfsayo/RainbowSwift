@@ -200,13 +200,13 @@ struct SwapGasPanel: View {
       VStack(spacing: 24) {
         if isEIP1559 {
           HStack {
-            explainLabel(L.t("gas.current_base_fee"), type: .currentBaseFee(trend: trend?.type ?? .none, value: AmountFormatting.plainString(current / pow(10, 9))))
+            explainLabel(L.t("gas.current_base_fee"), type: .currentBaseFee(trend: trend?.type ?? .none, value: gasDisplay(current)))
             Spacer()
             VStack(alignment: .trailing, spacing: 8) {
               if let trend {
                 RText(trend.text, .caption13, weight: .bold, color: trend.color)
               }
-              value("\(AmountFormatting.plainString(current / pow(10, 9))) Gwei")
+              value(gasDisplay(current))
             }
             .padding(.top, trend == nil ? 0 : -16)
           }
@@ -261,13 +261,24 @@ struct SwapGasPanel: View {
     }.buttonStyle(.pressAnimation())
   }
 
+  // GasPanel.tsx:143-144,164 and helpers/utilities.ts:536-550 truncate for display.
+  private func gasDisplay(_ wei: Decimal) -> String {
+    let gwei = wei / pow(10, 9)
+    if gwei == 0 { return "0.0" }
+    if gwei < Decimal(string: "0.0001")! { return "<0.0001" }
+    let parts = AmountFormatting.plainString(gwei).split(separator: ".", omittingEmptySubsequences: false)
+    let digits = gwei >= 1 ? 2 : 4
+    let fraction = parts.count > 1 ? String(parts[1]) : ""
+    return String(parts[0]) + "." + String((fraction + String(repeating: "0", count: digits)).prefix(digits))
+  }
+
   private func input(_ amount: Decimal, set: @escaping (Decimal) -> Void) -> some View {
     HStack(spacing: 6) {
       stepButton("minus") {
         let updated = amount - step
         set(updated < 100_000 ? 0 : updated)
       }
-      RText(AmountFormatting.plainString(amount / pow(10, 9)), .sub15, weight: .bold, token: .labelSecondary)
+      RText(gasDisplay(amount), .sub15, weight: .bold, token: .labelSecondary)
         .monospacedDigit()
       stepButton("plus") { set(amount + step) }
       value("Gwei")
@@ -280,7 +291,7 @@ struct SwapGasPanel: View {
             color: RColor.labelTertiary.opacity(0.56))
         .frame(width: 20, height: 16)
         .background(RColor.fillSecondary.opacity(0.12), in: Capsule())
-        .frame(width: 36, height: 44).contentShape(Rectangle())
+        .contentShape(Rectangle())
     }.buttonStyle(.pressAnimation())
       .accessibilityLabel(icon == "plus" ? "Increase gas" : "Decrease gas")
   }

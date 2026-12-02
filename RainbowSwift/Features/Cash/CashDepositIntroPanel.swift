@@ -10,8 +10,6 @@ struct CashDepositIntroPanel: View {
   @State private var showUnsupported = false
   @Environment(\.colorScheme) private var colorScheme
 
-  private let eyebrowType = RainbowType(size: 16, lineHeight: 18, tracking: 0.6, weight: .heavy)
-  private let titleType = RainbowType(size: 41, lineHeight: 45, tracking: 0.37, weight: .heavy)
   private let featureType = RainbowType(size: 17, lineHeight: 17 * 1.35, tracking: 0.37, weight: .semibold)
 
   var body: some View {
@@ -46,8 +44,16 @@ struct CashDepositIntroPanel: View {
           .padding(.top, -47.0 / 3.0)
           .padding(.bottom, -46.0 / 3.0)
         VStack(spacing: 24) {
-          RText(L.t("cash.deposit_intro.introducing").uppercased(), eyebrowType, token: .blue)
-          RText(L.t("cash.deposit_intro.title"), titleType, align: .center)
+          // CashDepositIntroPanel.tsx:126-132,196-200,229-232 overrides the
+          // rendered line boxes but retains the 17pt and 44pt token trims.
+          Text(L.t("cash.deposit_intro.introducing").uppercased())
+            .font(.custom(RainbowWeight.heavy.rawValue, size: 16)).tracking(0.6)
+            .foregroundStyle(RColor.blue).frame(height: 18)
+            .modifier(CapsizeTrim(size: 17, lineHeight: 22))
+          Text(L.t("cash.deposit_intro.title"))
+            .font(.custom(RainbowWeight.heavy.rawValue, size: 41)).tracking(0.37)
+            .foregroundStyle(RColor.label).multilineTextAlignment(.center).frame(height: 45)
+            .modifier(CapsizeTrim(size: 44, lineHeight: 52))
         }.padding(.top, 24)
       }.frame(maxWidth: .infinity).padding(.top, 32)
       VStack(alignment: .leading, spacing: 32) {
@@ -74,9 +80,11 @@ struct CashDepositIntroPanel: View {
   private func feature(_ icon: String, _ text: String) -> some View {
     HStack(spacing: 16) {
       RText(icon, .heading30, weight: .medium, token: .blue, align: .center).frame(width: 40)
+      // CashDepositIntroFeatureRow.tsx:16-23 gives the copy the row's remaining width.
       RText(text, featureType)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .layoutPriority(1)
     }.frame(maxWidth: .infinity, alignment: .leading)
   }
   private var signupPaused: some View {
@@ -99,3 +107,4 @@ struct CashDepositIntroPanel: View {
       .accessibilityIdentifier("cash-deposit-intro-signup-paused")
   }
 }
+

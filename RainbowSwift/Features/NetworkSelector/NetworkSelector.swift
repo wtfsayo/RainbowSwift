@@ -56,7 +56,8 @@ struct NetworkSelector: View {
         : firstPrefix
     }
   }
-  private var chipBackground: Color { colorScheme == .dark ? RColor.Wallet.white10 : RColor.fill.opacity(0.1) }
+  // NetworkSelector.tsx:244-246: globalColors.white10 (opaque #1B1C1E) dark, globalColors.grey20 light.
+  private var chipBackground: Color { colorScheme == .dark ? Color.white10 : RColor.grey20 }
   private var panelHeight: CGFloat {
     let top = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
       .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0
@@ -275,10 +276,10 @@ struct NetworkSelector: View {
     let height = UIScreen.main.bounds.height
     let topInset = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
       .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0
-    let rows = max(1, Int((height * 0.875 - topInset - 66 - 76 - 68) / 60) - 1)
+    // NetworkSelector.tsx:626-630 fills every available pinned grid slot.
+    let rows = max(1, Int((height * 0.875 - topInset - 66 - 76 - 68) / 60))
     let visibleCount = min(ordered.count, rows * 2)
     let visible = Array(ordered.prefix(expanded ? ordered.count : visibleCount))
-    let firstCount = min(visible.count, max(6, ((favorites.count + 1) / 2) * 2))
     let query = search.lowercased()
     let results = query.isEmpty
       ? favorites + supported.filter { !pinned.contains($0.id) }
@@ -316,11 +317,7 @@ struct NetworkSelector: View {
               .overlay(Capsule().stroke(RColor.labelSecondary.opacity(selected == nil ? 0.16 : 0.02), lineWidth: 4.0 / 3.0))
           }.buttonStyle(.pressAnimation(scaleTo: 0.94)).disabled(readOnly)
           .padding(.top, 14).padding(.bottom, 28)
-          grid(Array(visible.prefix(firstCount)))
-          if visible.count > firstCount {
-            Color.clear.frame(height: 72)
-            grid(Array(visible.dropFirst(firstCount)))
-          }
+          grid(visible)
           if ordered.count > visibleCount {
             Button {
               UISelectionFeedbackGenerator().selectionChanged()
@@ -374,10 +371,19 @@ struct NetworkSelector: View {
           if !editing && !readOnly { choose(network.id) }
         } label: {
           HStack(spacing: 0) {
-            AsyncImage(url: network.icons?.badgeURL.flatMap(URL.init(string:))) { image in image.resizable().scaledToFit() } placeholder: { Circle().fill(RColor.fill) }
-              .frame(width: 24, height: 24).clipShape(Circle())
-            RText(network.label, .body17, weight: .bold, numberOfLines: 1, align: .center)
-              .frame(maxWidth: .infinity)
+            if network.hasBackendMetadata {
+              // ChainImage.tsx:63-69,103-119 scales badge art inside the 24pt slot.
+              AsyncImage(url: network.icons?.badgeURL.flatMap(URL.init(string:))) { image in
+                image.resizable().scaledToFit().frame(width: 38.4, height: 38.4).offset(x: -7.2, y: -4.8)
+              } placeholder: { Color.clear }
+              .frame(width: 24, height: 24, alignment: .topLeading)
+              .clipShape(Circle())
+              RText(network.label, .body17, weight: .bold, numberOfLines: 1, align: .center)
+                .frame(maxWidth: .infinity)
+            } else {
+              // NetworkOption.tsx:398-410 gets labels and badges only from backend metadata.
+              Spacer(minLength: 0)
+            }
           }
           .padding(.horizontal, 12).frame(height: 48)
           .foregroundStyle(RColor.label)

@@ -411,8 +411,7 @@ struct SwapScreen: View {
         Spacer()
         if degenFeature || remoteConfig.bool("degen_mode") {
           Button {
-            reviewing = false
-            showingSettings.toggle()
+            if showingSettings { dismissSettings() } else { showSettings() }
           } label: {
             RText("􀜊", RainbowType(size: 17, lineHeight: 20, tracking: 0, weight: .regular), token: .labelSecondary)
               .frame(width: 34, height: 34)
@@ -686,10 +685,13 @@ struct SwapScreen: View {
     }
     .panModalSheet(isPresented: $choosingPreferredNetwork, topOffset: 0, cornerRadius: 0,
                    background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
+      // SettingsPanel.tsx:23-39 passes the user-assets chain snapshot; the selector
+      // intersects it with supported chains (NetworkSelector.tsx:1016-1019).
+      let allowed = Set(app.assetStore.balanceSortedChainIDs)
       NetworkSelector(
         selected: Binding(get: { SwapPreferences.selectedNetwork(preferredNetwork) }, set: { preferredNetwork = SwapPreferences.storedNetwork($0) }),
         onSelect: { _ in choosingPreferredNetwork = false },
-        preferredNetworks: networks
+        preferredNetworks: networks.filter { allowed.contains($0.id) }
       )
       .padding(.horizontal, 8)
       .padding(.bottom, (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -1107,7 +1109,7 @@ struct SwapScreen: View {
         Rectangle().fill((colorScheme == .dark ? RColor.Wallet.paleLabel : RColor.Wallet.nearBlack).opacity(0.03)).frame(height: 4.0 / 3.0)
       }.padding(.horizontal, 12)
       Spacer(minLength: 0)
-      Button { showingSettings = false } label: {
+      Button { dismissSettings() } label: {
         RText(L.t("button.done"), .body17, weight: .heavy, color: buyActionTextColor)
           .frame(maxWidth: .infinity).frame(height: 48)
           .background(buyColor, in: Capsule())
@@ -1124,6 +1126,20 @@ struct SwapScreen: View {
     .overlay(RoundedRectangle(cornerRadius: 40, style: .continuous).stroke(buyColor.opacity(0.2), lineWidth: 4.0 / 3.0))
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("swap-settings-panel")
+  }
+
+  // useSwapNavigation.ts:49-68: showing settings collapses any open token list.
+  private func showSettings() {
+    reviewing = false
+    searchFocused = false
+    searchingSell = nil
+    showingSettings = true
+  }
+
+  // useSwapNavigation.ts:77-92: dismissing reopens the list for a missing asset.
+  private func dismissSettings() {
+    showingSettings = false
+    searchingSell = sell == nil ? true : (buy == nil ? false : nil)
   }
 
   private func openGasPanel() {
@@ -1163,7 +1179,7 @@ struct SwapScreen: View {
         guard !holdingSwap, let panelDragStart,
               (value.velocity.height >= 0 && value.translation.height - panelDragStart > 80) || value.velocity.height > 500 else { return }
         if editingGas { closeGasPanel() }
-        else if showingSettings { showingSettings = false }
+        else if showingSettings { dismissSettings() }
         else if reviewing { reviewing = false }
       }
   }

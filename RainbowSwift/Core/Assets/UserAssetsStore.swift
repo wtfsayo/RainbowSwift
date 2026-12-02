@@ -13,16 +13,70 @@ final class UserAssetsStore {
   private(set) var userAssets: [WalletAsset]?
   private(set) var userAssetsLoading = true
 
+  private struct ChainBalance: Codable {
+    let chainID: Int
+    var value: Decimal
+  }
+  private var chainBalances: [ChainBalance] = []
+  // createUserAssetsStore.ts:64-68 exposes the persisted balance-sorted chain IDs.
+  var balanceSortedChainIDs: [Int] { chainBalances.map(\.chainID) }
+
   func restore(account: Account?) {
     requestID += 1
     cacheKey = nil
-    userAssets = account.flatMap { loadCachedAssets(address: $0.address, currency: NativeCurrency.selected.code) }
+    let currency = NativeCurrency.selected.code
+    userAssets = account.flatMap { loadCachedAssets(address: $0.address, currency: currency) }
+    chainBalances = account.flatMap { loadChainBalances(address: $0.address, currency: currency) } ?? []
+    if let account, chainBalances.isEmpty {
+      if let assets = userAssets {
+        updateChainBalances(assets: assets, address: account.address, currency: currency)
+      } else {
+        includeSupportedChains()
+      }
+    }
     userAssetsLoading = userAssets == nil
   }
   // assets/utils.ts:58-59,84 filters platform results, but not Anvil's testnet assets.
   private func loadCachedAssets(address: String, currency: String) -> [WalletAsset]? {
     WalletDataCache.load([WalletAsset].self, name: "assets", address: address, currency: currency, version: 2)
       .map { assets in TransferNetwork.connectedToAnvil ? assets : assets.filter { $0.amount > 0 } }
+  }
+
+  private func loadChainBalances(address: String, currency: String) -> [ChainBalance]? {
+    WalletDataCache.load([ChainBalance].self, name: "asset-chain-balances", address: address, currency: currency, version: 1)
+  }
+
+  // A restored or not-yet-populated asset query must still expose supported chains.
+  private func includeSupportedChains() {
+    var known = Set(chainBalances.map(\.chainID))
+    for network in BackendNetworksStore.currentNetworks where known.insert(network.id).inserted {
+      chainBalances.append(ChainBalance(chainID: network.id, value: 0))
+    }
+  }
+
+  // assets/utils.ts:182-206 includes asset chains and all supported chains, retaining
+  // insertion order for equal balances; persistence.ts:21-26 saves that snapshot.
+  private func updateChainBalances(assets: [WalletAsset], address: String, currency: String) {
+    let orderedAssets = assets.enumerated().sorted {
+      $0.element.nativeValue == $1.element.nativeValue
+        ? $0.offset < $1.offset : $0.element.nativeValue > $1.element.nativeValue
+    }
+    var balances: [Int: Decimal] = [:]
+    var order: [Int] = []
+    for entry in orderedAssets {
+      let asset = entry.element
+      if balances[asset.chainId] == nil { order.append(asset.chainId) }
+      balances[asset.chainId, default: 0] += asset.nativeValue
+    }
+    for network in BackendNetworksStore.currentNetworks where balances[network.id] == nil {
+      balances[network.id] = 0
+      order.append(network.id)
+    }
+    chainBalances = order.enumerated().sorted {
+      let left = balances[$0.element]!, right = balances[$1.element]!
+      return left == right ? $0.offset < $1.offset : left > right
+    }.map { ChainBalance(chainID: $0.element, value: balances[$0.element]!) }
+    WalletDataCache.save(chainBalances, name: "asset-chain-balances", address: address, currency: currency, version: 1)
   }
 
 
@@ -42,6 +96,14 @@ final class UserAssetsStore {
     if cacheKey != key {
       cacheKey = key
       userAssets = loadCachedAssets(address: address, currency: currency)
+      chainBalances = loadChainBalances(address: address, currency: currency) ?? []
+      if chainBalances.isEmpty {
+        if let assets = userAssets {
+          updateChainBalances(assets: assets, address: address, currency: currency)
+        } else {
+          includeSupportedChains()
+        }
+      }
     }
     requestID += 1
     let currentRequest = requestID
@@ -56,6 +118,7 @@ final class UserAssetsStore {
         let assets = try await anvilAssets(address: address)
         guard !Task.isCancelled, requestID == currentRequest, account()?.address == address, NativeCurrency.selected.code == currency, TransferNetwork.connectedToAnvil else { return }
         userAssets = assets
+        updateChainBalances(assets: assets, address: address, currency: currency)
         WalletDataCache.save(assets, name: "assets", address: address, currency: currency, version: 2)
       } catch {
         guard requestID == currentRequest else { return }
@@ -88,6 +151,7 @@ final class UserAssetsStore {
       if let assets {
         let networksByID = Dictionary(availableNetworks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         userAssets = assets.map { WalletAsset($0, networks: networksByID) }
+        updateChainBalances(assets: userAssets!, address: address, currency: currency)
         WalletDataCache.save(userAssets!, name: "assets", address: address, currency: currency, version: 2)
       } else if userAssets == nil {
         userAssets = []
@@ -112,6 +176,7 @@ final class UserAssetsStore {
           guard !Task.isCancelled, requestID == currentRequest, account()?.address == address, NativeCurrency.selected.code == currency, !TransferNetwork.connectedToAnvil else { return }
           let networksByID = Dictionary(refreshedNetworks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
           userAssets = updatedAssets.map { WalletAsset($0, networks: networksByID) }
+          updateChainBalances(assets: userAssets!, address: address, currency: currency)
           WalletDataCache.save(userAssets!, name: "assets", address: address, currency: currency, version: 2)
         }
       }

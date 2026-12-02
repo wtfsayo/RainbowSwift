@@ -147,7 +147,8 @@ struct CandlestickChart: View {
           } else {
             RText("􀋪  " + L.t("expanded_state.chart.no_chart_data"), .body17, weight: .heavy, token: .labelQuaternary)
           }
-        }
+        // NoChartData.tsx:8 centers all chart states in the full chart bounds.
+        }.frame(width: size.width, height: size.height)
       }
       .frame(height: 286)
       .overlay(alignment: .top) {

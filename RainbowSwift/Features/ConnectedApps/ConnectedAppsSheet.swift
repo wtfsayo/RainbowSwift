@@ -3,7 +3,8 @@ import SwiftUI
 import ReownWalletKit
 
 struct ConnectedAppsSheet: View {
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.panModalDismiss) private var dismiss
+  @Environment(\.panModalBottomInset) private var bottomInset
   @Environment(AppModel.self) private var app
   @State private var networks = BackendNetworksStore.currentNetworks
   @State private var walletConnect = WalletConnectService.shared
@@ -89,12 +90,14 @@ struct ConnectedAppsSheet: View {
             }
         }
         .padding(.top, 4)
-        .safeAreaPadding(.bottom)
+        .padding(.bottom, bottomInset)
       }
       .frame(height: CGFloat(80 * min(walletConnect.sessions.count, 7) + (walletConnect.sessions.isEmpty ? 60 : 20)))
     }
     .frame(maxWidth: .infinity, alignment: .top)
-    .presentationDetents([.height(CGFloat(57 + 80 * min(walletConnect.sessions.count, 7) + (walletConnect.sessions.isEmpty ? 60 : 20)))])
+    // ConnectedDappsSheet.js:52-69 sizes the sheet to its title and visible rows.
+    .padding(.bottom, bottomInset)
+    .panModalContent()
     .background(RColor.surfacePrimary.ignoresSafeArea())
     .overlay(alignment: .top) {
       Capsule().fill(RColor.Legacy.blueGreyDark30).frame(width: 36, height: 5)
@@ -117,12 +120,11 @@ struct ConnectedAppsSheet: View {
     .task {
       if let updated = try? await BackendNetworksClient().fetchNetworks() { networks = updated }
     }
-    // RN features/wallet-connect/screens/ConnectedDappsSheet.js:37-40 delays focus.
+    // ConnectedDappsSheet.js:37-49 only checks focus when the session count changes.
     .task {
       try? await Task.sleep(for: .seconds(2))
       guard !Task.isCancelled else { return }
       hasFocusDelayElapsed = true
-      if walletConnect.sessions.isEmpty { dismiss() }
     }
     .onChange(of: walletConnect.sessions.count) { _, count in
       if count == 0 && hasFocusDelayElapsed { dismiss() }

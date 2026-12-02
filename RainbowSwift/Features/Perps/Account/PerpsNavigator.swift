@@ -224,7 +224,7 @@ struct PerpsAccountScreen: View {
             if balance > 0 {
               RText("\u{10017C}", .title20, weight: .black, color: colorScheme == .dark ? .black : .white).frame(width: 52, height: 40).modifier(PerpsPrimaryFill())
             } else {
-              RText(L.t(hasNoWalletAssets ? "perps.actions.fund_wallet" : "perps.deposit.title"), hasNoWalletAssets ? .body17 : .title20, weight: .black, color: colorScheme == .dark ? .black : .white).padding(.horizontal, 16).frame(height: 40).modifier(PerpsPrimaryFill())
+              RText(L.t(hasNoWalletAssets ? "perps.actions.fund_wallet" : "perps.deposit.title"), hasNoWalletAssets ? .body17 : .title20, weight: .black, color: colorScheme == .dark ? .black : .white).fixedSize(horizontal: true, vertical: false).padding(.horizontal, 16).frame(height: 40).modifier(PerpsPrimaryFill()) // AccountBalanceCard.tsx:96-113
             }
           }.buttonStyle(.pressAnimation()).accessibilityLabel(L.t(balance == 0 && hasNoWalletAssets ? "perps.actions.fund_wallet" : "perps.deposit.title"))
         }
@@ -273,7 +273,7 @@ struct PerpsAccountScreen: View {
               RText("\u{10018A}", .mini11, weight: .heavy, token: .labelQuaternary)
             }
           }.buttonStyle(.pressAnimation())
-        }.frame(height: 124).padding(.bottom, 24)
+        }.padding(.bottom, 24).frame(height: 124) // OpenPositionsSection.tsx:60-62 includes padding in the height.
       } else {
         VStack(spacing: 20) {
           ForEach(positions, id: \.coin) { position in

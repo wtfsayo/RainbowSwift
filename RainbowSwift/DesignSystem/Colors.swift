@@ -299,7 +299,8 @@ enum RColor {
     static let coinEdge = Color(hex: 0x633F0A)
   }
 
-  /// palettes.ts globalColors grey60 / grey80 (light-only literals, used by FeatureHintTooltip).
+  /// palettes.ts globalColors grey20 / grey60 / grey80 (light-only literals).
+  static let grey20 = Color(rnRed: 9, green: 17, blue: 31, opacity: 0.05)
   static let grey60 = Color(rnRed: 26, green: 28, blue: 31, opacity: 0.36)
   static let grey80 = Color(rnRed: 27, green: 29, blue: 31, opacity: 0.7)
 

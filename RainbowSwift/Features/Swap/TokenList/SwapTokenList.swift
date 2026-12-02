@@ -70,6 +70,8 @@ struct SwapTokenList: View {
   }
 
   private var allowedNetworks: [Int] {
+    // ChainSelection.tsx:38-39: output uses the user-assets supported-chain snapshot.
+    if side == .buy { return app.assetStore.balanceSortedChainIDs }
     guard let assets = app.assetStore.userAssets else { return [] }
     let poolAddresses = Set((positions.positions?.positions ?? []).flatMap {
       ($0.deposits + $0.pools + $0.stakes + $0.borrows + $0.rewards).compactMap { $0.poolAddress?.lowercased() }
@@ -80,11 +82,8 @@ struct SwapTokenList: View {
       if balances[asset.chainId] == nil { order.append(asset.chainId) }
       balances[asset.chainId, default: 0] += asset.nativeValue
     }
-    for network in BackendNetworksStore.shared.networks where !network.isInternal && balances[network.id] == nil {
-      order.append(network.id)
-      balances[network.id] = 0
-    }
-    return order.enumerated().filter { side == .buy || balances[$0.element] != 0 }.sorted {
+    // Input uses only chains with a nonzero balance (excluding position pool tokens).
+    return order.enumerated().filter { balances[$0.element] != 0 }.sorted {
       let lhs = balances[$0.element] ?? 0
       let rhs = balances[$1.element] ?? 0
       return lhs == rhs ? $0.offset < $1.offset : lhs > rhs

@@ -261,7 +261,7 @@ struct TimeframeSelector<Item: Hashable>: View {
         .onAppear {
           // TimeframeSelector.tsx:394-398 centers against the full width, not the asymmetric content margins.
           if scrollable {
-            let anchor = UnitPoint(x: 0.5 + ((rightInset - 28) / 2 + 10) / max(geometry.size.width, 1), y: 0.5)
+            let anchor = UnitPoint(x: 0.5 + (rightInset - 28) / 2 / max(geometry.size.width, 1), y: 0.5)
             proxy.scrollTo(selected, anchor: anchor)
           }
         }

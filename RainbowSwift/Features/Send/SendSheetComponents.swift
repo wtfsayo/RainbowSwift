@@ -32,6 +32,7 @@ struct SendGasButton: View {
   let ethPrice: Double?
   let l1Fee: Decimal?
   let chainId: Int
+  let accentColor: Color
   let speeds: [GasSpeed]
   let allowsCustomSettings: Bool
   let openCustom: () -> Void
@@ -52,7 +53,7 @@ struct SendGasButton: View {
 
   init(suggestions: GasSuggestions?, speed: Binding<GasSpeed>, gasLimit: Int?,
        customFee: (base: Decimal, priority: Decimal)?, ethPrice: Double?, l1Fee: Decimal? = 0,
-       chainId: Int = 1,
+       chainId: Int = 1, accentColor: Color = RColor.Legacy.appleBlue,
        speeds: [GasSpeed] = GasSpeed.allCases, allowsCustomSettings: Bool = true, openCustom: @escaping () -> Void) {
     self.suggestions = suggestions
     self._speed = speed
@@ -61,6 +62,7 @@ struct SendGasButton: View {
     self.ethPrice = ethPrice
     self.l1Fee = l1Fee
     self.chainId = chainId
+    self.accentColor = accentColor
     self.speeds = speeds
     self.allowsCustomSettings = allowsCustomSettings
     self.openCustom = openCustom
@@ -137,7 +139,7 @@ struct SendGasButton: View {
         }
         .foregroundStyle(RColor.label)
         .padding(.horizontal, 7).frame(height: 30)
-        .overlay(Capsule().stroke(RColor.Legacy.appleBlue, lineWidth: 2))
+        .overlay(Capsule().stroke(accentColor, lineWidth: 2))
       }
       .disabled(suggestions == nil || speeds.count <= 1)
       if allowsCustomSettings {

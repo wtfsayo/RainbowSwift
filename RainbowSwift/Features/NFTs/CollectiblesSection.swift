@@ -136,13 +136,6 @@ struct NFTFamilies: View {
           Color.clear.frame(height: 5)
         }
       }
-      if let error = store.error {
-        VStack(spacing: 8) {
-          RText(error, .caption13, token: .labelSecondary, align: .center)
-          Button("Retry") { Task { await store.load(address: address) } }
-        }
-        .padding(19)
-      }
     }
     .task(id: address) {
       openOrder = Preference<[String]>.openCollections(address).value

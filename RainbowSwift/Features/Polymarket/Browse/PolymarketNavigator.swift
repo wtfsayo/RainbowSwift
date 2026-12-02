@@ -90,7 +90,7 @@ struct PolymarketNavigator: View {
           }
         }.tag(Page.search)
       }.tabViewStyle(.page(indexDisplayMode: .never)).frame(maxWidth: .infinity, maxHeight: .infinity)
-      footer
+        .overlay(alignment: .bottom) { footer }
     }
     .background(background.ignoresSafeArea())
     .onAppear {
@@ -227,7 +227,10 @@ struct PolymarketNavigator: View {
             .onDisappear { visibleEventTokens.removeValue(forKey: event.id) }
             .task { if event.id == events.last?.id { await loadMore() } }
         }
-      }.padding(12).panModalContent()
+      }
+      // PolymarketEventsListBase.tsx:44-53,122-130 adds a 6pt wrapper margin
+      // above skeletons and keeps footer clearance inside the scroll content.
+      .padding(.horizontal, 12).padding(.top, events.isEmpty ? 18 : 12).padding(.bottom, 114).panModalContent()
     }
   }
 
@@ -329,7 +332,7 @@ struct PolymarketNavigator: View {
             }
           }
         }.padding(.horizontal, 8)
-      }.padding(.horizontal, 16).padding(.top, 8).panModalContent()
+      }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 102).panModalContent()
     }.refreshable {
       async let refreshedPositions: Void = positions.loadPositions(address: wallet.walletAddress)
       async let balance: Void = refreshBalance()
