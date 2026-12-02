@@ -98,7 +98,6 @@ final class WalletDataCoordinator {
     // RN useWalletSectionsData.ts:62-63 hides the perps/polymarket sections in tests (WalletView gates those), but
     // useLiveWalletBalance.ts:22-49 still adds both account values to the total, so their stores load regardless.
     if let address = app.account?.address {
-      await perps.refreshMarkets()
       await perps.refresh(address: address)
       await polymarketWallet.loadWallet(owner: address)
       await polymarket.loadPositions(address: polymarketWallet.walletAddress)

@@ -20,7 +20,7 @@ sources = {
     repo / 'RainbowSwift/Features/ExpandedAsset/ExpandedAssetSheet.swift': 'f0220208c4761319c76a643b757f6b78df6211ca4191d6fb6817e7b9d319d9c0',
     repo / 'RainbowSwift/Features/Discover/DiscoverScreen.swift': '999ef42e1fa0618bcefe965bb59c997227dddadb229a9d69911193cbb3b1e670',
     repo / 'RainbowSwift/Features/Membership/MembershipScreen.swift': '3b20b78b14f61d1f6217be5b300a8b68510e3d7bf4df2f50e39097e9faaa36c5',
-    repo / 'RainbowSwift/Features/Wallet/WalletView.swift': 'e6faa43770a9242f56b43bd19976a9df8da5c8687b4922cbad28ce052286d473',
+    repo / 'RainbowSwift/Features/Wallet/WalletView.swift': 'fa3d47f5e68ae0dfbf19bc1a83baa1f1ac2d3b80c0b517f5d616c160d93919c7',
     repo / 'RainbowSwift/Features/ChangeWallet/ChangeWalletSheet.swift': 'f85edcb4f261791d653543d5e4fc3a18729952ed278d316e9394f6c0fff66522',
     workspace / 'rainbow/src/screens/change-wallet/ChangeWalletSheet.tsx': 'a7b6bb0691b00dc5c5ec86249490101c2ffa5e1771d73d499218dbd09ad902aa',
     workspace / 'rainbow/src/features/rnbw-membership/screens/rnbw-membership-screen/components/RnbwStakingCard.tsx': '7c342043a11a73912771ce782ab98c7076b3da0b62ac203ce4f25692fce40db5',

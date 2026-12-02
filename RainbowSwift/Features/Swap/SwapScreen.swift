@@ -1069,7 +1069,8 @@ struct SwapScreen: View {
         }
         .padding(.leading, 20).padding(.trailing, 16).padding(.vertical, 20)
         .rainbowBackground(colorScheme == .dark ? .fillQuaternary : .fillTertiary, in: RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(RColor.separatorSecondary, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 20)
+          .stroke(colorScheme == .dark ? RColor.separatorSecondary : RColor.separatorTertiary, lineWidth: 4.0 / 3.0))
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
@@ -1102,15 +1103,19 @@ struct SwapScreen: View {
                     .sub15, weight: .heavy)
               RText("􀆏", RainbowType(size: 13, lineHeight: 16, tracking: 0, weight: .bold), token: .labelSecondary)
             }
+            .padding(12)
+            .contentShape(Rectangle())
           }
           .buttonStyle(.pressAnimation())
+          // NetworkSelectorButton.tsx:80-85 bleeds the horizontal hit area but keeps its vertical padding.
+          .padding(.horizontal, -12)
           .accessibilityIdentifier("network-selector-button")
         }
         Rectangle().fill((colorScheme == .dark ? RColor.Wallet.paleLabel : RColor.Wallet.nearBlack).opacity(0.03)).frame(height: 4.0 / 3.0)
       }.padding(.horizontal, 12)
       Spacer(minLength: 0)
       Button { dismissSettings() } label: {
-        RText(L.t("button.done"), .body17, weight: .heavy, color: buyActionTextColor)
+        RText(L.t("button.done"), .title20, weight: .heavy, color: buyActionTextColor)
           .frame(maxWidth: .infinity).frame(height: 48)
           .background(buyColor, in: Capsule())
       }

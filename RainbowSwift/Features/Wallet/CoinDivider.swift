@@ -47,7 +47,7 @@ struct CoinDivider: View {
         .accessibilityLabel(isOpen ? "Show fewer assets" : "Show all assets")
       }
       Spacer()
-      Text(AmountFormatting.nativeDisplay(balance, currency: currency))
+      Text(AmountFormatting.nativeSignificantDisplay(balance, currency: currency))
         .font(.custom(RainbowWeight.medium.rawValue, size: 15))
         .tracking(0.6)
         .foregroundStyle(RColor.secondary60)

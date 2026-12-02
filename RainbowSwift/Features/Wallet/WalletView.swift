@@ -711,12 +711,19 @@ struct WalletView: View {
   }
 
   private var liveBalanceDisplay: String? {
-    let initialAssets = ownedAssets.reduce(Decimal.zero) { $0 + $1.nativeValue }
-    if app.assetStore.userAssets == nil, let summary = currentSummary { return AmountFormatting.nativeDisplay(summary, currency: currency) }
+    // setUserAssets sorts by value, then sums Number balances by chain before getTotalBalance.
+    var chainBalances: [Int: Double] = [:]
+    for asset in ownedAssets {
+      chainBalances[asset.chainId, default: 0] += NSDecimalNumber(decimal: asset.nativeValue).doubleValue
+    }
+    let initialNumber = chainBalances.values.sorted(by: >).reduce(0, +)
+    let initialAssets = javascriptNumberDecimal(initialNumber)
+    if app.assetStore.userAssets == nil, let summary = currentSummary { return AmountFormatting.nativeSignificantDisplay(summary, currency: currency) }
     if initialAssets == 0 && isLoadingUserAssets { return nil }
-    let assets = initialAssets == 0 ? Decimal.zero : ownedAssets.reduce(Decimal.zero) { total, asset in
+    let assets = initialAssets == 0 ? Decimal.zero : ownedAssets.reduce(initialAssets) { total, asset in
       let quote = liveTokens.quote(for: "\(asset.address):\(asset.chainId)")
-      return total + (quote?.walletValue(amount: asset.amount) ?? asset.nativeValue)
+      guard let value = quote?.walletValue(amount: asset.amount) else { return total }
+      return total + value - asset.nativeValue
     }
     let totals = balancePositions.positions?.totals
     let positions = max(0, (Decimal(string: totals?.total.amount ?? "") ?? 0) -
@@ -725,7 +732,17 @@ struct WalletView: View {
     let perpsValue = (perps.accountValue ?? 0) * usdToNativeRate
     let polymarketValue = (polymarketWallet.collateralBalance ?? 0) +
       Decimal(polymarket.positions.reduce(0) { $0 + $1.currentValue })
-    return AmountFormatting.nativeDisplay(assets + positions + claimables + perpsValue + polymarketValue, currency: currency)
+    return AmountFormatting.nativeSignificantDisplay(assets + positions + claimables + perpsValue + polymarketValue, currency: currency)
+  }
+
+  private func javascriptNumberDecimal(_ number: Double) -> Decimal {
+    // JS Number#toString chooses the shortest decimal that round-trips to the same binary64.
+    let locale = Locale(identifier: "en_US_POSIX")
+    for digits in 1...17 {
+      let text = String(format: "%.*g", locale: locale, digits, number)
+      if Double(text) == number, let value = Decimal(string: text, locale: locale) { return value }
+    }
+    return Decimal(number)
   }
 
   private func publishLiveBalance() {
@@ -1035,10 +1052,21 @@ struct ProfileBalanceRow: View {
       let type: RainbowType = balance.count > 14
         ? RainbowType(size: 26, lineHeight: 32, tracking: 0.36, weight: .heavy)
         : RainbowType(size: 34, lineHeight: 41, tracking: 0.38, weight: .heavy)
-      AnimatedNumber(value: balance, type: type, weight: .heavy, easingMaskColor: RColor.surfacePrimary)
-        .frame(maxWidth: .infinity)
+      Color.clear
         .frame(height: 24)
-        .padding(.horizontal, 36)
+        .overlay {
+          GeometryReader { geometry in
+            HStack(spacing: 0) {
+              Spacer(minLength: 0)
+              AnimatedNumber(value: balance, type: type, weight: .heavy, easingMaskColor: RColor.surfacePrimary)
+                .fixedSize(horizontal: true, vertical: false)
+              Spacer(minLength: 0)
+            }
+            .frame(width: max(0, geometry.size.width - 72), height: 24, alignment: .leading)
+            .offset(x: 36)
+          }
+        }
+        .clipped()
     } else {
       Skeleton { FakeText(width: 200, height: 24) }
         .frame(width: 200, height: 24)

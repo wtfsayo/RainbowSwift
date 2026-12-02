@@ -25,7 +25,6 @@ struct DappRequestSheet: View {
   @State private var gasSpeed: GasSpeed = .normal
   @State private var customFee: (base: Decimal, priority: Decimal)?
   @State private var showingCustomGas = false
-  @State private var gasError: String?
   @State private var simulationLoading = false
   @State private var simulationFailed = false
   @State private var simulation: DappSimulationResult?
@@ -206,14 +205,10 @@ struct DappRequestSheet: View {
       .padding(.top, 32).padding(.horizontal, 20).padding(.bottom, 24)
       .background(colorScheme == .dark ? RColor.browserCardNoImage : RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 39, style: .continuous))
       if case .sendTransaction = request.kind {
-        VStack(spacing: 4) {
-          SendGasButton(suggestions: suggestions, speed: $gasSpeed, gasLimit: gasLimit, customFee: customFee, ethPrice: app.assetStore.nativeAssetPrice(chainId: chainID), chainId: chainID) {
-            showingCustomGas = true
-          }
-          if let gasError {
-            RText(gasError, .caption13, token: .labelTertiary)
-            Button("Retry") { Task { await loadGas() } }.foregroundStyle(Color.blue50)
-          }
+        // SignTransactionSheet.tsx renders only the gas button; failed estimates leave the fee as "—"
+        // and polling (pollGas) retries, with no inline error or Retry.
+        SendGasButton(suggestions: suggestions, speed: $gasSpeed, gasLimit: gasLimit, customFee: customFee, ethPrice: app.assetStore.nativeAssetPrice(chainId: chainID), chainId: chainID) {
+          showingCustomGas = true
         }.padding(.horizontal, 20)
       }
     }.padding(.horizontal, 8).padding(.vertical, 20)
@@ -609,7 +604,6 @@ struct DappRequestSheet: View {
 
   @MainActor private func loadGas(recoveredSuggestions: GasSuggestions? = nil) async {
     guard case .sendTransaction(let transaction) = request.kind else { return }
-    gasError = nil
     do {
       guard let network = TransferNetwork.broadcasting(chainId: chainID) else { throw RPCError.badResponse }
       let rpc = network.rpc
@@ -638,7 +632,7 @@ struct DappRequestSheet: View {
     } catch {
       if recoveredSuggestions == nil { suggestions = nil }
       gasLimit = nil
-      gasError = error.localizedDescription
+      Log.error("[dapp-request]: gas estimate failed: \(error.localizedDescription)")
     }
   }
 }

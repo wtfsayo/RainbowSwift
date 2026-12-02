@@ -46,18 +46,20 @@ struct BalanceCoinRow: View {
         VStack(alignment: .leading, spacing: 0) {
           HStack(alignment: .top, spacing: 0) {
             RText(asset.name, .deprecated16, weight: .semibold, token: .primary, numberOfLines: 1)
+              .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
               .padding(.trailing, 19)
-              .frame(maxWidth: .infinity, alignment: .leading)
             RText(liveBalanceDisplay, .deprecated16, weight: .bold, color: RColor.Legacy.dark, align: .trailing)
               .fixedSize()
+              .layoutPriority(1)
               .accessibilityIdentifier("balance-coin-row-value-\(asset.name)")
           }
           HStack(alignment: .top, spacing: 0) {
             RText(asset.balanceDisplay, .deprecated14, weight: .bold, color: RColor.Legacy.blueGreyDark50, numberOfLines: 1)
+              .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
               .padding(.trailing, 19)
-              .frame(maxWidth: .infinity, alignment: .leading)
-            RText(AmountFormatting.percentChange(liveQuote?.dayChange ?? asset.relativeChange24h), .deprecated14, weight: .bold, color: changeColor, align: .trailing)
+            RText(changeDisplay, .deprecated14, weight: .bold, color: changeColor, align: .trailing)
               .fixedSize()
+              .layoutPriority(1)
           }
           .padding(.top, 10)
         }
@@ -76,6 +78,14 @@ struct BalanceCoinRow: View {
     .accessibilityIdentifier("balance-coin-row-\(asset.name)")
   }
 
+  private var changeDisplay: String {
+    if let change = liveQuote?.dayChange {
+      return AmountFormatting.percentChange(change)
+    }
+    guard asset.symbol.caseInsensitiveCompare(currency.code) != .orderedSame else { return "-" }
+    return AmountFormatting.fallbackPercentChange(asset.relativeChange24h)
+  }
+
   private var liveBalanceDisplay: String {
     guard let quote = liveQuote, let value = quote.walletValue(amount: asset.amount) else { return AmountFormatting.nativeDisplay(asset.nativeValue, currency: currency) }
     let uncapped = Decimal(string: quote.price).map { asset.amount * $0 }
@@ -90,7 +100,7 @@ struct BalanceCoinRow: View {
   }
 
   private var changeColor: Color {
-    guard let change = liveQuote?.dayChange ?? asset.relativeChange24h, change > 0 else { return RColor.Legacy.blueGreyDark50 }
+    guard let value = Double(changeDisplay.dropLast()), value > 0 else { return RColor.Legacy.blueGreyDark50 }
     return RColor.Legacy.green
   }
 }

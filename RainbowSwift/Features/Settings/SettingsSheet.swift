@@ -1518,6 +1518,11 @@ struct SettingsSheet: View {
   }
 
   private var secretView: some View {
+    GeometryReader { geometry in
+      // ShowSecretView centers the fixed-height section above a 50pt modal header inset.
+      // The settings header is 60pt; SecretDisplaySection subtracts 100pt from the sheet height.
+      let sectionHeight = geometry.size.height + 60 - 100
+      let sectionTop = (geometry.size.height - 50 - sectionHeight) / 2
     ScrollView {
       if let secret = secretState.secret {
         VStack(spacing: 20) {
@@ -1554,7 +1559,7 @@ struct SettingsSheet: View {
           .padding(.horizontal, 24)
           .background(RoundedRectangle(cornerRadius: 25).fill(RColor.surfaceSecondaryElevated))
           .rainbowBackgroundMode(.card)
-        }.padding(.horizontal, 24).padding(.top, 62)
+        }.padding(.horizontal, 24).padding(.top, 104 - 42 + sectionTop)
       }
     }.background(RColor.surfacePrimary)
       .safeAreaInset(edge: .bottom) {
@@ -1579,6 +1584,7 @@ struct SettingsSheet: View {
         }
       }
       .onDisappear { secretState.secret = nil }
+    }
   }
 
   private func wordColumn(_ words: [String], start: Int, end: Int) -> some View {

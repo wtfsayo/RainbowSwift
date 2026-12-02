@@ -336,7 +336,13 @@ enum PerpsChartRange: String, CaseIterable {
   }
 
   private func discoverDexes() async throws -> [String] {
-    let dexes: [PerpsDex?] = try await client.request(["type": "perpDexs"])
+    let dexes: [PerpsDex?]
+    do {
+      dexes = try await client.request(["type": "perpDexs"])
+    } catch {
+      if Task.isCancelled { throw error }
+      return ["", "xyz"]
+    }
     var ids = dexes.compactMap { $0?.name }
     for defaultID in ["xyz", ""] where !ids.contains(defaultID) { ids.insert(defaultID, at: 0) }
     dexNames = Dictionary(dexes.compactMap { dex in
@@ -453,40 +459,37 @@ enum PerpsChartRange: String, CaseIterable {
     restore(address: address)
     isLoading = true
     defer { isLoading = false }
+    // RN fetches the account independently of the markets store.
+    async let marketRefresh: Void = refreshMarkets(force: true)
     do {
       let ids = try await discoverDexes()
       async let mode: String = client.request(["type": "userAbstraction", "user": address])
       async let spotState: PerpsSpotState = client.request(["type": "spotClearinghouseState", "user": address])
-      let snapshots = try await withThrowingTaskGroup(of: (String, PerpsMarketSnapshot, PerpsClearinghouse).self) { group in
+      let snapshots = try await withThrowingTaskGroup(of: (String, PerpsClearinghouse).self) { group in
         for dex in ids {
           group.addTask { [client] in
-            async let market: PerpsMarketSnapshot = client.request(["type": "metaAndAssetCtxs", "dex": dex])
-            async let account: PerpsClearinghouse = client.request(["type": "clearinghouseState", "dex": dex, "user": address])
-            return try await (dex, market, account)
+            let account: PerpsClearinghouse = try await client.request(["type": "clearinghouseState", "dex": dex, "user": address])
+            return (dex, account)
           }
         }
-        var result: [(String, PerpsMarketSnapshot, PerpsClearinghouse)] = []
+        var result: [(String, PerpsClearinghouse)] = []
         for try await item in group { result.append(item) }
         return result
       }
       let newMode = try await mode
       let newSpot = try await spotState
       guard loadedAddress?.lowercased() == address.lowercased() else { return }
-      let byDex = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.0, $0.2) })
+      let byDex = Dictionary(uniqueKeysWithValues: snapshots)
       accounts = byDex
       spot = newSpot
       abstraction = newMode
       WalletDataCache.save(CachedAccount(accounts: byDex, spot: newSpot, abstraction: newMode), name: "perps", address: address, version: 1)
       dexIDs = ids
-      // RN hyperliquidAccountStore.ts:47 and hyperliquidMarketsStore.ts:59 fetch independently, so a failed
-      // GetTokens enrichment leaves the account (balance, positions) applied.
-      let enriched = try await enrichedMarkets(ids: ids, snapshots: Dictionary(uniqueKeysWithValues: snapshots.map { ($0.0, $0.1) }))
-      guard loadedAddress?.lowercased() == address.lowercased() else { return }
-      markets = enriched
       error = nil
     } catch {
       self.error = error.localizedDescription
     }
+    await marketRefresh
   }
 
   func refreshOrders(address: String) async throws {

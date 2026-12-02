@@ -152,6 +152,18 @@ enum AmountFormatting {
     return spaced.hasSuffix("%") ? spaced : spaced + "%"
   }
 
+  /// parseAssetNative's fallback passes the grouped percentage through formatPercentChange.
+  static func fallbackPercentChange(_ percent: Double?) -> String {
+    guard let percent, percent.isFinite, percent != 0,
+          let decimal = Decimal(string: String(percent), locale: Locale(identifier: "en_US_POSIX")) else { return "-" }
+    let display = significantDecimals(decimal, decimals: 2)
+    // BigNumber rejects the grouping separator emitted by handleSignificantDecimals.
+    guard !display.contains(",") else { return "NaN.00%" }
+    guard let parsed = Decimal(string: display, locale: Locale(identifier: "en_US_POSIX")) else { return "NaN.00%" }
+    let digits = significantDigits(parsed, minDecimalPlaces: 2, minRepresentable: 0.01)
+    return digits.replacingOccurrences(of: "-", with: "- ") + "%"
+  }
+
   static func candlestickPrice(_ value: Double, currency: NativeCurrency) -> String {
     let digits = abs(value) >= 1 ? 2 : min(10, max(2, Int(-floor(log10(max(abs(value), 0.000000001)))) + 3))
     let number = abs(value).formatted(.number.grouping(.automatic).precision(.fractionLength(2...digits)))
