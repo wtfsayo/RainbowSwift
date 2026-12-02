@@ -440,6 +440,8 @@ struct UniqueTokenExpandedSheet: View {
           NFTExpandedMedia(token: token, imageURLs: imageURLs, imageColor: actionColor)
             .frame(width: width, height: width / artworkAspectRatio)
             .clipShape(RoundedRectangle(cornerRadius: 20))
+            // ZoomableWrapper.tsx:38-49: Container shadow shadowBlack, offset 0/20, opacity 0.4, radius 30.
+            .shadow(color: RColor.shellBlack.opacity(0.4), radius: 30, x: 0, y: 20)
             .scaleEffect(focusedArtwork ? 1 : zoom)
             .offset(focusedArtwork ? .zero : pan)
             .opacity(focusedArtwork ? 0 : 1)
@@ -499,8 +501,8 @@ struct UniqueTokenExpandedSheet: View {
             }
           }
           .font(.custom(RainbowWeight.heavy.rawValue, size: 16))
-          // Header.tsx:362-390 uses a 15px Stack gap; account for the menu's 27pt layout box.
-          VStack(alignment: .leading, spacing: 0) {
+          // Header.tsx:362-423 spaces cap-height text boxes by 15pt.
+          VStack(alignment: .leading, spacing: 15) {
             HStack(alignment: .top, spacing: 24) {
               RText(title, RainbowType(size: 23, lineHeight: 27, tracking: 0.6, weight: .heavy))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -546,8 +548,8 @@ struct UniqueTokenExpandedSheet: View {
                 }
               } label: {
                 RText("􀍡", RainbowType(size: 23, lineHeight: 27, tracking: 0, weight: .heavy), color: actionColor, align: .center)
-                  // UniqueTokenExpandedStateHeader.tsx:358-385: 27pt glyph with 15pt hitSlop on every side.
-                  .frame(width: 27, height: 27).padding(15).contentShape(Rectangle()).padding(-15)
+                  // Header.tsx:358-385 adds 15pt hit slop around the trimmed text.
+                  .frame(width: 27).padding(15).contentShape(Rectangle()).padding(-15)
               }
               .accessibilityIdentifier("unique-token-expanded-state-context-menu-button")
             }
@@ -578,9 +580,10 @@ struct UniqueTokenExpandedSheet: View {
                   if let uri = token.collectionImageUrl {
                     NFTArtworkImage(uri: uri) { $0.resizable().scaledToFill() } placeholder: { _ in Color.clear }
                       .frame(width: 20, height: 20).clipShape(Circle())
+                      .padding(.vertical, -6)
                   }
-                  RText(collection, .deprecated16, weight: .bold, token: .labelSecondary)
-                  RText("􀆊", .deprecated16, weight: .bold, token: .labelSecondary)
+                  RText(collection, .deprecated16, weight: .bold, token: .secondary50)
+                  RText("􀆊", .deprecated16, weight: .bold, token: .secondary50)
                 }
               }
             }
@@ -1067,9 +1070,8 @@ private struct NFTMarkdown: View {
 
   var body: some View {
     NFTMarkdownBlocks(nodes: Array(Document(parsing: text).children), spacing: 22)
-      .font(.custom(RainbowWeight.medium.rawValue, size: 18))
-      .foregroundStyle(RColor.labelSecondary)
-      .lineSpacing(9)
+      .font(.custom(RainbowWeight.regular.rawValue, size: 18))
+      .foregroundStyle(RForeground.secondary50.resolve(mode: .darkTinted))
   }
 }
 
@@ -1093,8 +1095,10 @@ private struct NFTMarkdownBlock: View {
     if let heading = node as? Heading {
       inline(heading.children.map { $0.format() }.joined())
         .font(.custom((heading.level % 3 == 1 ? RainbowWeight.heavy : heading.level % 3 == 2 ? RainbowWeight.bold : RainbowWeight.semibold).rawValue, size: 18))
+        .modifier(CapsizeTrim(size: 18, lineHeight: 27))
     } else if node is Paragraph {
       inline(node.children.map { $0.format() }.joined())
+        .modifier(CapsizeTrim(size: 18, lineHeight: 27))
     } else if node is UnorderedList || node is OrderedList {
       let ordered = node is OrderedList
       let first = node.format().trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1102,7 +1106,8 @@ private struct NFTMarkdownBlock: View {
       VStack(alignment: .leading, spacing: 19) {
         ForEach(Array(node.children.enumerated()), id: \.offset) { index, item in
           HStack(alignment: .top, spacing: 4) {
-            SwiftUI.Text(ordered ? "\(start + index)." : "·").monospacedDigit()
+            SwiftUI.Text(ordered ? "\(start + index)." : "·").monospacedDigit().tracking(0.6)
+              .modifier(CapsizeTrim(size: 18, lineHeight: 27))
             AnyView(NFTMarkdownBlocks(nodes: Array(item.children), spacing: 19))
           }
         }
@@ -1111,11 +1116,13 @@ private struct NFTMarkdownBlock: View {
       HStack(alignment: .top, spacing: 0) {
         ForEach(Array(node.children.enumerated()), id: \.offset) { _, cell in
           inline(cell.children.map { $0.format() }.joined())
+            .modifier(CapsizeTrim(size: 18, lineHeight: 27))
             .frame(maxWidth: .infinity, alignment: .leading)
         }
       }
     } else if let code = node as? CodeBlock {
-      SwiftUI.Text(code.code.trimmingCharacters(in: .newlines)).font(.system(size: 18, design: .monospaced))
+      SwiftUI.Text(code.code.trimmingCharacters(in: .newlines)).font(.system(size: 18, design: .monospaced)).tracking(0.6)
+        .modifier(CapsizeTrim(size: 18, lineHeight: 27))
     } else if node is ThematicBreak {
       EmptyView()
     } else {
@@ -1124,7 +1131,7 @@ private struct NFTMarkdownBlock: View {
   }
 
   private func inline(_ text: String) -> SwiftUI.Text {
-    SwiftUI.Text((try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text))
+    SwiftUI.Text((try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)).tracking(0.6)
   }
 }
 
