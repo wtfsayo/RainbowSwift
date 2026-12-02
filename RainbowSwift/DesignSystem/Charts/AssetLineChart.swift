@@ -280,32 +280,34 @@ struct MultiSeriesLineChart: View {
                 var grid = Path()
                 grid.move(to: CGPoint(x: 0, y: y))
                 grid.addLine(to: CGPoint(x: rect.width, y: y))
-                context.stroke(grid, with: .color(RForeground.separatorSecondary.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light))), lineWidth: 1)
+                context.stroke(grid, with: .color(RForeground.separatorSecondary.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light)).reinterpretedAsSRGB()), lineWidth: 1)
                 let value = domain.upperBound - (domain.upperBound - domain.lowerBound) * Double(i) / 4
                 context.draw(Text(valueFormatter(value))
-                  .font(.system(size: 10, weight: .medium)).foregroundColor(RForeground.labelTertiary.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light))),
+                  .font(.system(size: 10, weight: .medium)).foregroundColor(RForeground.labelTertiary.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light)).reinterpretedAsSRGB()),
                   at: CGPoint(x: rect.width + 12, y: y), anchor: .leading)
               }
               let format = Date.FormatStyle().month(.abbreviated).day().hour().minute()
               context.draw(Text(Date(timeIntervalSince1970: first).formatted(format))
-                .font(.system(size: 10)).foregroundColor(RForeground.labelTertiary.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light))),
+                .font(.system(size: 10)).foregroundColor(RForeground.labelTertiary.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light)).reinterpretedAsSRGB()),
                 at: CGPoint(x: 16, y: rect.height + 10), anchor: .topLeading)
               context.draw(Text(Date(timeIntervalSince1970: last).formatted(format))
-                .font(.system(size: 10)).foregroundColor(RForeground.labelTertiary.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light))),
+                .font(.system(size: 10)).foregroundColor(RForeground.labelTertiary.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light)).reinterpretedAsSRGB()),
                 at: CGPoint(x: geometry.size.width - 16, y: rect.height + 10), anchor: .topTrailing)
               for item in series where item.points.count > 1 {
                 let line = AssetChartLine(points: item.points, valueDomain: domain,
                                           timeDomain: first...last, excludeZero: false)
                 let positions = line.positions(in: rect)
-                context.stroke(line.path(positions: positions), with: .color(item.color),
+                // src/features/charts/line/LineSeries.ts:131,729.
+                let graphicsColor = item.color.reinterpretedAsSRGB()
+                context.stroke(line.path(positions: positions), with: .color(graphicsColor),
                                style: StrokeStyle(lineWidth: 3.25, lineCap: .round, lineJoin: .round))
                 if let end = positions.last {
                   context.fill(Path(ellipseIn: CGRect(x: end.x - 4, y: end.y - 4, width: 8, height: 8)),
-                               with: .color(item.color))
+                               with: .color(graphicsColor))
                 }
                 if let x = selectedX, let y = line.y(at: x, positions: positions) {
                   context.fill(Path(ellipseIn: CGRect(x: x - 3, y: y - 3, width: 6, height: 6)),
-                               with: .color(item.color))
+                               with: .color(graphicsColor))
                 }
               }
               if let x = selectedX {

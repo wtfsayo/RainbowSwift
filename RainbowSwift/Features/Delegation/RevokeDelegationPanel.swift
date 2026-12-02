@@ -170,7 +170,7 @@ struct RevokeDelegationPanel: View {
       ZStack {
         if useDefaultButtonGradient {
           Capsule()
-            .fill(LinearGradient(colors: Self.defaultGradient, startPoint: UnitPoint(x: 0, y: 1), endPoint: UnitPoint(x: 1, y: 0)))
+            .fill(LinearGradient(colors: Self.defaultGradient.map { $0.reinterpretedAsSRGB() }, startPoint: UnitPoint(x: 0, y: 1), endPoint: UnitPoint(x: 1, y: 0)))
             .frame(height: 48)
             .allowsHitTesting(false)
         }
@@ -228,7 +228,8 @@ struct RevokeDelegationPanel: View {
   private func icon(colors: [Color], symbol: String) -> some View {
     let borderWidth: CGFloat = 1.926
     return ZStack {
-      LinearGradient(colors: colors, startPoint: UnitPoint(x: 0, y: 1), endPoint: UnitPoint(x: 1, y: 0))
+      // src/features/delegation/screens/RevokeDelegationPanel.tsx:365-370.
+      LinearGradient(colors: colors.map { $0.reinterpretedAsSRGB() }, startPoint: UnitPoint(x: 0, y: 1), endPoint: UnitPoint(x: 1, y: 0))
         .padding(borderWidth)
       RText(symbol, RainbowType(size: 20, lineHeight: 20, tracking: 0, weight: .heavy), color: .white)
         .shadow(color: RColor.shellBlackAlpha0_15, radius: 5.778 / 2, x: 0, y: 2.167)

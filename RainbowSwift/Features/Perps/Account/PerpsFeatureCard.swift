@@ -21,7 +21,8 @@ struct PerpsFeatureCard: View {
           HStack(spacing: 16) {
             ZStack {
               Circle().fill(accent.opacity(0.08))
-              Circle().fill(LinearGradient(colors: [.clear, accent.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing))
+              // src/components/asset-list/RecyclerAssetList2/cards/PerpsFeatureCard.tsx:90-92.
+              Circle().fill(LinearGradient(colors: [.clear, accent.reinterpretedAsSRGB().opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing))
               Circle().strokeBorder(accent.opacity(0.06), lineWidth: 2)
               Image("infinity").renderingMode(.template).foregroundStyle(accent)
             }.frame(width: 60, height: 60)
@@ -39,7 +40,8 @@ struct PerpsFeatureCard: View {
           }.environment(\.colorMode, colorScheme == .dark ? colorMode : .light)
             .padding(.horizontal, 16).frame(maxWidth: .infinity, alignment: .leading).frame(height: 92)
             .background(accent.opacity(brightenDarkModeBackground ? 0.20 : 0.16), in: RoundedRectangle(cornerRadius: 28))
-            .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(LinearGradient(colors: [accent.opacity(0.16), accent.opacity(0.08)], startPoint: .top, endPoint: .bottom), lineWidth: 2))
+            // src/components/asset-list/RecyclerAssetList2/cards/PerpsFeatureCard.tsx:58-59.
+            .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(LinearGradient(colors: [accent.reinterpretedAsSRGB().opacity(0.16), accent.reinterpretedAsSRGB().opacity(0.08)], startPoint: .top, endPoint: .bottom), lineWidth: 2))
         }.buttonStyle(.pressAnimation(scaleTo: 0.96))
         if isDismissable {
           Button { dismissed = true } label: {

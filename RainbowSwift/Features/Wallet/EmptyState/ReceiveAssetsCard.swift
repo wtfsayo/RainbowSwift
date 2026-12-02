@@ -131,7 +131,8 @@ private struct ReceiveSkeleton: View {
     GeometryReader { geometry in
       Capsule().fill(RColor.Legacy.skeleton)
         .overlay {
-          LinearGradient(colors: [.clear, RColor.Legacy.shimmer, .clear], startPoint: .leading, endPoint: .trailing)
+          // src/components/skeleton/Skeleton.tsx:85 uses the Expo shimmer gradient.
+          LinearGradient(colors: [.clear, RColor.Legacy.shimmer.reinterpretedAsSRGB(), .clear], startPoint: .leading, endPoint: .trailing)
             .frame(width: geometry.size.width)
             .offset(x: moving ? geometry.size.width * 1.5 : -geometry.size.width * 1.5)
             .clipShape(Capsule())

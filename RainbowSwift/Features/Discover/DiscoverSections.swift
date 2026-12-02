@@ -188,7 +188,8 @@ struct DiscoverSections: View {
             }
           }
         }
-        .padding(.top, 20)
+        // RN DiscoverSection.tsx:42 uses 20pt; compensate for SwiftUI's taller heading line box.
+        .padding(.top, 12)
         .padding(.bottom, 24)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("discover-section-page-\((surface.tabs.firstIndex(where: { $0.id == tab }) ?? 0) + 1)")
@@ -395,7 +396,8 @@ private struct DiscoverPerpCard: View {
             .fill(colorScheme == .dark ? RColor.Wallet.discoverSurface.opacity(0.4) : RColor.Wallet.white92)
             .overlay {
               RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(LinearGradient(colors: [accent.opacity(colorScheme == .dark ? 0.16 : 0.06), .clear],
+                // src/features/discover/components/markets/cards/MarketTileCard.tsx:109-110.
+                .fill(LinearGradient(colors: [accent.reinterpretedAsSRGB().opacity(colorScheme == .dark ? 0.16 : 0.06), .clear],
                                      startPoint: .topLeading, endPoint: .bottomTrailing))
             }
         }
@@ -414,7 +416,8 @@ private struct DiscoverPerpCard: View {
         .background {
           Capsule().fill(colorScheme == .dark ? RColor.Wallet.discoverSurface.opacity(0.3) : .clear)
             .overlay {
-              Capsule().fill(LinearGradient(colors: [accent.opacity(colorScheme == .dark ? 0.16 : 0.06), .clear],
+              // src/features/discover/components/markets/cards/MarketPill.tsx:108-109.
+              Capsule().fill(LinearGradient(colors: [accent.reinterpretedAsSRGB().opacity(colorScheme == .dark ? 0.16 : 0.06), .clear],
                                             startPoint: .topLeading, endPoint: .bottomTrailing))
             }
         }
@@ -470,15 +473,16 @@ private struct DiscoverPerpSparkline: View {
   let price: String
   let isActive: Bool
   @Environment(\.scenePhase) private var scenePhase
-  @State private var points: [Double] = []
+  @State private var points: [DiscoverChartPoint] = []
   private var positive: Bool { (Double(price) ?? 0) >= (Double(market.context.prevDayPx) ?? 0) }
   var body: some View {
     ZStack {
+      // src/features/charts/line/compact/CompactLineChartRenderer.ts:197-208.
       DiscoverSparkline(points: points, filled: true)
-        .fill(LinearGradient(colors: [(positive ? RColor.positive : RColor.negative).opacity(0.35), .clear],
+        .fill(LinearGradient(colors: [(positive ? RColor.positive : RColor.negative).reinterpretedAsSRGB().opacity(0.35), .clear],
                              startPoint: .top, endPoint: .bottom))
       DiscoverSparkline(points: points)
-        .stroke(positive ? RColor.positive : RColor.negative, style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
+        .stroke((positive ? RColor.positive : RColor.negative).reinterpretedAsSRGB(), style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
     }
       .task(id: "\(market.symbol)-\(scenePhase)-\(isActive)") {
         guard isActive && scenePhase == .active else { return }
@@ -489,7 +493,9 @@ private struct DiscoverPerpSparkline: View {
             "coin": symbol, "interval": "1h", "startTime": end - 86_400_000, "endTime": end
           ]]) else { return nil }
           return candles.filter { $0.T > end - 86_400_000 && $0.T < end }
-            .sorted { $0.T < $1.T }.compactMap { Double($0.c) }
+            .sorted { $0.T < $1.T }.compactMap { candle in
+              Double(candle.c).map { DiscoverChartPoint(time: Double(candle.T) / 1000, price: Double(Float($0))) }
+            }
         }), !Task.isCancelled, points != result { points = result }
       }
   }
@@ -651,11 +657,11 @@ private struct DiscoverPredictionCard: View {
           }
           .padding(.leading, 6).padding(.trailing, 12).frame(height: 52)
           .background(
-            LinearGradient(colors: [accent.opacity(0.1), .clear],
+            LinearGradient(colors: [accent.reinterpretedAsSRGB().opacity(0.1), .clear],
                            startPoint: .leading, endPoint: UnitPoint(x: 0.89062, y: 0.5)),
             in: RoundedRectangle(cornerRadius: 20))
           .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(
-            LinearGradient(colors: isDark ? [accent.opacity(0.08), .clear] : [accent, accent],
+            LinearGradient(colors: isDark ? [accent.reinterpretedAsSRGB().opacity(0.08), .clear] : [accent.reinterpretedAsSRGB(), accent.reinterpretedAsSRGB()],
                            startPoint: .leading, endPoint: UnitPoint(x: 0.89062, y: 0.5)), lineWidth: 2))
         }
       }
@@ -669,8 +675,8 @@ private struct DiscoverPredictionCard: View {
           RoundedRectangle(cornerRadius: 30)
             .fill(LinearGradient(
               stops: isDark
-                ? [.init(color: accent.opacity(0.24), location: 0.17824), .init(color: .clear, location: 0.58889)]
-                : [.init(color: accent.opacity(0.06), location: 0), .init(color: .clear, location: 1)],
+                ? [.init(color: accent.reinterpretedAsSRGB().opacity(0.24), location: 0.17824), .init(color: .clear, location: 0.58889)]
+                : [.init(color: accent.reinterpretedAsSRGB().opacity(0.06), location: 0), .init(color: .clear, location: 1)],
               startPoint: .topLeading,
               endPoint: isDark ? .bottomTrailing : UnitPoint(x: 1, y: 0.72)))
         }
@@ -679,7 +685,7 @@ private struct DiscoverPredictionCard: View {
     .overlay(RoundedRectangle(cornerRadius: 30).strokeBorder(
       LinearGradient(
         stops: isDark
-          ? [.init(color: accent.opacity(0.08), location: 0), .init(color: .clear, location: 0.94)]
+          ? [.init(color: accent.reinterpretedAsSRGB().opacity(0.08), location: 0), .init(color: .clear, location: 0.94)]
           : [.init(color: RColor.Wallet.white80, location: 0), .init(color: RColor.Wallet.white80, location: 1)],
         startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 2))
     .shadow(color: (isDark ? Color.clear : RColor.Wallet.black06), radius: 24, y: 4)
@@ -709,7 +715,7 @@ private struct DiscoverMarketRow: View {
   private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var liveTokens = LiveTokenStore.shared
   private var quote: LiveTokenStore.Quote? { liveTokens.quote(for: "\(token.address):\(token.chainId)") }
-  @State private var chartPoints: [Double]?
+  @State private var chartPoints: [DiscoverChartPoint]?
   let token: DiscoverMarketToken
   let isActive: Bool
   @State private var accent = Color.clear
@@ -719,7 +725,7 @@ private struct DiscoverMarketRow: View {
     return quote.value ?? token.price
   }
   private var liveChange: Double { quote?.dayChange ?? token.change }
-  private var points: [Double] { chartPoints ?? token.points }
+  private var points: [DiscoverChartPoint] { chartPoints ?? token.points }
   private var changeColor: Color {
     liveChange > 0 ? RColor.positive : liveChange < 0 ? RColor.negative : RColor.labelTertiary
   }
@@ -742,7 +748,7 @@ private struct DiscoverMarketRow: View {
       VStack(alignment: .leading, spacing: 12) {
         RText(token.name, .body17, weight: .heavy, numberOfLines: 1)
         HStack(spacing: 8) {
-          RText(livePrice >= 1 ? AmountFormatting.nativeDisplay(Decimal(livePrice), currency: currency) : currency.symbol + AmountFormatting.significantDecimals(Decimal(livePrice), decimals: 8), .sub15, weight: .bold, token: .labelSecondary)
+          RText(AmountFormatting.marketCurrency(livePrice, currency: currency), .sub15, weight: .bold, token: .labelSecondary)
           RText(liveChange >= 0 ? "􀄨" : "􀄩", RainbowType(size: 12, lineHeight: 16, tracking: 0, weight: .heavy), color: changeColor)
             .frame(width: 12, height: 8)
           RText(String(format: "%.2f%%", abs(liveChange)), .sub15, weight: .bold, color: changeColor)
@@ -750,16 +756,17 @@ private struct DiscoverMarketRow: View {
       }
       Spacer(minLength: 0)
       ZStack {
+        // src/features/charts/line/compact/CompactLineChartRenderer.ts:197-208.
         DiscoverSparkline(points: points, filled: true)
-          .fill(LinearGradient(colors: [chartColor.opacity(0.35), chartColor.opacity(0)],
+          .fill(LinearGradient(colors: [chartColor.reinterpretedAsSRGB().opacity(0.35), chartColor.reinterpretedAsSRGB().opacity(0)],
                                startPoint: .top, endPoint: .bottom))
         DiscoverSparkline(points: points)
-          .stroke(chartColor, style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
+          .stroke(chartColor.reinterpretedAsSRGB(), style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
       }
       .frame(width: 64, height: 34).padding(.trailing, 4)
     }
     .padding(.leading, 12).padding(.trailing, 18).frame(height: 64)
-    .background(LinearGradient(colors: [colorScheme == .dark ? accent.opacity(0.16) : RColor.Wallet.discoverTint.opacity(0.06), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
+    .background(LinearGradient(colors: [colorScheme == .dark ? accent.reinterpretedAsSRGB().opacity(0.16) : RColor.Wallet.discoverTint.reinterpretedAsSRGB().opacity(0.06), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
     .background(colorScheme == .dark ? RColor.Wallet.discoverSurface.opacity(0.4) : RColor.Wallet.white92)
     .clipShape(RoundedRectangle(cornerRadius: 24))
     .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder((colorScheme == .dark ? RColor.Wallet.white05 : RColor.Wallet.white80), lineWidth: colorScheme == .dark ? 1 : 2))
@@ -774,13 +781,13 @@ private struct DiscoverMarketRow: View {
 
 @MainActor private enum DiscoverChartCache {
   private struct Entry {
-    let points: [Double]
+    let points: [DiscoverChartPoint]
     let fetchedAt: Date
   }
   private static var entries: [String: Entry] = [:]
-  private static var pending: [String: Task<[Double]?, Never>] = [:]
+  private static var pending: [String: Task<[DiscoverChartPoint]?, Never>] = [:]
 
-  static func load(key: String, fetch: @escaping @MainActor () async -> [Double]?) async -> [Double]? {
+  static func load(key: String, fetch: @escaping @MainActor () async -> [DiscoverChartPoint]?) async -> [DiscoverChartPoint]? {
     let now = Date()
     entries = entries.filter { now.timeIntervalSince($0.value.fetchedAt) < 300 }
     if let entry = entries[key], now.timeIntervalSince(entry.fetchedAt) < 120 { return entry.points }
@@ -799,7 +806,7 @@ private struct DiscoverTokenPolling: ViewModifier {
   let currency: String
   let scenePhase: ScenePhase
   let isActive: Bool
-  @Binding var chartPoints: [Double]?
+  @Binding var chartPoints: [DiscoverChartPoint]?
 
   func body(content: Content) -> some View {
     content
@@ -814,7 +821,7 @@ private struct DiscoverTokenPolling: ViewModifier {
                   let charts = result["priceCharts"] as? [String: Any],
                   let day = charts["day"] as? [String: Any],
                   let rawPoints = day["points"] as? [[Double]] else { return nil }
-            return rawPoints.compactMap { $0.count >= 2 && $0[1].isFinite ? $0[1] : nil }
+            return DiscoverChartPoint.tokenPoints(rawPoints)
           }), !Task.isCancelled, chartPoints != points { chartPoints = points }
           do { try await Task.sleep(for: .seconds(120)) } catch { return }
         }
@@ -823,11 +830,11 @@ private struct DiscoverTokenPolling: ViewModifier {
 }
 
 private final class DiscoverSparklineKey: NSObject {
-  let points: [Double]
+  let points: [DiscoverChartPoint]
   let rect: CGRect
   let filled: Bool
 
-  init(points: [Double], rect: CGRect, filled: Bool) {
+  init(points: [DiscoverChartPoint], rect: CGRect, filled: Bool) {
     self.points = points
     self.rect = rect
     self.filled = filled
@@ -856,7 +863,7 @@ private final class DiscoverSparklinePath {
 }
 
 private struct DiscoverSparkline: Shape {
-  let points: [Double]
+  let points: [DiscoverChartPoint]
   var filled = false
   private static let cache: NSCache<DiscoverSparklineKey, DiscoverSparklinePath> = {
     let cache = NSCache<DiscoverSparklineKey, DiscoverSparklinePath>()
@@ -866,20 +873,45 @@ private struct DiscoverSparkline: Shape {
   func path(in rect: CGRect) -> Path {
     let key = DiscoverSparklineKey(points: points, rect: rect, filled: filled)
     if let cached = Self.cache.object(forKey: key) { return cached.path }
-    guard points.count > 1, let low = points.min(), let high = points.max() else { return Path() }
+    guard points.count > 1, let low = points.map(\.price).min(), let high = points.map(\.price).max() else { return Path() }
     let range = high - low
-    let padding = range == 0 ? max(abs(high) * 0.02, .ulpOfOne) : range * 0.08
+    let padding = range == 0 ? max(abs(high) * 0.02, Double.ulpOfOne) : range * 0.08
     let minPrice = low - padding
     let priceRange = range + padding * 2
+    let timeRange = points.last!.time - points[0].time
+    let projected = points.map { point in
+      CGPoint(x: rect.minX + rect.width * CGFloat(timeRange == 0 ? 0 : (point.time - points[0].time) / timeRange),
+              y: rect.minY + 2.25 + (rect.height - 4.5) * (1 - CGFloat((point.price - minPrice) / priceRange)))
+    }
     var path = Path()
-    for (index, value) in points.enumerated() {
-      let point = CGPoint(x: rect.minX + rect.width * CGFloat(index) / CGFloat(points.count - 1),
-                          y: rect.minY + 2.25 + (rect.height - 4.5) * (1 - CGFloat((value - minPrice) / priceRange)))
-      if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+    path.move(to: projected[0])
+    if projected.count == 2 {
+      path.addLine(to: projected[1])
+    } else {
+      // LineSmoothingAlgorithms.ts:110-121,140-169,191-215,566-657: Makima Hermite curves.
+      let slopes = zip(projected, projected.dropFirst()).map { a, b in
+        abs(b.x - a.x) < 1e-12 ? CGFloat.zero : (b.y - a.y) / (b.x - a.x)
+      }
+      let extended = [slopes[0], slopes[0]] + slopes + [slopes.last!, slopes.last!]
+      var derivatives = projected.indices.map { index -> CGFloat in
+        let a = extended[index], b = extended[index + 1], c = extended[index + 2], d = extended[index + 3]
+        let w1 = abs(d - c) + abs(d + c) / 2
+        let w2 = abs(b - a) + abs(b + a) / 2
+        return abs(w1 + w2) < 1e-12 ? (b + c) / 2 : (w1 * b + w2 * c) / (w1 + w2)
+      }
+      for (index, slope) in [(0, slopes[0]), (projected.count - 1, slopes.last!)] {
+        if abs(slope) < 1e-12 || derivatives[index] * slope < 0 { derivatives[index] = 0 }
+        else if abs(derivatives[index]) > 3 * abs(slope) { derivatives[index] = 3 * slope }
+      }
+      for index in 0..<(projected.count - 1) {
+        let a = projected[index], b = projected[index + 1], dx = (b.x - a.x) / 3
+        path.addCurve(to: b, control1: CGPoint(x: a.x + dx, y: a.y + derivatives[index] * dx),
+                      control2: CGPoint(x: b.x - dx, y: b.y - derivatives[index + 1] * dx))
+      }
     }
     if filled {
-      path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-      path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+      path.addLine(to: CGPoint(x: projected.last!.x, y: rect.maxY))
+      path.addLine(to: CGPoint(x: projected[0].x, y: rect.maxY))
       path.closeSubpath()
     }
     Self.cache.setObject(DiscoverSparklinePath(path), forKey: key)
@@ -969,9 +1001,9 @@ struct DiscoverSearchResults: View {
       Group {
         if id == "verified" {
           label.overlay {
-            LinearGradient(stops: [.init(color: RColor.Wallet.discoverGradientBlue, location: 0),
-                                   .init(color: RColor.Wallet.discoverGradientPink, location: 0.2867132868),
-                                   .init(color: RColor.Wallet.discoverGradientOrange, location: 1)],
+            LinearGradient(stops: [.init(color: RColor.Wallet.discoverGradientBlue.reinterpretedAsSRGB(), location: 0),
+                                   .init(color: RColor.Wallet.discoverGradientPink.reinterpretedAsSRGB(), location: 0.2867132868),
+                                   .init(color: RColor.Wallet.discoverGradientOrange.reinterpretedAsSRGB(), location: 1)],
                            startPoint: .leading, endPoint: .trailing).mask(label)
               .padding(.vertical, -8) // TokenToBuyList.tsx:283-285
           }
@@ -1106,18 +1138,18 @@ private struct DiscoverTokenCard: View {
   private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var liveTokens = LiveTokenStore.shared
   private var quote: LiveTokenStore.Quote? { liveTokens.quote(for: "\(token.address):\(token.chainId)") }
-  @State private var chartPoints: [Double]?
+  @State private var chartPoints: [DiscoverChartPoint]?
   @State private var accent = Color.clear
 
   private var livePrice: Double { quote?.value ?? token.price }
   private var liveChange: Double { quote?.dayChange ?? token.change }
-  private var points: [Double] { chartPoints ?? token.points }
+  private var points: [DiscoverChartPoint] { chartPoints ?? token.points }
 
   private var changeColor: Color {
     liveChange > 0 ? RColor.positive : liveChange < 0 ? RColor.negative : RColor.labelTertiary
   }
   private var price: String {
-    livePrice >= 1 ? AmountFormatting.nativeDisplay(Decimal(livePrice), currency: currency) : currency.symbol + AmountFormatting.significantDecimals(Decimal(livePrice), decimals: 8)
+    AmountFormatting.marketCurrency(livePrice, currency: currency)
   }
   private var change: String {
     String(format: "%@ %.2f%%", liveChange >= 0 ? "↑" : "↓", abs(liveChange))
@@ -1143,10 +1175,11 @@ private struct DiscoverTokenCard: View {
             RText(change, .sub15, weight: .bold, color: changeColor)
           }
           ZStack {
+            // src/features/charts/line/compact/CompactLineChartRenderer.ts:197-208.
             DiscoverSparkline(points: points, filled: true)
-              .fill(LinearGradient(colors: [changeColor.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom))
+              .fill(LinearGradient(colors: [changeColor.reinterpretedAsSRGB().opacity(0.35), .clear], startPoint: .top, endPoint: .bottom))
             DiscoverSparkline(points: points)
-              .stroke(changeColor, style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
+              .stroke(changeColor.reinterpretedAsSRGB(), style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
           }.frame(height: 52).padding(.top, 6)
           Spacer(minLength: 0)
           VStack(alignment: .leading, spacing: 12) {
@@ -1158,7 +1191,7 @@ private struct DiscoverTokenCard: View {
         .frame(maxWidth: flexible ? .infinity : nil, minHeight: 186, maxHeight: 186, alignment: .topLeading)
         .frame(width: flexible ? nil : 176)
         .background(RoundedRectangle(cornerRadius: 24).fill(colorScheme == .dark ? RColor.Wallet.discoverSurface.opacity(0.4) : RColor.Wallet.white92))
-        .overlay(RoundedRectangle(cornerRadius: 24).fill(LinearGradient(colors: [accent.opacity(colorScheme == .dark ? 0.16 : 0.06), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)).allowsHitTesting(false))
+        .overlay(RoundedRectangle(cornerRadius: 24).fill(LinearGradient(colors: [accent.reinterpretedAsSRGB().opacity(colorScheme == .dark ? 0.16 : 0.06), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)).allowsHitTesting(false))
         .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder((colorScheme == .dark ? RColor.Wallet.white05 : RColor.Wallet.white80), lineWidth: 5.0 / 3))
         .shadow(color: (colorScheme == .dark ? RColor.Wallet.black16 : RColor.Wallet.black06), radius: 24, y: 4)
       } else {
@@ -1174,7 +1207,7 @@ private struct DiscoverTokenCard: View {
         }
         .padding(.leading, 10).padding(.trailing, 22).frame(height: 68)
         .background(Capsule().fill(colorScheme == .dark ? RColor.Wallet.discoverSurface.opacity(0.3) : .clear))
-        .overlay(Capsule().fill(LinearGradient(colors: [accent.opacity(colorScheme == .dark ? 0.16 : 0.06), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)).allowsHitTesting(false))
+        .overlay(Capsule().fill(LinearGradient(colors: [accent.reinterpretedAsSRGB().opacity(colorScheme == .dark ? 0.16 : 0.06), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)).allowsHitTesting(false))
         .overlay(Capsule().strokeBorder((colorScheme == .dark ? RColor.Wallet.white05 : RColor.Wallet.white80)))
       }
     }
@@ -1234,14 +1267,14 @@ private struct DiscoverPredictionEventCard: View {
           }.padding(.horizontal, 12).frame(height: 32)
         }
       }
-      .background(LinearGradient(gradient: Gradient(stops: [.init(color: accent.opacity(0.14), location: 0.06), .init(color: .clear, location: 1)]), startPoint: UnitPoint(x: -0.06, y: 0), endPoint: UnitPoint(x: 0.76, y: 0)), in: RoundedRectangle(cornerRadius: 14))
-      .overlay(RoundedRectangle(cornerRadius: 14).stroke(LinearGradient(colors: [accent.opacity(0.16), .clear], startPoint: UnitPoint(x: -1, y: 0), endPoint: UnitPoint(x: 0.8, y: 0)), lineWidth: 2))
+      .background(LinearGradient(gradient: Gradient(stops: [.init(color: accent.reinterpretedAsSRGB().opacity(0.14), location: 0.06), .init(color: .clear, location: 1)]), startPoint: UnitPoint(x: -0.06, y: 0), endPoint: UnitPoint(x: 0.76, y: 0)), in: RoundedRectangle(cornerRadius: 14))
+      .overlay(RoundedRectangle(cornerRadius: 14).stroke(LinearGradient(colors: [accent.reinterpretedAsSRGB().opacity(0.16), .clear], startPoint: UnitPoint(x: -1, y: 0), endPoint: UnitPoint(x: 0.8, y: 0)), lineWidth: 2))
       .padding(.leading, -8).padding(.trailing, -16)
     }
     .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 12)
     .frame(maxWidth: .infinity, minHeight: 224, maxHeight: 224, alignment: .topLeading)
-    .background(colorScheme == .dark ? AnyShapeStyle(LinearGradient(colors: [accent.opacity(0.24), .clear], startPoint: UnitPoint(x: -0.08, y: -0.08), endPoint: UnitPoint(x: 0.64, y: 0.68))) : AnyShapeStyle(RColor.Wallet.white89), in: RoundedRectangle(cornerRadius: 26))
-    .overlay(RoundedRectangle(cornerRadius: 26).stroke(LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.16), .clear] : [.white, .white], startPoint: UnitPoint(x: -0.08, y: -0.08), endPoint: UnitPoint(x: 0.64, y: 0.68)), lineWidth: 2))
+    .background(colorScheme == .dark ? AnyShapeStyle(LinearGradient(colors: [accent.reinterpretedAsSRGB().opacity(0.24), .clear], startPoint: UnitPoint(x: -0.08, y: -0.08), endPoint: UnitPoint(x: 0.64, y: 0.68))) : AnyShapeStyle(RColor.Wallet.white89), in: RoundedRectangle(cornerRadius: 26))
+    .overlay(RoundedRectangle(cornerRadius: 26).stroke(LinearGradient(colors: colorScheme == .dark ? [accent.reinterpretedAsSRGB().opacity(0.16), .clear] : [.white, .white], startPoint: UnitPoint(x: -0.08, y: -0.08), endPoint: UnitPoint(x: 0.64, y: 0.68)), lineWidth: 2))
     .task(id: event.id) {
       imageColor = await PolymarketRedeemImageColor.card(url: (event.image ?? event.icon).flatMap(URL.init(string:)))
     }

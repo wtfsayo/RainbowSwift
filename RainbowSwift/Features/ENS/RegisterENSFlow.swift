@@ -408,7 +408,8 @@ struct RegisterENSFlow: View {
               Button { Task { await resume(item) } } label: {
                 RText(L.t("profiles.pending_registrations.finish"), .deprecated16, weight: .heavy, token: .action)
                   .padding(.horizontal, 10).frame(height: 30)
-                  .background(LinearGradient(colors: [RColor.Legacy.appleBlue.opacity(0.02), RColor.Legacy.appleBlue.opacity(0.06)], startPoint: .bottomLeading, endPoint: .topTrailing), in: RoundedRectangle(cornerRadius: 16))
+                  // src/features/ens/components/registration/PendingRegistrations.tsx, Expo gradient.
+                  .background(LinearGradient(colors: [RColor.Legacy.appleBlue.reinterpretedAsSRGB().opacity(0.02), RColor.Legacy.appleBlue.reinterpretedAsSRGB().opacity(0.06)], startPoint: .bottomLeading, endPoint: .topTrailing), in: RoundedRectangle(cornerRadius: 16))
               }.buttonStyle(.pressAnimation())
               Button { pendingToDelete = item } label: {
                 RText("􀈒", .deprecated16, weight: .bold, token: .secondary60)
@@ -991,7 +992,8 @@ struct RegisterENSFlow: View {
   private func searchIndicator(_ text: String, color: Color, availability: Bool) -> some View {
     RText(text, RainbowType(size: UIScreen.main.bounds.width < 375 ? 18 : 20, lineHeight: UIScreen.main.bounds.width < 375 ? 27 : 24, tracking: 0, weight: .heavy), color: availability ? color : RForeground.secondary80.resolve(mode: inheritedMode ?? (colorScheme == .dark ? .dark : .light)))
       .padding(.horizontal, 15).frame(height: 40)
-      .background(LinearGradient(colors: [color.opacity(0), color.opacity(0.06)], startPoint: .bottomLeading, endPoint: .topTrailing), in: Capsule())
+      // src/features/ens/components/registration/SearchResultGradientIndicator.tsx:45-49.
+      .background(LinearGradient(colors: [color.reinterpretedAsSRGB().opacity(0), color.reinterpretedAsSRGB().opacity(0.06)], startPoint: .bottomLeading, endPoint: .topTrailing), in: Capsule())
   }
 
   private func fiat(_ wei: Decimal?) -> String? {

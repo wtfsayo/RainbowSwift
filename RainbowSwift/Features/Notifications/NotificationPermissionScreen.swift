@@ -45,7 +45,8 @@ struct NotificationPermissionScreen: View {
               HStack(alignment: .top, spacing: 13) {
                 // MaskedView: 30pt bold design-system Text (SF Rounded carries the SF Symbols private-use glyphs) over a
                 // 50-high gradient pulled up 10 (marginTop -10), so the glyph sits 10 below the gradient's top.
-                LinearGradient(colors: RColor.Gradients.appleBlueTintToAppleBlue, startPoint: .topLeading, endPoint: .bottom)
+                // src/features/notifications/screens/NotificationPermissionScreen.tsx:139, expo-linear-gradient.
+                LinearGradient(colors: RColor.Gradients.appleBlueTintToAppleBlue.map { $0.reinterpretedAsSRGB() }, startPoint: .topLeading, endPoint: .bottom)
                   .frame(width: 42, height: 50)
                   .mask(alignment: .top) {
                     RText(icon, .heading30, weight: .bold, align: .center).frame(width: 42).padding(.top, 10)

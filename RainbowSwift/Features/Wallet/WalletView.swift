@@ -625,10 +625,10 @@ struct WalletView: View {
                       if colorScheme == .dark {
                         RoundedRectangle(cornerRadius: 160)
                           .fill(LinearGradient(stops: [
-                            .init(color: RColor.Gradients.rnbwAirdropSummary[0], location: 0.12),
-                            .init(color: RColor.Gradients.rnbwAirdropSummary[1], location: 0.4),
-                            .init(color: RColor.Gradients.rnbwAirdropSummary[2], location: 0.68),
-                            .init(color: RColor.Gradients.rnbwAirdropSummary[3], location: 0.92)
+                            .init(color: RColor.Gradients.rnbwAirdropSummary[0].reinterpretedAsSRGB(), location: 0.12),
+                            .init(color: RColor.Gradients.rnbwAirdropSummary[1].reinterpretedAsSRGB(), location: 0.4),
+                            .init(color: RColor.Gradients.rnbwAirdropSummary[2].reinterpretedAsSRGB(), location: 0.68),
+                            .init(color: RColor.Gradients.rnbwAirdropSummary[3].reinterpretedAsSRGB(), location: 0.92)
                           ], startPoint: .leading, endPoint: .trailing))
                           .frame(width: 340, height: 260).blur(radius: 40).opacity(0.12)
                           .offset(y: 88.5)
@@ -1310,8 +1310,9 @@ private struct WalletAvailableBalanceRow: View {
 
   var body: some View {
     let color = RColor.Perps.usdcPrimary
-    let background = LinearGradient(colors: [color.opacity(scheme == .dark ? 0.06 : 0.03), .clear], startPoint: UnitPoint(x: 0.2, y: 0), endPoint: .trailing)
-    let border = LinearGradient(colors: [color.opacity(scheme == .dark ? 0.06 : 0.02), .clear], startPoint: UnitPoint(x: 0.2, y: 0), endPoint: .trailing)
+    // src/components/asset-list/RecyclerAssetList2/SectionAvailableBalance.tsx, Expo gradients.
+    let background = LinearGradient(colors: [color.reinterpretedAsSRGB().opacity(scheme == .dark ? 0.06 : 0.03), .clear], startPoint: UnitPoint(x: 0.2, y: 0), endPoint: .trailing)
+    let border = LinearGradient(colors: [color.reinterpretedAsSRGB().opacity(scheme == .dark ? 0.06 : 0.02), .clear], startPoint: UnitPoint(x: 0.2, y: 0), endPoint: .trailing)
     Button(action: onPress) {
       HStack(spacing: 4) {
         RText(L.t("perps.account.available_balance"), .body17Semibold, token: .labelTertiary)
@@ -1468,8 +1469,9 @@ private struct WalletPolymarketPositionRow: View {
         }
       }
       .padding(.leading, 14).frame(height: 66)
-      .background(LinearGradient(colors: scheme == .dark ? [accent.opacity(0.14), .clear] : [RColor.surfaceSecondary.opacity(0.6), .clear], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 24))
-      .overlay(RoundedRectangle(cornerRadius: 24).stroke(LinearGradient(colors: [accent.opacity(scheme == .dark ? 0.06 : 0.02), .clear], startPoint: .leading, endPoint: .trailing), lineWidth: 1))
+      // src/components/asset-list/RecyclerAssetList2/polymarket/PolymarketPositionRow.tsx, Expo gradients.
+      .background(LinearGradient(colors: scheme == .dark ? [accent.reinterpretedAsSRGB().opacity(0.14), .clear] : [RColor.surfaceSecondary.reinterpretedAsSRGB().opacity(0.6), .clear], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 24))
+      .overlay(RoundedRectangle(cornerRadius: 24).stroke(LinearGradient(colors: [accent.reinterpretedAsSRGB().opacity(scheme == .dark ? 0.06 : 0.02), .clear], startPoint: .leading, endPoint: .trailing), lineWidth: 1))
       .contentShape(Rectangle())
     }
     .buttonStyle(.pressAnimation(scaleTo: 0.96))

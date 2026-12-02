@@ -423,7 +423,7 @@ struct PolymarketEventScreen: View {
           Text(over ? "􀄨" : "􀄩").font(.custom(RainbowWeight.heavy.rawValue, size: 15)).foregroundStyle(color)
             .shadow(color: color.opacity(0.6), radius: 40)
             .frame(width: 32, height: 32)
-            .background(LinearGradient(colors: [color.opacity(0.12), .clear], startPoint: UnitPoint(x: 0.3, y: 0), endPoint: UnitPoint(x: 0.7, y: 1)), in: RoundedRectangle(cornerRadius: 10))
+            .background(LinearGradient(colors: [color.reinterpretedAsSRGB().opacity(0.12), .clear], startPoint: UnitPoint(x: 0.3, y: 0), endPoint: UnitPoint(x: 0.7, y: 1)), in: RoundedRectangle(cornerRadius: 10))
         } else if !(resolved && !single), let teamImage {
           SportsImage(url: teamImage, size: 40, name: team?.name ?? outcome).clipShape(RoundedRectangle(cornerRadius: 9))
         }
@@ -479,13 +479,13 @@ struct PolymarketEventScreen: View {
               RoundedRectangle(cornerRadius: 16)
                 .fill(colorScheme == .dark ? Color.clear : Color.white)
                 .overlay(RoundedRectangle(cornerRadius: 16).fill(
-                  LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.16), accent.opacity(0.08)] : [accent.opacity(0.14), accent.opacity(0.14)], startPoint: .top, endPoint: .bottom)))
+                  LinearGradient(colors: colorScheme == .dark ? [accent.reinterpretedAsSRGB().opacity(0.16), accent.reinterpretedAsSRGB().opacity(0.08)] : [accent.reinterpretedAsSRGB().opacity(0.14), accent.reinterpretedAsSRGB().opacity(0.14)], startPoint: .top, endPoint: .bottom)))
             }
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(accent.opacity(colorScheme == .dark ? 0.06 : 0.03), lineWidth: colorScheme == .dark ? 2.5 : 4 / 3))
         }
       }.padding(.trailing, resolved && !single ? 15 : 10).frame(height: 66)
-        .background(LinearGradient(stops: resolved && !single ? [.init(color: .clear, location: 0.06), .init(color: colorScheme == .dark ? RColor.Polymarket.white10 : RColor.Polymarket.white89, location: 1)] : [.init(color: .clear, location: 0), .init(color: colorScheme == .dark ? accent.opacity(0.14) : RColor.Polymarket.white89, location: 1)], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 24))
-        .overlay(RoundedRectangle(cornerRadius: 24).stroke(LinearGradient(stops: resolved && !single ? [.init(color: .clear, location: 0.06), .init(color: RColor.Polymarket.white02, location: 1)] : [.init(color: .clear, location: 0), .init(color: colorScheme == .dark ? accent.opacity(0.06) : .white, location: 1)], startPoint: .leading, endPoint: .trailing), lineWidth: resolved && !single || colorScheme == .dark ? 2.5 : 4 / 3))
+        .background(LinearGradient(stops: resolved && !single ? [.init(color: .clear, location: 0.06), .init(color: colorScheme == .dark ? RColor.Polymarket.white10 : RColor.Polymarket.white89, location: 1)] : [.init(color: .clear, location: 0), .init(color: colorScheme == .dark ? accent.reinterpretedAsSRGB().opacity(0.14) : RColor.Polymarket.white89, location: 1)], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24).stroke(LinearGradient(stops: resolved && !single ? [.init(color: .clear, location: 0.06), .init(color: RColor.Polymarket.white02, location: 1)] : [.init(color: .clear, location: 0), .init(color: colorScheme == .dark ? accent.reinterpretedAsSRGB().opacity(0.06) : .white, location: 1)], startPoint: .leading, endPoint: .trailing), lineWidth: resolved && !single || colorScheme == .dark ? 2.5 : 4 / 3))
         .padding(.trailing, -4)
     }.disabled(resolved || (single && index >= ids.count)).buttonStyle(.pressAnimation(scaleTo: 0.95))
       .onAppear { visibleMarketTokens["\(market.id):\(index)"] = index < ids.count && !resolved ? ids[index] : "" }

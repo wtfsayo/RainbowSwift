@@ -117,7 +117,8 @@ struct PolymarketSellPositionSheet: View {
     .background {
       ZStack {
         mode.isDark ? Color.black : RColor.Polymarket.fundingBackgroundLight
-        LinearGradient(colors: mode.isDark ? [accent.opacity(0.22), .clear] : [.clear, accent.opacity(0.06)], startPoint: .top, endPoint: .bottom)
+        // src/features/polymarket/screens/polymarket-sell-position-sheet/PolymarketSellPositionSheet.tsx:154.
+        LinearGradient(colors: mode.isDark ? [accent.reinterpretedAsSRGB().opacity(0.22), .clear] : [.clear, accent.reinterpretedAsSRGB().opacity(0.06)], startPoint: .top, endPoint: .bottom)
       }
     }
     .polymarketPanel()

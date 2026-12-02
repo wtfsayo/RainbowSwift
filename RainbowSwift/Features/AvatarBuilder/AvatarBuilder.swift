@@ -145,10 +145,11 @@ struct AvatarBuilder: View {
                   } label: {
                     Group {
                       if category == index {
+                        // src/components/icons/svg/EmojiActivitiesIcon.js:9-12, SVG gradient stops.
                         RadialGradient(stops: [
-                          .init(color: RColor.shellRainbowOrange, location: 0),
-                          .init(color: RColor.shellRainbowPink, location: 0.635417),
-                          .init(color: RColor.shellRainbowCyan, location: 1)
+                          .init(color: Color(srgbHex: 0xFFB114), location: 0),
+                          .init(color: Color(srgbHex: 0xFF54BB), location: 0.635417),
+                          .init(color: Color(srgbHex: 0x00F0FF), location: 1)
                         ], center: .trailing, startRadius: 0, endRadius: 32.42)
                           .mask(Image(sections[index].1).resizable().frame(width: 30, height: 30))
                       } else {
@@ -160,7 +161,8 @@ struct AvatarBuilder: View {
                       .frame(maxWidth: .infinity).frame(height: 30)
                       .background {
                         if category == index {
-                          LinearGradient(colors: [RColor.shellRainbowCyan, RColor.shellRainbowPink, RColor.shellRainbowOrange], startPoint: .leading, endPoint: .trailing)
+                          // src/components/avatar-builder/TabBar.tsx:40-42, expo-linear-gradient.
+                          LinearGradient(colors: [Color(srgbHex: 0x00F0FF), Color(srgbHex: 0xFF54BB), Color(srgbHex: 0xFFB114)], startPoint: .leading, endPoint: .trailing)
                             .opacity(0.1).clipShape(Circle())
                         }
                       }

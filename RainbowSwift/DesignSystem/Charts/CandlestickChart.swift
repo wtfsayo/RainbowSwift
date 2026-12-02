@@ -58,10 +58,12 @@ struct CandlestickChart: View {
   @State private var selected: Int?
   @State private var crosshairY: CGFloat = 0
   @State private var inertia: Task<Void, Never>?
-  private let green = RColor.candleGain
-  private let red = RColor.candleLoss
-  private var grid: Color { accent.opacity(0.12) }
-  private var volume: Color { accent.opacity(0.24) }
+  // src/features/charts/candlestick/components/CandlestickChart.tsx:382-383 uses Skia.Color.
+  private let green = Color(srgbHex: 0x00CC4B)
+  private let red = Color(srgbHex: 0xFA5343)
+  // src/features/charts/candlestick/components/CandlestickChart.tsx:497,534.
+  private var grid: Color { accent.reinterpretedAsSRGB().opacity(0.12) }
+  private var volume: Color { accent.reinterpretedAsSRGB().opacity(0.24) }
   var body: some View {
     VStack(spacing: 0) {
       GeometryReader { geometry in
@@ -185,7 +187,7 @@ struct CandlestickChart: View {
         Text(candle.date.formatted(date: .abbreviated, time: .shortened).uppercased())
         Text("\(L.t("expanded_state.chart.candlestick.candle_field_labels.o"))  \(price(candle.open))")
         Text("\(L.t("expanded_state.chart.candlestick.candle_field_labels.c"))  \(price(candle.close))  \(candle.open == 0 ? 0 : (candle.close / candle.open - 1) * 100, specifier: "%+.2f")%")
-          .foregroundStyle(candle.close >= candle.open ? green : red)
+          .foregroundStyle(candle.close >= candle.open ? RColor.candleGain : RColor.candleLoss)
       }
       Spacer()
       VStack(alignment: .trailing, spacing: 3) {
@@ -241,7 +243,7 @@ struct CandlestickChart: View {
         let lineY = size.height * CGFloat(i) / 4
         gridPath.move(to: CGPoint(x: 0, y: lineY)); gridPath.addLine(to: CGPoint(x: size.width, y: lineY))
         let value = minPrice + Double(1 - lineY / candleHeight) * (maxPrice - minPrice)
-        context.draw(Text(price(value)).font(.custom("SFRounded-Bold", size: 11)).tracking(0.56).foregroundColor(accent.opacity(0.5)), at: CGPoint(x: plotWidth + 12, y: lineY + (i == 0 ? 7 : 0)), anchor: .leading)
+        context.draw(Text(price(value)).font(.custom("SFRounded-Bold", size: 11)).tracking(0.56).foregroundColor(accent.reinterpretedAsSRGB().opacity(0.5)), at: CGPoint(x: plotWidth + 12, y: lineY + (i == 0 ? 7 : 0)), anchor: .leading)
       }
       let gridStep = max(1, Int((plotWidth / stride / 6).rounded()))
       for index in start...end where index % gridStep == 0 {
@@ -280,7 +282,7 @@ struct CandlestickChart: View {
                         control2: CGPoint(x: bubbleRight + 2 * third, y: position.priceY))
           if bubbleRight + anchorReach < chartEndX { line.addLine(to: CGPoint(x: chartEndX, y: position.priceY)) }
         }
-        context.stroke(line, with: .linearGradient(Gradient(colors: [position.indicator.color.opacity(0.4), position.indicator.color.opacity(0)]), startPoint: CGPoint(x: chartEndX - 80, y: position.priceY), endPoint: CGPoint(x: chartEndX, y: position.priceY)), style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
+        context.stroke(line, with: .linearGradient(Gradient(colors: [position.indicator.color.reinterpretedAsSRGB().opacity(0.4), position.indicator.color.reinterpretedAsSRGB().opacity(0)]), startPoint: CGPoint(x: chartEndX - 80, y: position.priceY), endPoint: CGPoint(x: chartEndX, y: position.priceY)), style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
       }
       for position in indicatorPositions {
         let rect = CGRect(x: 8, y: position.bubbleY - 9, width: position.bubbleWidth, height: 18)
@@ -295,14 +297,14 @@ struct CandlestickChart: View {
             layer.fill(bubble, with: .color(background.opacity(0.48)))
           }
         }
-        context.fill(bubble, with: .color(position.indicator.color.opacity(0.24)))
+        context.fill(bubble, with: .color(position.indicator.color.reinterpretedAsSRGB().opacity(0.24)))
         if colorScheme == .dark {
-          context.stroke(Path(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 8.5), with: .color(position.indicator.color.opacity(0.15)), lineWidth: 1)
+          context.stroke(Path(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 8.5), with: .color(position.indicator.color.reinterpretedAsSRGB().opacity(0.15)), lineWidth: 1)
         }
         let font = Font.custom(RainbowWeight.bold.rawValue, size: 11)
-        context.draw(Text(position.indicator.label).font(font).tracking(0.56).foregroundColor(position.indicator.color),
+        context.draw(Text(position.indicator.label).font(font).tracking(0.56).foregroundColor(position.indicator.color.reinterpretedAsSRGB()),
                      at: CGPoint(x: 14, y: position.bubbleY), anchor: .leading)
-        context.draw(Text(position.text).font(font).tracking(0.56).foregroundColor(position.indicator.color),
+        context.draw(Text(position.text).font(font).tracking(0.56).foregroundColor(position.indicator.color.reinterpretedAsSRGB()),
                      at: CGPoint(x: 17 + position.labelWidth, y: position.bubbleY), anchor: .leading)
       }
       if let last = candles.last, y(last.close) >= 0, y(last.close) <= size.height {

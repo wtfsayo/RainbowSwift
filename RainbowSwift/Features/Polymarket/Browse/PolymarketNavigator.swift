@@ -250,23 +250,23 @@ struct PolymarketNavigator: View {
           }.padding(.horizontal, 12).frame(height: 32)
         }
       }.background(
-        LinearGradient(gradient: Gradient(stops: [.init(color: accent.opacity(0.14), location: 0.06), .init(color: .clear, location: 1)]), startPoint: UnitPoint(x: -0.06, y: 0), endPoint: UnitPoint(x: 0.76, y: 0)),
+        LinearGradient(gradient: Gradient(stops: [.init(color: accent.reinterpretedAsSRGB().opacity(0.14), location: 0.06), .init(color: .clear, location: 1)]), startPoint: UnitPoint(x: -0.06, y: 0), endPoint: UnitPoint(x: 0.76, y: 0)),
         in: RoundedRectangle(cornerRadius: 14)
       )
       .overlay(RoundedRectangle(cornerRadius: 14).stroke(
-        LinearGradient(colors: [accent.opacity(0.16), .clear], startPoint: UnitPoint(x: -1, y: 0), endPoint: UnitPoint(x: 0.8, y: 0)), lineWidth: 2))
+        LinearGradient(colors: [accent.reinterpretedAsSRGB().opacity(0.16), .clear], startPoint: UnitPoint(x: -1, y: 0), endPoint: UnitPoint(x: 0.8, y: 0)), lineWidth: 2))
         .padding(.leading, -8).padding(.trailing, -16)
     }
     .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 12)
     .frame(maxWidth: .infinity, minHeight: 224, maxHeight: 224, alignment: .topLeading)
     .background(
       colorScheme == .dark
-        ? AnyShapeStyle(LinearGradient(colors: [accent.opacity(0.24), .clear], startPoint: UnitPoint(x: -0.08, y: -0.08), endPoint: UnitPoint(x: 0.64, y: 0.68)))
+        ? AnyShapeStyle(LinearGradient(colors: [accent.reinterpretedAsSRGB().opacity(0.24), .clear], startPoint: UnitPoint(x: -0.08, y: -0.08), endPoint: UnitPoint(x: 0.64, y: 0.68)))
         : AnyShapeStyle(RColor.Polymarket.white89),
       in: RoundedRectangle(cornerRadius: 26)
     )
     .overlay(RoundedRectangle(cornerRadius: 26).stroke(
-      LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.16), .clear] : [.white, .white], startPoint: UnitPoint(x: -0.08, y: -0.08), endPoint: UnitPoint(x: 0.64, y: 0.68)), lineWidth: 2))
+      LinearGradient(colors: colorScheme == .dark ? [accent.reinterpretedAsSRGB().opacity(0.16), .clear] : [.white, .white], startPoint: UnitPoint(x: -0.08, y: -0.08), endPoint: UnitPoint(x: 0.64, y: 0.68)), lineWidth: 2))
   }
 
   private func eventOutcomes(_ event: PolymarketEvent) -> [(String, String, String?)] {
@@ -498,8 +498,8 @@ struct PolymarketPositionRow: View {
           .overlay(Capsule().stroke(RColor.Polymarket.white08, lineWidth: 2))
       }.buttonStyle(.pressAnimation(scaleTo: 0.975))
     }.padding(12)
-      .background(LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.14), .clear] : [RColor.Polymarket.white80, .clear], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 24))
-      .overlay(RoundedRectangle(cornerRadius: 24).stroke(LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.06), .clear] : [.white, .clear], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+      .background(LinearGradient(colors: colorScheme == .dark ? [accent.reinterpretedAsSRGB().opacity(0.14), .clear] : [RColor.Polymarket.white80, .clear], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 24))
+      .overlay(RoundedRectangle(cornerRadius: 24).stroke(LinearGradient(colors: colorScheme == .dark ? [accent.reinterpretedAsSRGB().opacity(0.06), .clear] : [.white, .clear], startPoint: .top, endPoint: .bottom), lineWidth: 1))
       .task(id: "\(position.tokenId):\(scenePhase)") {
         guard scenePhase == .active else { return }
         await livePrices.poll(tokenIDs: [position.tokenId], interval: .seconds(5))
@@ -525,8 +525,8 @@ struct PolymarketPositionRow: View {
           RText(event.title, .sub15, weight: .bold, token: .labelSecondary, numberOfLines: 1)
             .frame(maxWidth: .infinity, alignment: .leading)
         }.padding(.leading, 8).padding(.vertical, 6)
-          .background(LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.06), .clear] : [RColor.Polymarket.positionGradient.opacity(0.6), .clear], startPoint: UnitPoint(x: 0.29, y: 0), endPoint: UnitPoint(x: 0.95, y: 0)), in: RoundedRectangle(cornerRadius: 12))
-          .overlay(RoundedRectangle(cornerRadius: 12).stroke(LinearGradient(colors: colorScheme == .dark ? [accent.opacity(0.04), .clear] : [RColor.Polymarket.positionGradient, .clear], startPoint: .leading, endPoint: UnitPoint(x: 0.75, y: 0)), lineWidth: 1))
+          .background(LinearGradient(colors: colorScheme == .dark ? [accent.reinterpretedAsSRGB().opacity(0.06), .clear] : [RColor.Polymarket.positionGradient.reinterpretedAsSRGB().opacity(0.6), .clear], startPoint: UnitPoint(x: 0.29, y: 0), endPoint: UnitPoint(x: 0.95, y: 0)), in: RoundedRectangle(cornerRadius: 12))
+          .overlay(RoundedRectangle(cornerRadius: 12).stroke(LinearGradient(colors: colorScheme == .dark ? [accent.reinterpretedAsSRGB().opacity(0.04), .clear] : [RColor.Polymarket.positionGradient.reinterpretedAsSRGB(), .clear], startPoint: .leading, endPoint: UnitPoint(x: 0.75, y: 0)), lineWidth: 1))
       }
       HStack {
         RText(L.t("predictions.position.outcome"), .sub15, weight: .semibold, token: .labelQuaternary)

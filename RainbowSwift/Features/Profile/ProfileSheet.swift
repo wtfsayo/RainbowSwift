@@ -166,7 +166,8 @@ struct ProfileSheet: View {
                     RText(L.t("profiles.records.since") + " " + firstTransaction.formatted(.dateTime.month(.abbreviated).year()), .deprecated14, token: .secondary80)
                   }
                   .padding(.horizontal, 10).frame(height: 30)
-                  .background(LinearGradient(colors: [RColor.Legacy.blueGreyDark.opacity(0.02), RColor.Legacy.blueGreyDark.opacity(0.06)], startPoint: .leading, endPoint: .trailing), in: Capsule())
+                  // src/features/ens/components/profile/RecordTags.tsx:84-86.
+                  .background(LinearGradient(colors: [RColor.Legacy.blueGreyDark.reinterpretedAsSRGB().opacity(0.02), RColor.Legacy.blueGreyDark.reinterpretedAsSRGB().opacity(0.06)], startPoint: .leading, endPoint: .trailing), in: Capsule())
                 }
               }
             }
@@ -450,7 +451,7 @@ struct ProfileSheet: View {
     }
       .rainbowForeground(.action)
       .padding(.horizontal, 10).frame(height: 30)
-      .background(LinearGradient(colors: [RColor.Legacy.appleBlue.opacity(0.02), RColor.Legacy.appleBlue.opacity(0.06)], startPoint: .leading, endPoint: .trailing), in: Capsule())
+      .background(LinearGradient(colors: [RColor.Legacy.appleBlue.reinterpretedAsSRGB().opacity(0.02), RColor.Legacy.appleBlue.reinterpretedAsSRGB().opacity(0.06)], startPoint: .leading, endPoint: .trailing), in: Capsule())
     }
   }
 

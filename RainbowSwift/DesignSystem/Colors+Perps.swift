@@ -6,10 +6,9 @@ extension RColor.Perps {
   static let logoBackground = Color(hex: 0x072723)
   static let logoBorder = Color(hex: 0x1B3833)
   static let logoMint = Color(hex: 0x98FBE4)
-  // PerpsAccentColorContext.tsx:74-80 and HyperliquidButton.tsx:54-59. react-native-linear-gradient resolves these
-  // hex stops in sRGB (RN capture samples 0x72FFD9 under the 12% black overlay as rgb(97,221,188)), not Display P3.
-  static let buttonGradientStart = Color(.sRGB, red: 0x72 / 255, green: 0xFF / 255, blue: 0xD9 / 255)
-  static let buttonGradientEnd = Color(.sRGB, red: 0x3E / 255, green: 0xCF / 255, blue: 0xAD / 255)
+  // src/features/perps/components/HyperliquidButton.tsx:39 uses expo-linear-gradient.
+  static let buttonGradientStart = Color(srgbHex: 0x72FFD9)
+  static let buttonGradientEnd = Color(srgbHex: 0x3ECFAD)
   static let navigationDark = Color(hex: 0x15171A)
   static let navigationLight = Color(hex: 0xFAFAFA)
   static let neutral = Color(hex: 0x677483)

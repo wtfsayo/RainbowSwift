@@ -652,10 +652,8 @@ extension View {
 
 // MARK: - Color space
 //
-// Rainbow sets React Native's default color space to Display P3 (ios/AppDelegate.swift:171-172,
-// `defaultColorSpace() -> RCTColorSpace.displayP3`), so every hex/rgba color string in the RN app is interpreted as
-// Display P3 components, not sRGB. Neutral greys are identical in both spaces; saturated colors (greens, accents, gold)
-// render more vividly. Every color the port builds from RN component values goes through these initializers.
+// RN View/Text colors use Display P3 (ios/AppDelegate.swift:171-172). Expo gradient and Skia color
+// inputs bypass that default and interpret the same channel values as sRGB.
 
 extension UIColor {
   convenience init(rnHex hex: UInt32, alpha: CGFloat = 1) {
@@ -672,6 +670,26 @@ extension UIColor {
 }
 
 extension Color {
+  /// An sRGB hex literal for native graphics pipelines that bypass RN's Display P3 default.
+  init(srgbHex hex: UInt32) {
+    self.init(.sRGB,
+              red: Double((hex >> 16) & 0xFF) / 255,
+              green: Double((hex >> 8) & 0xFF) / 255,
+              blue: Double(hex & 0xFF) / 255,
+              opacity: 1)
+  }
+  /// Reinterpret RN's original P3 channel values at a Skia or Expo graphics boundary.
+  func reinterpretedAsSRGB() -> Color {
+    let source = UIColor(self)
+    return Color(uiColor: UIColor { traits in
+      let p3 = CGColorSpace(name: CGColorSpace.displayP3)!
+      let components = source.resolvedColor(with: traits).cgColor
+        .converted(to: p3, intent: .defaultIntent, options: nil)!.components!
+      return UIColor(red: components[0], green: components[1], blue: components[2], alpha: components[3])
+    })
+  }
+
+
   init(hex: UInt32) {
     self.init(.displayP3,
               red: Double((hex >> 16) & 0xFF) / 255,

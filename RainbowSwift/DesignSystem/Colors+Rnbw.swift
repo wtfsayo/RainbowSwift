@@ -49,8 +49,8 @@ extension RColor {
       static let black: [Color] = [Color(hex: 0x444444), .black]
       // tierVisuals.ts:229-231: expo-linear-gradient resolves these hex stops in sRGB.
       static let basicBadge: [Color] = [
-        Color(.sRGB, red: 43 / 255, green: 128 / 255, blue: 244 / 255),
-        Color(.sRGB, red: 22 / 255, green: 97 / 255, blue: 201 / 255),
+        Color(srgbHex: 0x2B80F4),
+        Color(srgbHex: 0x1661C9),
       ]
       static let basicProgress: [Color] = [Color(hex: 0x2B80F4), Color(hex: 0x1F6FDC)]
       static let blackRainbow: [Color] = [Color(hex: 0xA78BFF), Color(hex: 0x8AD7FF), Color(hex: 0x70D59E), Color(hex: 0xFADA5D), Color(hex: 0xFF9C92), Color(hex: 0xFBAFD0)]
@@ -64,7 +64,7 @@ extension RColor {
       static let diamondTextLight: [Color] = [Color(hex: 0x424749), Color(hex: 0x7CADB4)]
       static let silverBorder = Color(hex: 0xEBEBEB)
       static let goldBorder = Color(hex: 0xFFF4CC)
-      static let basicBorder = Color(.sRGB, red: 105 / 255, green: 168 / 255, blue: 1)
+      static let basicBorder = Color(srgbHex: 0x69A8FF)
       static let silverGlowDark = Color(hex: 0xB2B2B2)
       static let silverGlowLight = Color(hex: 0xD9D9D9)
       static let goldGlowDark = Color(hex: 0xFFDD20)

@@ -68,7 +68,8 @@ struct BrowserHomepage: View {
               HStack(spacing: 12) {
                 ForEach(0..<2, id: \.self) { _ in
                   RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(LinearGradient(colors: [RColor.fillTertiary.opacity(colorScheme == .dark ? 0.048 : 0.025), .clear], startPoint: .top, endPoint: .bottom))
+                    // src/features/dapp-browser/components/Homepage.tsx:503-504.
+                    .fill(LinearGradient(colors: [RColor.fillTertiary.reinterpretedAsSRGB().opacity(colorScheme == .dark ? 0.048 : 0.025), .clear], startPoint: .top, endPoint: .bottom))
                     .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(colorScheme == .dark ? RColor.shellWhiteAlpha0_04 : RColor.shellBlackAlpha0_02, lineWidth: 1))
                     .frame(width: width, height: 137)
                 }

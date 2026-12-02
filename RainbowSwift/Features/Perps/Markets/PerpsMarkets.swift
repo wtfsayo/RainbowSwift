@@ -74,7 +74,7 @@ struct PerpsPrimaryFill: ViewModifier {
     content.background {
       Capsule().fill(colorScheme == .dark
         ? LinearGradient(colors: [RColor.Perps.buttonGradientStart, RColor.Perps.buttonGradientEnd], startPoint: .leading, endPoint: .trailing)
-        : LinearGradient(colors: [perpsGreen, perpsGreen], startPoint: .leading, endPoint: .trailing))
+        : LinearGradient(colors: [perpsGreen.reinterpretedAsSRGB(), perpsGreen.reinterpretedAsSRGB()], startPoint: .leading, endPoint: .trailing))
         .overlay { if colorScheme == .dark { Capsule().fill(RColor.Perps.fundingWash) } }
     }
     .overlay(Capsule().strokeBorder(colorScheme == .dark ? RColor.Perps.sharePillBorder.opacity(4.0 / 3.0) : .clear, lineWidth: 2))

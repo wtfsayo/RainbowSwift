@@ -14,7 +14,7 @@ struct RotatingLearnCard: View {
     let card = Self.cards[index]
     GenericCard(
       color: card.category.shadow,
-      gradient: LinearGradient(colors: card.category.gradient(isDark: colorScheme == .dark), startPoint: .leading, endPoint: .trailing),
+      gradient: LinearGradient(colors: card.category.gradient(isDark: colorScheme == .dark).map { $0.reinterpretedAsSRGB() }, startPoint: .leading, endPoint: .trailing),
       onPress: {
         onPress(card.url)
         // RN RotatingLearnCard.tsx:36 delays rotation by 300ms.
@@ -54,7 +54,7 @@ struct RotatingLearnCard: View {
       }
     }
 
-    /// constants.ts:5-66 `gradient: isDarkMode ? [dark…] : [light…]` per colorway.
+    /// src/components/cards/utils/constants.ts:5-66, rendered by GenericCard.tsx:72-75.
     func gradient(isDark: Bool) -> [Color] {
       switch self {
       case .essentials: return isDark ? [.purple70, .purple60] : [.purple60, RColor.Wallet.learnPurple]

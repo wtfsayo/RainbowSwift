@@ -59,6 +59,57 @@ enum AmountFormatting {
     return currency.symbolFollowsAmount ? number + currency.symbol : currency.symbol + number
   }
 
+  // src/features/currency/utils/formatCurrency.ts:14-42; helpers/strings.ts:123-146.
+  static func marketCurrency(_ value: Double, currency: NativeCurrency) -> String {
+    var text = String(value)
+    if abs(value) >= 0.000001 && abs(value) < 1e21 {
+      text = plainString(Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")) ?? Decimal(value))
+    } else if let exponent = text.firstIndex(of: "e") {
+      var mantissa = String(text[..<exponent])
+      if mantissa.hasSuffix(".0") { mantissa.removeLast(2) }
+      let power = Int(text[text.index(after: exponent)...]) ?? 0
+      text = mantissa + "e" + (power >= 0 ? "+" : "") + String(power)
+    } else if text.hasSuffix(".0") {
+      text.removeLast(2)
+    }
+    let parts = text.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+    let whole = String(parts[0])
+    let wholeValue = Double(whole) ?? 0
+    if wholeValue > 0 {
+      let decimal = Decimal(string: String(value), locale: Locale(identifier: "en_US_POSIX")) ?? Decimal(value)
+      if whole.count <= 6 {
+        let display = nativeDisplay(decimal, currency: currency)
+        return currency.symbolFollowsAmount ? currency.symbol + String(display.dropLast(currency.symbol.count)) : display
+      }
+      let order = min(4, max(0, Int(floor(log10(abs(value)) / 3))))
+      let scaled = Decimal(string: String(value / pow(1000, Double(order))), locale: Locale(identifier: "en_US_POSIX"))!
+      let rounded = plainString(round(scaled, places: currency.decimals))
+      let pieces = rounded.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+      let fraction = pieces.count > 1 ? String(pieces[1]) : ""
+      let padded = fraction + String(repeating: "0", count: max(0, currency.decimals - fraction.count))
+      let number = grouped(Decimal(string: String(pieces[0]))!, fractionDigits: 0) + (currency.decimals > 0 ? "." + padded : "")
+      return currency.symbol + number + ["", "K", "M", "B", "T"][order]
+    }
+    if wholeValue <= -1000 {
+      let order = min(4, max(0, Int(floor(log10(abs(wholeValue)) / 3))))
+      let scaled = Decimal(wholeValue / pow(1000, Double(order)))
+      return currency.symbol + grouped(round(scaled, places: 0), fractionDigits: 0) + ["", "K", "M", "B", "T"][order]
+    }
+    let fraction = parts.count > 1 ? String(parts[1]) : ""
+    let zeros = fraction.prefix(while: { $0 == "0" }).count
+    let significant = fraction.dropFirst(zeros)
+    let digits = significant.isEmpty ? "00" : String((significant + "00").prefix(2))
+    let prefix: String
+    if zeros >= 4 {
+      let subscripts = Array("₀₁₂₃₄₅₆₇₈₉")
+      prefix = "0" + String(String(zeros).compactMap { $0.wholeNumberValue.map { subscripts[$0] } })
+    } else {
+      prefix = String(repeating: "0", count: zeros)
+    }
+    let formattedWhole = whole == "-0" ? "-0" : grouped(Decimal(wholeValue), fractionDigits: 0)
+    return currency.symbol + formattedWhole + "." + prefix + digits
+  }
+
   /// convertAmountToNativeDisplay(value, nativeCurrency) (nativeDisplay.ts:83-97): handleSignificantDecimals with the
   /// currency's decimals, so small totals keep significant digits ($0.0145); right-aligned symbols follow a space.
   static func nativeSignificantDisplay(_ value: Decimal, currency: NativeCurrency) -> String {

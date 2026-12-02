@@ -6,7 +6,7 @@ price=(rn/'src/helpers/formatAssetPrice.ts').read_text()
 strings=(rn/'src/helpers/strings.ts').read_text()
 prefix=(p/'generated-native.ts').read_text().split('let seed=123456789;',1)[0]
 safe='import {\n  divWorklet'+price.split('import {\n  divWorklet',1)[1].split("} from '@/framework/core/safeMath';",1)[0]+"} from '"+str(rn/'src/framework/core/safeMath.ts')+"';\n"
-utils='const subscriptDigits'+strings.split('const subscriptDigits',1)[1].split('\n/*\n  converts',1)[0].replace('export function','function')
+utils='function toSuperscript('+strings.split('export function toSuperscript(',1)[1].split('\n/*\n  converts',1)[0]
 body='interface ThresholdConfig'+price.split('interface ThresholdConfig',1)[1].replace('export function','function')
 js=prefix+safe+utils+'\n'+body+'''
 let seed=0x59871234; function rand(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}

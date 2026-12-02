@@ -20,7 +20,8 @@ struct CashDepositIntroPanel: View {
     }
     .background {
       if signupEnabled {
-        LinearGradient(colors: [RColor.cashIntroGradient, .clear], startPoint: .top, endPoint: .bottom)
+        // src/features/cash/screens/cash-deposit-intro-panel/CashDepositIntroPanel.tsx:24,33-35.
+        LinearGradient(colors: [RColor.cashIntroGradient.reinterpretedAsSRGB(), .clear], startPoint: .top, endPoint: .bottom)
       }
     }
     .alert(L.t("cash.add_wallet.unsupported_title"), isPresented: $showUnsupported) {

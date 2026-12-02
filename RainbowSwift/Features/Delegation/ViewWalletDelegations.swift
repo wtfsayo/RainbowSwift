@@ -120,12 +120,13 @@ struct ViewWalletDelegations: View {
     let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
     return DelegationMenuCard(background: RColor.surfaceSecondary, radius: 24) {
       ZStack {
+        // src/features/delegation/screens/ViewWalletDelegations.tsx:337-340.
         LinearGradient(
           stops: [
-            .init(color: RColor.Delegation.cardGradient[0], location: 0.096),
-            .init(color: RColor.Delegation.cardGradient[1], location: 0.54),
-            .init(color: RColor.Delegation.cardGradient[2], location: 0.82),
-            .init(color: RColor.Delegation.cardGradient[3], location: 1),
+            .init(color: RColor.Delegation.cardGradient[0].reinterpretedAsSRGB(), location: 0.096),
+            .init(color: RColor.Delegation.cardGradient[1].reinterpretedAsSRGB(), location: 0.54),
+            .init(color: RColor.Delegation.cardGradient[2].reinterpretedAsSRGB(), location: 0.82),
+            .init(color: RColor.Delegation.cardGradient[3].reinterpretedAsSRGB(), location: 1),
           ],
           startPoint: .topLeading, endPoint: .bottomTrailing)
 
@@ -146,7 +147,7 @@ struct ViewWalletDelegations: View {
       }
       .overlay {
         shape.strokeBorder(
-          LinearGradient(colors: RColor.Delegation.border, startPoint: UnitPoint(x: 0, y: 0), endPoint: UnitPoint(x: 1.25, y: 1.25)),
+          LinearGradient(colors: RColor.Delegation.border.map { $0.reinterpretedAsSRGB() }, startPoint: UnitPoint(x: 0, y: 0), endPoint: UnitPoint(x: 1.25, y: 1.25)),
           lineWidth: 1.667)
       }
       .clipShape(shape)
@@ -156,11 +157,12 @@ struct ViewWalletDelegations: View {
   private var lockIcon: some View {
     let borderWidth: CGFloat = 1.333
     return ZStack {
+      // src/features/delegation/screens/ViewWalletDelegations.tsx:358-359.
       LinearGradient(
         stops: [
-          .init(color: RColor.Delegation.lockBlue, location: 0.043),
-          .init(color: RColor.Delegation.lockPurple, location: 0.887),
-          .init(color: RColor.Delegation.lockNavy, location: 1),
+          .init(color: RColor.Delegation.lockBlue.reinterpretedAsSRGB(), location: 0.043),
+          .init(color: RColor.Delegation.lockPurple.reinterpretedAsSRGB(), location: 0.887),
+          .init(color: RColor.Delegation.lockNavy.reinterpretedAsSRGB(), location: 1),
         ],
         startPoint: UnitPoint(x: 0, y: 1), endPoint: UnitPoint(x: 1, y: 0))
         .padding(borderWidth)
@@ -335,7 +337,7 @@ private struct SmartWalletStatusBadge: View {
   @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
-    let borderColors = RColor.Delegation.border
+    let borderColors = RColor.Delegation.border.map { $0.reinterpretedAsSRGB() }
     // theme brightRed: #FF5252 dark, #FF7171 light (styles/colors.ts:24,104).
     let inactive = RColor.Legacy.brightRed
     HStack(spacing: 4) {

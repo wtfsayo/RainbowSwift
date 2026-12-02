@@ -271,7 +271,7 @@ struct PolymarketTradeSheet: View {
     ZStack {
       isDark ? RColor.Polymarket.p3Black : RColor.Polymarket.fundingBackgroundLight
       LinearGradient(
-        colors: isDark ? [accent.opacity(0.22), accent.opacity(0)] : [accent.opacity(0), accent.opacity(0.06)],
+        colors: isDark ? [accent.reinterpretedAsSRGB().opacity(0.22), accent.reinterpretedAsSRGB().opacity(0)] : [accent.reinterpretedAsSRGB().opacity(0), accent.reinterpretedAsSRGB().opacity(0.06)],
         startPoint: isDark ? .top : UnitPoint(x: 0.5, y: 0.12),
         endPoint: isDark ? .bottom : UnitPoint(x: 0.5, y: 0.82)
       )
@@ -1332,7 +1332,7 @@ struct PolymarketTradeEntrySheet: View {
         .background {
           ZStack {
             mode.isDark ? RColor.Polymarket.p3Black : RColor.Polymarket.fundingBackgroundLight
-            LinearGradient(colors: mode.isDark ? [accent.opacity(0.22), accent.opacity(0)] : [accent.opacity(0), accent.opacity(0.06)],
+            LinearGradient(colors: mode.isDark ? [accent.reinterpretedAsSRGB().opacity(0.22), accent.reinterpretedAsSRGB().opacity(0)] : [accent.reinterpretedAsSRGB().opacity(0), accent.reinterpretedAsSRGB().opacity(0.06)],
                            startPoint: mode.isDark ? .top : UnitPoint(x: 0.5, y: 0.12),
                            endPoint: mode.isDark ? .bottom : UnitPoint(x: 0.5, y: 0.82))
           }.ignoresSafeArea()

@@ -100,10 +100,10 @@ struct RewardsScreen: View {
                     RoundedRectangle(cornerRadius: 32).fill(RColor.ethereumBrand.opacity(0.06))
                       .overlay {
                         LinearGradient(stops: [
-                          .init(color: RColor.Gradients.rnbwAirdropSummary[0], location: 0.11),
-                          .init(color: RColor.Gradients.rnbwAirdropSummary[1], location: 0.4),
-                          .init(color: RColor.Gradients.rnbwAirdropSummary[2], location: 0.64),
-                          .init(color: RColor.Gradients.rnbwAirdropSummary[3], location: 0.9),
+                          .init(color: RColor.Gradients.rnbwAirdropSummary[0].reinterpretedAsSRGB(), location: 0.11),
+                          .init(color: RColor.Gradients.rnbwAirdropSummary[1].reinterpretedAsSRGB(), location: 0.4),
+                          .init(color: RColor.Gradients.rnbwAirdropSummary[2].reinterpretedAsSRGB(), location: 0.64),
+                          .init(color: RColor.Gradients.rnbwAirdropSummary[3].reinterpretedAsSRGB(), location: 0.9),
                         ], startPoint: .leading, endPoint: .trailing)
                           .frame(width: 448, height: 695).blur(radius: 40).opacity(0.15).offset(y: 55 + 347)
                       }.clipShape(RoundedRectangle(cornerRadius: 32))
@@ -137,7 +137,7 @@ struct RewardsScreen: View {
               RoundedRectangle(cornerRadius: 32)
                 .fill(RColor.Rnbw.white04)
                 .overlay {
-                  LinearGradient(colors: [RColor.Rnbw.rewardsGradientPurple, RColor.Gradients.rnbwAirdropSummary[1], RColor.Gradients.rnbwAirdropSummary[0], RColor.Gradients.rnbwAirdropSummary[3]],
+                  LinearGradient(colors: [RColor.Rnbw.rewardsGradientPurple, RColor.Gradients.rnbwAirdropSummary[1], RColor.Gradients.rnbwAirdropSummary[0], RColor.Gradients.rnbwAirdropSummary[3]].map { $0.reinterpretedAsSRGB() },
                                  startPoint: .leading, endPoint: .trailing)
                     .blur(radius: 40).opacity(0.35).offset(y: 100)
                     .clipShape(RoundedRectangle(cornerRadius: 32))

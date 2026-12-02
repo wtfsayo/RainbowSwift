@@ -489,7 +489,8 @@ struct ChangeWalletSheet: View {
     HStack(alignment: .center, spacing: 12) {
       RText("\u{100371}", .body17, weight: .heavy, color: RColor.FeatureHint.accent)
         .frame(width: 36, height: 36)
-        .background(LinearGradient(colors: [RColor.FeatureHint.accent.opacity(0x1F / 255.0), RColor.FeatureHint.accent.opacity(0x14 / 255.0)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 10))
+        // src/components/tooltips/FeatureHintTooltip.tsx:262-263.
+        .background(LinearGradient(colors: [RColor.FeatureHint.accent.reinterpretedAsSRGB().opacity(0x1F / 255.0), RColor.FeatureHint.accent.reinterpretedAsSRGB().opacity(0x14 / 255.0)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 10))
       VStack(alignment: .leading, spacing: 0) {
         RText(L.t("wallet.change_wallet.edit_hint_tooltip.title"), .sub15, weight: .heavy, color: RColor.grey80, numberOfLines: 1)
         Spacer(minLength: 0)

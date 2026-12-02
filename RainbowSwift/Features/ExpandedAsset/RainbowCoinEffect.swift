@@ -80,7 +80,8 @@ struct RainbowCoinEffect: View {
   @State private var motion = CoinMotion()
 
   var body: some View {
-    let gradient = AngularGradient(colors: colors.isEmpty ? [color, color] : colors,
+    // src/components/rainbow-coin-effect/RainbowCoinEffect.tsx:154-160, Skia sweep gradient.
+    let gradient = AngularGradient(colors: colors.isEmpty ? [color.reinterpretedAsSRGB(), color.reinterpretedAsSRGB()] : colors,
                                    center: UnitPoint(x: -0.25, y: -1.0 / 6.0),
                                    angle: .degrees(motion.gradientRotation))
     ZStack {

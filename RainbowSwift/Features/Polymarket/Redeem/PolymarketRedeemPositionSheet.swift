@@ -39,7 +39,8 @@ struct PolymarketRedeemPositionSheet: View {
     .background {
       ZStack {
         (dark ? RColor.Polymarket.redeemBackgroundDark : RColor.surfaceSecondary)
-        LinearGradient(colors: [accent.opacity(dark ? 0.22 : 0), accent.opacity(dark ? 0 : 0.06)], startPoint: .top, endPoint: .bottom)
+        // src/features/polymarket/screens/polymarket-redeem-position-sheet/PolymarketRedeemPositionSheet.tsx:84.
+        LinearGradient(colors: [accent.reinterpretedAsSRGB().opacity(dark ? 0.22 : 0), accent.reinterpretedAsSRGB().opacity(dark ? 0 : 0.06)], startPoint: .top, endPoint: .bottom)
       }
     }
     .polymarketPanel()
@@ -79,8 +80,8 @@ struct PolymarketRedeemPositionSheet: View {
           Spacer(minLength: 0)
         }
         .padding(.leading, 8).padding(.vertical, 6)
-        .background(LinearGradient(colors: [colorScheme == .dark ? accent.opacity(0.06) : RColor.Polymarket.positionGradient.opacity(0.6), .clear], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(LinearGradient(colors: [colorScheme == .dark ? accent.opacity(0.04) : RColor.Polymarket.positionGradient, .clear], startPoint: .leading, endPoint: .trailing), lineWidth: 1))
+        .background(LinearGradient(colors: [colorScheme == .dark ? accent.reinterpretedAsSRGB().opacity(0.06) : RColor.Polymarket.positionGradient.reinterpretedAsSRGB().opacity(0.6), .clear], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(LinearGradient(colors: [colorScheme == .dark ? accent.reinterpretedAsSRGB().opacity(0.04) : RColor.Polymarket.positionGradient.reinterpretedAsSRGB(), .clear], startPoint: .leading, endPoint: .trailing), lineWidth: 1))
       }
       VStack(alignment: .leading, spacing: 12) {
         HStack {
@@ -115,8 +116,8 @@ struct PolymarketRedeemPositionSheet: View {
       }.padding(.horizontal, 4)
     }
     .padding(12)
-    .background(LinearGradient(colors: [colorScheme == .dark ? accent.opacity(0.14) : RColor.Polymarket.white80, .clear], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 24))
-    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(LinearGradient(colors: [colorScheme == .dark ? accent.opacity(0.06) : .white, .clear], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+    .background(LinearGradient(colors: [colorScheme == .dark ? accent.reinterpretedAsSRGB().opacity(0.14) : RColor.Polymarket.white80, .clear], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 24))
+    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(LinearGradient(colors: [colorScheme == .dark ? accent.reinterpretedAsSRGB().opacity(0.06) : .white, .clear], startPoint: .top, endPoint: .bottom), lineWidth: 1))
   }
 
   private var badgeColor: Color {

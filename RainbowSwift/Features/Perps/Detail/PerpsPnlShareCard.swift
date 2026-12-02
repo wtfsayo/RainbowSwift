@@ -32,7 +32,8 @@ struct PerpsPnlShareCard: View {
     let symbol = trade.fill.coin.components(separatedBy: ":").last ?? trade.fill.coin
     ZStack(alignment: .topLeading) {
       RColor.Perps.shareBackground
-      LinearGradient(stops: [.init(color: .clear, location: 0.17), .init(color: pnlColor.opacity(0.2), location: 1)], startPoint: .top, endPoint: .bottom)
+      // src/features/perps/screens/perps-trade-details-sheet/PnlShareGraphic.tsx:226-227.
+      LinearGradient(stops: [.init(color: .clear, location: 0.17), .init(color: pnlColor.reinterpretedAsSRGB().opacity(0.2), location: 1)], startPoint: .top, endPoint: .bottom)
       Image(positive ? "PerpsPnl-green-arrows-background" : "PerpsPnl-red-arrows-background")
         .resizable().scaledToFill().frame(width: width, height: height).clipped()
       HStack(spacing: 0) {

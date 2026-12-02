@@ -45,6 +45,33 @@ struct DiscoverSurfaceNode: Identifiable, Codable {
     return true
   }
 }
+// tokenLineChartsStore.ts:15-16,85-98; downsampleCompactLineChartData.ts:27-60.
+struct DiscoverChartPoint: Hashable, Sendable {
+  let time: Double
+  let price: Double
+
+  static func tokenPoints(_ raw: [[Double]]) -> [DiscoverChartPoint] {
+    let points = raw.compactMap { point -> DiscoverChartPoint? in
+      guard point.count >= 2, point[0].isFinite, point[1].isFinite else { return nil }
+      let seconds = point[0] > 1_000_000_000_000 ? floor(point[0] / 1000) : point[0]
+      return DiscoverChartPoint(time: seconds, price: Double(Float(point[1])))
+    }
+    guard points.count > 24 else { return points }
+    let last = points.count - 1
+    var result = [points[0]]
+    for index in 1..<23 {
+      let start = index * last / 23
+      let end = max(start + 1, (index + 1) * last / 23)
+      let bucket = points[start...min(end, last - 1)]
+      let count = Double(bucket.count)
+      result.append(DiscoverChartPoint(time: (bucket.reduce(0) { $0 + $1.time } / count).rounded(),
+                                       price: Double(Float(bucket.reduce(0) { $0 + $1.price } / count))))
+    }
+    result.append(points[last])
+    return result
+  }
+}
+
 struct DiscoverMarketToken: Identifiable, Sendable {
   let id: String
   let address: String
@@ -56,7 +83,7 @@ struct DiscoverMarketToken: Identifiable, Sendable {
   let price: Double
   let priceUpdatedAt: Double
   let change: Double
-  let points: [Double]
+  let points: [DiscoverChartPoint]
 
   func walletAsset(networks: [Int: BackendNetwork]) -> WalletAsset {
     let asset = PlatformAsset(address: address, chainId: LossyInt(chainId), name: name, symbol: symbol,
@@ -320,7 +347,7 @@ enum DiscoverLoadState {
     func number(_ value: Any?) -> Double { (value as? NSNumber)?.doubleValue ?? Double(value as? String ?? "") ?? 0 }
     let charts = token["priceCharts"] as? [String: Any]
     let day = charts?["day"] as? [String: Any]
-    let points = (day?["points"] as? [[Double]] ?? []).compactMap { $0.count > 1 ? $0[1] : nil }
+    let points = DiscoverChartPoint.tokenPoints(day?["points"] as? [[Double]] ?? [])
     return DiscoverMarketToken(id: ref, address: address, chainId: chain, name: name, symbol: symbol, decimals: decimals,
       iconURL: (token["iconUrl"] as? String).flatMap(URL.init(string:)), price: number(price["value"]), priceUpdatedAt: number(price["updatedAt"]), change: number(price["relativeChange24h"]), points: points)
   }

@@ -17,7 +17,7 @@ struct RnbwStakingLearnScreen: View {
       } else {
     ZStack(alignment: .top) {
       (colorScheme == .dark ? RColor.Rnbw.darkBackground : RColor.Rnbw.learnBackgroundLight).ignoresSafeArea()
-      LinearGradient(colors: [(colorScheme == .dark ? RColor.Rnbw.learnGradientDark : RColor.Rnbw.learnGradientLight).opacity(0.2), .clear], startPoint: .top, endPoint: .bottom)
+      LinearGradient(colors: [(colorScheme == .dark ? RColor.Rnbw.learnGradientDark : RColor.Rnbw.learnGradientLight).reinterpretedAsSRGB().opacity(0.2), .clear], startPoint: .top, endPoint: .bottom)
         .frame(height: 300).ignoresSafeArea(edges: .top)
       if let fee = store.exitFeePercentage {
         VStack(spacing: 0) {
@@ -91,8 +91,9 @@ private struct RnbwPrimaryButtonSurface: ViewModifier {
   var fillOpacity = 1.0
   func body(content: Content) -> some View {
     content
-      .background { Capsule().fill(LinearGradient(colors: RColor.RnbwButton.fill, startPoint: .top, endPoint: .bottom)).opacity(fillOpacity) }
-      .overlay(Capsule().strokeBorder(LinearGradient(colors: RColor.RnbwButton.border, startPoint: .top, endPoint: .bottom), lineWidth: 1))
+      // src/features/rnbw-membership/components/RnbwButton/RnbwButtonSurface.tsx:58-64.
+      .background { Capsule().fill(LinearGradient(colors: RColor.RnbwButton.fill.map { $0.reinterpretedAsSRGB() }, startPoint: .top, endPoint: .bottom)).opacity(fillOpacity) }
+      .overlay(Capsule().strokeBorder(LinearGradient(colors: RColor.RnbwButton.border.map { $0.reinterpretedAsSRGB() }, startPoint: .top, endPoint: .bottom), lineWidth: 1))
       .shadow(color: colorScheme == .dark ? RColor.RnbwButton.glowDark : .clear, radius: 15)
   }
 }
