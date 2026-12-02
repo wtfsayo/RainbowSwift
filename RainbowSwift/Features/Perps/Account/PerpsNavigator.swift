@@ -199,7 +199,7 @@ struct PerpsAccountScreen: View {
     HStack(spacing: 12) {
       RainbowCoinIcon(icon: URL(string: "https://rainbowme-res.cloudinary.com/image/upload/v1668633498/assets/ethereum/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.png"), symbol: "USDC", size: 40)
       VStack(alignment: .leading, spacing: 10) {
-        RText(L.t("perps.account.available_balance").uppercased(), .mini11, weight: .heavy, token: .labelSecondary)
+        RText(L.t("perps.account.available_balance").uppercased(), .mini11, weight: .heavy, token: .labelSecondary).fixedSize(horizontal: true, vertical: false) // AccountBalanceCard.tsx:38-43
         RText(perpsFormatUSD(availableBalance), .body17, weight: .heavy, color: accent.opacity(availableBalance == 0 ? 0.4 : 1))
       }
       Spacer()

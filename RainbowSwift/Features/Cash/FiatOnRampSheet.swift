@@ -67,8 +67,9 @@ struct FiatOnRampSheet: View {
           .frame(width: 14, height: 14).frame(width: 24, height: 24).background(accent(provider.metadata.accentColor), in: Circle())
         RText(provider.content.title, .title20, weight: .heavy)
       }
-      RText(provider.content.description, .body17, weight: .semibold, token: .labelSecondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
+      // ProviderCard.tsx:137-140 uses native Text word wrapping.
+      CashNativeWrappingText(text: provider.content.description, lineHeight: 22, color: RColor.labelSecondary)
+        .modifier(CapsizeTrim(size: 17, lineHeight: 22))
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(alignment: .top, spacing: 16) {
           ForEach(Array(provider.content.callouts.enumerated()), id: \.offset) { _, callout in

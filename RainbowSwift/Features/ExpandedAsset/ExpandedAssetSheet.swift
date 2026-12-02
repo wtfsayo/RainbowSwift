@@ -1365,16 +1365,10 @@ private enum AssetSheetAPI {
       }
       let data: Payload?
     }
-    guard let url = URL(string: Env.metadataGraphQLURL) else { throw URLError(.badURL) }
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONSerialization.data(withJSONObject: [
-      "query": "query marketStats($chainID: Int!, $address: String!) { stats(chainID: $chainID, address: $address) { summary { duration stats { transactions buys sells volume buyVolume sellVolume uniques buyers sellers priceChangePct } } } }",
-      "operationName": "marketStats",
-      "variables": ["chainID": asset.chainId, "address": asset.address]
-    ])
+    let request = try expandedAssetMetadataRequest(
+      query: "query marketStats($chainID: Int!, $address: String!) { stats(chainID: $chainID, address: $address) { summary { duration stats { transactions buys sells volume buyVolume sellVolume uniques buyers sellers priceChangePct } } } }",
+      operation: "marketStats", variables: ["chainID": asset.chainId, "address": asset.address]
+    )
     let response: Response = try await decodeSuccessfulResponse(request)
     let labels = ["5m": "5m", "5min": "5m", "1h": "1h", "1hr": "1h",
                   "4h": "4h", "4hr": "4h", "24h": "24h", "24hr": "24h"]
@@ -1394,16 +1388,11 @@ private enum AssetSheetAPI {
       struct Payload: Decodable { let tokenInteractions: [AssetInteraction?]? }
       let data: Payload?
     }
-    guard let url = URL(string: Env.metadataGraphQLURL) else { throw URLError(.badURL) }
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONSerialization.data(withJSONObject: [
-      "query": "query interactionsWithToken($chainID: Int!, $address: String!, $tokenAddress: String!, $currency: String) { tokenInteractions(chainID: $chainID, address: $address, tokenAddress: $tokenAddress, currency: $currency) { interactedAt direction type amount price explorerURL } }",
-      "operationName": "interactionsWithToken",
-      "variables": ["chainID": asset.chainId, "address": account, "tokenAddress": asset.address, "currency": currency]
-    ])
+    let request = try expandedAssetMetadataRequest(
+      query: "query interactionsWithToken($chainID: Int!, $address: String!, $tokenAddress: String!, $currency: String) { tokenInteractions(chainID: $chainID, address: $address, tokenAddress: $tokenAddress, currency: $currency) { interactedAt direction type amount price explorerURL } }",
+      operation: "interactionsWithToken",
+      variables: ["chainID": asset.chainId, "address": account, "tokenAddress": asset.address, "currency": currency]
+    )
     let response: Response = try await decodeSuccessfulResponse(request)
     let result = response.data?.tokenInteractions?.compactMap { $0 } ?? []
     WalletDataCache.save(result, name: "token-interactions-\(asset.chainId)", address: asset.address, currency: currency + "-" + account, version: 2)
@@ -1411,15 +1400,10 @@ private enum AssetSheetAPI {
   }
 
   private static func request<T: Decodable>(query: String, operation: String, asset: WalletAsset) async throws -> T {
-    guard let url = URL(string: Env.metadataGraphQLURL) else { throw URLError(.badURL) }
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONSerialization.data(withJSONObject: [
-      "query": query, "operationName": operation,
-      "variables": ["address": asset.address, "chainId": asset.chainId, "currency": NativeCurrency.selected.code]
-    ])
+    let request = try expandedAssetMetadataRequest(
+      query: query, operation: operation,
+      variables: ["address": asset.address, "chainId": asset.chainId, "currency": NativeCurrency.selected.code]
+    )
     return try await decodeSuccessfulResponse(request)
   }
 }

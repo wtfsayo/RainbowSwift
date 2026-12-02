@@ -146,7 +146,8 @@ struct DappBrowserScreen: View {
         DispatchQueue.main.async { UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil) }
       } else { syncAddress() }
     }
-    .panModalSheet(isPresented: $showingControlPanel, topOffset: 0, cornerRadius: 0, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
+    // navigation/config.tsx:197-205 dims by 0.7; DappControlPanel draws that backdrop itself.
+    .panModalSheet(isPresented: $showingControlPanel, topOffset: 0, cornerRadius: 0, backdropOpacity: 0, background: .clear, showsHandle: false, transitionDuration: 0.3, springDamping: 1) {
       DappControlPanel(origin: store.active.isHome ? nil : store.active.url)
     }
     .sheet(item: Binding(get: { store.requestQueue.current }, set: { _ in })) { request in

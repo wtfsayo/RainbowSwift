@@ -4,6 +4,7 @@
 // AddWalletList.tsx:14 / Separator.tsx:16-25: divider60, 2pt thick, stack 24.
 // First wallet: cloud, seed, hardware (experimental flag), watch; press scale .9.
 import SwiftUI
+import UIKit
 
 struct AddWalletSheet: View {
   var isFirstWallet = true
@@ -87,11 +88,13 @@ struct AddWalletSheet: View {
         VStack(alignment: .leading, spacing: 16) {
           Image(image).resizable().frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 32))
             .padding(-12)
-          RText(title, .title20, weight: .heavy)
-            .fixedSize(horizontal: false, vertical: true)
+          AddWalletWrappedText(text: title, type: .title20, weight: .heavy, token: .label)
+            .modifier(CapsizeTrim(size: RainbowType.title20.size, lineHeight: RainbowType.title20.lineHeight))
+            .padding(.vertical, -(RainbowType.title20.lineHeight - (FontMetrics.ascent + FontMetrics.descent) / FontMetrics.unitsPerEm * RainbowType.title20.size) / 2)
             .frame(width: UIScreen.main.bounds.width - 78, alignment: .leading)
-          RText(description, .sub15, weight: .semibold, token: descriptionToken)
-            .fixedSize(horizontal: false, vertical: true)
+          AddWalletWrappedText(text: description, type: .sub15, weight: .semibold, token: descriptionToken)
+            .modifier(CapsizeTrim(size: RainbowType.sub15.size, lineHeight: RainbowType.sub15.lineHeight))
+            .padding(.vertical, -(RainbowType.sub15.lineHeight - (FontMetrics.ascent + FontMetrics.descent) / FontMetrics.unitsPerEm * RainbowType.sub15.size) / 2)
             .frame(width: UIScreen.main.bounds.width - 78, alignment: .leading)
         }
         .frame(width: UIScreen.main.bounds.width - 78, alignment: .leading)
@@ -103,5 +106,43 @@ struct AddWalletSheet: View {
     }
     .buttonStyle(.pressAnimation(scaleTo: 0.9))
     .accessibilityIdentifier(testID ?? "")
+  }
+}
+
+// RN Text uses native word wrapping rather than SwiftUI's balanced line breaking.
+private struct AddWalletWrappedText: UIViewRepresentable {
+  let text: String
+  let type: RainbowType
+  let weight: RainbowWeight
+  let token: RForeground
+  @Environment(\.colorMode) private var colorMode
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.rainbowAccentColor) private var accent
+
+  func makeUIView(context: Context) -> UILabel {
+    let label = UILabel()
+    label.numberOfLines = 0
+    label.lineBreakMode = .byWordWrapping
+    label.lineBreakStrategy = []
+    return label
+  }
+
+  func updateUIView(_ label: UILabel, context: Context) {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.lineBreakMode = .byWordWrapping
+    paragraph.lineBreakStrategy = []
+    paragraph.minimumLineHeight = type.lineHeight
+    paragraph.maximumLineHeight = type.lineHeight
+    label.attributedText = NSAttributedString(string: text, attributes: [
+      .font: UIFont(name: weight.rawValue, size: type.size) ?? UIFont.systemFont(ofSize: type.size),
+      .foregroundColor: UIColor(token.resolve(mode: colorMode ?? (colorScheme == .dark ? .dark : .light), accent: accent)),
+      .kern: type.tracking,
+      .paragraphStyle: paragraph,
+    ])
+  }
+
+  func sizeThatFits(_ proposal: ProposedViewSize, uiView: UILabel, context: Context) -> CGSize? {
+    guard let width = proposal.width else { return nil }
+    return CGSize(width: width, height: uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
   }
 }

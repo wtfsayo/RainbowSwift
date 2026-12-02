@@ -10,7 +10,6 @@ struct CashDepositIntroPanel: View {
   @State private var showUnsupported = false
   @Environment(\.colorScheme) private var colorScheme
 
-  private let featureType = RainbowType(size: 17, lineHeight: 17 * 1.35, tracking: 0.37, weight: .semibold)
 
   var body: some View {
     Group {
@@ -34,15 +33,13 @@ struct CashDepositIntroPanel: View {
           .accessibilityIdentifier("cash-deposit-intro-sign-in")
       }.padding(.horizontal, 24).padding(.top, 28)
       VStack(spacing: 0) {
-        Text("$")
-          .font(.custom(RainbowWeight.black.rawValue, size: 118))
-          .tracking(0.37)
-          .foregroundStyle(RColor.cashIntroBlue)
+        // CashDepositIntroPanel.tsx:120-123,208-213 overrides the 64pt
+        // token's font and line box while keeping its capsize margins.
+        CashIntroDollar()
           .frame(height: 120)
           .rotationEffect(.degrees(-4.7), anchor: .center)
           .shadow(color: RColor.cashIntroBlue.opacity(colorScheme == .dark ? 0.2 : 0), radius: 36)
-          .padding(.top, -47.0 / 3.0)
-          .padding(.bottom, -46.0 / 3.0)
+          .modifier(CapsizeTrim(size: 64, lineHeight: 76))
         VStack(spacing: 24) {
           // CashDepositIntroPanel.tsx:126-132,196-200,229-232 overrides the
           // rendered line boxes but retains the 17pt and 44pt token trims.
@@ -81,9 +78,8 @@ struct CashDepositIntroPanel: View {
     HStack(spacing: 16) {
       RText(icon, .heading30, weight: .medium, token: .blue, align: .center).frame(width: 40)
       // CashDepositIntroFeatureRow.tsx:16-23 gives the copy the row's remaining width.
-      RText(text, featureType)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
+      CashNativeWrappingText(text: text, lineHeight: 17 * 1.35, color: RColor.label)
+        .modifier(CapsizeTrim(size: 17, lineHeight: 17 * 1.35))
         .layoutPriority(1)
     }.frame(maxWidth: .infinity, alignment: .leading)
   }
@@ -105,6 +101,65 @@ struct CashDepositIntroPanel: View {
       }.padding(.top, 32)
     }.padding(.horizontal, 32).padding(.top, 52).padding(.bottom, 20)
       .accessibilityIdentifier("cash-deposit-intro-signup-paused")
+  }
+}
+
+private struct CashIntroDollar: UIViewRepresentable {
+  func makeUIView(context: Context) -> UILabel {
+    let label = UILabel()
+    label.textAlignment = .center
+    return label
+  }
+
+  func updateUIView(_ label: UILabel, context: Context) {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.alignment = .center
+    paragraph.minimumLineHeight = 120
+    paragraph.maximumLineHeight = 120
+    label.attributedText = NSAttributedString(string: "$", attributes: [
+      .font: UIFont(name: RainbowWeight.black.rawValue, size: 118) ?? UIFont.systemFont(ofSize: 118, weight: .black),
+      .foregroundColor: UIColor(RColor.cashIntroBlue),
+      .kern: 0.37,
+      .paragraphStyle: paragraph,
+    ])
+  }
+
+  func sizeThatFits(_ proposal: ProposedViewSize, uiView: UILabel, context: Context) -> CGSize? {
+    uiView.sizeThatFits(CGSize(width: proposal.width ?? .greatestFiniteMagnitude, height: 120))
+  }
+}
+
+// RN Text uses native word wrapping; SwiftUI's balanced wrapping breaks earlier at the same row width.
+struct CashNativeWrappingText: UIViewRepresentable {
+  let text: String
+  let lineHeight: CGFloat
+  let color: Color
+
+  func makeUIView(context: Context) -> UILabel {
+    let label = UILabel()
+    label.numberOfLines = 0
+    label.lineBreakMode = .byWordWrapping
+    label.lineBreakStrategy = []
+    return label
+  }
+
+  func updateUIView(_ label: UILabel, context: Context) {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.lineBreakMode = .byWordWrapping
+    paragraph.lineBreakStrategy = []
+    paragraph.minimumLineHeight = lineHeight
+    paragraph.maximumLineHeight = lineHeight
+    label.attributedText = NSAttributedString(string: text, attributes: [
+      .font: UIFont(name: RainbowWeight.semibold.rawValue, size: 17) ?? UIFont.systemFont(ofSize: 17, weight: .semibold),
+      .foregroundColor: UIColor(color),
+      .kern: 0.37,
+      .paragraphStyle: paragraph,
+    ])
+  }
+
+  func sizeThatFits(_ proposal: ProposedViewSize, uiView: UILabel, context: Context) -> CGSize? {
+    guard let width = proposal.width else { return nil }
+    return CGSize(width: width, height: uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
   }
 }
 

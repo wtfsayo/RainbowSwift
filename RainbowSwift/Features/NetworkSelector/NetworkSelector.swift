@@ -94,6 +94,7 @@ struct NetworkSelector: View {
       VStack(spacing: 0) {
         RText(selectorTitle ?? L.t("network_selector.network"), .title20, weight: .heavy)
           .frame(maxWidth: .infinity).frame(height: 66)
+          .overlay(alignment: .bottom) { RColor.separatorTertiary.frame(height: 1) }
           .overlay(alignment: .trailing) {
             if isSearching {
               Button(L.t("button.cancel")) {
@@ -177,6 +178,7 @@ struct NetworkSelector: View {
         }
       }
       .frame(height: 66)
+      .overlay(alignment: .bottom) { RColor.separatorTertiary.frame(height: 1) }
       ScrollView {
         VStack(spacing: 14) {
           if !editing && !isSearching && (canSelectAllNetworks ?? true) {
@@ -287,6 +289,7 @@ struct NetworkSelector: View {
     return VStack(spacing: 0) {
       RText(L.t("expanded_state.swap_details_v2.preferred_network"), .title20, weight: .heavy)
         .frame(maxWidth: .infinity).frame(height: 66)
+        .overlay(alignment: .bottom) { RColor.separatorTertiary.frame(height: 1) }
         .overlay(alignment: .trailing) {
           if isSearching {
             Button(L.t("button.cancel")) {
@@ -354,7 +357,7 @@ struct NetworkSelector: View {
       .frame(height: min(panelHeight - 66, (listContentHeight > 0 ? listContentHeight : panelHeight - 66) + (expanded ? 60 : 0)))
     }
     .padding(.horizontal, 18)
-    .frame(maxHeight: height * 0.875 - topInset - 10)
+    .frame(maxHeight: height * 0.875 - topInset)
     .background(colorScheme == .dark ? RColor.browserCardNoImage : RColor.surfacePrimary, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: 42, style: .continuous).stroke(RColor.separatorSecondary, lineWidth: 4.0 / 3.0))
     .overlay(alignment: .top) {

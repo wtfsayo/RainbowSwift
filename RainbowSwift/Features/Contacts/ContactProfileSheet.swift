@@ -49,6 +49,8 @@ struct ContactProfileSheet: View {
         .frame(height: 28)
         .multilineTextAlignment(.center)
         .textInputAutocapitalization(.words)
+        // ProfileNameInput.js:10-18; Input.tsx:21 disables autocorrection.
+        .autocorrectionDisabled()
         .focused($nameFocused)
         .accessibilityIdentifier("wallet-info-input")
         .submitLabel(.done)

@@ -401,7 +401,9 @@ private struct TransactionIdentityTile: View {
     }
     .padding(.horizontal, 20)
     .frame(maxWidth: .infinity).frame(height: 135)
-    .background((dominantColor ?? avatarColor).opacity(0.08), in: RoundedRectangle(cornerRadius: 30))
+    // TransactionMasthead.tsx:119-152 uses the numeric account color as the tint
+    // when no dominant image color exists; its RGB channels are black.
+    .background((dominantColor ?? (account == nil ? avatarColor : .black)).opacity(0.08), in: RoundedRectangle(cornerRadius: 30))
     .task(id: address) {
       ensName = nil
       ensImage = nil
@@ -788,7 +790,7 @@ private struct PendingTransactionDetailsSheet: View {
   @State private var copyFeedback = TransactionCopyFeedback()
 
   private var presentationStatus: String? {
-    pending.resolution == nil ? nil : pending.resolution == "failed" ? "failed" : "confirmed"
+    pending.resolution == nil ? "pending" : pending.resolution == "failed" ? "failed" : "confirmed"
   }
   private var statusToken: RForeground { TransactionDetailsStatus.token(presentationStatus) }
   private var statusGradientColor: Color { TransactionDetailsStatus.gradient(presentationStatus) }

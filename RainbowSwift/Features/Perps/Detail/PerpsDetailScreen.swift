@@ -273,7 +273,9 @@ struct PerpsDetailScreen: View {
     .watchingModeAlert(inSheet: true)
     .task(id: app.account?.address) {
       guard let address = app.account?.address else { return }
-      if store.markets.isEmpty { await store.refresh(address: address) }
+      // hyperliquidAccountStore.ts:41-50 fetches account data independently of market metadata.
+      store.restore(address: address)
+      if store.availableBalance == nil || store.markets.isEmpty { await store.refresh(address: address) }
       do { try await store.refreshHistory(address: address) }
       catch { if !Task.isCancelled { Log.warn("[perps] history refresh failed: \(error.localizedDescription)") } }
       do { try await store.refreshOrders(address: address) }
@@ -464,6 +466,7 @@ private struct PerpsPriceChart: View {
           .id(range)
         }
       }
+      .frame(height: 286) // CandlestickChart.tsx:1875,1888 keeps the chart viewport during loading.
       // PerpDetailScreen.tsx:133-142 uses TimeframeSelector without the chart type toggle.
       TimeframeSelector(items: PerpsChartRange.allCases, selected: range,
                         label: { $0.label }, scrollable: true,

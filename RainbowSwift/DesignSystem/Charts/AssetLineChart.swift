@@ -275,7 +275,8 @@ struct MultiSeriesLineChart: View {
                             height: max(1, geometry.size.height - 33))
           ZStack(alignment: .topLeading) {
             Canvas { context, _ in
-              for i in 0...4 {
+              // PolymarketChartManager.ts:746,805-825 draws four grid lines, excluding the bottom edge.
+              for i in 0..<4 {
                 let y = rect.height * CGFloat(i) / 4
                 var grid = Path()
                 grid.move(to: CGPoint(x: 0, y: y))

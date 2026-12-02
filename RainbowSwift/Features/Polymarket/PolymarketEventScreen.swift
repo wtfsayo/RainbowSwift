@@ -371,7 +371,12 @@ struct PolymarketEventScreen: View {
     let active = markets.filter { $0.closed != true }
     let resolved = markets.filter { $0.closed == true }
     return VStack(alignment: .leading, spacing: 20) {
-      RText(L.t("predictions.event.outcomes"), .title20, weight: .heavy)
+      // MarketsSection.tsx:32-39 includes the event-colored outcomes icon.
+      HStack(spacing: 10) {
+        Text("􀢊").font(.custom(RainbowWeight.bold.rawValue, size: 17))
+          .foregroundStyle(colorScheme == .dark ? RColor.label.opacity(0.4) : (store.eventColor ?? PolymarketTeamColors.colorBySeed(event.id)).color(isDark: false))
+        RText(L.t("predictions.event.outcomes"), .title20, weight: .heavy)
+      }
       if markets.count == 1, let market = markets.first {
         VStack(spacing: 8) {
           ForEach(Array(market.outcomeNames.enumerated()), id: \.offset) { index, outcome in
@@ -467,7 +472,7 @@ struct PolymarketEventScreen: View {
         if resolved {
           HStack(spacing: 6) {
             if !single {
-              Text(won ? "􀆅" : "􀆄").font(.system(size: 13, weight: .heavy)).foregroundStyle(.white)
+              Text(won ? "􀆅" : "􀆄").font(.custom(RainbowWeight.heavy.rawValue, size: 13)).foregroundStyle(.white) // ResolvedMarketRow.tsx:87-90
             }
             RText(L.t(won ? "predictions.outcomes.yes_badge" : "predictions.outcomes.no_badge"), .sub15, weight: .heavy, color: .white)
           }

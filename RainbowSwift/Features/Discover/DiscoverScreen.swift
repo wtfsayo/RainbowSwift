@@ -34,6 +34,7 @@ struct DiscoverScreen: View {
   @State private var selectedAsset: WalletAsset?
   @State private var spinnerRotating = false
   @FocusState private var searchFocused: Bool
+  @State private var restoreSearchFocus = false
 
   var body: some View {
     let dark = colorMode?.isDark ?? (colorScheme == .dark)
@@ -72,6 +73,7 @@ struct DiscoverScreen: View {
           }
           if searching {
             DiscoverSearchResults(store: store, query: query) { token in
+              restoreSearchFocus = searchFocused
               searchFocused = false
               selectedAsset = app.assetStore.userAssets?.first { $0.chainId == token.chainId && $0.address.lowercased() == token.address.lowercased() }
                 ?? token.walletAsset(networks: store.networks)
@@ -133,7 +135,11 @@ struct DiscoverScreen: View {
       async let discover: Void = surface.load()
       _ = await (networks, favorites, discover)
     }
-    .expandedAssetSheet(item: $selectedAsset) { asset in
+    .expandedAssetSheet(item: $selectedAsset, onDismiss: {
+      // DiscoverSearch.tsx:68-79 leaves the search input focused when opening an asset.
+      if restoreSearchFocus && searching && router.selectedTab == .discover { searchFocused = true }
+      restoreSearchFocus = false
+    }) { asset in
       ExpandedAssetSheet(asset: asset) { selectedAsset = nil; router.presentSend(nil) }
     }
   }

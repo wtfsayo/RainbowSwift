@@ -478,7 +478,8 @@ struct SettingsSheet: View {
       } label: {
         RText("\(Self.appVersion) · \(Self.installType)", .deprecated14, weight: .bold, resolvedColor: { [self] mode, contextAccent in RForeground.secondary60.resolve(mode: mode, accent: contextAccent).opacity(0.5) })
           .padding(.horizontal, 40).contentShape(Rectangle())
-      }.buttonStyle(.plain).padding(.top, 32).padding(.bottom, 14)
+      // AppVersionStamp.tsx:14-17 has 32pt top and no bottom padding on iOS.
+      }.buttonStyle(.plain).padding(.top, 32)
         .accessibilityIdentifier("app-version-stamp")
         }
       }
@@ -875,13 +876,18 @@ struct SettingsSheet: View {
         if BackupsStore.backupProvider == .manual {
           VStack(alignment: .leading, spacing: 12) {
             cloudBackupButton
-            RText(L.t("wallet.back_ups.cloud_backup_description", ["cloudPlatform": "iCloud"]), .caption14, token: .secondary60)
+            Text(backupDescription)
+              .font(.custom(RainbowWeight.regular.rawValue, size: 14))
+              .tracking(RainbowType.deprecated14.tracking)
+              .foregroundStyle(RColor.secondary60)
+              .modifier(CapsizeTrim(size: RainbowType.deprecated14.size, lineHeight: RainbowType.deprecated14.lineHeight))
               .padding(.horizontal, 16)
-            Button { cloudState.showingBackupLearn = true } label: {
-              Text(L.t("wallet.back_ups.cloud_backup_link"))
-                .font(.custom(RainbowWeight.medium.rawValue, size: 14)).foregroundStyle(RColor.Legacy.appleBlue)
-            }.padding(.horizontal, 16)
-          }
+              .environment(\.openURL, OpenURLAction { url in
+                guard url == URL(string: "rainbow-settings://backup-learn")! else { return .systemAction }
+                cloudState.showingBackupLearn = true
+                return .handled
+              })
+          }.padding(.top, 12)
         }
         if BackupsStore.backupProvider == .cloud {
           group {
@@ -1038,6 +1044,7 @@ struct SettingsSheet: View {
 
   private var walletBackup: some View {
     ScrollView {
+      VStack(spacing: 0) {
       if let account = secretState.backupAccount {
         if !account.isReadOnly {
           let backedUp = isBackedUp(account)
@@ -1140,6 +1147,7 @@ struct SettingsSheet: View {
               .padding(.horizontal, 16)
           }.padding(.horizontal, 19).padding(.top, 24)
         }
+      }
       }
     }.background(RColor.surfacePrimary)
   }

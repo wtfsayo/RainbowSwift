@@ -2,6 +2,15 @@
 import SwiftUI
 import UIKit
 
+private extension UniqueToken {
+  // simplehash/utils.ts:36-56 permits ERC-721/1155 except POAP.
+  var isTransferSendable: Bool {
+    let standard = standard?.lowercased()
+    return (standard == "erc721" || standard == "erc1155")
+      && contractAddress?.lowercased() != "0x22c1f6050e56d2876009903609a2cc3fef83b415"
+  }
+}
+
 struct SendNFTPicker: View {
   let store: NFTStore
   let onSelect: (UniqueToken) -> Void
@@ -16,11 +25,7 @@ struct SendNFTPicker: View {
   private var families: [Family] {
     var grouped: [String: [UniqueToken]] = [:]
     for collection in store.collections {
-      for token in store.tokens[collection.id.lowercased()] ?? [] {
-        // simplehash/utils.ts:36-56 permits ERC-721/1155 except POAP.
-        let standard = token.standard?.lowercased()
-        guard standard == "erc721" || standard == "erc1155",
-              token.contractAddress?.lowercased() != "0x22c1f6050e56d2876009903609a2cc3fef83b415" else { continue }
+      for token in store.tokens[collection.id.lowercased()] ?? [] where token.isTransferSendable {
         grouped[token.collectionName ?? collection.name, default: []].append(token)
       }
     }
@@ -292,10 +297,16 @@ struct SendNFTFlow: View {
 
   private var previewSize: CGSize {
     let screen = UIScreen.main.bounds.size
-    let maxWidth = screen.width - 38
-    let maxHeight = screen.height - (screen.height >= 812 ? 440 : screen.height <= 568 ? 360 : 420)
-    let scale = min(maxWidth / imageSize.width, maxHeight / imageSize.height)
-    return CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
+    // UniqueTokenExpandedStateContent.tsx:42-65 does not forward width or height;
+    // ZoomableWrapper.tsx:117-145 uses its 24pt horizontal inset and half-height cap.
+    let maxWidth = screen.width - 48
+    let topInset = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0
+    let maxHeight = (screen.height - topInset) / 2
+    let ratio = imageSize.width / imageSize.height
+    if ratio >= 1 { return CGSize(width: maxWidth, height: maxWidth / ratio) }
+    let height = min(maxWidth / ratio, maxHeight)
+    return CGSize(width: height * ratio, height: height)
   }
 
   private var artwork: some View {
@@ -307,7 +318,7 @@ struct SendNFTFlow: View {
     gasBalance = nil
     guard let account = app.account, !account.isReadOnly, let recipient, let chainId = network?.id,
           let network = TransferNetwork.broadcasting(chainId: chainId), let contract = token.contractAddress,
-          token.isSendable == true else { return }
+          token.isTransferSendable else { return }
     do {
       var records: ENSRecords?
       var available: Set<ENSTransferOption> = []

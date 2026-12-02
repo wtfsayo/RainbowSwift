@@ -95,8 +95,7 @@ struct ConnectedAppsSheet: View {
       .frame(height: CGFloat(80 * min(walletConnect.sessions.count, 7) + (walletConnect.sessions.isEmpty ? 60 : 20)))
     }
     .frame(maxWidth: .infinity, alignment: .top)
-    // ConnectedDappsSheet.js:52-69 sizes the sheet to its title and visible rows.
-    .padding(.bottom, bottomInset)
+    // ConnectedDappsSheet.js:56-69 puts the bottom inset inside the fixed-height scroll content.
     .panModalContent()
     .background(RColor.surfacePrimary.ignoresSafeArea())
     .overlay(alignment: .top) {

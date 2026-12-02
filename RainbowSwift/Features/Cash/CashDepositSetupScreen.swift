@@ -21,6 +21,7 @@ struct CashDepositSetupScreen: View {
   @State private var selectedDate = Date()
   @State private var showCancel = false
   @State private var resendNow = Date()
+  @State private var keyboard = KeyboardFrameTracker.shared
   @FocusState private var focusedField: String?
 
   var body: some View {
@@ -47,10 +48,10 @@ struct CashDepositSetupScreen: View {
         ScrollView {
           VStack(alignment: .leading, spacing: 24) {
             // SetupStepLayout.tsx:18-24 uses cap-height-trimmed heading metrics.
-            CashSetupTitle(text: title).padding(.bottom, -6)
+            CashSetupTitle(text: title).modifier(CapsizeTrim(size: 26, lineHeight: 32))
             if let subtitle { RText(subtitle, .body17, weight: .bold, token: .labelSecondary) }
             content
-          }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 18)
+          }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 24)
         }
       }
       Button(action: advance) {
@@ -60,22 +61,26 @@ struct CashDepositSetupScreen: View {
         }.frame(height: 48).background(RColor.blue, in: Capsule())
       }.disabled(!canAdvance || setup.busy || cardBusy).opacity(!canAdvance || setup.busy || cardBusy ? 0.5 : 1)
         .accessibilityIdentifier("cash-setup-next")
+        // CashDepositSetupScreen.tsx:94-98 leaves 20pt between the CTA and the keyboard.
+        .padding(.bottom, keyboard.top < UIScreen.main.bounds.maxY ? 20 : 0)
     }
     .padding(.horizontal, 24).padding(.top, 24)
     .background(RColor.surfacePrimaryElevated.ignoresSafeArea())
     .overlay(alignment: .bottom) {
       if showDate {
-        ZStack(alignment: .bottom) {
-          RColor.shellBlackAlpha0_35.ignoresSafeArea().onTapGesture { showDate = false }
-          VStack(alignment: .trailing, spacing: 0) {
-            Button { setup.birthDate = selectedDate; showDate = false } label: {
-              RText(L.t("button.done"), .body17, weight: .bold, token: .blue)
-            }.padding(.horizontal, 24).padding(.top, 16)
-              .accessibilityIdentifier("cash-setup-dob-picker-confirm")
-            DatePicker(L.t("cash.deposit_setup.identity.date_of_birth"), selection: $selectedDate, in: ...Calendar.current.date(byAdding: .day, value: -1, to: Date())!, displayedComponents: .date)
-              .datePickerStyle(.wheel).labelsHidden().frame(height: 216).accessibilityIdentifier("cash-setup-dob-picker")
-          }.frame(maxWidth: .infinity).padding(.bottom, 12)
-            .background(RColor.surfacePrimaryElevated, in: UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28))
+        GeometryReader { geometry in
+          ZStack(alignment: .bottom) {
+            RColor.shellBlackAlpha0_35.ignoresSafeArea().onTapGesture { showDate = false }
+            VStack(alignment: .trailing, spacing: 0) {
+              Button { setup.birthDate = selectedDate; showDate = false } label: {
+                RText(L.t("button.done"), .body17, weight: .bold, token: .blue)
+              }.padding(.horizontal, 24).padding(.top, 16)
+                .accessibilityIdentifier("cash-setup-dob-picker-confirm")
+              DatePicker(L.t("cash.deposit_setup.identity.date_of_birth"), selection: $selectedDate, in: ...Calendar.current.date(byAdding: .day, value: -1, to: Date())!, displayedComponents: .date)
+                .datePickerStyle(.wheel).labelsHidden().frame(maxWidth: .infinity).frame(height: 216).accessibilityIdentifier("cash-setup-dob-picker")
+            }.frame(maxWidth: .infinity).padding(.bottom, max(geometry.safeAreaInsets.bottom, 12))
+              .background(RColor.surfacePrimaryElevated, in: UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28))
+          }.ignoresSafeArea(edges: .bottom)
         }
       }
     }
@@ -267,8 +272,11 @@ struct CashDepositSetupScreen: View {
       }
     case .identity:
       HStack(spacing: 12) {
+        // IdentityStep.tsx:53-75 disables autocorrection for both name fields.
         field("cash.deposit_setup.identity.first_name", text: $setup.firstName, id: "cash-setup-first-name-input").textContentType(.givenName)
+          .autocorrectionDisabled().textInputAutocapitalization(.words)
         field("cash.deposit_setup.identity.last_name", text: $setup.lastName, id: "cash-setup-last-name-input").textContentType(.familyName)
+          .autocorrectionDisabled().textInputAutocapitalization(.words)
       }
       VStack(alignment: .leading, spacing: 12) {
         RText(L.t("cash.deposit_setup.identity.date_of_birth"), .body17, weight: .bold).padding(.leading, 14)
@@ -627,6 +635,9 @@ private struct CashSetupTitle: UIViewRepresentable {
     let paragraph = NSMutableParagraphStyle()
     paragraph.lineBreakMode = .byWordWrapping
     paragraph.lineBreakStrategy = []
+    // typeHierarchy.ts:382-390 applies a 32pt line box to the 26pt heading.
+    paragraph.minimumLineHeight = 32
+    paragraph.maximumLineHeight = 32
     label.attributedText = NSAttributedString(string: text, attributes: [
       .font: UIFont(name: RainbowWeight.heavy.rawValue, size: 26) ?? UIFont.systemFont(ofSize: 26, weight: .heavy),
       .foregroundColor: UIColor(RColor.label),

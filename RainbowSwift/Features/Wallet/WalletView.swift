@@ -93,7 +93,9 @@ struct WalletView: View {
             profileHeader(safeTop: safeTop)
             content
           }
-          .padding(.bottom, 100 + geo.safeAreaInsets.bottom)
+          // ExternalScrollView.tsx:14 adds 100 + the bottom safe area. SwiftUI's
+          // scroll view already includes that safe area in its adjusted inset.
+          .padding(.bottom, 100)
           .background(WalletScrollConfiguration(state: scrollState, onRefresh: refreshWallet))
         }
         .scrollIndicators(.visible)

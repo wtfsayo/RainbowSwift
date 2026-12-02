@@ -41,7 +41,8 @@ import UIKit
   func beginCardSetup() { step = .cardDetails }
   func beginRecovery() { reset(); restoringAccess = true }
   func editReview(_ target: Step) { editingReview = true; step = target }
-  var canGoBack: Bool { editingReview || [.confirmPhone, .ssn, .review, .cardDetails].contains(step) }
+  // SetupStepHeader.tsx:25,33-35 only exposes back when setup has history.
+  var canGoBack: Bool { editingReview || [.confirmPhone, .ssn, .review].contains(step) || (step == .cardDetails && cardEnteredFromAllDone) }
   func back() -> Bool {
     if editingReview { editingReview = false; step = .review; return true }
     switch step {

@@ -147,8 +147,10 @@ struct CandlestickChart: View {
           } else {
             RText("􀋪  " + L.t("expanded_state.chart.no_chart_data"), .body17, weight: .heavy, token: .labelQuaternary)
           }
-        // NoChartData.tsx:8 centers all chart states in the full chart bounds.
-        }.frame(width: size.width, height: size.height)
+        // CandlestickChart.tsx:1888,2055 centers the empty state in the plot,
+        // excluding the 13pt axis, 10pt gap and 16pt bottom inset.
+        }.frame(width: size.width, height: candles.isEmpty ? max(0, size.height - 39) : size.height)
+          .frame(width: size.width, height: size.height, alignment: .top)
       }
       .frame(height: 286)
       .overlay(alignment: .top) {

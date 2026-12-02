@@ -178,6 +178,15 @@ struct SwapScreen: View {
     return max(0, balance - nativeGasReserve)
   }
 
+  // useSwapEstimatedGasLimit.ts:32-49,83-115 uses network defaults as placeholder
+  // for fee displays while a quote's gas estimate is unavailable.
+  private var feeEstimateGasLimit: Int? {
+    guard let chainID = sell?.chainId else { return nil }
+    let units = networks.first { $0.id == chainID }?.gasUnits
+      ?? networks.first { $0.id == 1 }?.gasUnits
+    return gasLimit ?? units?.basic?.swap.flatMap(Int.init)
+  }
+
   private var reserveInputsID: String {
     let fee = gasSpeed == .custom
       ? (legacyGasPrice ?? customFee.map { $0.base + $0.priority })
@@ -1195,7 +1204,7 @@ struct SwapScreen: View {
         SwapGasPanel(suggestions: gasSuggestions, speed: $draftGasSpeed,
           customFee: Binding(get: { draftCustomFee }, set: { draftCustomFee = $0; gasPanelEdited = true }),
           legacyGasPrice: Binding(get: { draftLegacyGasPrice }, set: { draftLegacyGasPrice = $0; gasPanelEdited = true }),
-          gasLimit: gasLimit, ethPrice: app.assetStore.nativeAssetPrice(chainId: sell?.chainId ?? 1),
+          gasLimit: feeEstimateGasLimit, ethPrice: app.assetStore.nativeAssetPrice(chainId: sell?.chainId ?? 1),
           isEIP1559: gasSuggestions.isEIP1559, supportsPriorityFee: gasSuggestions.supportsPriorityFee)
         Button {
           closeGasPanel()
@@ -1292,7 +1301,7 @@ struct SwapScreen: View {
         }
         HStack(spacing: 4) {
           RText("􀵟", RainbowType(size: 11, lineHeight: 14, tracking: 0, weight: .heavy), token: .labelQuaternary).frame(width: 18)
-          if gasSuggestions != nil, let gasLimit, let chain = sell?.chainId,
+          if gasSuggestions != nil, let gasLimit = feeEstimateGasLimit, let chain = sell?.chainId,
              let price = app.assetStore.nativeAssetPrice(chainId: chain) {
             RText(AmountFormatting.nativeDisplay(selectedGasPrice * Decimal(gasLimit) / pow(10, 18) * Decimal(price), currency: selectedCurrency), .sub15, weight: .bold, token: .labelTertiary)
           } else {
@@ -1322,7 +1331,7 @@ struct SwapScreen: View {
               AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
                 .frame(width: 16, height: 16).clipShape(Circle())
             }
-            if let suggestions = gasSuggestions, let gasLimit, let chain = sell?.chainId,
+            if let suggestions = gasSuggestions, let gasLimit = feeEstimateGasLimit, let chain = sell?.chainId,
                let price = app.assetStore.nativeAssetPrice(chainId: chain) {
               RText(AmountFormatting.nativeDisplay(selectedGasPrice * Decimal(gasLimit) / pow(10, 18) * Decimal(price), currency: selectedCurrency), .sub15, weight: .heavy)
               if let time = suggestions.estimatedTime(for: gasSpeed, custom: customFee) {

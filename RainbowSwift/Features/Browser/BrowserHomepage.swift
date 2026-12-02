@@ -34,8 +34,9 @@ struct BrowserHomepage: View {
                 ForEach(0..<4, id: \.self) { index in
                   if index > 0 { Spacer(minLength: 0) }
                   RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(RColor.fillTertiary.opacity(colorScheme == .dark ? 0.6 : 0.5))
-                    .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(colorScheme == .dark ? RColor.shellWhiteAlpha0_024 : RColor.shellBlackAlpha0_01, lineWidth: 1))
+                    .fill(RColor.fillTertiary)
+                    .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(colorScheme == .dark ? RColor.shellWhiteAlpha0_04 : RColor.shellBlackAlpha0_02, lineWidth: 4.0 / 3.0))
+                    .opacity(colorScheme == .dark ? 0.6 : 0.5)
                     .frame(width: 64, height: 64)
                 }
               }
@@ -70,7 +71,7 @@ struct BrowserHomepage: View {
                   RoundedRectangle(cornerRadius: 24, style: .continuous)
                     // src/features/dapp-browser/components/Homepage.tsx:503-504.
                     .fill(LinearGradient(colors: [RColor.fillTertiary.reinterpretedAsSRGB().opacity(colorScheme == .dark ? 0.048 : 0.025), .clear], startPoint: .top, endPoint: .bottom))
-                    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(colorScheme == .dark ? RColor.shellWhiteAlpha0_04 : RColor.shellBlackAlpha0_02, lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(colorScheme == .dark ? RColor.shellWhiteAlpha0_04 : RColor.shellBlackAlpha0_02, lineWidth: 4.0 / 3.0))
                     .frame(width: width, height: 137)
                 }
               }
@@ -90,7 +91,7 @@ struct BrowserHomepage: View {
 
   private func sectionTitle(_ title: String, icon: String, color: Color) -> some View {
     HStack(spacing: 6) {
-      RText(icon, RainbowType(size: 15, lineHeight: 18, tracking: 0, weight: .heavy), color: color, align: .center)
+      RText(icon, .sub15, weight: .heavy, color: color, align: .center)
       RText(title, .title20, weight: .heavy)
     }
   }
@@ -184,7 +185,7 @@ struct BrowserHomepage: View {
         .frame(width: width, height: 137)
         .clipped()
         .overlay {
-          BrowserCardBlur(style: colorScheme == .dark ? .regular : .light)
+          RainbowBlurView(style: colorScheme == .dark ? .regular : .light, intensity: colorScheme == .dark ? 36 : 64, saturation: 2)
           if colorScheme != .dark {
             LinearGradient(colors: [RColor.shellBlackAlpha0_2, RColor.shellBlackAlpha0_28], startPoint: .top, endPoint: .bottom)
           }
@@ -193,7 +194,7 @@ struct BrowserHomepage: View {
         colorScheme == .dark ? Color.black : RColor.browserCardNoImage
       }
     }
-    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(colorScheme == .dark ? RColor.shellWhiteAlpha0_09 : RColor.shellBlackAlpha0_08, lineWidth: 1))
+    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(colorScheme == .dark ? RColor.shellWhiteAlpha0_09 : RColor.shellBlackAlpha0_08, lineWidth: 4.0 / 3.0))
     .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
   }
 
@@ -222,17 +223,6 @@ struct BrowserHomepage: View {
   }
 }
 
-private struct BrowserCardBlur: UIViewRepresentable {
-  let style: UIBlurEffect.Style
-
-  func makeUIView(context: Context) -> UIVisualEffectView {
-    UIVisualEffectView(effect: UIBlurEffect(style: style))
-  }
-
-  func updateUIView(_ view: UIVisualEffectView, context: Context) {
-    view.effect = UIBlurEffect(style: style)
-  }
-}
 
 private struct FavoriteDropDelegate: DropDelegate {
   let site: BrowserSite

@@ -63,17 +63,22 @@ struct PolymarketHistoryChart: View {
         let values = points.map { min(1, max(0, $0.p)) }
         let minimum = values.min() ?? 0
         let maximum = values.max() ?? 1
-        let padding = max((maximum - minimum) * 0.1, 0.02)
-        let lower = max(0, minimum - padding)
-        let upper = min(1, maximum + padding)
+        // PolymarketChartManager.ts:683-690 uses ten percent of the actual range.
+        let padding = (maximum - minimum == 0 ? 0.1 : maximum - minimum) * 0.1
+        let lower = max(-padding * 0.5, minimum - padding)
+        let upper = min(1 + padding * 0.5, maximum + padding)
         MultiSeriesLineChart(series: series.enumerated().map { index, line in
           ChartSeries(points: line.filter { $0.t.isFinite && $0.p.isFinite }
             .sorted { $0.t < $1.t }
             .map { ChartPoint(timestamp: $0.t, value: min(1, max(0, $0.p))) },
             color: index < seriesColors.count ? seriesColors[index] : colors[index % colors.count])
         }, domain: lower < upper ? lower...upper : 0...1,
-           valueFormatter: { "\(Int(($0 * 100).rounded()))%" })
+           valueFormatter: { value in
+             let percent = value * 100
+             return percent >= 99.95 ? "100%" : percent <= 0.05 ? "0%" : String(format: "%.1f%%", percent)
+           }) // PolymarketChartManager.ts:364-369
         .frame(height: 272)
+        .padding(.horizontal, -24) // PolymarketEventScreen.tsx:239-245 bleeds the chart to device edges.
         .accessibilityLabel("Prediction market price history")
         .transition(.opacity)
       } else if loading {

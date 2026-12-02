@@ -69,15 +69,13 @@ struct NFTFamilies: View {
         let showcase = NFTCollection(id: "showcase", name: L.t("account.tab_showcase"), imageUrl: nil, totalCount: String(store.showcaseTokens.count))
         familyHeader(showcase, key: "showcase", count: store.showcaseTokens.count)
         if open.contains("showcase") {
-          LazyVGrid(columns: [GridItem(.flexible(), spacing: 15), GridItem(.flexible(), spacing: 15)], spacing: 15) {
-            ForEach(store.showcaseTokens, id: \.self) { id in
+          LazyVGrid(columns: [GridItem(.flexible(), spacing: 0), GridItem(.flexible(), spacing: 0)], spacing: 0) {
+            ForEach(Array(store.showcaseTokens.enumerated()), id: \.element) { index, id in
               if let token = store.tokens.values.lazy.flatMap({ $0 }).first(where: { $0.id == id }) {
-                NFTCard(token: token, hidden: store.hiddenTokens.contains(token.id), onSelect: { selectedToken = $0 })
+                NFTCard(token: token, hidden: store.hiddenTokens.contains(token.id), isLeft: index.isMultiple(of: 2), onSelect: { selectedToken = $0 })
               }
             }
           }
-          .padding(.horizontal, 19)
-          .padding(.bottom, 15)
           Color.clear.frame(height: 5)
         }
       }
@@ -98,15 +96,13 @@ struct NFTFamilies: View {
             }
           if open.contains(key) {
             if let tokens = store.tokens[key] {
-              LazyVGrid(columns: [GridItem(.flexible(), spacing: 15), GridItem(.flexible(), spacing: 15)], spacing: 15) {
-                ForEach(tokens.filter { onSelect != nil || (!store.hiddenTokens.contains($0.id) && !store.showcaseTokens.contains($0.id)) }) { token in
-                  NFTCard(token: token, hidden: store.hiddenTokens.contains(token.id), onSelect: { token in
+              LazyVGrid(columns: [GridItem(.flexible(), spacing: 0), GridItem(.flexible(), spacing: 0)], spacing: 0) {
+                ForEach(Array(tokens.filter { onSelect != nil || (!store.hiddenTokens.contains($0.id) && !store.showcaseTokens.contains($0.id)) }.enumerated()), id: \.element.id) { index, token in
+                  NFTCard(token: token, hidden: store.hiddenTokens.contains(token.id), isLeft: index.isMultiple(of: 2), onSelect: { token in
                     if let onSelect { onSelect(token) } else { selectedToken = token }
                   })
                 }
               }
-              .padding(.horizontal, 19)
-              .padding(.bottom, 15)
             } else if store.loadingCollections.contains(key) {
               ProgressView().frame(maxWidth: .infinity).frame(height: 50)
             }
@@ -124,18 +120,23 @@ struct NFTFamilies: View {
         let hidden = NFTCollection(id: "hidden", name: L.t("button.hidden"), imageUrl: nil, totalCount: String(store.hiddenTokens.count))
         familyHeader(hidden, key: "hidden", count: store.hiddenTokens.count)
         if open.contains("hidden") {
-          LazyVGrid(columns: [GridItem(.flexible(), spacing: 15), GridItem(.flexible(), spacing: 15)], spacing: 15) {
-            ForEach(store.hiddenTokens, id: \.self) { id in
+          LazyVGrid(columns: [GridItem(.flexible(), spacing: 0), GridItem(.flexible(), spacing: 0)], spacing: 0) {
+            ForEach(Array(store.hiddenTokens.enumerated()), id: \.element) { index, id in
               if let token = store.tokens.values.lazy.flatMap({ $0 }).first(where: { $0.id == id }) {
-                NFTCard(token: token, hidden: true, onSelect: { selectedToken = $0 })
+                NFTCard(token: token, hidden: true, isLeft: index.isMultiple(of: 2), onSelect: { selectedToken = $0 })
               }
             }
           }
-          .padding(.horizontal, 19)
-          .padding(.bottom, 15)
           Color.clear.frame(height: 5)
         }
       }
+    }
+    // openCollectionsStore.ts:35-48 routes all mounted lists for an address to the same store.
+    .onReceive(NotificationCenter.default.publisher(for: Self.collectionsDidChange)) { notification in
+      guard let changedAddress = notification.object as? String,
+            changedAddress.caseInsensitiveCompare(address) == .orderedSame else { return }
+      openOrder = Preference<[String]>.openCollections(address).value
+      open = Set(openOrder)
     }
     .task(id: address) {
       openOrder = Preference<[String]>.openCollections(address).value
@@ -156,7 +157,7 @@ struct NFTFamilies: View {
       if current.count > previous.count {
         if !open.contains("showcase") { openOrder.append("showcase") }
         open.insert("showcase")
-        Preference<[String]>.openCollections(address).set(openOrder)
+        saveOpenCollections()
       }
     }
     .panModalSheet(item: $selectedToken, longFormHeight: .full, topOffset: 0, cornerRadius: 30,
@@ -164,6 +165,13 @@ struct NFTFamilies: View {
                    interactWithScrollView: true, transitionDuration: 0.28, springDamping: 1) { token in
       UniqueTokenExpandedSheet(token: token, ownerAddress: address, store: store, presentingColorScheme: colorScheme)
     }
+  }
+
+  private static var collectionsDidChange: Notification.Name { Notification.Name("NFTFamilies.openCollectionsDidChange") }
+
+  private func saveOpenCollections() {
+    Preference<[String]>.openCollections(address).set(openOrder)
+    NotificationCenter.default.post(name: Self.collectionsDidChange, object: address)
   }
 
   private func familyHeader(_ collection: NFTCollection, key: String, count: Int) -> some View {
@@ -191,7 +199,7 @@ struct NFTFamilies: View {
           Task { await store.loadCollection(collection) }
         }
       }
-      Preference<[String]>.openCollections(address).set(openOrder)
+      saveOpenCollections()
     } label: {
       HStack(spacing: 0) {
         if key == "hidden" {
@@ -245,6 +253,7 @@ struct NFTFamilies: View {
 private struct NFTCard: View {
   let token: UniqueToken
   var hidden = false
+  var isLeft: Bool
   @Environment(\.colorScheme) private var colorScheme
   let onSelect: ((UniqueToken) -> Void)?
 
@@ -284,7 +293,12 @@ private struct NFTCard: View {
         artwork.accessibilityLabel(title)
       }
     }
-    // WrappedNFT.tsx:64 testID={`wrapped-nft-${asset.name}`} (a missing name renders as "undefined").
+    // WrappedNFT.tsx:50-65 attaches the test ID to the half-width recycler cell,
+    // including its card margin, not to the square artwork.
+    .padding(.leading, isLeft ? 19 : 7.5)
+    .padding(.trailing, isLeft ? 7.5 : 19)
+    .padding(.bottom, 15)
+    .accessibilityElement(children: .contain)
     .accessibilityIdentifier("wrapped-nft-\(token.name ?? "undefined")")
   }
 

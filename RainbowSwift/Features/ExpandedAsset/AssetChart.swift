@@ -330,15 +330,25 @@ private enum AssetChartAPI {
     }
   }
   private static func request<T: Decodable>(query: String, operation: String, address: String, chainId: Int, currency: String) async throws -> T {
-    guard let url = URL(string: Env.metadataGraphQLURL) else { throw URLError(.badURL) }
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONSerialization.data(withJSONObject: [
-      "query": query, "operationName": operation,
-      "variables": ["address": address, "chainId": chainId, "currency": currency]
-    ])
+    let request = try expandedAssetMetadataRequest(
+      query: query, operation: operation,
+      variables: ["address": address, "chainId": chainId, "currency": currency]
+    )
     return try await decodeSuccessfulResponse(request)
   }
+}
+
+// getFetchRequester.ts:79-95 and buildGetQueryParams.ts:37-49 send metadata queries as GET.
+func expandedAssetMetadataRequest(query: String, operation: String, variables: [String: Any]) throws -> URLRequest {
+  guard var components = URLComponents(string: Env.metadataGraphQLURL) else { throw URLError(.badURL) }
+  let variablesData = try JSONSerialization.data(withJSONObject: variables)
+  components.queryItems = [
+    URLQueryItem(name: "query", value: query),
+    URLQueryItem(name: "variables", value: String(decoding: variablesData, as: UTF8.self)),
+    URLQueryItem(name: "operationName", value: operation)
+  ]
+  guard let url = components.url else { throw URLError(.badURL) }
+  var request = URLRequest(url: url)
+  request.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
+  return request
 }
