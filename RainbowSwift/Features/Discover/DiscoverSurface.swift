@@ -256,17 +256,25 @@ enum DiscoverLoadState {
       perpsRefs.removeValue(forKey: placement)
       var seen = Set<String>()
       let unique = refs.filter { seen.insert($0).inserted }
-      // tokensPlacementStore.ts:89-98,129-142 publishes only successfully resolved refs.
-      tokens[placement] = await withTaskGroup(of: (Int, DiscoverMarketToken?).self) { group in
-        for (index, ref) in unique.enumerated() {
-          group.addTask { (index, await Self.fetchToken(ref)) }
+      // tokensPlacementStore.ts:44,129-142 limits metadata requests to four and keeps successful refs in order.
+      var values: [(Int, DiscoverMarketToken)] = []
+      await withTaskGroup(of: (Int, DiscoverMarketToken?).self) { group in
+        var next = 0
+        for _ in 0..<min(4, unique.count) {
+          let index = next
+          next += 1
+          group.addTask { (index, await Self.fetchToken(unique[index])) }
         }
-        var values: [(Int, DiscoverMarketToken)] = []
         while let (index, token) = await group.next() {
           if let token { values.append((index, token)) }
+          if next < unique.count {
+            let index = next
+            next += 1
+            group.addTask { (index, await Self.fetchToken(unique[index])) }
+          }
         }
-        return values.sorted { $0.0 < $1.0 }.map { $0.1 }
       }
+      tokens[placement] = values.sorted { $0.0 < $1.0 }.map { $0.1 }
     } else if source == "hyperliquid",
               DiscoverPlacementKind(section.display) == .market {
       guard RemoteConfigStore.shared.bool("perps_enabled") else { return }
@@ -331,6 +339,8 @@ enum DiscoverLoadState {
     ]
     guard let url = components.url else { return nil }
     var request = URLRequest(url: url)
+    // rainbowFetch.ts:25 bounds metadata requests to 30 seconds.
+    request.timeoutInterval = 30
     request.setValue("Bearer \(Env.metadataGraphQLAPIKey)", forHTTPHeaderField: "Authorization")
     guard let (responseData, response) = try? await URLSession.shared.data(for: request),
           let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
