@@ -26,7 +26,8 @@ import UIKit
 // Sports requires Polymarket and is suppressed in IS_TEST, where Profile uses the Activity clock icon.
 // RN also enables Membership in IS_TEST.
 // ActivityTabIcon.tsx:24-56 replaces the Profile icon with an accent spinner and pending count outside IS_TEST.
-// SwipeNavigator.tsx:157,188 and animationConfigs.ts:78-91: the tab pill's config is immediate in test mode.
+// SwipeNavigator.tsx:157 springs the pill with snappyMediumSpringConfig. animationConfigs.ts:84-90 means to zero configs
+// in IS_TEST but discards buildTestSafeConfig's result, so RN animates the pill in tests too (video-measured, ~300ms).
 // Tab presses set position without animation (scenes: swipeEnabled false, animationEnabled false).
 
 enum RainbowTab: Int, CaseIterable, Identifiable {
@@ -148,6 +149,9 @@ struct SwipeNavigatorTabBar: View {
   @AppStorage(.experimental(.dappBrowser)) private var dappBrowser: Bool
   @State private var browser = BrowserStore.shared
   @State private var lastPress: Date?
+  /// The tab the pill sits under, sprung explicitly: an implicit `.animation(value:)` on the pill never ran for
+  /// tab presses (video-measured: the pill jumped in one frame while RN springs over ~300ms).
+  @State private var pillTab: RainbowTab?
 
   private var tabs: [RainbowTab] {
     let showRnbw = RainbowTab.showsRnbw
@@ -169,7 +173,7 @@ struct SwipeNavigatorTabBar: View {
     let barWidth = TabBarMetrics.initialWidth - inset * 2
     let tabWidth = (TabBarMetrics.windowWidth - inset * 2 - TabBarMetrics.innerPadding * 2) / CGFloat(tabs.count)
     let pillWidth = (barWidth - TabBarMetrics.innerPadding * 2) / 5
-    let pillX = (tabWidth - pillWidth) / 2 + TabBarMetrics.innerPadding + tabWidth * CGFloat(tabs.firstIndex(of: focused) ?? 0)
+    let pillX = (tabWidth - pillWidth) / 2 + TabBarMetrics.innerPadding + tabWidth * CGFloat(tabs.firstIndex(of: pillTab ?? focused) ?? 0)
     let totalHeight = TabBarMetrics.baseHeight + safeBottom + 6
     let isDark = colorMode?.isDark ?? (scheme == .dark)
     let showBrowserControls = focused == .browser && (browser.active.canGoBack || browser.active.canGoForward)
@@ -201,8 +205,7 @@ struct SwipeNavigatorTabBar: View {
           .fill(accent.opacity(showBrowserControls ? 0 : (isDark ? 0.2 : 0.1)))
           .frame(width: pillWidth, height: TabBarMetrics.pillHeight)
           .offset(x: pillX, y: TabBarMetrics.innerPadding)
-          // RN animationConfigs.ts:78-91 makes the tab pill immediate in tests.
-          .animation(AppEnvironment.isTest ? nil : .interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70), value: focused)
+          // SwipeNavigator.tsx:157 springs translateX with snappyMediumSpringConfig (see onChange below).
 
         HStack(spacing: 0) {
           ForEach(tabs) { tab in
@@ -258,6 +261,10 @@ struct SwipeNavigatorTabBar: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     .ignoresSafeArea(edges: .bottom)
+    // SwipeNavigator.tsx:157, animationConfigs.ts:48 snappyMediumSpringConfig { damping 70, mass 0.8, stiffness 500 }.
+    .onChange(of: focused) { _, tab in
+      withAnimation(.interpolatingSpring(mass: 0.8, stiffness: 500, damping: 70)) { pillTab = tab }
+    }
   }
 
   private func browserButton(_ icon: String, enabled: Bool, isDark: Bool, action: @escaping () -> Void) -> some View {
