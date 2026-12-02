@@ -97,6 +97,7 @@ struct MembershipBadge: View {
   @Environment(\.colorScheme) private var colorScheme
   let tier: MembershipTier
   let height: CGFloat
+  var borderWidth: CGFloat = 2
   private var dark: Bool { colorScheme == .dark }
   var body: some View {
     RText(tier.name.localizedUppercase, height == 36 ? .body17 : .heading22, weight: .heavy, color: .white)
@@ -108,6 +109,7 @@ struct MembershipBadge: View {
       .padding(.horizontal, height == 36 ? 14 : 16)
       .frame(height: height)
       .background {
+        // TierBadge.tsx:94-111 draws the opaque gradient after the inner-shadow view.
         Capsule().fill(LinearGradient(colors: tier.badgeColors(dark: dark), startPoint: .top, endPoint: .bottom))
           .overlay {
             if tier.appearance == .black {
@@ -116,8 +118,11 @@ struct MembershipBadge: View {
             }
           }
       }
-      .overlay(Capsule().stroke(LinearGradient(colors: tier.borderColors(dark: dark), startPoint: .top, endPoint: .bottom), lineWidth: 2))
-      .shadow(color: tier.glow(dark: dark).color.opacity(tier.glow(dark: dark).opacity), radius: 15)
+      // TierBadge.tsx:19-24,76-94; tierVisuals.ts:198-199,229-235.
+      .overlay(Capsule().strokeBorder(LinearGradient(colors: tier.borderColors(dark: dark), startPoint: .top, endPoint: .bottom), lineWidth: borderWidth))
+      .shadow(color: tier.appearance == .basic && !dark ? RColor.Rnbw.basicBadgeLightShadow : (dark && tier.appearance != .basic && tier.appearance != .black ? .clear : RColor.Rnbw.badgeShadow),
+              radius: tier.appearance == .basic && !dark ? 9 : 6, x: 0, y: tier.appearance == .basic && !dark ? 8 : 4)
+      .shadow(color: tier.glow(dark: dark).color.opacity(tier.glow(dark: dark).opacity), radius: 30)
   }
 }
 

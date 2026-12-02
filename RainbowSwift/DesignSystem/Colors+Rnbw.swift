@@ -6,6 +6,12 @@ extension RColor {
     static let darkBackground = Color(hex: 0x090909)
     static let membershipCardDark = Color(hex: 0x121416)
     static let membershipCardBorder = Color.white.opacity(0.03)
+    // membershipCardVisuals.ts:6-22.
+    static let membershipCardCutoutDark = Color(hex: 0xD6D6D6).opacity(0.02)
+    static let membershipCardCutoutLight = Color.white.opacity(0.65)
+    static let membershipCardInnerShadow = Color.white.opacity(0.06)
+    static let basicBadgeLightShadow = Color.black.opacity(0.1)
+    static let badgeShadow = Color.black.opacity(0.06)
     static let learnBackgroundLight = Color(hex: 0xFEFEFE)
     static let learnGradientDark = Color(hex: 0xFADB71)
     static let learnGradientLight = Color(hex: 0xEFC035)
@@ -41,8 +47,12 @@ extension RColor {
       static let diamondDark: [Color] = [Color(hex: 0xD5DCE3), Color(hex: 0x9AA7B0)]
       static let diamondLight: [Color] = [Color(hex: 0xECF2F8), Color(hex: 0xC8D1D7)]
       static let black: [Color] = [Color(hex: 0x444444), .black]
-      static let basicBadge: [Color] = [Color(hex: 0x2B80F4), Color(hex: 0x1661C9)]
-      static let basicProgress: [Color] = [basicBadge[0], Color(hex: 0x1F6FDC)]
+      // tierVisuals.ts:229-231: expo-linear-gradient resolves these hex stops in sRGB.
+      static let basicBadge: [Color] = [
+        Color(.sRGB, red: 43 / 255, green: 128 / 255, blue: 244 / 255),
+        Color(.sRGB, red: 22 / 255, green: 97 / 255, blue: 201 / 255),
+      ]
+      static let basicProgress: [Color] = [Color(hex: 0x2B80F4), Color(hex: 0x1F6FDC)]
       static let blackRainbow: [Color] = [Color(hex: 0xA78BFF), Color(hex: 0x8AD7FF), Color(hex: 0x70D59E), Color(hex: 0xFADA5D), Color(hex: 0xFF9C92), Color(hex: 0xFBAFD0)]
       static let silverBackgroundDark = Color(hex: 0xCFCFCF)
       static let silverBackgroundLight = Color(hex: 0xE6E6E6)
@@ -54,7 +64,7 @@ extension RColor {
       static let diamondTextLight: [Color] = [Color(hex: 0x424749), Color(hex: 0x7CADB4)]
       static let silverBorder = Color(hex: 0xEBEBEB)
       static let goldBorder = Color(hex: 0xFFF4CC)
-      static let basicBorder = Color(hex: 0x69A8FF)
+      static let basicBorder = Color(.sRGB, red: 105 / 255, green: 168 / 255, blue: 1)
       static let silverGlowDark = Color(hex: 0xB2B2B2)
       static let silverGlowLight = Color(hex: 0xD9D9D9)
       static let goldGlowDark = Color(hex: 0xFFDD20)

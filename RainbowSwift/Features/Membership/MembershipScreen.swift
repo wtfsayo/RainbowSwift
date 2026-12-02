@@ -14,6 +14,7 @@ struct MembershipScreen: View {
   @Environment(AppModel.self) private var app
   @Environment(AppRouter.self) private var router
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.displayScale) private var displayScale
   @AppStorage(.nativeCurrency) private var currencyCode: String
   private var currency: NativeCurrency { NativeCurrency.all.first { $0.code == currencyCode } ?? .usd }
   @State private var store = MembershipStore()
@@ -232,27 +233,33 @@ struct MembershipScreen: View {
     }
     .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 16)
     .frame(maxWidth: .infinity, alignment: .leading)
+    // NotchedMembershipCard.tsx:90-102,128-160; membershipCardVisuals.ts:3-22.
     .background {
-      MembershipNotchedCard(notchWidth: badgeWidth + 24)
-        .fill(colorScheme == .dark ? RColor.Rnbw.membershipCardDark : .white, style: FillStyle(eoFill: true))
-        .clipped()
-    }
-    .overlay {
-      MembershipNotchedCard(notchWidth: badgeWidth + 24)
-        .stroke(colorScheme == .dark ? RColor.Rnbw.membershipCardBorder : RColor.Rnbw.white00, lineWidth: 1)
-        .clipped()
+      if badgeWidth > 0 {
+        let shape = MembershipNotchedCard(notchWidth: badgeWidth + 24)
+        if colorScheme == .dark {
+          shape.fill(RColor.Rnbw.membershipCardDark.shadow(.inner(color: RColor.Rnbw.membershipCardInnerShadow, radius: 2.5, x: 0, y: 1)))
+            .overlay(shape.stroke(RColor.Rnbw.membershipCardCutoutDark, lineWidth: 4 / 3))
+        } else {
+          shape.fill(Color.white)
+            .shadow(color: RColor.Rnbw.black05, radius: 9, x: 0, y: 6)
+            .overlay(shape.stroke(RColor.Rnbw.membershipCardCutoutLight, lineWidth: 4 / 3))
+        }
+      }
     }
     .overlay(alignment: .top) {
       Button { showTiers = true } label: {
-        MembershipBadge(tier: store.tier, height: 36)
-          .background(GeometryReader { geometry in
-            Color.clear.preference(key: MembershipBadgeWidthKey.self, value: geometry.size.width)
-          })
+        // The badge sits in an overlay behind a ButtonStyle, where a PreferenceKey never reached the card
+        // (badgeWidth stayed 0); measure it directly. RnbwStakingCard.tsx:28-54 measures the badge with onLayout.
+        MembershipBadge(tier: store.tier, height: 36, borderWidth: 4 / 3)
+          .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            badgeWidth = (width * displayScale).rounded() / displayScale
+          }
       }
       .buttonStyle(.pressAnimation(scaleTo: 0.86))
+      // NotchedMembershipCard.tsx:179-188,374-380: centered in a 56pt slot at y = 18 - 56.
       .offset(y: -28)
     }
-    .onPreferenceChange(MembershipBadgeWidthKey.self) { badgeWidth = $0 }
   }
 
   private func stakingAmount(_ value: Decimal, decimals: Int) -> String {
@@ -329,43 +336,52 @@ func membershipRow(_ label: String, _ value: String) -> some View {
   }
 }
 
-private struct MembershipBadgeWidthKey: PreferenceKey {
-  static var defaultValue: CGFloat = 0
-  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
+// NotchedMembershipCard.tsx:197-337: rounded card minus the tangent-arc notch.
 private struct MembershipNotchedCard: Shape {
   let notchWidth: CGFloat
+
   func path(in rect: CGRect) -> Path {
-    var path = Path(roundedRect: rect, cornerRadius: 32)
-    let width = min(rect.width, max(56, notchWidth))
-    let lowerRadius: CGFloat = 28
+    let cardRadius: CGFloat = 32
+    let notchHeight: CGFloat = 56
     let depth: CGFloat = 18
-    let shoulderRadius = 12 * (2 * sqrt(56 * depth - depth * depth) + 12) / (2 * depth)
+    let designRadius: CGFloat = 12
+    let lowerRadius = notchHeight / 2
+    let intersection = sqrt(notchHeight * depth - depth * depth)
+    let shoulderRadius = designRadius * (2 * intersection + designRadius) / (2 * depth)
     let lowerY = rect.minY + depth - lowerRadius
-    let halfSpan = width / 2 - lowerRadius
+    let halfSpan = notchWidth / 2 - lowerRadius
     let shoulderOffset = sqrt(pow(lowerRadius + shoulderRadius, 2) - pow(depth - lowerRadius - shoulderRadius, 2))
     let leftLower = CGPoint(x: rect.midX - halfSpan, y: lowerY)
     let rightLower = CGPoint(x: rect.midX + halfSpan, y: lowerY)
     let leftShoulder = CGPoint(x: leftLower.x - shoulderOffset, y: rect.minY + shoulderRadius)
     let rightShoulder = CGPoint(x: rightLower.x + shoulderOffset, y: rect.minY + shoulderRadius)
-    let shoulderAngle = atan2(leftLower.y - leftShoulder.y, leftLower.x - leftShoulder.x)
-    let lowerAngle = shoulderAngle + .pi
-    path.move(to: CGPoint(x: leftShoulder.x, y: rect.minY - 56))
+    let leftShoulderAngle = atan2(leftLower.y - leftShoulder.y, leftLower.x - leftShoulder.x)
+    let rightShoulderAngle = atan2(rightLower.y - rightShoulder.y, rightLower.x - rightShoulder.x)
+    let leftLowerAngle = atan2(leftShoulder.y - leftLower.y, leftShoulder.x - leftLower.x)
+    let rightLowerAngle = atan2(rightShoulder.y - rightLower.y, rightShoulder.x - rightLower.x)
+
+    var path = Path()
+    path.move(to: CGPoint(x: rect.minX + cardRadius, y: rect.minY))
     path.addLine(to: CGPoint(x: leftShoulder.x, y: rect.minY))
-    addArc(to: &path, center: leftShoulder, radius: shoulderRadius, from: -.pi / 2, to: shoulderAngle)
-    addArc(to: &path, center: leftLower, radius: lowerRadius, from: lowerAngle, to: .pi / 2)
+    addArc(to: &path, center: leftShoulder, radius: shoulderRadius, from: -.pi / 2, to: leftShoulderAngle)
+    addArc(to: &path, center: leftLower, radius: lowerRadius, from: leftLowerAngle, to: .pi / 2)
     path.addLine(to: CGPoint(x: rightLower.x, y: rect.minY + depth))
-    addArc(to: &path, center: rightLower, radius: lowerRadius, from: .pi / 2, to: .pi - lowerAngle)
-    addArc(to: &path, center: rightShoulder, radius: shoulderRadius, from: -.pi - shoulderAngle, to: -.pi / 2)
-    path.addLine(to: CGPoint(x: rightShoulder.x, y: rect.minY - 56))
+    addArc(to: &path, center: rightLower, radius: lowerRadius, from: .pi / 2, to: rightLowerAngle)
+    addArc(to: &path, center: rightShoulder, radius: shoulderRadius, from: rightShoulderAngle, to: -.pi / 2)
+    path.addLine(to: CGPoint(x: rect.maxX - cardRadius, y: rect.minY))
+    addArc(to: &path, center: CGPoint(x: rect.maxX - cardRadius, y: rect.minY + cardRadius), radius: cardRadius, from: -.pi / 2, to: 0)
+    path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - cardRadius))
+    addArc(to: &path, center: CGPoint(x: rect.maxX - cardRadius, y: rect.maxY - cardRadius), radius: cardRadius, from: 0, to: .pi / 2)
+    path.addLine(to: CGPoint(x: rect.minX + cardRadius, y: rect.maxY))
+    addArc(to: &path, center: CGPoint(x: rect.minX + cardRadius, y: rect.maxY - cardRadius), radius: cardRadius, from: .pi / 2, to: .pi)
+    path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + cardRadius))
+    addArc(to: &path, center: CGPoint(x: rect.minX + cardRadius, y: rect.minY + cardRadius), radius: cardRadius, from: .pi, to: 3 * .pi / 2)
     path.closeSubpath()
     return path
   }
 
   private func addArc(to path: inout Path, center: CGPoint, radius: CGFloat, from start: CGFloat, to end: CGFloat) {
-    let delta = end - start
-    let factor = 4 / 3 * tan(delta / 4)
+    let factor = 4 / 3 * tan((end - start) / 4)
     let startPoint = CGPoint(x: center.x + radius * cos(start), y: center.y + radius * sin(start))
     let endPoint = CGPoint(x: center.x + radius * cos(end), y: center.y + radius * sin(end))
     path.addCurve(to: endPoint,
