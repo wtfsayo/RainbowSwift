@@ -1,5 +1,5 @@
 {
-  "repeat_root": "/Users/studio/Documents/GitHub/tmp/rn-build/repeat",
+  "repeat_root": "~/Documents/GitHub/tmp/rn-build/repeat",
   "eligible_counts": {
     "rn": 75,
     "port": 74

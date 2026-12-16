@@ -148,6 +148,13 @@ def image_similarity(rp, pp, rn, port, key):
     return float(np.average(scores, weights=weights))
 
 
+def display_path(path):
+    try:
+        return '~/' + Path(path).relative_to(Path.home()).as_posix()
+    except ValueError:
+        return str(path)
+
+
 def compare(rp, pp, key):
     with Image.open(rp) as image:
         rs = image.size
@@ -170,7 +177,7 @@ def compare(rp, pp, key):
         d = [abs(a['box'][i]-b['box'][i]) for i in range(4)]
         detail.append((max(d), f"{a['text'] or a['id']} [{why}]: ({', '.join(f'{v:.1f}' for v in d)})"))
     detail.sort(reverse=True)
-    row = dict(checkpoint=key, rn_path=str(rp), port_path=str(pp), rn_width_pt=rs[0]/3,
+    row = dict(checkpoint=key, rn_path=display_path(rp), port_path=display_path(pp), rn_width_pt=rs[0]/3,
                port_width_pt=ps[0]/3, capture_gap_hours=abs(rp.stat().st_mtime-pp.stat().st_mtime)/3600,
                text_precision=precision, text_recall=recall, rn_only_text=differences(rt-pt),
                port_only_text=differences(pt-rt), matched_elements=len(matches),
@@ -250,7 +257,7 @@ def main():
             q = 5 if metric in ('image_ssim', 'text_precision', 'text_recall') else 95
             vals = [float(np.percentile([r[metric] for r in eligible if r['app'] == side], q)) for side in ('rn', 'port')]
             thresholds[metric] = max(0, min(vals) - (.02 if metric == 'image_ssim' else .03)) if q == 5 else max(vals) + 2.0
-    (HERE / 'calibration.json').write_text(json.dumps({'repeat_root': str(REPEATS), 'eligible_counts': counts,
+    (HERE / 'calibration.json').write_text(json.dumps({'repeat_root': display_path(REPEATS), 'eligible_counts': counts,
         'flow_coverage': coverage, 'min_per_app': MIN_BASELINE, 'calibrated': calibrated, 'thresholds': thresholds}, indent=2) + '\n')
     if baseline:
         with (HERE / 'baseline.csv').open('w', newline='') as f:
